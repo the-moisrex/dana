@@ -8,14 +8,16 @@
 #include "registry.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <future>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <regex>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace dana::ai {
@@ -24,30 +26,46 @@ namespace dana::ai {
 
         using nlohmann::json;
 
+        // Match the provider timeout interface and the HTTP request field.
+        using timeout_seconds = decltype(http_request::timeout_seconds);
+
         constexpr std::array<int, 5>              kProbePorts{1234, 1337, 8080, 8000, 11'434};
         constexpr std::array<std::string_view, 2> kProbeHosts{"127.0.0.1", "localhost"};
-        constexpr long                            kProbeTimeout = 1; // seconds; Python uses 0.4s
-        constexpr std::string_view                kCacheName    = "lms-endpoint";
+        constexpr timeout_seconds                kProbeTimeout     = 1; // Python uses 0.4s
+        constexpr timeout_seconds                kModelListTimeout = 5;
+        constexpr std::size_t                    kBytesPerMiB      = 1024UL * 1024UL;
+        constexpr std::size_t                    kInlineLimit      = 16UL * kBytesPerMiB;
+        constexpr std::string_view               kCacheName        = "lms-endpoint";
 
         std::string env_value(std::string_view name) {
-            std::string key(name);
-            char const* raw = std::getenv(key.c_str());
+            std::string const key(name);
+            // Concurrent environment reads are safe provided no thread modifies the environment.
+            // NOLINTNEXTLINE(concurrency-mt-unsafe)
+            char const* const raw = std::getenv(key.c_str());
             return raw == nullptr ? std::string{} : std::string(raw);
         }
 
         std::string trim(std::string_view value) {
-            std::size_t first = value.find_first_not_of(" \t\r\n");
+            std::size_t const first = value.find_first_not_of(" \t\r\n");
             if (first == std::string_view::npos) {
                 return {};
             }
-            std::size_t last = value.find_last_not_of(" \t\r\n");
+            std::size_t const last = value.find_last_not_of(" \t\r\n");
             return std::string(value.substr(first, last - first + 1));
+        }
+
+        std::string lowercase(std::string_view value) {
+            std::string lowered(value);
+            std::ranges::transform(lowered, lowered.begin(), [](unsigned char byte) {
+                return static_cast<char>(std::tolower(byte));
+            });
+            return lowered;
         }
 
         std::vector<std::string> probe_urls() {
             std::vector<std::string> urls;
-            for (int port : kProbePorts) {
-                for (auto host : kProbeHosts) {
+            for (int const port : kProbePorts) {
+                for (auto const host : kProbeHosts) {
                     urls.push_back("http://" + std::string(host) + ":" + std::to_string(port));
                 }
             }
@@ -67,8 +85,8 @@ namespace dana::ai {
         }
 
         void remember_endpoint(std::string_view base) {
-            std::error_code ec;
-            std::filesystem::create_directories(state::path(kCacheName).parent_path(), ec);
+            std::error_code error;
+            std::filesystem::create_directories(state::path(kCacheName).parent_path(), error);
             std::filesystem::path const path      = state::path(kCacheName);
             std::filesystem::path const temporary = path.string() + ".tmp";
             {
@@ -82,9 +100,9 @@ namespace dana::ai {
                         std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(),},}
                       .dump();
             }
-            std::filesystem::rename(temporary, path, ec);
-            if (ec) {
-                warn("could not cache the LM Studio endpoint: " + ec.message(), "lms");
+            std::filesystem::rename(temporary, path, error);
+            if (error) {
+                warn("could not cache the LM Studio endpoint: " + error.message(), "lms");
             }
         }
 
@@ -98,7 +116,7 @@ namespace dana::ai {
                   .session_target      = "",
                   .default_model       = std::string(models::default_model("lms")),
                   .models              = models::list("lms"),
-                  .inline_limit        = 16UL * 1024UL * 1024UL,
+                  .inline_limit        = kInlineLimit,
                   .needs_session       = false,
                   .api                 = true,
                   .local               = true,
@@ -142,12 +160,12 @@ namespace dana::ai {
                 return endpoint;
             }
 
-            std::vector<model_record> chat_models(std::string_view base, long timeout) override {
+            std::vector<model_record> chat_models(std::string_view base, timeout_seconds timeout) override {
                 return chat_models_with_key(base, timeout, {});
             }
 
             std::vector<model_record>
-            chat_models_with_key(std::string_view base, long timeout, std::string_view key) override {
+            chat_models_with_key(std::string_view base, timeout_seconds timeout, std::string_view key) override {
                 // An empty base means "discover the endpoint", exactly like the Python
                 // provider's `base or self.base_url()`.
                 std::string const resolved = base.empty() ? base_url({}) : std::string(base);
@@ -166,17 +184,20 @@ namespace dana::ai {
                     return openai_compat::chat_models_with_key(resolved, timeout, key);
                 }
                 std::vector<model_record> out;
-                if (payload.is_object() && payload.contains("data") && payload["data"].is_array()) {
-                    for (auto const& item : payload["data"]) {
-                        if (!item.is_object() || !item.contains("id") || !item["id"].is_string()) {
+                if (auto const data = payload.find("data"); data != payload.end() && data->is_array()) {
+                    for (auto const& item : *data) {
+                        auto const model_id = item.find("id");
+                        if (model_id == item.end() || !model_id->is_string()) {
                             continue;
                         }
                         model_record record;
-                        record.id    = item["id"].get<std::string>();
+                        record.id    = model_id->get<std::string>();
                         record.type  = item.value("type", "");
                         record.state = item.value("state", "");
-                        if (item.contains("max_context_length") && item["max_context_length"].is_number()) {
-                            record.context = item["max_context_length"].get<std::int64_t>();
+                        if (auto const context = item.find("max_context_length");
+                            context != item.end() && context->is_number())
+                        {
+                            record.context = context->get<std::int64_t>();
                         }
                         out.push_back(std::move(record));
                     }
@@ -195,20 +216,10 @@ namespace dana::ai {
                 if (!wanted.empty()) {
                     return wanted;
                 }
-                auto                      models = chat_models(base, 5);
+                auto const                models = chat_models(base, kModelListTimeout);
                 std::vector<model_record> chat;
                 for (auto const& model : models) {
-                    std::string const type      = model.type;
-                    std::string const id        = model.id;
-                    auto              has_embed = [](std::string_view value) {
-                        std::string lowered(value);
-                        // todo: we can make a utility for this
-                        std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char c) {
-                            return static_cast<char>(std::tolower(c));
-                        });
-                        return lowered.contains("embed");
-                    };
-                    if (has_embed(type) || has_embed(id)) {
+                    if (lowercase(model.type).contains("embed") || lowercase(model.id).contains("embed")) {
                         continue;
                     }
                     chat.push_back(model);
@@ -228,14 +239,10 @@ namespace dana::ai {
 
             std::vector<std::string> available_models() override {
                 try {
-                    auto                     models = chat_models(base_url({}), 5);
+                    auto const               models = chat_models(base_url({}), kModelListTimeout);
                     std::vector<std::string> out;
                     for (auto const& model : models) {
-                        std::string lowered = model.type;
-                        std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char c) {
-                            return static_cast<char>(std::tolower(c));
-                        });
-                        if (lowered.contains("embed")) {
+                        if (lowercase(model.type).contains("embed")) {
                             continue;
                         }
                         out.push_back(model.state == "loaded" ? model.id + " (loaded)" : model.id);
@@ -250,11 +257,8 @@ namespace dana::ai {
             }
 
             std::string error_hint(std::string_view message, std::string_view base) override {
-                std::string text    = openai_compat::error_hint(message, base);
-                std::string lowered = text;
-                std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char c) {
-                    return static_cast<char>(std::tolower(c));
-                });
+                std::string       text    = openai_compat::error_hint(message, base);
+                std::string const lowered = lowercase(text);
                 if (lowered.contains("connect") || lowered.contains("refused") || lowered.contains("timed out") ||
                     lowered.contains("timeout") || lowered.contains("unreachable"))
                 {
@@ -284,7 +288,7 @@ namespace dana::ai {
             }
 
             std::string probe() {
-                auto                           urls = probe_urls();
+                auto const                     urls = probe_urls();
                 std::vector<std::future<bool>> futures;
                 futures.reserve(urls.size());
                 for (auto const& url : urls) {
@@ -293,12 +297,13 @@ namespace dana::ai {
                     }));
                 }
                 for (std::size_t i = 0; i < urls.size(); ++i) {
+                    auto const& url = urls.at(i);
                     try {
-                        if (futures[i].get()) {
-                            return urls[i];
+                        if (futures.at(i).get()) {
+                            return url;
                         }
                     } catch (std::exception const& error) {
-                        note("probe " + urls[i] + ": " + error.what(), true);
+                        note("probe " + url + ": " + error.what(), true);
                     }
                 }
                 return {};
@@ -320,17 +325,18 @@ namespace dana::ai {
                 if (!std::regex_search(text, match, port)) {
                     return {};
                 }
-                return "http://127.0.0.1:" + match[1].str() + "/v1";
+                // The pattern has one required capture after the full match.
+                auto const capture = std::next(match.cbegin());
+                return "http://127.0.0.1:" + capture->str() + "/v1";
             }
 
             static std::string unreachable() {
                 std::string text = "no LM Studio server found: probed ";
-                auto        urls = probe_urls();
-                for (std::size_t i = 0; i < urls.size(); ++i) {
-                    if (i != 0) {
-                        text += ", ";
-                    }
-                    text += urls[i];
+                std::string_view separator;
+                for (auto const& url : probe_urls()) {
+                    text += separator;
+                    text += url;
+                    separator = ", ";
                 }
                 text +=
                   " and `lms status`.\nStart it with `lms server start` (or the app's Developer → Local Server), or "
@@ -343,7 +349,7 @@ namespace dana::ai {
 
     // Registration runs at static-init time; a failed allocation aborts the
     // provider catalog rather than silently dropping it.
-    // NOLINTNEXTLINE(bugprone-throwing-static-initialization)
+    // NOLINTNEXTLINE(bugprone-throwing-static-initialization,cert-err58-cpp,fuchsia-statically-constructed-objects)
     [[maybe_unused]] bool const lms_registered = register_provider(std::make_unique<lms_provider>());
 
 } // namespace dana::ai
