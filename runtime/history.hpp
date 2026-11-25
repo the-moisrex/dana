@@ -39,7 +39,7 @@ namespace dana {
     struct [[nodiscard]] stored_run {
         std::filesystem::path       path;
         std::string                 id;
-        std::int64_t                   ts = 0;
+        std::int64_t                ts = 0;
         std::string                 started;
         std::vector<std::string>    argv;
         std::string                 cwd;

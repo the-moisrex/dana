@@ -75,7 +75,7 @@ namespace dana {
     // Everything a segment may read. All views point into dispatcher-owned storage
     // that outlives the call; a segment never mutates chain state.
     struct [[nodiscard]] view {
-        std::string_view                  name;
+        std::string_view   name;
         text::string_views args;
         // The accumulated chain text before this segment (the sink barrier).
         std::string_view text;
@@ -130,9 +130,9 @@ namespace dana {
     // as its only inputs.
     struct [[nodiscard]] declaration {
         text::string_views args;
-        environment const&                env;
-        facts const&                      prior;
-        facts&                            declared;
+        environment const& env;
+        facts const&       prior;
+        facts&             declared;
     };
 
     // The dispatcher-injected services, as free functions taking the environment.
@@ -149,11 +149,11 @@ namespace dana {
     // must read a file even when the chain already embedded it (the `keys::files`
     // dedup record is dropped). Errors propagate to the caller as usual.
     result run_sub_prompt(
-      view const&                       parent,
-      std::string_view                  name,
-      text::string_views args,
-      std::optional<std::string_view>   stdin_text         = std::nullopt,
-      facts const*                      extra_facts        = nullptr,
-      bool                              inherit_file_scope = true);
+      view const&                     parent,
+      std::string_view                name,
+      text::string_views              args,
+      std::optional<std::string_view> stdin_text         = std::nullopt,
+      facts const*                    extra_facts        = nullptr,
+      bool                            inherit_file_scope = true);
 
 } // namespace dana

@@ -292,7 +292,7 @@ namespace dana::ai {
           public:
             grok_conversation(grok_provider&      owner,
                               session::match      match,
-                              std::string_view         model,
+                              std::string_view    model,
                               open_options const& options)
               : conversation(std::move(match), std::move(model), options),
                 owner_(owner),

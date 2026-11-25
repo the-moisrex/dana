@@ -38,18 +38,18 @@ namespace dana::tools {
             std::vector<attribute> attributes;
         };
 
-        [[nodiscard]] bool is_space(char const c) noexcept {
-            return std::isspace(static_cast<unsigned char>(c)) != 0;
+        [[nodiscard]] bool is_space(char const byte) noexcept {
+            return std::isspace(static_cast<unsigned char>(byte)) != 0;
         }
 
-        [[nodiscard]] bool is_name_char(char const c) noexcept {
-            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '-' || c == '_' || c == ':';
+        [[nodiscard]] bool is_name_char(char const byte) noexcept {
+            return std::isalnum(static_cast<unsigned char>(byte)) != 0 || byte == '-' || byte == '_' || byte == ':';
         }
 
         [[nodiscard]] std::string lower(std::string_view text) {
             std::string out(text);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            for (char& byte : out) {
+                byte = static_cast<char>(std::tolower(static_cast<unsigned char>(byte)));
             }
             return out;
         }
@@ -82,85 +82,87 @@ namespace dana::tools {
                     pos              = close == std::string_view::npos ? html.size() : close + 3;
                     continue;
                 }
-                if (pos + 1 >= html.size() || html[pos + 1] == '!' || html[pos + 1] == '?') {
-                    auto const close = html.find('>', pos + 1);
+                std::size_t cursor = pos + 1;
+                if (cursor == html.size() || html.at(cursor) == '!' || html.at(cursor) == '?') {
+                    auto const close = html.find('>', cursor);
                     pos              = close == std::string_view::npos ? html.size() : close + 1;
                     continue;
                 }
 
-                std::size_t i = pos + 1;
-                tag         element;
+                tag element;
                 element.start = pos;
-                if (i < html.size() && html[i] == '/') {
+                if (html.at(cursor) == '/') {
                     element.closing = true;
-                    ++i;
+                    ++cursor;
                 }
-                std::size_t const name_start = i;
-                while (i < html.size() && is_name_char(html[i])) {
-                    ++i;
+                std::size_t const name_start = cursor;
+                while (cursor < html.size() && is_name_char(html.at(cursor))) {
+                    ++cursor;
                 }
-                element.name = html.substr(name_start, i - name_start);
+                element.name = html.substr(name_start, cursor - name_start);
                 if (element.name.empty()) {
                     ++pos;
                     continue;
                 }
 
-                while (i < html.size()) {
-                    while (i < html.size() && is_space(html[i])) {
-                        ++i;
+                auto const skip_space = [&] {
+                    while (cursor < html.size() && is_space(html.at(cursor))) {
+                        ++cursor;
                     }
-                    if (i >= html.size()) {
+                };
+                while (cursor < html.size()) {
+                    skip_space();
+                    if (cursor == html.size()) {
                         break;
                     }
-                    if (html[i] == '>') {
-                        ++i;
+                    if (html.at(cursor) == '>') {
+                        ++cursor;
                         break;
                     }
-                    if (html[i] == '/' && i + 1 < html.size() && html[i + 1] == '>') {
+                    if (html.substr(cursor).starts_with("/>")) {
                         element.self_closing  = true;
-                        i                    += 2;
+                        cursor               += 2;
                         break;
                     }
-                    std::size_t const attr_start = i;
-                    while (i < html.size() && !is_space(html[i]) && html[i] != '=' && html[i] != '>' && html[i] != '/')
-                    {
-                        ++i;
-                    }
-                    std::string_view const attr_name = html.substr(attr_start, i - attr_start);
-                    while (i < html.size() && is_space(html[i])) {
-                        ++i;
-                    }
-                    std::string_view attr_value;
-                    if (i < html.size() && html[i] == '=') {
-                        ++i;
-                        while (i < html.size() && is_space(html[i])) {
-                            ++i;
+                    std::size_t const attr_start = cursor;
+                    while (cursor < html.size()) {
+                        char const byte = html.at(cursor);
+                        if (is_space(byte) || byte == '=' || byte == '>' || byte == '/') {
+                            break;
                         }
-                        if (i < html.size() && (html[i] == '"' || html[i] == '\'')) {
-                            char const        quote       = html[i++];
-                            std::size_t const value_start = i;
-                            while (i < html.size() && html[i] != quote) {
-                                ++i;
+                        ++cursor;
+                    }
+                    std::string_view const attr_name = html.substr(attr_start, cursor - attr_start);
+                    skip_space();
+                    std::string_view attr_value;
+                    if (cursor < html.size() && html.at(cursor) == '=') {
+                        ++cursor;
+                        skip_space();
+                        if (cursor < html.size() && (html.at(cursor) == '"' || html.at(cursor) == '\'')) {
+                            char const        quote       = html.at(cursor++);
+                            std::size_t const value_start = cursor;
+                            while (cursor < html.size() && html.at(cursor) != quote) {
+                                ++cursor;
                             }
-                            attr_value = html.substr(value_start, i - value_start);
-                            if (i < html.size()) {
-                                ++i;
+                            attr_value = html.substr(value_start, cursor - value_start);
+                            if (cursor < html.size()) {
+                                ++cursor;
                             }
                         } else {
-                            std::size_t const value_start = i;
-                            while (i < html.size() && !is_space(html[i]) && html[i] != '>') {
-                                ++i;
+                            std::size_t const value_start = cursor;
+                            while (cursor < html.size() && !is_space(html.at(cursor)) && html.at(cursor) != '>') {
+                                ++cursor;
                             }
-                            attr_value = html.substr(value_start, i - value_start);
+                            attr_value = html.substr(value_start, cursor - value_start);
                         }
                     }
                     if (!attr_name.empty()) {
                         element.attributes.push_back({.name = attr_name, .value = attr_value});
                     }
                 }
-                element.end = i;
+                element.end = cursor;
                 tags.push_back(std::move(element));
-                pos = i;
+                pos = cursor;
             }
             return tags;
         }
@@ -182,8 +184,8 @@ namespace dana::tools {
             std::string collapsed;
             collapsed.reserve(out.size());
             bool pending_space = false;
-            for (char const c : out) {
-                if (is_space(c)) {
+            for (char const byte : out) {
+                if (is_space(byte)) {
                     pending_space = !collapsed.empty();
                     continue;
                 }
@@ -191,7 +193,7 @@ namespace dana::tools {
                     collapsed.push_back(' ');
                     pending_space = false;
                 }
-                collapsed.push_back(c);
+                collapsed.push_back(byte);
             }
             return collapsed;
         }
@@ -213,17 +215,19 @@ namespace dana::tools {
         }
 
         void ensure_cache(whatwg_options const& options) {
-            std::error_code ec;
-            std::filesystem::create_directories(config_dir(), ec);
-            if (std::filesystem::exists(spec_file(), ec)) {
+            std::error_code cache_error;
+            std::filesystem::create_directories(config_dir(), cache_error);
+            if (std::filesystem::exists(spec_file(), cache_error)) {
                 return;
             }
             if (options.verbose) {
-                (void) std::fprintf(stderr, "=> Downloading spec from %s...\n", std::string(spec_url).c_str());
+                auto const message = std::format("=> Downloading spec from {}...\n", spec_url);
+                (void) std::fputs(message.c_str(), stderr);
             }
+            constexpr auto   download_timeout_seconds = 120;
             ai::http_request request;
             request.url             = std::string(spec_url);
-            request.timeout_seconds = 120;
+            request.timeout_seconds = download_timeout_seconds;
             auto const    body      = ai::request_text(request);
             std::ofstream out(spec_file(), std::ios::binary);
             out << body;
@@ -235,7 +239,7 @@ namespace dana::tools {
         enum struct [[nodiscard]] item_type : unsigned char {
             heading,
             definition,
-            algorithm
+            algorithm,
         };
 
         struct item {
@@ -252,72 +256,73 @@ namespace dana::tools {
             std::vector<item> definitions;
             std::vector<item> algorithms;
 
-            for (std::size_t index = 0; index < tags.size(); ++index) {
-                tag const& element = tags[index];
+            for (auto const& element : tags) {
                 if (element.closing) {
                     continue;
                 }
                 std::string_view const name = element.name;
 
-                if (name.size() == 2 && name[0] == 'h' && name[1] >= '2' && name[1] <= '6') {
-                    auto const id = attribute_value(element, "id");
-                    if (id.empty()) {
+                if (name.size() == 2 && name.front() == 'h' && name.back() >= '2' && name.back() <= '6') {
+                    auto const heading_id = attribute_value(element, "id");
+                    if (heading_id.empty()) {
                         continue;
                     }
                     auto const next = html.find('<', element.end);
                     auto const text =
                       html.substr(element.end, next == std::string_view::npos ? next : next - element.end);
-                    headings.push_back(
-                      {.type  = item_type::heading,
-                       .id    = std::string(id),
-                       .title = strip_tags(text),
-                       .level = name[1] - '0',
-                       .start = element.start,
-                       .end   = 0});
+                    headings.push_back({
+                      .type  = item_type::heading,
+                      .id    = std::string(heading_id),
+                      .title = strip_tags(text),
+                      .level = name.back() - '0',
+                      .start = element.start,
+                      .end   = 0,
+                    });
                 } else if (name == "dfn") {
-                    auto const id = attribute_value(element, "id");
-                    if (id.empty()) {
+                    auto const definition_id = attribute_value(element, "id");
+                    if (definition_id.empty()) {
                         continue;
                     }
-                    definitions.push_back(
-                      {.type  = item_type::definition,
-                       .id    = std::string(id),
-                       .title = std::string(id),
-                       .level = 0,
-                       .start = element.start,
-                       .end   = 0});
+                    definitions.push_back({
+                      .type  = item_type::definition,
+                      .id    = std::string(definition_id),
+                      .title = std::string(definition_id),
+                      .level = 0,
+                      .start = element.start,
+                      .end   = 0,
+                    });
                 } else if (name == "div") {
                     auto const classes = attribute_value(element, "class");
-                    if (classes.find("algorithm") == std::string_view::npos) {
+                    if (!classes.contains("algorithm")) {
                         continue;
                     }
                     auto const algorithm = attribute_value(element, "data-algorithm");
                     if (algorithm.empty()) {
                         continue;
                     }
-                    algorithms.push_back(
-                      {.type  = item_type::algorithm,
-                       .id    = std::string(algorithm),
-                       .title = std::string(algorithm),
-                       .level = 0,
-                       .start = element.start,
-                       .end   = 0});
+                    algorithms.push_back({
+                      .type  = item_type::algorithm,
+                      .id    = std::string(algorithm),
+                      .title = std::string(algorithm),
+                      .level = 0,
+                      .start = element.start,
+                      .end   = 0,
+                    });
                 }
             }
 
             // Heading sections end at the next heading of the same or higher level.
-            for (std::size_t i = 0; i < headings.size(); ++i) {
-                std::size_t end = html.size();
-                if (auto const main = html.find("</main>", headings[i].start); main != std::string_view::npos) {
-                    end = main;
-                }
-                for (std::size_t j = i + 1; j < headings.size(); ++j) {
-                    if (headings[j].level <= headings[i].level) {
-                        end = headings[j].start;
+            for (std::size_t index = 0; index < headings.size(); ++index) {
+                auto&      heading  = headings.at(index);
+                auto const main_end = html.find("</main>", heading.start);
+                heading.end         = main_end == std::string_view::npos ? html.size() : main_end;
+                for (std::size_t next_index = index + 1; next_index < headings.size(); ++next_index) {
+                    auto const& next_heading = headings.at(next_index);
+                    if (next_heading.level <= heading.level) {
+                        heading.end = next_heading.start;
                         break;
                     }
                 }
-                headings[i].end = end;
             }
 
             // Algorithm elements end at their matching </div>.
@@ -391,41 +396,43 @@ namespace dana::tools {
             std::vector<std::string_view> lines;
             std::size_t                   start = 0;
             while (start <= text.size()) {
-                auto const nl = text.find('\n', start);
-                lines.push_back(text.substr(start, nl == std::string_view::npos ? nl : nl - start));
-                if (nl == std::string_view::npos) {
+                auto const newline = text.find('\n', start);
+                lines.push_back(text.substr(start, newline == std::string_view::npos ? newline : newline - start));
+                if (newline == std::string_view::npos) {
                     break;
                 }
-                start = nl + 1;
+                start = newline + 1;
             }
 
             auto const is_list = [](std::string_view line) {
-                std::size_t i = 0;
-                while (i < line.size() && is_space(line[i])) {
-                    ++i;
+                while (!line.empty() && is_space(line.front())) {
+                    line.remove_prefix(1);
                 }
-                if (i >= line.size()) {
+                if (line.empty()) {
                     return false;
                 }
-                if (line[i] == '-' || line[i] == '*' || line[i] == '+') {
-                    return i + 1 < line.size() && is_space(line[i + 1]);
+                char const marker = line.front();
+                if (marker == '-' || marker == '*' || marker == '+') {
+                    return line.size() > 1 && is_space(line.at(1));
                 }
-                std::size_t digits = 0;
-                while (i < line.size() && isdigit(static_cast<unsigned char>(line[i])) != 0) {
-                    ++i;
-                    ++digits;
+                std::size_t const initial_size = line.size();
+                while (!line.empty() && std::isdigit(static_cast<unsigned char>(line.front())) != 0) {
+                    line.remove_prefix(1);
                 }
-                return digits > 0 && i + 1 < line.size() && line[i] == '.' && is_space(line[i + 1]);
+                return line.size() < initial_size && line.size() > 1 && line.front() == '.' && is_space(line.at(1));
             };
 
             std::string out;
-            for (std::size_t i = 0; i < lines.size(); ++i) {
-                if (lines[i].empty() && i > 0 && i + 1 < lines.size() && is_list(lines[i - 1]) && is_list(lines[i + 1]))
+            for (std::size_t index = 0; index < lines.size(); ++index) {
+                auto const line     = lines.at(index);
+                bool const has_next = index + 1 < lines.size();
+                if (
+                  line.empty() && index > 0 && has_next && is_list(lines.at(index - 1)) && is_list(lines.at(index + 1)))
                 {
                     continue;
                 }
-                out.append(lines[i]);
-                if (i + 1 < lines.size()) {
+                out.append(line);
+                if (has_next) {
                     out.push_back('\n');
                 }
             }
@@ -441,8 +448,8 @@ namespace dana::tools {
                 return std::string(html);
             }
 
-            auto const lua_path = std::filesystem::temp_directory_path() /
-                                  std::format("prompt-whatwg-{}.lua", static_cast<long>(::getpid()));
+            auto const lua_path =
+              std::filesystem::temp_directory_path() / std::format("prompt-whatwg-{}.lua", ::getpid());
             {
                 std::ofstream lua(lua_path, std::ios::binary);
                 lua << "function Link(el) return el.content end\nfunction Span(el) return el.content end\n";
@@ -459,13 +466,15 @@ namespace dana::tools {
               "--lua-filter=" + lua_path.string(),
               "--wrap=none",
               "--markdown-headings=atx",
-              "--quiet"};
+              "--quiet",
+            };
             auto const      result = process::command{argv}.stdin_data(std::string(html)).capture_stderr().run();
-            std::error_code ec;
-            std::filesystem::remove(lua_path, ec);
+            std::error_code remove_error;
+            std::filesystem::remove(lua_path, remove_error);
             if (result.exit_code != 0) {
                 if (!result.stderr_data.empty()) {
-                    (void) std::fprintf(stderr, "Pandoc Error: %s\n", std::string(trim(result.stderr_data)).c_str());
+                    auto const message = std::format("Pandoc Error: {}\n", trim(result.stderr_data));
+                    (void) std::fputs(message.c_str(), stderr);
                 }
                 return std::string(html);
             }
@@ -502,7 +511,8 @@ namespace dana::tools {
     } // namespace
 
     std::string whatwg_help() {
-        return R"EOF(usage: whatwg-url-specs [-h] [--algorithm] [--all] [--html] [--clean-cache] [--verbose] [queries ...]
+        constexpr std::string_view help =
+          R"EOF(usage: whatwg-url-specs [-h] [--algorithm] [--all] [--html] [--clean-cache] [--verbose] [queries ...]
 
 Fetch and query the WHATWG URL specification.
 
@@ -517,13 +527,14 @@ options:
   --clean-cache  Delete cache and exit.
   --verbose      Enable verbose logging.
 )EOF";
+        return std::string(help);
     }
 
     std::string whatwg_query(std::vector<std::string> const& queries, whatwg_options const& options) {
         if (options.clean_cache) {
-            std::error_code ec;
-            if (std::filesystem::exists(config_dir(), ec)) {
-                std::filesystem::remove_all(config_dir(), ec);
+            std::error_code cache_error;
+            if (std::filesystem::exists(config_dir(), cache_error)) {
+                std::filesystem::remove_all(config_dir(), cache_error);
                 return "Cache cleaned.\n";
             }
             return "Cache already clean.\n";
@@ -531,11 +542,11 @@ options:
 
         ensure_cache(options);
 
-        std::ifstream in(spec_file(), std::ios::binary);
-        if (!in) {
+        std::ifstream cache_input(spec_file(), std::ios::binary);
+        if (!cache_input) {
             throw std::runtime_error("could not read the WHATWG URL specification cache");
         }
-        std::string const html((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string const html((std::istreambuf_iterator<char>(cache_input)), std::istreambuf_iterator<char>());
 
         if (options.all) {
             auto const main = html.find("<main");
@@ -583,11 +594,11 @@ options:
             }
         } else {
             for (auto const& query : effective) {
-                std::string id = query;
-                if (query.starts_with(std::string(spec_url) + "#")) {
-                    id = query.substr(std::string(spec_url).size() + 1);
+                std::string_view query_id = query;
+                if (query_id.starts_with(std::string(spec_url) + "#")) {
+                    query_id.remove_prefix(spec_url.size() + 1);
                 }
-                std::string const needle = lower(id);
+                std::string const needle = lower(query_id);
 
                 bool exact = false;
                 for (auto const& entry : items) {
@@ -600,9 +611,7 @@ options:
                     continue;
                 }
                 for (auto const& entry : items) {
-                    if (lower(entry.title).find(needle) != std::string::npos ||
-                        lower(entry.id).find(needle) != std::string::npos)
-                    {
+                    if (lower(entry.title).contains(needle) || lower(entry.id).contains(needle)) {
                         add(entry);
                     }
                 }

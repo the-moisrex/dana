@@ -236,8 +236,8 @@ namespace dana::stash {
             std::error_code                  ec;
             auto                             temp = path;
             static std::atomic<unsigned int> counter{0};
-            temp +=
-              ".tmp." + std::to_string(static_cast<std::int64_t>(::getpid())) + "." + std::to_string(counter.fetch_add(1));
+            temp += ".tmp." + std::to_string(static_cast<std::int64_t>(::getpid())) + "." +
+                    std::to_string(counter.fetch_add(1));
             for (unsigned int attempt = 0; std::filesystem::exists(temp, ec) && attempt < 100; ++attempt) {
                 temp  = path;
                 temp += ".tmp." + std::to_string(static_cast<std::int64_t>(::getpid())) + "." +

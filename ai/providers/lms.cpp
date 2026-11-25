@@ -31,11 +31,11 @@ namespace dana::ai {
 
         constexpr std::array<int, 5>              kProbePorts{1234, 1337, 8080, 8000, 11'434};
         constexpr std::array<std::string_view, 2> kProbeHosts{"127.0.0.1", "localhost"};
-        constexpr timeout_seconds                kProbeTimeout     = 1; // Python uses 0.4s
-        constexpr timeout_seconds                kModelListTimeout = 5;
-        constexpr std::size_t                    kBytesPerMiB      = 1024UL * 1024UL;
-        constexpr std::size_t                    kInlineLimit      = 16UL * kBytesPerMiB;
-        constexpr std::string_view               kCacheName        = "lms-endpoint";
+        constexpr timeout_seconds                 kProbeTimeout     = 1; // Python uses 0.4s
+        constexpr timeout_seconds                 kModelListTimeout = 5;
+        constexpr std::size_t                     kBytesPerMiB      = 1024UL * 1024UL;
+        constexpr std::size_t                     kInlineLimit      = 16UL * kBytesPerMiB;
+        constexpr std::string_view                kCacheName        = "lms-endpoint";
 
         std::string env_value(std::string_view name) {
             std::string const key(name);
@@ -331,12 +331,12 @@ namespace dana::ai {
             }
 
             static std::string unreachable() {
-                std::string text = "no LM Studio server found: probed ";
+                std::string      text = "no LM Studio server found: probed ";
                 std::string_view separator;
                 for (auto const& url : probe_urls()) {
-                    text += separator;
-                    text += url;
-                    separator = ", ";
+                    text      += separator;
+                    text      += url;
+                    separator  = ", ";
                 }
                 text +=
                   " and `lms status`.\nStart it with `lms server start` (or the app's Developer → Local Server), or "

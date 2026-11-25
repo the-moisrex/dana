@@ -120,9 +120,9 @@ namespace dana::ai {
     }
 
     void websocket::connect(
-      std::string_view                                      url,
+      std::string_view                                        url,
       std::vector<std::pair<std::string, std::string>> const& headers,
-      std::string_view                                      origin,
+      std::string_view                                        origin,
       long                                                    timeout_seconds) {
         close();
         if (!have_websocket()) {

@@ -694,7 +694,7 @@ namespace dana::ai {
           public:
             gemini_conversation(gemini_provider&    owner,
                                 session::match      match,
-                                std::string_view         model,
+                                std::string_view    model,
                                 open_options const& options)
               : conversation(std::move(match), model, options),
                 owner_(owner) {

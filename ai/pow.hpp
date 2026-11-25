@@ -25,17 +25,17 @@ namespace dana::ai::pow {
     // `workers` overrides the CPU count (0 = auto, `AI_POW_WORKERS` first).
     std::int64_t solve_deepseek(
       std::string_view salt,
-      std::int64_t       expire_at,
-      std::int64_t       difficulty,
+      std::int64_t     expire_at,
+      std::int64_t     difficulty,
       std::string_view challenge,
-      int                workers = 0);
+      int              workers = 0);
 
     // The base64 `x-ds-pow-response` header value for a solved challenge.
     std::string deepseek_response(
       std::string_view salt,
       std::string_view challenge,
       std::string_view signature,
-      std::int64_t       answer,
+      std::int64_t     answer,
       std::string_view target_path);
 
 } // namespace dana::ai::pow

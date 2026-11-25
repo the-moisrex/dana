@@ -22,9 +22,7 @@ namespace dana {
     // clamped (it simply prints every line).
     // Prompts with their own arg loop (note, gtest-case) accept any value — pass
     // strict = false to mirror them (a non-numeric value becomes 0).
-    std::string parse_head_option(text::string_views args,
-                                  std::optional<std::size_t>&       head_lines,
-                                  bool                              strict = true);
+    std::string parse_head_option(text::string_views args, std::optional<std::size_t>& head_lines, bool strict = true);
 
     // parse_head_option plus the `throw usage_error{...}` that opens most prompts
     // (the three-line preamble those prompts repeat). Returns the cap, or throws
