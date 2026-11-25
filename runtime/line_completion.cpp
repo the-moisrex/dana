@@ -174,10 +174,33 @@ namespace dana {
 
     } // namespace
 
-    void complete_line(std::string_view             current,
-                       text::string_views           prior,
-                       std::filesystem::path const& git_root,
-                       std::ostream&                out) {
+    namespace {
+
+        // AI providers take models as positional operands, not paths, and their
+        // other value flags (`-m`, `--system`, `--api-key`, …) are never files.
+        // Only `-f`/`--file` (and the `--file=` form) wants the shell's paths.
+        bool ai_wants_files(prompt_descriptor const& desc, std::string_view current, text::string_views args) {
+            bool const ai = desc.name.starts_with("ai.") || desc.name.starts_with("chat.");
+            if (!ai) {
+                return true;
+            }
+            if (current.starts_with("--file=")) {
+                return true;
+            }
+            if (!args.empty() && args.back().starts_with('-')) {
+                return args.back() == "-f" || args.back() == "--file";
+            }
+            return false;
+        }
+
+    } // namespace
+
+    bool complete_line(
+      std::string_view             current,
+      text::string_views           prior,
+      std::filesystem::path const& git_root,
+      std::ostream&                out,
+      bool                         emit) {
         // Complete against the tokens the chain will actually run: an inlined
         // `*.prompt` file may define functions and open `.each`/`.func` bodies.
         bool const no_files = std::ranges::find(prior, std::string_view{"--no-prompt-files"}) != prior.end();
@@ -219,40 +242,45 @@ namespace dana {
 
         cursor const here = locate(effective, names);
         if (here.opaque || here.signature_pending) {
-            return;
+            return false;
         }
 
         // A `.`/`-` token starts the next step wherever it appears; with no step
         // open yet we are at the head (or at the top of a `.func` body).
         if (starts_step(current) || !here.has_step) {
-            if (here.at_head) {
-                write_dispatcher_flags(out, current);
-            }
-            write_step_names(out, current, candidates);
-            if (here.in_block) {
-                if (completion::matches(current, ".end")) {
-                    completion::write_item(out, ".end", "End the current block");
+            if (emit) {
+                if (here.at_head) {
+                    write_dispatcher_flags(out, current);
                 }
-            } else if (completion::matches(current, ".func")) {
-                completion::write_item(out, ".func", "Define a chain function");
+                write_step_names(out, current, candidates);
+                if (here.in_block) {
+                    if (completion::matches(current, ".end")) {
+                        completion::write_item(out, ".end", "End the current block");
+                    }
+                } else if (completion::matches(current, ".func")) {
+                    completion::write_item(out, ".func", "Define a chain function");
+                }
+                if (here.at_head && !here.no_prompt_files) {
+                    write_prompt_file_candidates(out, current, git_root);
+                }
             }
-            if (here.at_head && !here.no_prompt_files) {
-                write_prompt_file_candidates(out, current, git_root);
-            }
-            return;
+            return false;
         }
 
         auto const* desc = here.step_is_prompt ? find_prompt(here.step) : nullptr;
         if (desc == nullptr) {
-            return;
+            return false;
         }
-        write_prompt_candidates(*desc, current, here.args, out, git_root);
-        // A `*.prompt` argument can appear anywhere; only offer the files when the
-        // token is deliberately a path or a `.prompt` name, so a bare word stays a
-        // word (fish's own path completion covers the rest).
-        if (!here.no_prompt_files && (current.contains('/') || current.ends_with(".prompt"))) {
-            write_prompt_file_candidates(out, current, git_root);
+        if (emit) {
+            write_prompt_candidates(*desc, current, here.args, out, git_root);
+            // A `*.prompt` argument can appear anywhere; only offer the files when the
+            // token is deliberately a path or a `.prompt` name, so a bare word stays a
+            // word (fish's own path completion covers the rest).
+            if (!here.no_prompt_files && (current.contains('/') || current.ends_with(".prompt"))) {
+                write_prompt_file_candidates(out, current, git_root);
+            }
         }
+        return ai_wants_files(*desc, current, here.args);
     }
 
 } // namespace dana

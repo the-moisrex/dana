@@ -224,17 +224,9 @@ namespace {
     void test_ai_sinks_registered() {
         for (std::string_view name :
              {
-               "ai.chatgpt",
-               "ai.claude",
-               "ai.dseek",
-               "ai.gap",
-               "ai.gemini",
-               "ai.grok",
-               "ai.kimi",
-               "ai.perplexity",
-               "ai.lms",
-               "ai.openai",
-               "ai.openrouter",
+               "chat.chatgpt",    "chat.claude",   "chat.dseek", "chat.gap",  "chat.gemini",   "chat.grok", "chat.kimi",
+               "chat.perplexity", "ai.chatgpt",    "ai.claude",  "ai.dseek",  "ai.gap",        "ai.gemini", "ai.grok",
+               "ai.kimi",         "ai.perplexity", "ai.lms",     "ai.openai", "ai.openrouter",
              })
         {
             auto const* desc = find_prompt(name);

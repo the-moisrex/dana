@@ -57,13 +57,13 @@ STUB
     chmod +x "$tmp/$tool"
 }
 
-# `.ai.debate` writes DEBATE[...] to its side channel; a following `.ai.grok`
+# `.ai.debate` writes DEBATE[...] to its side channel; a following `.chat.grok`
 # sink must receive that (not the styled stream) and render it.
 make_stub ai.debate DEBATE
 make_stub ai.grok FINAL
 
 run() {
-    (cd "$tmp" && ./prompt .note question .ai.debate grok dseek --rounds 1 --new .ai.grok)
+    (cd "$tmp" && ./prompt .note question .ai.debate grok dseek --rounds 1 --new .chat.grok)
 }
 
 # Run the chain on a pseudo-terminal of the given size and print its transcript.
@@ -82,7 +82,7 @@ master, slave = pty.openpty()
 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
 proc = subprocess.Popen(
     [prompt, ".note", "question", ".ai.debate", "grok", "dseek", "--rounds", "1",
-     ".ai.grok"],
+     ".chat.grok"],
     cwd=tmp, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave)
 os.close(slave)
 chunks = []

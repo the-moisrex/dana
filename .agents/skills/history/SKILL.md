@@ -9,7 +9,7 @@ Companion skills: `chain-contract`, `sinks`, `runtime-helpers`.
 
 The dispatcher records **every invocation** under
 `${PROMPT_HISTORY_DIR:-${XDG_STATE_HOME:-~/.local/state}/prompt/runs/}`, so an
-answer (e.g. from `prompt .verify .ai.dseek`) can be retrieved later. `main.cpp`
+answer (e.g. from `prompt .verify .chat.dseek`) can be retrieved later. `main.cpp`
 owns the lifecycle: it builds a `recorder` (with the effective argv,
 cwd, git root, tty flag and the terminal identity from `terminal::current()`),
 sets `PROMPT_HISTORY_CURRENT` to the run id, calls

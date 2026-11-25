@@ -81,8 +81,8 @@ namespace {
         check(same(indexed.storage, {"prompt", ".note", "f:two-one"}),
               "specials: {0} is the name, {N} the Nth argument");
 
-        auto const embedded = expand({"prompt", ".func", "f(ai=grok)", ".ai.{ai}", ".end", ".f"});
-        check(same(embedded.storage, {"prompt", ".ai.grok"}), "specials: a placeholder substitutes inside a token");
+        auto const embedded = expand({"prompt", ".func", "f(ai=grok)", ".chat.{ai}", ".end", ".f"});
+        check(same(embedded.storage, {"prompt", ".chat.grok"}), "specials: a placeholder substitutes inside a token");
     }
 
     void test_unknown_placeholder_kept() {

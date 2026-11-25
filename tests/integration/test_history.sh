@@ -31,12 +31,12 @@ cmp -s "$tmp/plain.out" "$tmp/hist.out" || fail ".history does not reproduce std
 [ "$(run_count)" -eq 1 ] || fail ".history recorded a run of its own"
 
 # 2. A sink chain round-trips, including the sink's own segment and its input.
-"$prompt" .note one .note two .ai.dseek --print-prompt >"$tmp/sink.out" 2>/dev/null
+"$prompt" .note one .note two .chat.dseek --print-prompt >"$tmp/sink.out" 2>/dev/null
 "$prompt" .history >"$tmp/sink-hist.out" 2>/dev/null
 cmp -s "$tmp/sink.out" "$tmp/sink-hist.out" || fail ".history does not reproduce a sink chain"
 
-"$prompt" .history --segment ai.dseek >"$tmp/seg.out" 2>/dev/null
-cmp -s "$tmp/sink.out" "$tmp/seg.out" || fail "--segment ai.dseek is not the sink output"
+"$prompt" .history --segment chat.dseek >"$tmp/seg.out" 2>/dev/null
+cmp -s "$tmp/sink.out" "$tmp/seg.out" || fail "--segment chat.dseek is not the sink output"
 
 "$prompt" .history --input >"$tmp/input.out" 2>/dev/null
 grep -q 'one' "$tmp/input.out" || fail "--input lost the barrier context"
@@ -55,7 +55,7 @@ cmp -s "$tmp/sink-hist.out" "$tmp/prefix.out" || fail "a date prefix does not re
 grep -q 'argv: ' "$tmp/meta.out" || fail "--meta omits the command line"
 grep -q 'segments: 3' "$tmp/meta.out" || fail "--meta omits the segment count"
 "$prompt" .history --all >"$tmp/all.out" 2>/dev/null
-grep -q '^## ai.dseek' "$tmp/all.out" || fail "--all omits a segment heading"
+grep -q '^## chat.dseek' "$tmp/all.out" || fail "--all omits a segment heading"
 "$prompt" .history --head 1 >"$tmp/head.out" 2>/dev/null
 [ "$(wc -l <"$tmp/head.out" | tr -d ' ')" -eq 1 ] || fail "--head did not cap the output"
 
@@ -83,10 +83,10 @@ grep -q "$id" "$tmp/list.out" || fail ".history.list omits the newest run"
 grep -q '\.md$' "$tmp/list-paths.out" || fail ".history.list --paths"
 
 "$prompt" .history.find two >"$tmp/find.out" 2>/dev/null
-grep -q 'ai.dseek' "$tmp/find.out" || fail ".history.find missed a segment body"
+grep -q 'chat.dseek' "$tmp/find.out" || fail ".history.find missed a segment body"
 grep -q 'argv' "$tmp/find.out" || fail ".history.find missed the command line"
-"$prompt" .history.find --name ai.dseek two >"$tmp/find-name.out" 2>/dev/null
-grep -q 'ai.dseek' "$tmp/find-name.out" || fail ".history.find --name"
+"$prompt" .history.find --name chat.dseek two >"$tmp/find-name.out" 2>/dev/null
+grep -q 'chat.dseek' "$tmp/find-name.out" || fail ".history.find --name"
 "$prompt" .history.find --regex 'o.e' --case-sensitive >/dev/null 2>&1 || fail ".history.find --regex"
 "$prompt" .history.find --context 1 two >"$tmp/find-ctx.out" 2>/dev/null
 [ "$(wc -l <"$tmp/find-ctx.out" | tr -d ' ')" -gt 1 ] || fail ".history.find --context"
@@ -141,7 +141,7 @@ grep -q 'keepme' "$runs"/*.md || fail ".history.purge removed the run being writ
 newest=$(basename "$(find "$runs" -name '*.md' | sort | tail -1)" .md)
 "$prompt" .history --complete "" | grep -qx "$newest" || fail ".history completion omits a run id"
 "$prompt" history.find --complete -- | grep -q -- '--context' || fail ".history.find flag completion"
-"$prompt" history.find --complete "" --name | grep -qx 'ai.dseek' || fail ".history.find --name completion"
+"$prompt" history.find --complete "" --name | grep -qx 'chat.dseek' || fail ".history.find --name completion"
 "$prompt" history.purge --complete -- | grep -q -- '--max-size' || fail ".history.purge flag completion"
 
 # 10. Terminal scoping: `.last` and `--here` resolve within this terminal, not
@@ -203,7 +203,7 @@ term_a "$prompt" .last --complete -- | grep -q -- '--any' || fail ".last flag co
 
 # 11. `.last.ai` returns the newest AI answer from this terminal and skips runs
 # that carry none (an empty failed `.extract`, a plain `.note`).
-term_a "$prompt" .note prompttext .ai.dseek --print-prompt >/dev/null 2>&1
+term_a "$prompt" .note prompttext .chat.dseek --print-prompt >/dev/null 2>&1
 term_a "$prompt" .extract >/dev/null 2>&1 || true # a failed, empty run: now the newest here
 
 term_a "$prompt" .last.ai >"$tmp/last-ai.out" 2>/dev/null

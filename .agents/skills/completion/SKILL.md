@@ -23,6 +23,12 @@ consumes the pipe or copies anything.
   `prompt --complete-line "$current" $tokens[2..-1]`, under two conditions only
   (name position/step boundary with `-f` so no file noise, every argument
   position without it so fish's own path completion still applies).
+- `prompt --complete-files <current> [tokens after `prompt`]` — exit 0 when
+  fish should add its own path candidates here, 1 when it should not. The fish
+  script uses it in the argument-position condition, so an AI provider's `-m`/
+  `--system` value and bare positional model never list files while `.files
+  src/ma<TAB>` still does. `complete_line` returns the same answer (with
+  `emit=false` it computes it without printing).
 
 - **Flags are automatic.** `completion::write_help_flags` parses the `Options:`
   block of the prompt's own `render_help_fn` output, so every prompt completes

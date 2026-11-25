@@ -59,7 +59,20 @@ namespace {
         std::string_view model_env{};
         std::string_view default_model{}; // used when no -m/env model is set
         // NOLINTEND(readability-redundant-member-init)
+        /// The prompt family: `chat` for a browser session, `ai` for an API.
+        std::string_view family = "ai";
+        /// The prompt suffix when it differs from the canonical provider name
+        /// (`ai.gap` is the `gap-api` provider).
+        std::string_view prompt_name{};
     };
+
+    std::string_view display_name(ai_provider const& provider) {
+        return provider.prompt_name.empty() ? provider.name : provider.prompt_name;
+    }
+
+    std::string prompt_name(ai_provider const& provider) {
+        return std::string(provider.family) + "." + std::string(display_name(provider));
+    }
 
     // The provider writes to a pipe when it runs as a sink, so its stdout is
     // display-only: rich Markdown frames (or --json events) must never reach the
@@ -153,9 +166,11 @@ namespace {
             << "running context with the last answer. Sinks may appear anywhere in a chain.\n"
             << "\n"
             << "Providers: chatgpt, claude, grok, deepseek (dseek), gap, kimi, perplexity (pplx),\n"
-            << "gemini — plus the API providers lms (lmstudio, a local LM Studio server),\n"
-            << "openai (oai, OPENAI_API_KEY) and openrouter (OPENROUTER_API_KEY) — in the\n"
-            << "order they should speak.\n"
+            << "gemini (browser sessions) — plus their API variants chatgpt-api, claude-api,\n"
+            << "dseek-api, gap-api, gemini-api, grok-api, kimi-api and perplexity-api, and the\n"
+            << "other API providers lms (lmstudio, a local LM Studio server), openai (oai,\n"
+            << "OPENAI_API_KEY) and openrouter (OPENROUTER_API_KEY) — in the order they\n"
+            << "should speak.\n"
             << "\n";
         render_sink_help(out);
         out << "\n"
@@ -174,8 +189,8 @@ namespace {
             << "  --prompt-file               Force uploading the prompt as a text file\n"
             << "  --no-prompt-file            Never upload the prompt as a text file\n"
             << "  --prompt-limit BYTES        Override each provider's prompt-file threshold\n"
-            << "  --base-url URL              API root for the lms/openai providers\n"
-            << "  --api-key KEY               API key for the lms/openai providers\n"
+            << "  --base-url URL              API root for the API providers\n"
+            << "  --api-key KEY               API key for the API providers\n"
             << "  --param KEY=VALUE           Extra request parameter for them (repeatable)\n"
             << "  --show-thinking             Show the models' reasoning on stderr\n"
             << "  --no-thinking               Hide the models' reasoning\n"
@@ -193,10 +208,10 @@ namespace {
             << "  - Use a preceding .note (or --system) for instructions; positional prompt text\n"
             << "    is rejected because stdin carries the question.\n"
             << "  - Every web provider needs a signed-in browser session; the API providers\n"
-            << "    (lms, openai) need their local server / API key instead. Sessions are loaded\n"
-            << "    up front, before the first turn.\n"
+            << "    need their endpoint / API key instead. Sessions are loaded up front, before\n"
+            << "    the first turn.\n"
             << "  - The final answer (or --context all) becomes the chain context and clipboard.\n"
-            << "    Chain .save after the sink to keep it, or .ai.kimi to summarise the debate.\n"
+            << "    Chain .save after the sink to keep it, or .chat.kimi to summarise the debate.\n"
             << "  - Every debate saves the panel's chats under $XDG_STATE_HOME/ai/; -c resumes\n"
             << "    the last debate between the same providers and --new discards it.\n";
     }
@@ -209,11 +224,18 @@ namespace {
         bool const                 equals_form = request.prefix.starts_with(kModelFlag);
         bool const                 value_position =
           !request.prior_args.empty() && (request.prior_args.back() == "-m" || request.prior_args.back() == "--model");
-        if (!equals_form && !value_position) {
+        // A bare positional word is the model too (`prompt .note … .chat.claude opus`),
+        // but only when it is not the value of some other flag.
+        bool const after_flag = !request.prior_args.empty() && request.prior_args.back().starts_with('-');
+        bool const positional = !equals_form && !value_position && !after_flag && !request.prefix.starts_with('-');
+        if (!equals_form && !value_position && !positional) {
             return false;
         }
 
-        auto const             models        = ai::models::list(provider);
+        auto const models = ai::models::completion_list(provider);
+        if (positional && models.empty()) {
+            return false;
+        }
         std::string_view const default_model = ai::models::default_model(provider);
         auto const             description   = [&](std::string_view model) -> std::string_view {
             return std::string_view{model} == default_model ? "default model" : std::string_view{};
@@ -271,6 +293,38 @@ namespace {
         complete_ai_model(request, out, "perplexity");
     }
 
+    void complete_ai_chatgpt_api(dana::completion_request const& request, std::ostream& out) {
+        complete_ai_model(request, out, "chatgpt-api");
+    }
+
+    void complete_ai_claude_api(dana::completion_request const& request, std::ostream& out) {
+        complete_ai_model(request, out, "claude-api");
+    }
+
+    void complete_ai_dseek_api(dana::completion_request const& request, std::ostream& out) {
+        complete_ai_model(request, out, "dseek-api");
+    }
+
+    void complete_ai_gap_api(dana::completion_request const& request, std::ostream& out) {
+        complete_ai_model(request, out, "gap-api");
+    }
+
+    void complete_ai_gemini_api(dana::completion_request const& request, std::ostream& out) {
+        complete_ai_model(request, out, "gemini-api");
+    }
+
+    void complete_ai_grok_api(dana::completion_request const& request, std::ostream& out) {
+        complete_ai_model(request, out, "grok-api");
+    }
+
+    void complete_ai_kimi_api(dana::completion_request const& request, std::ostream& out) {
+        complete_ai_model(request, out, "kimi-api");
+    }
+
+    void complete_ai_perplexity_api(dana::completion_request const& request, std::ostream& out) {
+        complete_ai_model(request, out, "perplexity-api");
+    }
+
     void complete_ai_lms(dana::completion_request const& request, std::ostream& out) {
         complete_ai_model(request, out, "lms");
     }
@@ -285,18 +339,26 @@ namespace {
 
     void complete_ai_debate(dana::completion_request const& request, std::ostream& out) {
         using dana::completion::item;
-        static constexpr std::array<item, 15> kProviders = {
+        static constexpr std::array<item, 23> kProviders = {
           {
-           {.value = "chatgpt", .description = "ChatGPT"},
-           {.value = "claude", .description = "Claude"},
-           {.value = "grok", .description = "Grok"},
+           {.value = "chatgpt", .description = "ChatGPT (web)"},
+           {.value = "claude", .description = "Claude (web)"},
+           {.value = "grok", .description = "Grok (web)"},
            {.value = "deepseek", .description = "DeepSeek"},
            {.value = "dseek", .description = "DeepSeek (alias)"},
            {.value = "gap", .description = "GapGPT"},
            {.value = "gemini", .description = "Gemini"},
            {.value = "kimi", .description = "Kimi"},
-           {.value = "perplexity", .description = "Perplexity"},
-           {.value = "pplx", .description = "Perplexity (alias)"},
+           {.value = "perplexity", .description = "Perplexity (web)"},
+           {.value = "pplx", .description = "Perplexity (web, alias)"},
+           {.value = "chatgpt-api", .description = "ChatGPT API"},
+           {.value = "claude-api", .description = "Claude API"},
+           {.value = "dseek-api", .description = "DeepSeek API"},
+           {.value = "gap-api", .description = "GapGPT API"},
+           {.value = "gemini-api", .description = "Gemini API"},
+           {.value = "grok-api", .description = "Grok API"},
+           {.value = "kimi-api", .description = "Kimi API"},
+           {.value = "perplexity-api", .description = "Perplexity API"},
            {.value = "lms", .description = "LM Studio (local)"},
            {.value = "lmstudio", .description = "LM Studio (alias)"},
            {.value = "openai", .description = "OpenAI API"},
@@ -375,42 +437,14 @@ namespace {
         return text;
     }
 
-    constexpr std::array<std::string_view, 11> kReplyProviders{
-      "chatgpt",
-      "claude",
-      "dseek",
-      "gap",
-      "gemini",
-      "grok",
-      "kimi",
-      "perplexity",
-      "lms",
-      "openai",
-      "openrouter",
+    constexpr std::array<std::string_view, 19> kReplyProviders{
+      "chatgpt",    "claude",         "dseek",      "gap",       "gemini",     "grok",       "kimi",
+      "perplexity", "chatgpt-api",    "claude-api", "dseek-api", "gap-api",    "gemini-api", "grok-api",
+      "kimi-api",   "perplexity-api", "lms",        "openai",    "openrouter",
     };
 
     std::optional<std::string> canonical_provider(std::string_view name) {
-        if (name.starts_with("ai.")) {
-            name.remove_prefix(3);
-        }
-        if (name == "deepseek") {
-            return std::string{"dseek"};
-        }
-        if (name == "lmstudio") {
-            return std::string{"lms"};
-        }
-        if (name == "oai") {
-            return std::string{"openai"};
-        }
-        if (name == "pplx") {
-            return std::string{"perplexity"};
-        }
-        for (std::string_view const provider : kReplyProviders) {
-            if (name == provider) {
-                return std::string(provider);
-            }
-        }
-        return std::nullopt;
+        return ai::canonical_provider(name);
     }
 
     bool native_ai_provider(std::string_view name) {
@@ -421,11 +455,7 @@ namespace {
         {
             return false;
         }
-        auto const canonical = ai::canonical_provider(name);
-        return canonical &&
-               (*canonical == "lms" || *canonical == "openai" || *canonical == "openrouter" || *canonical == "claude" ||
-                *canonical == "kimi" || *canonical == "perplexity" || *canonical == "gemini" || *canonical == "dseek" ||
-                *canonical == "chatgpt" || *canonical == "grok" || *canonical == "gap");
+        return ai::canonical_provider(name).has_value();
     }
 
     // The API providers run in-process: no child process, no context-file side
@@ -525,10 +555,13 @@ namespace {
     // `.ai.loop [PROVIDER]` and the `.ai.<provider>.loop` aliases: the provider is
     // the name baked into the registration, or the first bare argument.
     std::string provider_from_name(std::string_view name) {
-        constexpr std::string_view prefix = "ai.";
         constexpr std::string_view suffix = ".loop";
-        if (name.starts_with(prefix) && name.ends_with(suffix) && name.size() > prefix.size() + suffix.size()) {
-            return std::string(name.substr(prefix.size(), name.size() - prefix.size() - suffix.size()));
+        if (!name.ends_with(suffix)) {
+            return {};
+        }
+        std::string_view body = name.substr(0, name.size() - suffix.size());
+        if (body.starts_with("ai.") || body.starts_with("chat.")) {
+            return std::string(body);
         }
         return {};
     }
@@ -929,7 +962,7 @@ namespace {
             << "Run an agentic tool loop: send the task to the AI, run the tool calls in its\n"
             << "answer, feed the results back, and repeat until it answers without a call.\n"
             << "\n"
-            << "  prompt .note \"add a --dry-run flag to the save prompt\" .ai.gap.loop\n"
+            << "  prompt .note \"add a --dry-run flag to the save prompt\" .chat.gap.loop\n"
             << "\n"
             << "The first message carries the agent preamble, the `.tools --for chat` catalog\n"
             << "(read, grep, glob, files, edit, write, cli, run), the project's AGENTS.md\n"
@@ -940,9 +973,10 @@ namespace {
             << "becomes the chain context and the clipboard; the streamed turns are\n"
             << "display-only. The chat is saved, so a later `.ai.reply` continues it.\n"
             << "\n"
-            << "The provider is the one baked into the alias (`.ai.gap.loop`), else a leading\n"
-            << "PROVIDER or --provider, else the AI sink earlier in the chain, else the chat\n"
-            << "this terminal used last. `--any` reads the globally newest chat.\n"
+            << "The provider is the one baked into the alias (`.chat.gap.loop`, `.ai.gap.loop`\n"
+            << "for the API), else a leading PROVIDER or --provider, else the AI sink earlier\n"
+            << "in the chain, else the chat this terminal used last. `--any` reads the\n"
+            << "globally newest chat.\n"
             << "\n";
         render_sink_help(out);
         out << "\n"
@@ -973,15 +1007,15 @@ namespace {
             << "  - Every provider option (`-m`, `-s`, `-c`, `--new`, `--timeout`, …) is forwarded.\n"
             << "\n"
             << "Examples:\n"
-            << "  prompt .note \"fix the failing test\" .ai.gap.loop\n"
-            << "  prompt .note \"review app/prompt/main.cpp\" .ai.dseek.loop --read-only\n"
+            << "  prompt .note \"fix the failing test\" .chat.gap.loop\n"
+            << "  prompt .note \"review app/prompt/main.cpp\" .chat.dseek.loop --read-only\n"
             << "  prompt .note \"...\" .ai.loop gap --max-turns 10 --yes\n"
             << "  prompt .note \"...\" .ai.gap.loop --print-prompt\n";
     }
 
     void complete_ai_loop(dana::completion_request const& request, std::ostream& out) {
         using dana::completion::item;
-        static constexpr std::array<item, 15> kProviders = {
+        static constexpr std::array<item, 23> kProviders = {
           {
            {.value = "chatgpt", .description = "ChatGPT"},
            {.value = "claude", .description = "Claude"},
@@ -991,8 +1025,16 @@ namespace {
            {.value = "gemini", .description = "Gemini"},
            {.value = "grok", .description = "Grok"},
            {.value = "kimi", .description = "Kimi"},
-           {.value = "perplexity", .description = "Perplexity"},
-           {.value = "pplx", .description = "Perplexity (alias)"},
+           {.value = "perplexity", .description = "Perplexity (web)"},
+           {.value = "pplx", .description = "Perplexity (web, alias)"},
+           {.value = "chatgpt-api", .description = "ChatGPT API"},
+           {.value = "claude-api", .description = "Claude API"},
+           {.value = "dseek-api", .description = "DeepSeek API"},
+           {.value = "gap-api", .description = "GapGPT API"},
+           {.value = "gemini-api", .description = "Gemini API"},
+           {.value = "grok-api", .description = "Grok API"},
+           {.value = "kimi-api", .description = "Kimi API"},
+           {.value = "perplexity-api", .description = "Perplexity API"},
            {.value = "lms", .description = "LM Studio (local)"},
            {.value = "lmstudio", .description = "LM Studio (alias)"},
            {.value = "openai", .description = "OpenAI API"},
@@ -1224,7 +1266,7 @@ namespace {
     // browser session, no upload endpoint and no prompt-file fallback: the flags
     // are the endpoint, the key and the raw inference parameters.
     void render_api_provider_options(std::ostream& out, ai_provider const& provider) {
-        out << "Provider options (passed to ai." << provider.name << "):\n"
+        out << "Provider options (passed to " << prompt_name(provider) << "):\n"
             << "  -f, --file PATH             Attach a local file to the first message: text is\n"
             << "                              inlined, images become data URLs (repeatable)\n"
             << "  -m, --model NAME            Model id (default: $" << provider.model_env;
@@ -1287,20 +1329,22 @@ namespace {
             << "       prompt .ai.reply [PROVIDER] [--provider NAME] [--any] [SINK-OPTIONS] [PROVIDER-OPTIONS]\n"
             << "\n"
             << "Reply in the AI chat this terminal talked to last and use its answer as the new\n"
-            << "chain context, e.g. after `.ai.gap`:\n"
+            << "chain context, e.g. after `.chat.gap`:\n"
             << "  prompt .note \"implement it; switch to build mode\" .ai.reply\n"
             << "\n"
             << "The provider is inferred: an explicit PROVIDER/--provider, else the AI sink\n"
             << "earlier in the same chain, else the chat this terminal sent last (read from the\n"
             << "per-terminal state bin/ai keeps). `--any` reads the globally newest chat. Every\n"
-            << "provider option is forwarded as `.ai.<provider>` would receive it; the `-c` and\n"
+            << "provider option is forwarded as the sink would receive it; the `-c` and\n"
             << "`--reply` state flags are supplied for you.\n"
             << "\n";
         render_sink_help(out);
         out << "\n"
             << "Reply options:\n"
             << "  PROVIDER, --provider NAME  Use this provider: chatgpt, claude, dseek, gap, gemini, grok,\n"
-            << "                             kimi, perplexity, lms, openai, openrouter\n"
+            << "                             kimi, perplexity, chatgpt-api, claude-api, dseek-api,\n"
+            << "                             gap-api, gemini-api, grok-api, kimi-api, perplexity-api,\n"
+            << "                             lms, openai, openrouter\n"
             << "  --any, --global            Use the globally newest chat instead of this terminal's\n"
             << "  --here                     Require this terminal (the default)\n"
             << "  -h, --help                 Show this help message\n"
@@ -1309,13 +1353,13 @@ namespace {
             << "  - Chained right after an AI sink, the previous answer is dropped from the\n"
             << "    message: only the text appended after it (usually a `.note`) is sent.\n"
             << "  - All provider options are accepted (`-m`, `-s`, `-f`, `--new`, `--show-thinking`,\n"
-            << "    `--print-session`, …); see `.ai.<provider> --help`.\n"
+            << "    `--print-session`, …); see the sink's `--help`.\n"
             << "  - This continues the single-provider chats. When the last chat here was a\n"
             << "    debate, name a provider (`.ai.reply grok`) to continue its side.\n"
             << "\n"
             << "Examples:\n"
             << "  prompt .note \"implement it\" .ai.reply\n"
-            << "  prompt ... .plan .ai.gap .note \"impl it; switch to build mode\" .ai.reply\n"
+            << "  prompt ... .plan .chat.gap .note \"impl it; switch to build mode\" .ai.reply\n"
             << "  prompt .note \"continue on a smaller model\" .ai.reply --provider dseek -m deepseek-chat\n"
             << "  prompt .last.ai .note \"compare with the above\" .ai.reply\n";
     }
@@ -1346,7 +1390,7 @@ namespace {
 
     void complete_ai_reply(dana::completion_request const& request, std::ostream& out) {
         using dana::completion::item;
-        static constexpr std::array<item, 15> kProviders = {
+        static constexpr std::array<item, 23> kProviders = {
           {
            {.value = "chatgpt", .description = "ChatGPT"},
            {.value = "claude", .description = "Claude"},
@@ -1356,8 +1400,16 @@ namespace {
            {.value = "gemini", .description = "Gemini"},
            {.value = "grok", .description = "Grok"},
            {.value = "kimi", .description = "Kimi"},
-           {.value = "perplexity", .description = "Perplexity"},
-           {.value = "pplx", .description = "Perplexity (alias)"},
+           {.value = "perplexity", .description = "Perplexity (web)"},
+           {.value = "pplx", .description = "Perplexity (web, alias)"},
+           {.value = "chatgpt-api", .description = "ChatGPT API"},
+           {.value = "claude-api", .description = "Claude API"},
+           {.value = "dseek-api", .description = "DeepSeek API"},
+           {.value = "gap-api", .description = "GapGPT API"},
+           {.value = "gemini-api", .description = "Gemini API"},
+           {.value = "grok-api", .description = "Grok API"},
+           {.value = "kimi-api", .description = "Kimi API"},
+           {.value = "perplexity-api", .description = "Perplexity API"},
            {.value = "lms", .description = "LM Studio (local)"},
            {.value = "lmstudio", .description = "LM Studio (alias)"},
            {.value = "openai", .description = "OpenAI API"},
@@ -1382,8 +1434,9 @@ namespace {
     }
 
     void render_help_ai(std::ostream& out, ai_provider const& provider) {
-        out << "Usage: prompt <other prompts...> .ai." << provider.name << " [SINK-OPTIONS] [PROVIDER-OPTIONS]\n"
-            << "       prompt .ai." << provider.name << " [SINK-OPTIONS] [PROVIDER-OPTIONS]\n"
+        std::string const name = prompt_name(provider);
+        out << "Usage: prompt <other prompts...> ." << name << " [SINK-OPTIONS] [PROVIDER-OPTIONS]\n"
+            << "       prompt ." << name << " [SINK-OPTIONS] [PROVIDER-OPTIONS]\n"
             << "\n"
             << "Send the accumulated chain context to " << provider.label
             << " and use the answer as the new chain context.\n"
@@ -1398,7 +1451,7 @@ namespace {
             render_api_provider_options(out, provider);
             return;
         }
-        out << "Provider options (passed to ai." << provider.name << "):\n"
+        out << "Provider options (passed to " << name << "):\n"
             << "  -f, --file PATH             Upload and attach a local file (repeatable)\n"
             << "  --prompt-file               Force uploading the prompt as a text file\n"
             << "  --no-prompt-file            Never upload the prompt as a text file\n"
@@ -1427,14 +1480,102 @@ namespace {
             << "    prints exactly what this sink receives.\n";
     }
 
-    constexpr ai_provider kChatgpt{.name = "chatgpt", .label = "ChatGPT"};
-    constexpr ai_provider kClaude{.name = "claude", .label = "Claude"};
-    constexpr ai_provider kDseek{.name = "dseek", .label = "DeepSeek"};
-    constexpr ai_provider kGap{.name = "gap", .label = "GapGPT"};
-    constexpr ai_provider kGemini{.name = "gemini", .label = "Gemini"};
-    constexpr ai_provider kGrok{.name = "grok", .label = "Grok"};
-    constexpr ai_provider kKimi{.name = "kimi", .label = "Kimi"};
-    constexpr ai_provider kPerplexity{.name = "perplexity", .label = "Perplexity"};
+    constexpr ai_provider kChatgpt{.name = "chatgpt", .label = "ChatGPT", .family = "chat"};
+    constexpr ai_provider kClaude{.name = "claude", .label = "Claude", .family = "chat"};
+    constexpr ai_provider kDseek{.name = "dseek", .label = "DeepSeek", .family = "chat"};
+    constexpr ai_provider kGap{.name = "gap", .label = "GapGPT", .family = "chat"};
+    constexpr ai_provider kGemini{.name = "gemini", .label = "Gemini", .family = "chat"};
+    constexpr ai_provider kGrok{.name = "grok", .label = "Grok", .family = "chat"};
+    constexpr ai_provider kKimi{.name = "kimi", .label = "Kimi", .family = "chat"};
+    constexpr ai_provider kPerplexity{.name = "perplexity", .label = "Perplexity", .family = "chat"};
+    constexpr ai_provider kChatgptApi{
+      .name          = "chatgpt-api",
+      .label         = "the OpenAI API (ChatGPT)",
+      .api           = true,
+      .base_url      = "https://api.openai.com/v1",
+      .base_url_env  = "OPENAI_BASE_URL",
+      .key_env       = "OPENAI_API_KEY",
+      .model_env     = "OPENAI_MODEL",
+      .default_model = "gpt-4o",
+      .prompt_name   = "chatgpt",
+    };
+    constexpr ai_provider kClaudeApi{
+      .name          = "claude-api",
+      .label         = "the Claude API",
+      .api           = true,
+      .base_url      = "https://api.anthropic.com/v1",
+      .base_url_env  = "ANTHROPIC_BASE_URL",
+      .key_env       = "ANTHROPIC_API_KEY",
+      .model_env     = "ANTHROPIC_MODEL",
+      .default_model = "claude-sonnet-4-5-20250929",
+      .prompt_name   = "claude",
+    };
+    constexpr ai_provider kDseekApi{
+      .name          = "dseek-api",
+      .label         = "the DeepSeek API",
+      .api           = true,
+      .base_url      = "https://api.deepseek.com/v1",
+      .base_url_env  = "DEEPSEEK_BASE_URL",
+      .key_env       = "DEEPSEEK_API_KEY",
+      .model_env     = "DEEPSEEK_MODEL",
+      .default_model = "deepseek-chat",
+      .prompt_name   = "dseek",
+    };
+    constexpr ai_provider kGapApi{
+      .name          = "gap-api",
+      .label         = "the GapGPT API",
+      .api           = true,
+      .base_url      = "https://api.gapgpt.ir/v1",
+      .base_url_env  = "GAPGPT_BASE_URL",
+      .key_env       = "GAPGPT_API_KEY",
+      .model_env     = "GAPGPT_MODEL",
+      .default_model = "gpt-4o",
+      .prompt_name   = "gap",
+    };
+    constexpr ai_provider kGeminiApi{
+      .name          = "gemini-api",
+      .label         = "the Gemini API",
+      .api           = true,
+      .base_url      = "https://generativelanguage.googleapis.com/v1beta/openai",
+      .base_url_env  = "GEMINI_BASE_URL",
+      .key_env       = "GEMINI_API_KEY",
+      .model_env     = "GEMINI_MODEL",
+      .default_model = "gemini-2.5-flash",
+      .prompt_name   = "gemini",
+    };
+    constexpr ai_provider kGrokApi{
+      .name          = "grok-api",
+      .label         = "the xAI API (Grok)",
+      .api           = true,
+      .base_url      = "https://api.x.ai/v1",
+      .base_url_env  = "XAI_BASE_URL",
+      .key_env       = "XAI_API_KEY",
+      .model_env     = "XAI_MODEL",
+      .default_model = "grok-4",
+      .prompt_name   = "grok",
+    };
+    constexpr ai_provider kKimiApi{
+      .name          = "kimi-api",
+      .label         = "the Moonshot API (Kimi)",
+      .api           = true,
+      .base_url      = "https://api.moonshot.cn/v1",
+      .base_url_env  = "MOONSHOT_BASE_URL",
+      .key_env       = "MOONSHOT_API_KEY",
+      .model_env     = "MOONSHOT_MODEL",
+      .default_model = "kimi-k2-0905-preview",
+      .prompt_name   = "kimi",
+    };
+    constexpr ai_provider kPerplexityApi{
+      .name          = "perplexity-api",
+      .label         = "the Perplexity API",
+      .api           = true,
+      .base_url      = "https://api.perplexity.ai",
+      .base_url_env  = "PERPLEXITY_BASE_URL",
+      .key_env       = "PERPLEXITY_API_KEY",
+      .model_env     = "PERPLEXITY_MODEL",
+      .default_model = "sonar",
+      .prompt_name   = "perplexity",
+    };
     constexpr ai_provider kLms{
       .name         = "lms",
       .label        = "a local LM Studio server",
@@ -1497,6 +1638,38 @@ namespace {
         execute_ai(v, r, kPerplexity.name);
     }
 
+    void execute_ai_chatgpt_api(view const& v, result& r) {
+        execute_ai(v, r, kChatgptApi.name);
+    }
+
+    void execute_ai_claude_api(view const& v, result& r) {
+        execute_ai(v, r, kClaudeApi.name);
+    }
+
+    void execute_ai_dseek_api(view const& v, result& r) {
+        execute_ai(v, r, kDseekApi.name);
+    }
+
+    void execute_ai_gap_api(view const& v, result& r) {
+        execute_ai(v, r, kGapApi.name);
+    }
+
+    void execute_ai_gemini_api(view const& v, result& r) {
+        execute_ai(v, r, kGeminiApi.name);
+    }
+
+    void execute_ai_grok_api(view const& v, result& r) {
+        execute_ai(v, r, kGrokApi.name);
+    }
+
+    void execute_ai_kimi_api(view const& v, result& r) {
+        execute_ai(v, r, kKimiApi.name);
+    }
+
+    void execute_ai_perplexity_api(view const& v, result& r) {
+        execute_ai(v, r, kPerplexityApi.name);
+    }
+
     void execute_ai_lms(view const& v, result& r) {
         execute_ai(v, r, kLms.name);
     }
@@ -1545,6 +1718,38 @@ namespace {
         render_help_ai(out, kPerplexity);
     }
 
+    void render_help_ai_chatgpt_api(std::ostream& out) {
+        render_help_ai(out, kChatgptApi);
+    }
+
+    void render_help_ai_claude_api(std::ostream& out) {
+        render_help_ai(out, kClaudeApi);
+    }
+
+    void render_help_ai_dseek_api(std::ostream& out) {
+        render_help_ai(out, kDseekApi);
+    }
+
+    void render_help_ai_gap_api(std::ostream& out) {
+        render_help_ai(out, kGapApi);
+    }
+
+    void render_help_ai_gemini_api(std::ostream& out) {
+        render_help_ai(out, kGeminiApi);
+    }
+
+    void render_help_ai_grok_api(std::ostream& out) {
+        render_help_ai(out, kGrokApi);
+    }
+
+    void render_help_ai_kimi_api(std::ostream& out) {
+        render_help_ai(out, kKimiApi);
+    }
+
+    void render_help_ai_perplexity_api(std::ostream& out) {
+        render_help_ai(out, kPerplexityApi);
+    }
+
     void render_help_ai_lms(std::ostream& out) {
         render_help_ai(out, kLms);
     }
@@ -1561,61 +1766,117 @@ namespace {
 
 namespace {
 
-    [[maybe_unused]] bool const registered_ai_chatgpt = dana::register_sink(
-      "ai.chatgpt",
+    [[maybe_unused]] bool const registered_chat_chatgpt = dana::register_sink(
+      "chat.chatgpt",
       "Send the accumulated chain context to ChatGPT and use its answer as the next context.",
       &execute_ai_chatgpt,
       &render_help_ai_chatgpt,
       &complete_ai_chatgpt);
 
-    [[maybe_unused]] bool const registered_ai_claude = dana::register_sink(
-      "ai.claude",
+    [[maybe_unused]] bool const registered_chat_claude = dana::register_sink(
+      "chat.claude",
       "Send the accumulated chain context to Claude and use its answer as the next context.",
       &execute_ai_claude,
       &render_help_ai_claude,
       &complete_ai_claude);
 
-    [[maybe_unused]] bool const registered_ai_dseek = dana::register_sink(
-      "ai.dseek",
+    [[maybe_unused]] bool const registered_chat_dseek = dana::register_sink(
+      "chat.dseek",
       "Send the accumulated chain context to DeepSeek and use its answer as the next context.",
       &execute_ai_dseek,
       &render_help_ai_dseek,
       &complete_ai_dseek);
 
-    [[maybe_unused]] bool const registered_ai_gap = dana::register_sink(
-      "ai.gap",
+    [[maybe_unused]] bool const registered_chat_gap = dana::register_sink(
+      "chat.gap",
       "Send the accumulated chain context to GapGPT and use its answer as the next context.",
       &execute_ai_gap,
       &render_help_ai_gap,
       &complete_ai_gap);
 
-    [[maybe_unused]] bool const registered_ai_gemini = dana::register_sink(
-      "ai.gemini",
+    [[maybe_unused]] bool const registered_chat_gemini = dana::register_sink(
+      "chat.gemini",
       "Send the accumulated chain context to Gemini and use its answer as the next context.",
       &execute_ai_gemini,
       &render_help_ai_gemini,
       &complete_ai_gemini);
 
-    [[maybe_unused]] bool const registered_ai_grok = dana::register_sink(
-      "ai.grok",
+    [[maybe_unused]] bool const registered_chat_grok = dana::register_sink(
+      "chat.grok",
       "Send the accumulated chain context to Grok and use its answer as the next context.",
       &execute_ai_grok,
       &render_help_ai_grok,
       &complete_ai_grok);
 
-    [[maybe_unused]] bool const registered_ai_kimi = dana::register_sink(
-      "ai.kimi",
+    [[maybe_unused]] bool const registered_chat_kimi = dana::register_sink(
+      "chat.kimi",
       "Send the accumulated chain context to Kimi and use its answer as the next context.",
       &execute_ai_kimi,
       &render_help_ai_kimi,
       &complete_ai_kimi);
 
-    [[maybe_unused]] bool const registered_ai_perplexity = dana::register_sink(
-      "ai.perplexity",
+    [[maybe_unused]] bool const registered_chat_perplexity = dana::register_sink(
+      "chat.perplexity",
       "Send the accumulated chain context to Perplexity and use its answer as the next context.",
       &execute_ai_perplexity,
       &render_help_ai_perplexity,
       &complete_ai_perplexity);
+
+    [[maybe_unused]] bool const registered_ai_chatgpt = dana::register_sink(
+      "ai.chatgpt",
+      "Send the accumulated chain context to the OpenAI API (ChatGPT) and use its answer as the next context.",
+      &execute_ai_chatgpt_api,
+      &render_help_ai_chatgpt_api,
+      &complete_ai_chatgpt_api);
+
+    [[maybe_unused]] bool const registered_ai_claude = dana::register_sink(
+      "ai.claude",
+      "Send the accumulated chain context to the Claude API and use its answer as the next context.",
+      &execute_ai_claude_api,
+      &render_help_ai_claude_api,
+      &complete_ai_claude_api);
+
+    [[maybe_unused]] bool const registered_ai_dseek = dana::register_sink(
+      "ai.dseek",
+      "Send the accumulated chain context to the DeepSeek API and use its answer as the next context.",
+      &execute_ai_dseek_api,
+      &render_help_ai_dseek_api,
+      &complete_ai_dseek_api);
+
+    [[maybe_unused]] bool const registered_ai_gap = dana::register_sink(
+      "ai.gap",
+      "Send the accumulated chain context to the GapGPT API and use its answer as the next context.",
+      &execute_ai_gap_api,
+      &render_help_ai_gap_api,
+      &complete_ai_gap_api);
+
+    [[maybe_unused]] bool const registered_ai_gemini = dana::register_sink(
+      "ai.gemini",
+      "Send the accumulated chain context to the Gemini API and use its answer as the next context.",
+      &execute_ai_gemini_api,
+      &render_help_ai_gemini_api,
+      &complete_ai_gemini_api);
+
+    [[maybe_unused]] bool const registered_ai_grok = dana::register_sink(
+      "ai.grok",
+      "Send the accumulated chain context to the xAI API (Grok) and use its answer as the next context.",
+      &execute_ai_grok_api,
+      &render_help_ai_grok_api,
+      &complete_ai_grok_api);
+
+    [[maybe_unused]] bool const registered_ai_kimi = dana::register_sink(
+      "ai.kimi",
+      "Send the accumulated chain context to the Moonshot API (Kimi) and use its answer as the next context.",
+      &execute_ai_kimi_api,
+      &render_help_ai_kimi_api,
+      &complete_ai_kimi_api);
+
+    [[maybe_unused]] bool const registered_ai_perplexity = dana::register_sink(
+      "ai.perplexity",
+      "Send the accumulated chain context to the Perplexity API and use its answer as the next context.",
+      &execute_ai_perplexity_api,
+      &render_help_ai_perplexity_api,
+      &complete_ai_perplexity_api);
 
     [[maybe_unused]] bool const registered_ai_lms = dana::register_sink(
       "ai.lms",
@@ -1653,6 +1914,20 @@ namespace {
       &render_help_ai_reply,
       &complete_ai_reply);
 
+    [[maybe_unused]] bool const registered_chat_reply = dana::register_sink(
+      "chat.reply",
+      "Reply in the last browser-chat from this terminal and use its answer as the next context.",
+      &execute_ai_reply,
+      &render_help_ai_reply,
+      &complete_ai_reply);
+
+    [[maybe_unused]] bool const registered_chat_debate = dana::register_sink(
+      "chat.debate",
+      "Ask two or more browser-chat AIs the same question and let them verify each other's answers.",
+      &execute_ai_debate,
+      &render_help_ai_debate,
+      &complete_ai_debate);
+
     // The agentic loop: `.ai.loop` plus one alias per provider, so the provider is
     // part of the prompt name and the model sees the same tools either way.
     [[maybe_unused]] bool const registered_ai_loop = dana::register_sink(
@@ -1662,58 +1937,121 @@ namespace {
       &render_help_ai_loop,
       &complete_ai_loop);
 
+    [[maybe_unused]] bool const registered_chat_loop = dana::register_sink(
+      "chat.loop",
+      "Let a browser-chat AI read and edit files and run commands, turn after turn, until done.",
+      &execute_ai_loop,
+      &render_help_ai_loop,
+      &complete_ai_loop);
+
+    [[maybe_unused]] bool const registered_chat_chatgpt_loop = dana::register_sink(
+      "chat.chatgpt.loop",
+      "Agentic tool loop on ChatGPT: it reads and edits files and runs commands until done.",
+      &execute_ai_loop,
+      &render_help_ai_loop,
+      &complete_ai_loop);
+
+    [[maybe_unused]] bool const registered_chat_claude_loop = dana::register_sink(
+      "chat.claude.loop",
+      "Agentic tool loop on Claude: it reads and edits files and runs commands until done.",
+      &execute_ai_loop,
+      &render_help_ai_loop,
+      &complete_ai_loop);
+
+    [[maybe_unused]] bool const registered_chat_dseek_loop = dana::register_sink(
+      "chat.dseek.loop",
+      "Agentic tool loop on DeepSeek: it reads and edits files and runs commands until done.",
+      &execute_ai_loop,
+      &render_help_ai_loop,
+      &complete_ai_loop);
+
+    [[maybe_unused]] bool const registered_chat_gap_loop = dana::register_sink(
+      "chat.gap.loop",
+      "Agentic tool loop on GapGPT: it reads and edits files and runs commands until done.",
+      &execute_ai_loop,
+      &render_help_ai_loop,
+      &complete_ai_loop);
+
+    [[maybe_unused]] bool const registered_chat_gemini_loop = dana::register_sink(
+      "chat.gemini.loop",
+      "Agentic tool loop on Gemini: it reads and edits files and runs commands until done.",
+      &execute_ai_loop,
+      &render_help_ai_loop,
+      &complete_ai_loop);
+
+    [[maybe_unused]] bool const registered_chat_grok_loop = dana::register_sink(
+      "chat.grok.loop",
+      "Agentic tool loop on Grok: it reads and edits files and runs commands until done.",
+      &execute_ai_loop,
+      &render_help_ai_loop,
+      &complete_ai_loop);
+
+    [[maybe_unused]] bool const registered_chat_kimi_loop = dana::register_sink(
+      "chat.kimi.loop",
+      "Agentic tool loop on Kimi: it reads and edits files and runs commands until done.",
+      &execute_ai_loop,
+      &render_help_ai_loop,
+      &complete_ai_loop);
+
+    [[maybe_unused]] bool const registered_chat_perplexity_loop = dana::register_sink(
+      "chat.perplexity.loop",
+      "Agentic tool loop on Perplexity: it reads and edits files and runs commands until done.",
+      &execute_ai_loop,
+      &render_help_ai_loop,
+      &complete_ai_loop);
+
     [[maybe_unused]] bool const registered_ai_chatgpt_loop = dana::register_sink(
       "ai.chatgpt.loop",
-      "Agentic tool loop on ChatGPT: it reads and edits files and runs commands until done.",
+      "Agentic tool loop on the OpenAI API (ChatGPT): it reads and edits files and runs commands.",
       &execute_ai_loop,
       &render_help_ai_loop,
       &complete_ai_loop);
 
     [[maybe_unused]] bool const registered_ai_claude_loop = dana::register_sink(
       "ai.claude.loop",
-      "Agentic tool loop on Claude: it reads and edits files and runs commands until done.",
+      "Agentic tool loop on the Claude API: it reads and edits files and runs commands.",
       &execute_ai_loop,
       &render_help_ai_loop,
       &complete_ai_loop);
 
     [[maybe_unused]] bool const registered_ai_dseek_loop = dana::register_sink(
       "ai.dseek.loop",
-      "Agentic tool loop on DeepSeek: it reads and edits files and runs commands until done.",
+      "Agentic tool loop on the DeepSeek API: it reads and edits files and runs commands.",
       &execute_ai_loop,
       &render_help_ai_loop,
       &complete_ai_loop);
 
     [[maybe_unused]] bool const registered_ai_gap_loop = dana::register_sink(
       "ai.gap.loop",
-      "Agentic tool loop on GapGPT: it reads and edits files and runs commands until done.",
+      "Agentic tool loop on the GapGPT API: it reads and edits files and runs commands.",
       &execute_ai_loop,
       &render_help_ai_loop,
       &complete_ai_loop);
 
     [[maybe_unused]] bool const registered_ai_gemini_loop = dana::register_sink(
       "ai.gemini.loop",
-      "Agentic tool loop on Gemini: it reads and edits files and runs commands until done.",
+      "Agentic tool loop on the Gemini API: it reads and edits files and runs commands.",
       &execute_ai_loop,
       &render_help_ai_loop,
       &complete_ai_loop);
 
     [[maybe_unused]] bool const registered_ai_grok_loop = dana::register_sink(
       "ai.grok.loop",
-      "Agentic tool loop on Grok: it reads and edits files and runs commands until done.",
+      "Agentic tool loop on the xAI API (Grok): it reads and edits files and runs commands.",
       &execute_ai_loop,
       &render_help_ai_loop,
       &complete_ai_loop);
 
     [[maybe_unused]] bool const registered_ai_kimi_loop = dana::register_sink(
       "ai.kimi.loop",
-      "Agentic tool loop on Kimi: it reads and edits files and runs commands until done.",
+      "Agentic tool loop on the Moonshot API (Kimi): it reads and edits files and runs commands.",
       &execute_ai_loop,
       &render_help_ai_loop,
       &complete_ai_loop);
 
     [[maybe_unused]] bool const registered_ai_perplexity_loop = dana::register_sink(
       "ai.perplexity.loop",
-      "Agentic tool loop on Perplexity: it reads and edits files and runs commands until done.",
+      "Agentic tool loop on the Perplexity API: it reads and edits files and runs commands.",
       &execute_ai_loop,
       &render_help_ai_loop,
       &complete_ai_loop);

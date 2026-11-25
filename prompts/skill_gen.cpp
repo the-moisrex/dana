@@ -101,8 +101,8 @@ The AI returns the whole SKILL.md in a ```` ```markdown ```` block plus a
 `.save` has an explicit target the name request is suppressed.
 
 Examples:
-  prompt .note "how to bisect a regression with git" .skill.gen .ai.dseek .extract .save
-  cat notes.md | prompt .skill.gen .ai.grok .extract .save
+  prompt .note "how to bisect a regression with git" .skill.gen .chat.dseek .extract .save
+  cat notes.md | prompt .skill.gen .chat.grok .extract .save
 
 Options:
   --head N   Accepted for symmetry with the file prompts; unused here

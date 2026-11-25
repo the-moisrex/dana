@@ -44,8 +44,15 @@ namespace dana::ai::models {
     /// The provider's models as a vector (empty for an unknown provider).
     std::vector<std::string> list(std::string_view provider);
 
+    /// The names `-m` completion offers: the models plus the friendly aliases,
+    /// de-duplicated and in catalog order (empty for an unknown provider).
+    std::vector<std::string> completion_list(std::string_view provider);
+
     /// The provider's default model (empty for an unknown provider).
     std::string_view default_model(std::string_view provider);
+
+    /// True when `name` is one of the provider's models or a known alias.
+    bool is_model(std::string_view provider, std::string_view name);
 
     /// The site id a friendly name maps to. `nullopt` means there is no alias
     /// entry; an empty value means the alias explicitly asks for the site default.

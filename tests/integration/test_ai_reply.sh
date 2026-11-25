@@ -94,8 +94,8 @@ term_c() { PROMPT_TERMINAL_SID=7777 PROMPT_TERMINAL_TTY=/dev/pts/77 "$@"; }
 term_d() { PROMPT_TERMINAL_SID=9999 PROMPT_TERMINAL_TTY=/dev/pts/99 "$@"; }
 
 # --- two terminals, two providers ---------------------------------------
-term_a bash -c 'cd "$1" && ./prompt .note first .ai.gap' _ "$tmp" >/dev/null 2>&1
-term_b bash -c 'cd "$1" && ./prompt .note second .ai.dseek' _ "$tmp" >/dev/null 2>&1
+term_a bash -c 'cd "$1" && ./prompt .note first .chat.gap' _ "$tmp" >/dev/null 2>&1
+term_b bash -c 'cd "$1" && ./prompt .note second .chat.dseek' _ "$tmp" >/dev/null 2>&1
 
 out=$(term_a bash -c 'cd "$1" && ./prompt .note "reply a" .ai.reply' _ "$tmp" 2>/dev/null)
 [[ $out == *'answer[gap]'* ]] || fail "terminal A reply did not answer: $out"
@@ -108,7 +108,7 @@ term_c bash -c 'cd "$1" && ./prompt .note global .ai.reply --any' _ "$tmp" >/dev
 term_a bash -c 'cd "$1" && ./prompt .note explicit .ai.reply dseek' _ "$tmp" >/dev/null 2>&1
 
 # Same chain: the previous answer is dropped, only the new note is sent.
-term_a bash -c 'cd "$1" && ./prompt .note x .ai.gap .note "only this" .ai.reply' _ "$tmp" >/dev/null 2>&1
+term_a bash -c 'cd "$1" && ./prompt .note x .chat.gap .note "only this" .ai.reply' _ "$tmp" >/dev/null 2>&1
 
 python3 - "$AI_TEST_LOG" <<'PY' || fail "reply provider/resume selection is wrong"
 import json
@@ -152,7 +152,7 @@ set -e
 [ "$status" -eq 1 ] || fail "missing chat should exit 1 (got $status)"
 grep -q 'no AI chat' "$tmp/no-chat.err" || fail "missing chat message: $(cat "$tmp/no-chat.err")"
 
-term_a bash -c 'cd "$1" && ./prompt .note hi .ai.gap .ai.reply' _ "$tmp" >/dev/null 2>"$tmp/nothing.err" || true
+term_a bash -c 'cd "$1" && ./prompt .note hi .chat.gap .ai.reply' _ "$tmp" >/dev/null 2>"$tmp/nothing.err" || true
 grep -q 'nothing new to send' "$tmp/nothing.err" || fail "empty reply message: $(cat "$tmp/nothing.err")"
 
 mkdir -p "$XDG_STATE_HOME/ai/terminals/sid-9999_tty--dev-pts-99"

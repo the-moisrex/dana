@@ -28,16 +28,16 @@ int main(int argc, char** argv) {
         args.emplace_back(argv[i]);
     }
 
-    if (command.starts_with("ai.")) {
-        command.erase(0, 3);
-    } else {
+    // `ai.<name>` selects the API variant when one exists, `chat.<name>` the
+    // browser-session provider; `canonical_provider` owns that mapping.
+    if (!command.starts_with("ai.") && !command.starts_with("chat.")) {
         command.clear();
     }
 
-    if (command == "keys") {
+    if (command == "ai.keys") {
         return dana::ai::run_keys_cli(args);
     }
-    if (command == "debate") {
+    if (command == "ai.debate" || command == "chat.debate") {
         return dana::ai::run_debate_cli(args);
     }
     if (!command.empty() && dana::ai::canonical_provider(command)) {

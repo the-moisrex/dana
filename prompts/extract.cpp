@@ -179,9 +179,9 @@ Extraction options:
   --pick   Choose the primary candidate with fzf
 
 Examples:
-  prompt .delegate .ai.dseek .extract .exec
-  prompt .delegate .ai.dseek .extract .save
-  prompt .note "make a prompt" .delegate .ai.dseek .extract command:prompt save.stem=field:filename .save
+  prompt .delegate .chat.dseek .extract .exec
+  prompt .delegate .chat.dseek .extract .save
+  prompt .note "make a prompt" .delegate .chat.dseek .extract command:prompt save.stem=field:filename .save
 
 )EOF";
     }

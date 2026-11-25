@@ -57,7 +57,7 @@ make_stub ai.openai
 
 # Everything runs from $tmp so the copied binary's own directory holds the stubs.
 run() {
-    (cd "$tmp" && ./prompt .note hi .ai.dseek .ai.grok)
+    (cd "$tmp" && ./prompt .note hi .chat.dseek .chat.grok)
 }
 
 # Run the chain on a pseudo-terminal of the given size and print its transcript.
@@ -74,7 +74,7 @@ import termios
 prompt, tmp, columns, rows = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 master, slave = pty.openpty()
 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
-proc = subprocess.Popen([prompt, ".note", "hi", ".ai.dseek", ".ai.grok"],
+proc = subprocess.Popen([prompt, ".note", "hi", ".chat.dseek", ".chat.grok"],
                         cwd=tmp, stdin=subprocess.DEVNULL, stdout=slave,
                         stderr=slave)
 os.close(slave)
@@ -112,7 +112,7 @@ grep -q -- '--width=120' "$tmp/tty.args" || fail "terminal sink got no --width"
 grep -q -- '--height=40' "$tmp/tty.args" || fail "terminal sink got no --height"
 
 # --- dry runs take no side channel --------------------------------------
-AI_SINK_ARGS="$tmp/dry.args" bash -c 'cd "$1" && ./prompt .note hi .ai.dseek --print-prompt' _ "$tmp" >/dev/null 2>&1
+AI_SINK_ARGS="$tmp/dry.args" bash -c 'cd "$1" && ./prompt .note hi .chat.dseek --print-prompt' _ "$tmp" >/dev/null 2>&1
 grep -q -- '--context-file=' "$tmp/dry.args" && fail "--print-prompt was given --context-file"
 
 # --- the API providers run in-process -----------------------------------

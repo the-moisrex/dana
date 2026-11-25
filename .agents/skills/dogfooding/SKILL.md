@@ -46,11 +46,11 @@ prompt .read prompts/gtest_case.cpp tests/unit/test_chaining.cpp
 prompt .git.diff
 
 # Review the uncommitted change with a second model.
-prompt .verify .ai.dseek --no-thinking
+prompt .verify .chat.dseek --no-thinking
 ```
 
 `.verify` embeds the full uncommitted diff itself; piping a diff into it
-(`prompt .git.diff | prompt .verify .ai.dseek`) replaces that context. Use the
+(`prompt .git.diff | prompt .verify .chat.dseek`) replaces that context. Use the
 explicit `.note "..." .git.diff` form when you want to attach a specific
 question to the diff.
 
@@ -65,7 +65,7 @@ yourself.
 - **Fewer tokens for you.** `.read.grep`, `.files`, `.glob` and `.compress`
   select and shrink context locally; you only read the distilled result.
 - **A second opinion is cheap.** `prompt .note "Review this diff." .git.diff
-  .ai.dseek --no-thinking` sends the diff to another model, so a bug is caught
+  .chat.dseek --no-thinking` sends the diff to another model, so a bug is caught
   before you spend a turn on it.
 - **It tests the product.** Every chain you run exercises the dispatcher,
   sinks, extractors and providers you are editing. A broken chain is a real
@@ -107,10 +107,10 @@ context is both cheaper and easier for the reviewing model.
 | Read one file with line numbers | `prompt .read FILE` |
 | Read a file and its tests together | `prompt .read SRC TEST` |
 | See what changed | `prompt .git.diff` |
-| Port a script/tool to native C++ | `prompt .read OLD_SCRIPT .read TARGET.cpp .ai.dseek --no-thinking` |
-| Review a change | `prompt .note "Review this diff." .git.diff .ai.dseek --no-thinking` |
+| Port a script/tool to native C++ | `prompt .read OLD_SCRIPT .read TARGET.cpp .chat.dseek --no-thinking` |
+| Review a change | `prompt .note "Review this diff." .git.diff .chat.dseek --no-thinking` |
 | Cross-check a risky change | `prompt .note "Cross-check this diff." .git.diff .ai.debate dseek gap --no-thinking` |
-| Check the area you touched | `prompt .read.grep 'TODO\|FIXME' PATH .ai.gap --no-thinking` |
+| Check the area you touched | `prompt .read.grep 'TODO\|FIXME' PATH .chat.gap --no-thinking` |
 
 The AI recipe is a starting point: ask it for a concrete port plan or a diff,
 then verify the answer with a deterministic prompt before editing. Do not paste
@@ -118,23 +118,24 @@ the whole repo into your own context to do work a cheap chain can do.
 
 ## Collaborate with other AIs
 
-The `.ai.*` sinks send the accumulated chain context to a provider and put the
-answer back into the chain. Use a **different** provider for review than the one
-you used to write the change when you can.
+The `.chat.*` sinks drive a browser-chat provider; the matching `.ai.*` sinks
+talk to the vendor's API instead. Both send the accumulated chain context to a
+provider and put the answer back into the chain. Use a **different** provider
+for review than the one you used to write the change when you can.
 
 Always pass `--no-thinking`: it hides the models' reasoning and stops the
 provider from spending tokens on it, so a review costs only the answer.
 
 ```bash
 # Ask a model to review the uncommitted change.
-prompt .verify .ai.dseek --no-thinking
+prompt .verify .chat.dseek --no-thinking
 
 # Give a model the diff plus a specific question.
-prompt .note "Find regressions in this diff." .git.diff .ai.gap --no-thinking
+prompt .note "Find regressions in this diff." .git.diff .chat.gap --no-thinking
 
 # Hand a model the exact files that mention a symbol, then ask.
 prompt .note "Does this registration order stay consistent?" \
-       .read.grep 'register_prompt' runtime .ai.chatgpt --no-thinking
+       .read.grep 'register_prompt' runtime .chat.chatgpt --no-thinking
 
 # Cross-check two models; the panel argues and returns a verdict.
 prompt .verify .ai.debate dseek gap --no-thinking
@@ -143,12 +144,13 @@ prompt .verify .ai.debate dseek gap --no-thinking
 prompt .note "Now show the minimal patch." .ai.reply --no-thinking
 ```
 
-Available providers: `.ai.gap`, `.ai.chatgpt`, `.ai.dseek`, `.ai.grok`,
-`.ai.claude`, `.ai.kimi`, `.ai.perplexity`, `.ai.gemini`, `.ai.lms`,
-`.ai.openai`, `.ai.openrouter`. `.ai.debate` runs several as a panel, and
-`.ai.loop` lets a model call the repo's tools across turns (see the
-`agent-loop` skill). Use `--print-prompt` to see exactly what would be sent
-without spending a request.
+Browser-chat providers: `.chat.gap`, `.chat.chatgpt`, `.chat.dseek`,
+`.chat.grok`, `.chat.claude`, `.chat.kimi`, `.chat.perplexity`, `.chat.gemini`.
+API providers: `.ai.gap`, `.ai.chatgpt`, `.ai.dseek`, `.ai.grok`, `.ai.claude`,
+`.ai.kimi`, `.ai.perplexity`, `.ai.gemini`, `.ai.lms`, `.ai.openai`,
+`.ai.openrouter`. `.ai.debate` runs several as a panel, and `.ai.loop` lets a
+model call the repo's tools across turns (see the `agent-loop` skill). Use
+`--print-prompt` to see exactly what would be sent without spending a request.
 
 ## Batch everything into one chain
 
@@ -164,7 +166,7 @@ prompt .note "Review these changes for correctness and missing tests." \
        .read.grep 'register_prompt' runtime \
        .read.grep 'register_prompt' tests \
        .git.diff \
-       .ai.dseek --no-thinking
+       .chat.dseek --no-thinking
 ```
 
 - Put **deterministic gathering first**, the **AI call last** — the sink is a
@@ -182,9 +184,9 @@ Do not end a non-trivial task without at least one review chain. Run it at the
 end of a change, and again after a non-trivial edit:
 
 ```bash
-prompt .verify .ai.dseek --no-thinking          # review the uncommitted diff
-prompt .git.diff .ai.grok --no-thinking         # a second opinion
-prompt .read.grep 'TODO' .ai.gap --no-thinking  # check the area you touched
+prompt .verify .chat.dseek --no-thinking          # review the uncommitted diff
+prompt .git.diff .chat.grok --no-thinking         # a second opinion
+prompt .read.grep 'TODO' .chat.gap --no-thinking  # check the area you touched
 ```
 
 `.verify` picks up the uncommitted diff on its own, so it is the shortest review

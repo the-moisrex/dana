@@ -689,13 +689,30 @@ namespace {
         auto const claude_auto = models::resolve_alias("claude", "auto");
         check(claude_auto.has_value() && claude_auto->empty(), "catalog: Claude auto means the site default");
         check(!models::resolve_alias("gap", "not-a-model").has_value(), "catalog: an unknown alias is nullopt");
+
+        // The API variants have their own catalog, and `is_model` accepts both a
+        // model id and a friendly alias (the positional-model check uses it).
+        check(models::list("gap-api").size() == 10, "catalog: the GapGPT API lists its models");
+        check(models::is_model("gap-api", "gpt-4o"), "catalog: an API model id is a model");
+        check(models::is_model("gap-api", "sonnet"), "catalog: an API alias is a model");
+        check(!models::is_model("gap-api", "A-GAP"), "catalog: a web id is not an API model");
+        check(models::completion_list("gap-api").size() > models::list("gap-api").size(),
+              "catalog: completion offers the aliases too");
     }
 
-    // Every AI sink completes its own provider's models after `-m`/`--model`, and
-    // `.ai.debate`/`.ai.reply` reach the same catalog.
+    // Every sink completes its own provider's models after `-m`/`--model` (and as
+    // a bare positional operand), and `.ai.debate`/`.ai.reply` reach the same catalog.
     void test_ai_model_completion() {
         for (char const* name :
-             {"ai.chatgpt",
+             {"chat.chatgpt",
+              "chat.claude",
+              "chat.dseek",
+              "chat.gap",
+              "chat.gemini",
+              "chat.grok",
+              "chat.kimi",
+              "chat.perplexity",
+              "ai.chatgpt",
               "ai.claude",
               "ai.dseek",
               "ai.gap",
@@ -725,21 +742,32 @@ namespace {
         };
 
         std::vector<std::string_view> const after_model{"-m"};
-        std::string                         gap = complete("ai.gap", "", after_model);
-        check(has_candidate(gap, "A-GAP"), "ai completion: GapGPT offers its default model");
-        check(has_line(gap, "A-GPT4O"), "ai completion: GapGPT offers every model");
+        std::string                         gap = complete("chat.gap", "", after_model);
+        check(has_candidate(gap, "A-GAP"), "ai completion: the web GapGPT offers its default model");
+        check(has_line(gap, "A-GPT4O"), "ai completion: the web GapGPT offers every model");
         check(gap.contains("A-GAP\tdefault model"), "ai completion: the default model is marked");
 
-        std::string dseek = complete("ai.dseek", "", after_model);
-        check(has_candidate(dseek, "deepseek_reasoner"), "ai completion: DeepSeek offers its models");
-        check(has_line(dseek, "deepseek_chat"), "ai completion: DeepSeek offers both models");
+        std::string dseek = complete("chat.dseek", "", after_model);
+        check(has_candidate(dseek, "deepseek_reasoner"), "ai completion: the web DeepSeek offers its models");
+        check(has_line(dseek, "deepseek_chat"), "ai completion: the web DeepSeek offers both models");
 
-        std::string equals = complete("ai.gap", "--model=A-", {});
+        std::string api_gap = complete("ai.gap", "", after_model);
+        check(has_candidate(api_gap, "gpt-4o"), "ai completion: the GapGPT API offers its default model");
+        check(has_line(api_gap, "claude-sonnet-4-5"), "ai completion: the GapGPT API offers its models");
+        check(has_line(api_gap, "sonnet"), "ai completion: the API offers its friendly aliases");
+
+        std::string api_dseek = complete("ai.dseek", "", after_model);
+        check(has_candidate(api_dseek, "deepseek-chat"), "ai completion: the DeepSeek API offers its models");
+        check(has_line(api_dseek, "reasoner"), "ai completion: the DeepSeek API offers its aliases");
+
+        std::string equals = complete("chat.gap", "--model=A-", {});
         check(has_candidate(equals, "--model=A-GAP"), "ai completion: the --model= form completes");
 
-        // A non-model position keeps the sink's other candidates (here: none, the
-        // sink has no positional operands).
-        check(complete("ai.gap", "", {}).empty(), "ai completion: a bare argument offers no models");
+        // A bare positional word is the model too, so it offers the same catalog.
+        check(has_candidate(complete("chat.gap", "A-", {}), "A-GAP"),
+              "ai completion: a bare argument offers the web models");
+        check(has_candidate(complete("ai.gap", "gpt", {}), "gpt-4o"),
+              "ai completion: a bare argument offers the API models");
 
         // `.ai.debate -m PROVIDER=` completes that provider's models.
         std::string debate = complete("ai.debate", "gap=", after_model);

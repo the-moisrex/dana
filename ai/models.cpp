@@ -1,5 +1,6 @@
 #include "models.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace dana::ai::models {
@@ -168,9 +169,148 @@ namespace dana::ai::models {
            },
         };
 
+        // The API variants of the web providers speak an OpenAI-compatible API.
+        // Their ids are the vendors' own, not the site-side labels above.
+        constexpr std::array<std::string_view, 6> kChatgptApiModels{
+          "gpt-5",
+          "gpt-5-mini",
+          "gpt-4o",
+          "gpt-4o-mini",
+          "o3",
+          "o4-mini",
+        };
+        constexpr std::array<alias, 4> kChatgptApiAliases{
+          {
+           {.from = "auto", .to = "gpt-4o"},
+           {.from = "default", .to = "gpt-4o"},
+           {.from = "chatgpt", .to = "gpt-4o"},
+           {.from = "gpt", .to = "gpt-4o"},
+           },
+        };
+
+        constexpr std::array<std::string_view, 3> kClaudeApiModels{
+          "claude-opus-4-1-20250805",
+          "claude-sonnet-4-5-20250929",
+          "claude-haiku-4-5-20251001",
+        };
+        constexpr std::array<alias, 8> kClaudeApiAliases{
+          {
+           {.from = "auto", .to = "claude-sonnet-4-5-20250929"},
+           {.from = "default", .to = "claude-sonnet-4-5-20250929"},
+           {.from = "sonnet", .to = "claude-sonnet-4-5-20250929"},
+           {.from = "sonnet-4-5", .to = "claude-sonnet-4-5-20250929"},
+           {.from = "opus", .to = "claude-opus-4-1-20250805"},
+           {.from = "opus-4-1", .to = "claude-opus-4-1-20250805"},
+           {.from = "haiku", .to = "claude-haiku-4-5-20251001"},
+           {.from = "haiku-4-5", .to = "claude-haiku-4-5-20251001"},
+           },
+        };
+
+        constexpr std::array<std::string_view, 2> kDeepseekApiModels{"deepseek-chat", "deepseek-reasoner"};
+        constexpr std::array<alias, 6>            kDeepseekApiAliases{
+          {
+           {.from = "auto", .to = "deepseek-chat"},
+           {.from = "deepseek", .to = "deepseek-chat"},
+           {.from = "chat", .to = "deepseek-chat"},
+           {.from = "deepseek_chat", .to = "deepseek-chat"},
+           {.from = "reasoner", .to = "deepseek-reasoner"},
+           {.from = "deepseek_reasoner", .to = "deepseek-reasoner"},
+           },
+        };
+
+        constexpr std::array<std::string_view, 10> kGapApiModels{
+          "gpt-4o",
+          "gpt-4o-mini",
+          "gpt-4.1",
+          "o1",
+          "o4-mini",
+          "claude-sonnet-4-5",
+          "deepseek-chat",
+          "gemini-2.5-pro",
+          "grok-4",
+          "kimi-k2",
+        };
+        constexpr std::array<alias, 12> kGapApiAliases{
+          {
+           {.from = "gap", .to = "gpt-4o"},
+           {.from = "auto", .to = "gpt-4o"},
+           {.from = "gpt-4o-mini", .to = "gpt-4o-mini"},
+           {.from = "gpt-4.1", .to = "gpt-4.1"},
+           {.from = "o1", .to = "o1"},
+           {.from = "o4-mini", .to = "o4-mini"},
+           {.from = "claude", .to = "claude-sonnet-4-5"},
+           {.from = "sonnet", .to = "claude-sonnet-4-5"},
+           {.from = "deepseek", .to = "deepseek-chat"},
+           {.from = "gemini", .to = "gemini-2.5-pro"},
+           {.from = "grok", .to = "grok-4"},
+           {.from = "kimi", .to = "kimi-k2"},
+           },
+        };
+
+        constexpr std::array<std::string_view, 3> kGeminiApiModels{
+          "gemini-2.5-pro",
+          "gemini-2.5-flash",
+          "gemini-2.5-flash-lite",
+        };
+        constexpr std::array<alias, 7> kGeminiApiAliases{
+          {
+           {.from = "auto", .to = "gemini-2.5-flash"},
+           {.from = "default", .to = "gemini-2.5-flash"},
+           {.from = "gemini", .to = "gemini-2.5-pro"},
+           {.from = "pro", .to = "gemini-2.5-pro"},
+           {.from = "flash", .to = "gemini-2.5-flash"},
+           {.from = "lite", .to = "gemini-2.5-flash-lite"},
+           {.from = "flash-lite", .to = "gemini-2.5-flash-lite"},
+           },
+        };
+
+        constexpr std::array<std::string_view, 3> kGrokApiModels{"grok-4", "grok-3", "grok-3-mini"};
+        constexpr std::array<alias, 4>            kGrokApiAliases{
+          {
+           {.from = "auto", .to = "grok-4"},
+           {.from = "grok", .to = "grok-4"},
+           {.from = "fast", .to = "grok-3-mini"},
+           {.from = "expert", .to = "grok-4"},
+           },
+        };
+
+        constexpr std::array<std::string_view, 3> kKimiApiModels{
+          "kimi-k2-0905-preview",
+          "moonshot-v1-8k",
+          "moonshot-v1-32k",
+        };
+        constexpr std::array<alias, 6> kKimiApiAliases{
+          {
+           {.from = "auto", .to = "kimi-k2-0905-preview"},
+           {.from = "kimi", .to = "kimi-k2-0905-preview"},
+           {.from = "k2", .to = "kimi-k2-0905-preview"},
+           {.from = "moonshot", .to = "moonshot-v1-8k"},
+           {.from = "8k", .to = "moonshot-v1-8k"},
+           {.from = "32k", .to = "moonshot-v1-32k"},
+           },
+        };
+
+        constexpr std::array<std::string_view, 5> kPerplexityApiModels{
+          "sonar",
+          "sonar-pro",
+          "sonar-reasoning",
+          "sonar-reasoning-pro",
+          "sonar-deep-research",
+        };
+        constexpr std::array<alias, 6> kPerplexityApiAliases{
+          {
+           {.from = "auto", .to = "sonar"},
+           {.from = "perplexity", .to = "sonar"},
+           {.from = "pro", .to = "sonar-pro"},
+           {.from = "reasoning", .to = "sonar-reasoning"},
+           {.from = "deep-research", .to = "sonar-deep-research"},
+           {.from = "research", .to = "sonar-deep-research"},
+           },
+        };
+
         // The API providers discover their models from the endpoint (`--list`, the
         // server's `/models`), so their static lists are empty.
-        constexpr std::array<entry, 11> kEntries{
+        constexpr std::array<entry, 19> kEntries{
           {
            {.provider = "chatgpt", .default_model = "auto", .models = kChatgptModels, .aliases = {}},
            {.provider = "claude", .default_model = "auto", .models = kClaudeModels, .aliases = kClaudeAliases},
@@ -183,6 +323,32 @@ namespace dana::ai::models {
              .default_model = "auto",
              .models        = kPerplexityModels,
              .aliases       = kPerplexityAliases},
+           {.provider      = "chatgpt-api",
+             .default_model = "gpt-4o",
+             .models        = kChatgptApiModels,
+             .aliases       = kChatgptApiAliases},
+           {.provider      = "claude-api",
+             .default_model = "claude-sonnet-4-5-20250929",
+             .models        = kClaudeApiModels,
+             .aliases       = kClaudeApiAliases},
+           {.provider      = "dseek-api",
+             .default_model = "deepseek-chat",
+             .models        = kDeepseekApiModels,
+             .aliases       = kDeepseekApiAliases},
+           {.provider = "gap-api", .default_model = "gpt-4o", .models = kGapApiModels, .aliases = kGapApiAliases},
+           {.provider      = "gemini-api",
+             .default_model = "gemini-2.5-flash",
+             .models        = kGeminiApiModels,
+             .aliases       = kGeminiApiAliases},
+           {.provider = "grok-api", .default_model = "grok-4", .models = kGrokApiModels, .aliases = kGrokApiAliases},
+           {.provider      = "kimi-api",
+             .default_model = "kimi-k2-0905-preview",
+             .models        = kKimiApiModels,
+             .aliases       = kKimiApiAliases},
+           {.provider      = "perplexity-api",
+             .default_model = "sonar",
+             .models        = kPerplexityApiModels,
+             .aliases       = kPerplexityApiAliases},
            {.provider = "lms", .default_model = "", .models = {}, .aliases = {}},
            {.provider = "openai", .default_model = "", .models = {}, .aliases = {}},
            {.provider = "openrouter", .default_model = "openrouter/auto-code", .models = {}, .aliases = {}},
@@ -190,7 +356,9 @@ namespace dana::ai::models {
         };
 
         std::string_view canonical(std::string_view name) {
-            if (name.starts_with("ai.")) {
+            if (name.starts_with("chat.")) {
+                name.remove_prefix(5);
+            } else if (name.starts_with("ai.")) {
                 name.remove_prefix(3);
             }
             if (name == "deepseek") {
@@ -232,9 +400,40 @@ namespace dana::ai::models {
         return {found->models.begin(), found->models.end()};
     }
 
+    std::vector<std::string> completion_list(std::string_view provider) {
+        entry const* found = find(provider);
+        if (found == nullptr) {
+            return {};
+        }
+        std::vector<std::string> out{found->models.begin(), found->models.end()};
+        for (auto const& alias : found->aliases) {
+            if (alias.from.empty()) {
+                continue;
+            }
+            bool const seen = std::ranges::find(out, alias.from) != out.end();
+            if (!seen) {
+                out.emplace_back(alias.from);
+            }
+        }
+        return out;
+    }
+
     std::string_view default_model(std::string_view provider) {
         entry const* found = find(provider);
         return found == nullptr ? std::string_view{} : found->default_model;
+    }
+
+    bool is_model(std::string_view provider, std::string_view name) {
+        entry const* found = find(provider);
+        if (found == nullptr) {
+            return false;
+        }
+        for (auto const& model : found->models) {
+            if (model == name) {
+                return true;
+            }
+        }
+        return resolve_alias(provider, name).has_value();
     }
 
     std::optional<std::string_view> resolve_alias(std::string_view provider, std::string_view name) {

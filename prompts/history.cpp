@@ -1,5 +1,6 @@
 #include "../runtime/history.hpp"
 
+#include "../ai/providers/registry.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/prompt_registry.hpp"
@@ -297,22 +298,31 @@ namespace {
         if (name == provider) {
             return true;
         }
-        return name.starts_with("ai.") && name.substr(3) == provider;
+        // The segment name is the prompt name (`chat.dseek`, `ai.dseek`); the
+        // provider the user names may be the canonical one (`dseek`,
+        // `dseek-api`). Resolve both through the provider registry so a web
+        // segment and its API variant stay distinct.
+        auto const segment = dana::ai::canonical_provider(name);
+        auto const wanted  = dana::ai::canonical_provider(provider);
+        if (segment && wanted) {
+            return *segment == *wanted;
+        }
+        if (segment || wanted) {
+            return false;
+        }
+        std::string_view bare = name;
+        if (bare.starts_with("chat.")) {
+            bare.remove_prefix(5);
+        } else if (bare.starts_with("ai.")) {
+            bare.remove_prefix(3);
+        }
+        return bare == provider;
     }
 
-    constexpr std::array<std::string_view, 12> kAiProviders{
-      "chatgpt",
-      "claude",
-      "dseek",
-      "gap",
-      "gemini",
-      "grok",
-      "kimi",
-      "perplexity",
-      "lms",
-      "openai",
-      "openrouter",
-      "debate",
+    constexpr std::array<std::string_view, 20> kAiProviders{
+      "chatgpt",    "claude",         "dseek",      "gap",       "gemini",     "grok",       "kimi",
+      "perplexity", "chatgpt-api",    "claude-api", "dseek-api", "gap-api",    "gemini-api", "grok-api",
+      "kimi-api",   "perplexity-api", "lms",        "openai",    "openrouter", "debate",
     };
 
     // The terminal of a run as JSON, for `--json` (an empty object when the run
@@ -770,7 +780,7 @@ Examples:
   prompt .history --meta
   prompt .history --here
   prompt .history .save answer.md
-  prompt .history .ai.grok
+  prompt .history .chat.grok
 
 See also: `.last` (the newest run from this terminal), `.history.list` (what is
 stored), `.history.find` (search), and `.history.purge` (retention).
@@ -784,7 +794,7 @@ Set PROMPT_HISTORY=0 to skip recording one run.
 
 Print the newest run from THIS terminal — the answer a previous invocation
 produced here — so it can be chained further, e.g.
-`prompt .last .note "compare with the above" .ai.chatgpt`. When this terminal
+`prompt .last .note "compare with the above" .chat.chatgpt`. When this terminal
 has no recorded run yet, the globally newest one is used and a note is printed
 on stderr; `--any` always reads the globally newest. `.history.last` is an alias.
 
@@ -806,7 +816,7 @@ Options:
 
 Examples:
   prompt .last
-  prompt .last .note "compare with the above" .ai.chatgpt
+  prompt .last .note "compare with the above" .chat.chatgpt
   prompt .last 2 --segment ai.gap
   prompt .last --meta
   prompt .last --any
@@ -849,7 +859,7 @@ Examples:
 
 Print the newest AI answer from THIS terminal — the last emitted `.ai.*` sink
 segment — so it can be chained, e.g. `prompt .last.ai .note "compare with the
-above" .ai.chatgpt`. This returns the answer, not the run's whole output, and
+above" .chat.chatgpt`. This returns the answer, not the run's whole output, and
 skips segments that produced nothing.
 
 A bare PROVIDER (`dseek`, `grok`, `chatgpt`, `claude`, `gap`, `gemini`, `kimi`,
@@ -868,7 +878,7 @@ Options:
 Examples:
   prompt .last.ai
   prompt .last.ai dseek .save answer.md
-  prompt .last.ai --provider grok .note "now expand on this" .ai.dseek
+  prompt .last.ai --provider grok .note "now expand on this" .chat.dseek
   prompt .last.ai --any
 
 See also: `.last` (the whole run), `.history` (`--segment ai.dseek`), and

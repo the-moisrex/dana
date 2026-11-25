@@ -97,7 +97,7 @@ by the trailing defaulted argument of `register_prompt`/`register_sink`.
   whether a failed call stops the chain. No calls in the context is not an
   error: the sink notes it on stderr and leaves the context unchanged, so a
   plain answer still flows on. The flow is
-  `prompt .note "…" .tools --for chat .ai.dseek .tools.run .ai.reply`.
+  `prompt .note "…" .tools --for chat .chat.dseek .tools.run .ai.reply`.
 - **Inline tool markup.** `tool_call::extract` also reads the markup DeepSeek
   (and Anthropic-style prompts) emit as text instead of structured
   `tool_calls`:
@@ -146,4 +146,4 @@ for a `SKILL.md`, appends the loader's format and an output contract, publishes
 `.save` wants a name) and sets the `keys::save_kind = "skill"` fact. A nameless
 `.save` that sees that fact writes `$XDG_DATA_HOME/agents/skills/<stem>/SKILL.md`
 (the `agents` skills layout) instead of the working directory; an explicit
-`FILE`/`DIR` still wins. Flow: `prompt .skill.gen "<task>" .ai.dseek .extract .save`.
+`FILE`/`DIR` still wins. Flow: `prompt .skill.gen "<task>" .chat.dseek .extract .save`.

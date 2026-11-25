@@ -140,9 +140,9 @@ namespace {
         use_store(dir);
 
         {
-            auto rec = make_recorder({"prompt", ".note", "hello", ".ai.dseek"});
+            auto rec = make_recorder({"prompt", ".note", "hello", ".chat.dseek"});
             rec.segment(segment(1, "note", "prompt", "append", "\nhello\n", false));
-            auto sink = segment(2, "ai.dseek", "sink", "replace", "an answer\n", true);
+            auto sink = segment(2, "chat.dseek", "sink", "replace", "an answer\n", true);
             rec.segment(std::move(sink), "hello\n\nand more from stdin\n");
             rec.finish(0, false);
             check(!rec.id().empty(), "the recorder has an id");
@@ -197,7 +197,7 @@ namespace {
             rec.segment(segment(1, "note", "prompt", "append", "one\n", false));
             rec.segment(segment(2, "note", "prompt", "append", "two\n", false));
             // A sink whose input is exactly the replay stores nothing...
-            rec.segment(segment(3, "ai.dseek", "sink", "replace", "answer\n", true), "one\n\ntwo\n");
+            rec.segment(segment(3, "chat.dseek", "sink", "replace", "answer\n", true), "one\n\ntwo\n");
             // ...and one that clears resets the fold for later segments.
             rec.segment(segment(4, "clear", "sink", "clear", "", false));
             rec.finish(0, false);

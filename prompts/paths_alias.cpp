@@ -75,8 +75,8 @@ arguments are mapped too. Nothing is printed or copied: the context is rewritten
 in place, so `.paths.hide` can sit anywhere before an AI sink.
 
 Examples:
-  prompt .note "fix app/prompt/main.cpp" .paths.hide .ai.dseek
-  prompt .files src/a.cpp .paths.hide .ai.gap .paths.reveal
+  prompt .note "fix app/prompt/main.cpp" .paths.hide .chat.dseek
+  prompt .files src/a.cpp .paths.hide .chat.gap .paths.reveal
 )EOF";
         }
 
@@ -88,7 +88,7 @@ ones, using the mapping a `.paths.hide` earlier in the chain published. Nothing
 is printed or copied: the context is rewritten in place.
 
 Examples:
-  prompt .note "review this" .paths.hide .ai.dseek .paths.reveal
+  prompt .note "review this" .paths.hide .chat.dseek .paths.reveal
 )EOF";
         }
 

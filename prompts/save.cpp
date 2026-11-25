@@ -224,8 +224,8 @@ namespace dana {
             std::filesystem::path probe;
             int                   fd = -1;
             for (int attempt = 0; attempt < 100; ++attempt) {
-                probe = directory / (".prompt-save-check-" + std::to_string(static_cast<std::int64_t>(::getpid())) + "-" +
-                                     std::to_string(counter.fetch_add(1)));
+                probe = directory / (".prompt-save-check-" + std::to_string(static_cast<std::int64_t>(::getpid())) +
+                                     "-" + std::to_string(counter.fetch_add(1)));
                 fd    = ::open(probe.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
                 if (fd >= 0 || errno != EEXIST) {
                     break;
@@ -472,7 +472,7 @@ namespace dana {
 
 Save the accumulated chain context to a file. The sink is passthrough: it writes
 the file and leaves the chain context unchanged, so it can sit before another
-sink such as `.ai.grok`.
+sink such as `.chat.grok`.
 
 Without a target, the sink uses the filename hint from the nearest successful
 preceding prompt (for example `.tse khodro` suggests `tse-khodro`) and writes it
@@ -492,7 +492,7 @@ Examples:
   prompt .tse khodro .save /tmp/test        # /tmp/test/tse-khodro.md
   prompt .note "review this" .files a.cpp .save report.md
   prompt .note "review this" .files a.cpp .save --file notes
-  prompt .note "review this" .files a.cpp .save .ai.grok
+  prompt .note "review this" .files a.cpp .save .chat.grok
 
 See also: `.flush` saves and then clears, and `.clear` only clears.
 
@@ -515,7 +515,7 @@ directory, a name with an extension is the exact file (`--dir`/`--file` override
 
 Examples:
   prompt .tse khodro .flush
-  prompt .tse khodro .ai.grok .flush khodro.md .tse foolad .ai.grok .flush foolad.md
+  prompt .tse khodro .chat.grok .flush khodro.md .tse foolad .chat.grok .flush foolad.md
   prompt .note "review this" .files a.cpp .flush review.md .note "now fix it" .files a.cpp
 )EOF";
         render_save_options(os);

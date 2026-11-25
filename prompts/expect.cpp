@@ -79,9 +79,9 @@ SELECTOR is the shared `md.extract` grammar:
   @N                  the Nth match (e.g. table:symbol@2)
 
 Examples:
-  prompt .note "screen TSE banks" .expect table:symbol,reason .ai.dseek .extract
-  prompt .note "fix it" .delegate .ai.dseek .extract .exec
-  prompt .note "make a prompt" .delegate .ai.dseek \
+  prompt .note "screen TSE banks" .expect table:symbol,reason .chat.dseek .extract
+  prompt .note "fix it" .delegate .chat.dseek .extract .exec
+  prompt .note "make a prompt" .delegate .chat.dseek \
     .expect command:prompt save.stem=field:filename .extract .save
 
 Options:

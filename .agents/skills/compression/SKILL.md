@@ -80,7 +80,7 @@ network. The registry, the fenced-region scanner and the planner live in
   `.each` to act on them. **`.compress.delegate [FILE…]`** packages that first
   step: it emits the project summary, the `compress::explain` region plan, the
   registered-compressor catalog, the file list and a one-command contract, then
-  publishes `keys::expect = command:prompt`, so `… .ai.dseek .extract .exec`
+  publishes `keys::expect = command:prompt`, so `… .chat.dseek .extract .exec`
   runs the model's chosen `prompt .compress …` command (the same
   delegate/`.extract`/`.exec` pattern as `.delegate`). FILE arguments resolve
   like `.compress`'s; with no FILE it reads the piped input.

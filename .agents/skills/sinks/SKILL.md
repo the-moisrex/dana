@@ -92,15 +92,20 @@ become the context later segments see.
   place and emit nothing. `.paths.hide` maps the working directory, the git root
   and any PATH arguments to stable placeholders and publishes
   `keys::path_alias`; `.paths.reveal` restores the real paths from that fact.
-  Every `.ai.*` sink reads the fact to hide what it sends and reveal the answer.
-  See the `agent-loop` skill.
-- `ai.*` (`prompts/ai.cpp`) is the reference family: eight web provider
-  registrations plus `.ai.debate`, one shared in-process executor,
-  `--print-prompt` printing exactly what would be sent, and `--stdin-only` so
-  positional prompt text cannot silently replace the chain. Three more registrations
-  (`.ai.lms`, `.ai.openai`, `.ai.openrouter`) reuse that executor for the
-  OpenAI-compatible HTTP providers; the `ai_provider` struct carries an `api`
-  flag (and `local` for the local server), which switches the help's
+  Every `ai.*`/`chat.*` sink reads the fact to hide what it sends and reveal the
+  answer. See the `agent-loop` skill.
+- `ai.*`/`chat.*` (`prompts/ai.cpp`) is the reference family. The eight
+  browser-session providers are the `chat.*` sinks (`chat.chatgpt`,
+  `chat.claude`, `chat.dseek`, `chat.gap`, `chat.gemini`, `chat.grok`,
+  `chat.kimi`, `chat.perplexity`); the matching `ai.*` sinks (`ai.chatgpt`, …)
+  talk to the vendors' OpenAI-compatible HTTP APIs instead. The API variants use
+  the `-api` canonical provider names (`gap-api`, `claude-api`, …) so their
+  sessions, state files and facts stay distinct from the web ones. One shared
+  in-process executor backs them all, with `--print-prompt` printing exactly
+  what would be sent and `--stdin-only` so positional prompt text cannot
+  silently replace the chain. `.ai.lms`, `.ai.openai` and `.ai.openrouter` are
+  the other API registrations. The `ai_provider` struct carries an `api` flag
+  (and `local` for the local server), which switches the help's
   provider-options block — endpoint (`--base-url`/`--api-key`/`--param`) and
   inline attachments instead of a browser session and `--prompt-file` — while
   the sink plumbing is untouched. `--list`/`--models` (and `--list --json`/
@@ -108,10 +113,9 @@ become the context later segments see.
   catalogue. **Every model list and friendly-name alias lives in one file,
   `ai/models.{hpp,cpp}`**; each provider's `provider_info` reads it, so
   adding/removing a model is a one-line edit there and both `--list` and the
-  `-m`/`--model` completion (one `complete_ai_<provider>` wrapper per sink,
-  `--model=` included) pick it up. The API providers (`lms`, `openai`,
-  `openrouter`) have empty static lists because they discover their models from
-  the endpoint.
+  `-m`/`--model` (and bare positional model) completion pick it up. The API
+  providers (`lms`, `openai`, `openrouter`) have empty static lists because they
+  discover their models from the endpoint.
   `.ai.debate` runs in-process through the same executor (the providers passed
   as leading arguments, API ones included); the
   relay loop, framing and context-file writing live in
@@ -130,8 +134,8 @@ become the context later segments see.
   instead of this terminal's. Every AI sink publishes `keys::ai_provider` and
   `keys::ai_answer`, so a chained `.ai.reply` drops the answer it would
   otherwise re-send and keeps only the newly appended text. `.ai.loop` and its
-  eleven `.ai.<provider>.loop` aliases reuse the same session setup and run
-  many turns on one conversation (see the `agent-loop` skill). The state layout
+  `.chat.<provider>.loop` / `ai.<provider>.loop` aliases reuse the same session
+  setup and run many turns on one conversation (see the `agent-loop` skill). The state layout
   lives in `ai/state.cpp`: the plain `ai/<provider>.json` (for `-c`) is
   mirrored per terminal under `ai/terminals/<scope>/<provider>.json` with a
   `last` marker (and a global `ai/last`); `<scope>` is

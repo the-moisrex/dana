@@ -74,7 +74,7 @@ namespace dana {
 
     // `.c.c` is a passthrough sink: it writes the accumulated chain context to the
     // system clipboard and leaves the context unchanged, so it can sit before
-    // another sink such as `.ai.grok`.
+    // another sink such as `.chat.grok`.
     static void execute_cc(view const& v, result& r) {
         if (!v.args.empty()) {
             throw usage_error{std::format("prompt c.c: does not take arguments\n{}", help_text(render_help_cc))};
@@ -129,7 +129,7 @@ See also: `.c.c` copies the accumulated chain context.
 
 Copy the accumulated chain context to the system clipboard. The sink is a
 passthrough: it writes the clipboard and leaves the chain context unchanged, so
-it can sit before another sink such as `.ai.grok`.
+it can sit before another sink such as `.chat.grok`.
 
 The copied text is the same sanitized context an AI sink would receive,
 including --head trimming and the redaction legend when applicable.

@@ -1,6 +1,7 @@
 #include "sink_session.hpp"
 
 #include "../runtime/errors.hpp"
+#include "models.hpp"
 #include "providers/registry.hpp"
 #include "state.hpp"
 
@@ -48,6 +49,22 @@ namespace dana::ai {
         if (setup.options.interactive) {
             throw usage_error{
               "ai." + setup.label + ": -i/--interactive cannot be used in a prompt chain; run it directly\n"};
+        }
+        // A positional token that names one of this provider's models is the
+        // model, not prompt text: `prompt .note … .ai.claude opus` works like
+        // `-m opus` (and the positional value wins over an explicit -m).
+        for (auto it = setup.options.prompt.begin(); it != setup.options.prompt.end();) {
+            if (models::is_model(setup.canonical, *it)) {
+                if (auto const alias = models::resolve_alias(setup.canonical, *it)) {
+                    setup.options.model =
+                      alias->empty() ? std::string(models::default_model(setup.canonical)) : std::string(*alias);
+                } else {
+                    setup.options.model = *it;
+                }
+                it = setup.options.prompt.erase(it);
+                continue;
+            }
+            ++it;
         }
         if (!setup.options.prompt.empty()) {
             throw usage_error{"ai." + setup.label +

@@ -3,7 +3,7 @@ name: Agent Loop and Path Aliasing
 description: The dana .ai.loop agentic session (driver, session setup, tool execution, first message, budgets, output) and the path-aliasing layer (.paths.hide/.paths.reveal, runtime/alias) used by AI sinks.
 ---
 
-# Agentic loop (`.ai.loop`, `.ai.<provider>.loop`)
+# Agentic loop (`.ai.loop`, `.ai.<provider>.loop`, `.chat.<provider>.loop`)
 
 Companion skills: `tool-calling`, `sinks`, `agentic-chains`.
 
@@ -11,8 +11,10 @@ Companion skills: `tool-calling`, `sinks`, `agentic-chains`.
 sends the task, runs the tool calls in the answer, feeds the `### Tool:` results
 back and repeats until the model answers without a call. `.ai.<provider>.loop`
 is the same executor with the provider baked into the prompt name
-(`.ai.gap.loop`, `.ai.dseek.loop`, …); `.ai.loop [PROVIDER]` takes it as a
-leading argument or `--provider`.
+(`.chat.gap.loop`, `.chat.dseek.loop`, …); `.ai.loop [PROVIDER]` takes it as a
+leading argument or `--provider`. A `.chat.*` loop drives the browser session;
+the matching `.ai.*` loop talks to the vendor's API (`ai.loop gap-api` or
+`.ai.gap.loop`).
 
 - **Three pieces, each independently testable.** `ai/agent_loop.{hpp,cpp}`
   is the pure driver (`run_agent_loop`): everything with a side effect is

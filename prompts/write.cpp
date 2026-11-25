@@ -134,7 +134,7 @@ namespace dana {
 Write the accumulated chain context to FILE, overwriting it if it exists.
 
 `.write` is a passthrough sink: it writes the file and leaves the chain context
-unchanged, so it can sit before another sink such as `.ai.grok`. Unlike `.save`
+unchanged, so it can sit before another sink such as `.chat.grok`. Unlike `.save`
 it takes no filename hint and derives nothing: FILE is used exactly as given,
 and an existing file is replaced. Missing parent directories are created.
 
@@ -151,7 +151,7 @@ Options:
 
 Examples:
   prompt .files app/prompt/main.cpp .write /tmp/context.txt
-  prompt .note "review this" .files a.cpp .ai.grok .write review.md
+  prompt .note "review this" .files a.cpp .chat.grok .write review.md
   prompt .write --content "hello" /tmp/hello.txt
 
 )EOF";

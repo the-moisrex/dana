@@ -32,8 +32,8 @@ taint. Piped stdin that has not been consumed yet is discarded as well.
 context to disk first and clears only if the write succeeds.
 
 Examples:
-  prompt .tse khodro .ai.grok .save khodro.md .clear .tse foolad .ai.grok .save foolad.md
-  prompt .note "first task" .ai.grok .clear .note "unrelated second task" .ai.grok
+  prompt .tse khodro .chat.grok .save khodro.md .clear .tse foolad .chat.grok .save foolad.md
+  prompt .note "first task" .chat.grok .clear .note "unrelated second task" .chat.grok
 )EOF";
     }
 

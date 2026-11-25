@@ -214,8 +214,8 @@ Examples:
   prompt .stashed
   prompt .stashed review
   prompt .stashed review tests
-  prompt .stashed --quiet .note "now compare" .ai.dseek
-  prompt .note "new section" .stashed --merge .ai.grok
+  prompt .stashed --quiet .note "now compare" .chat.dseek
+  prompt .note "new section" .stashed --merge .chat.grok
 
 See also: `.stash` saves, `.stash.list`/`.stash.show`/`.stash.drop` manage the
 store.

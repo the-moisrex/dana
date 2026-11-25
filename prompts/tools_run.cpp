@@ -133,9 +133,9 @@ Tool options:
   --yes                    Turn policy asks into allows (never overrides a deny)
 
 Examples:
-  prompt .note "find the TODOs" .tools --for chat --category core .ai.dseek .tools.run
-  prompt .note "read main.cpp" .tools --for chat .ai.gap .tools.run --print
-  prompt .note "..." .tools --for chat .ai.dseek .tools.run .ai.reply
+  prompt .note "find the TODOs" .tools --for chat --category core .chat.dseek .tools.run
+  prompt .note "read main.cpp" .tools --for chat .chat.gap .tools.run --print
+  prompt .note "..." .tools --for chat .chat.dseek .tools.run .ai.reply
 
 See also: `.tools` (the catalog), `.exec` (run an argv command), `.extract`.
 

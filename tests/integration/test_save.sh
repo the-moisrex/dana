@@ -83,12 +83,12 @@ count=$(find "$tmp/nohint" -maxdepth 1 -name 'prompt-*.md' | wc -l)
 [ "$count" -eq 1 ] || fail "fallback filename"
 
 # Passthrough: .save must leave the AI sink's input unchanged.
-"$prompt" .note passthrough .save "$tmp/pass.md" .ai.dseek --print-prompt >"$tmp/ai.out" 2>/dev/null
+"$prompt" .note passthrough .save "$tmp/pass.md" .chat.dseek --print-prompt >"$tmp/ai.out" 2>/dev/null
 grep -q 'passthrough' "$tmp/ai.out" || fail "AI sink did not receive the context"
 grep -qx 'passthrough' "$tmp/pass.md" || fail "passthrough save content"
 
 # A silent sink is a tap: piped stdin is saved and still reaches a later sink.
-printf 'piped\n' | "$prompt" .save "$tmp/stdin.md" .ai.dseek --print-prompt >"$tmp/stdin.ai" 2>/dev/null
+printf 'piped\n' | "$prompt" .save "$tmp/stdin.md" .chat.dseek --print-prompt >"$tmp/stdin.ai" 2>/dev/null
 grep -qx 'piped' "$tmp/stdin.md" || fail "save did not include piped stdin"
 grep -q 'piped' "$tmp/stdin.ai" || fail "save spent the stdin pipe"
 

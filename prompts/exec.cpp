@@ -262,8 +262,8 @@ Execution options:
   --timeout SEC   Per-command timeout (default 600)
 
 Examples:
-  prompt .delegate "fix the test" .ai.dseek .extract .exec
-  prompt .tse khodro --days 5 .ai.grok .extract command:prompt .exec
+  prompt .delegate "fix the test" .chat.dseek .extract .exec
+  prompt .tse khodro --days 5 .chat.grok .extract command:prompt .exec
   prompt .exec git status
   prompt .exec --print git push origin main
   prompt .exec -- prompt .tse foolad .tse.analyze

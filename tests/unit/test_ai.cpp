@@ -216,6 +216,19 @@ namespace {
         check(!canonical_provider("nope").has_value(), "unknown provider");
         check(find_provider("openrouter")->info().api, "api flag");
         check(!find_provider("openrouter")->info().needs_session, "no session for api");
+
+        // `chat.<name>` is the browser-session provider; `ai.<name>` is its API
+        // variant; a bare name keeps its historical (web) meaning.
+        check(canonical_provider("chat.gap") == std::optional<std::string>{"gap"}, "chat. family is the web provider");
+        check(canonical_provider("ai.gap") == std::optional<std::string>{"gap-api"}, "ai. family is the API variant");
+        check(canonical_provider("gap") == std::optional<std::string>{"gap"}, "bare name stays the web provider");
+        check(canonical_provider("chat.claude") == std::optional<std::string>{"claude"}, "chat.claude");
+        check(canonical_provider("ai.claude") == std::optional<std::string>{"claude-api"}, "ai.claude");
+        check(canonical_provider("ai.lms") == std::optional<std::string>{"lms"}, "api-only provider keeps its name");
+        check(find_provider("gap-api") != nullptr, "registry gap-api");
+        check(find_provider("gap-api")->info().api, "gap-api is an API provider");
+        check(!find_provider("gap-api")->info().needs_session, "gap-api needs no browser session");
+        check(find_provider("gap-api")->info().default_base_url == "https://api.gapgpt.ir/v1", "gap-api endpoint");
     }
 
     // A one-shot HTTP server: it answers `body` with `status` and closes.

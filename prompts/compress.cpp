@@ -445,8 +445,8 @@ focal region is never compressed). `--for` overrides the intent; the project is
 re-detected whenever the intent is not `general` or `--project` is given.
 
 Examples:
-  prompt compress src/big.cpp .ai.dseek
-  prompt .files src/a.cpp src/b.cpp | prompt compress .ai.dseek
+  prompt compress src/big.cpp .chat.dseek
+  prompt .files src/a.cpp src/b.cpp | prompt compress .chat.dseek
   prompt compress --for fix --level 2 src/big.cpp
 
 Options:
@@ -542,8 +542,8 @@ for a single command that tunes `--for`, `--only`, `--skip` and `--level`.
 The output is the delegate prompt, so chain it into an AI sink and then extract
 and run the command:
 
-  prompt .compress.delegate src/a.cpp src/b.cpp .ai.dseek .extract .exec
-  prompt .files src/a.cpp src/b.cpp | prompt .compress.delegate .ai.dseek .extract .exec
+  prompt .compress.delegate src/a.cpp src/b.cpp .chat.dseek .extract .exec
+  prompt .files src/a.cpp src/b.cpp | prompt .compress.delegate .chat.dseek .extract .exec
 
 Options are the same subset as `.compress`:
   --for MODE     Intent override: general, fix, debug or review

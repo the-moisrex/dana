@@ -911,8 +911,8 @@ Commands inside the body (`.exec`) are pre-approved once by the parent for the
 static part of the body; a dynamic command still asks when it first exists.
 
 Examples:
-  prompt .note "screen these" .expect table:symbol .ai.dseek .each table:symbol .tse {symbol} .tse.analyze .end
-  prompt .files a.cpp .expect command:prompt .ai.dseek .each command:prompt .exec -- {command} .end
+  prompt .note "screen these" .expect table:symbol .chat.dseek .each table:symbol .tse {symbol} .tse.analyze .end
+  prompt .files a.cpp .expect command:prompt .chat.dseek .each command:prompt .exec -- {command} .end
 
 )EOF";
     }

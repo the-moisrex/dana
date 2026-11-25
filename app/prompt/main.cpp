@@ -465,13 +465,14 @@ Examples:
   prompt cpp-debug --flag value
   prompt .note "WIP: fixing parser bug" .files parser.h parser.cpp .cli "make test"
   prompt .agents .files one two three .note "Some details" .cli "pwd"
-  prompt .note "review this" .files app/prompt/main.cpp .ai.dseek
+  prompt .note "review this" .files app/prompt/main.cpp .chat.dseek
 
 Notes:
   - Ships a fixed set of built-in prompts; it never scans for prompt scripts.
-  - Sinks (.ai.chatgpt/.ai.claude/.ai.dseek/.ai.gap/.ai.gemini/.ai.grok/.ai.kimi/.ai.perplexity) wait
-    for the preceding chain, send its text to the site, and continue with the
-    answer. They share --with-context, --show-context, --on-error and --head.
+  - Sinks (.chat.chatgpt/.chat.claude/.chat.dseek/.chat.gap/.chat.gemini/.chat.grok/.chat.kimi/.chat.perplexity)
+    wait for the preceding chain, send its text to the site, and continue with
+    the answer. The matching .ai.* sinks talk to the vendor's API instead. They
+    share --with-context, --show-context, --on-error and --head.
   - .stash [NAME] saves the whole chain state (context, facts and flags) and
     .stashed [NAME...] restores it in a later invocation; .stash.list,
     .stash.show and .stash.drop manage the store.
@@ -523,6 +524,26 @@ Notes:
             dana::complete_line(current, line, dana::fs::find_git_root().value_or(std::filesystem::path{}), out);
             std::print(std::cout, "{}", out.str());
             return 0;
+        }
+
+        // The shell asks whether to add its own path candidates at this position
+        // (it does not print anything): exit 0 means yes, 1 means no. AI prompts
+        // take models as operands, so `-m`/`--system` values and bare positional
+        // words never want paths.
+        if (argc > 1 && arg(1) == "--complete-files") {
+            std::string_view const        current = argc > 2 ? arg(2) : std::string_view{};
+            std::vector<std::string_view> line;
+            for (int i = 3; i < argc; ++i) {
+                line.push_back(arg(i));
+            }
+            std::ostringstream sink;
+            bool const         wants = dana::complete_line(
+              current,
+              line,
+              dana::fs::find_git_root().value_or(std::filesystem::path{}),
+              sink,
+              false);
+            return wants ? 0 : 1;
         }
 
         std::string_view              complete_name;
