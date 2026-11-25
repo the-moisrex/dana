@@ -1529,7 +1529,7 @@ namespace {
       .base_url_env  = "GAPGPT_BASE_URL",
       .key_env       = "GAPGPT_API_KEY",
       .model_env     = "GAPGPT_MODEL",
-      .default_model = "gpt-4o",
+      .default_model = "gpt-6.2-sol",
       .prompt_name   = "gap",
     };
     constexpr ai_provider kGeminiApi{
