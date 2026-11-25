@@ -67,23 +67,30 @@ by the trailing defaulted argument of `register_prompt`/`register_sink`.
   plus the JSON catalog of the **callable** tools only (those with a declared
   schema), dumped on one compact line (no indentation — it is machine-facing;
   a human `--format json` preview stays pretty-printed), and the protocol tells
-  the model to batch every independent call into
-  one answer (one block per call) so a chat turn does not cost a round trip per
-  call. `--only`/`--exclude` narrow the catalog by prompt name (the agent loop
+  the model to batch every independent call into one answer — preferably as one
+  `{"calls": [...]}` block, where a later item may omit `tool` and `path`/`file`
+  to reuse the previous call's — so a chat turn does not cost a round trip per
+  call. It also points at line-based `edit` (`line`/`end`/`new`, optional
+  `expect`) so a model can change a few lines without repeating the old text.
+  `--only`/`--exclude` narrow the catalog by prompt name (the agent loop
   uses them to advertise a short, task-specific list).
 - **`.tools.run`** (`prompts/tools_run.cpp`) is the sink that closes the
   loop. It extracts the calls from the accumulated context with
-  `tool_call::extract` (a fenced ```json block, a bare JSON document, or a
-  top-level array; only objects with a `tool` key count, so ordinary code
-  samples are ignored), resolves each name with `to_argv`
+  `tool_call::extract` (a fenced ```json block, a bare JSON document, a
+  top-level array, or a `{"calls": [...]}` batch; only objects with a `tool`
+  key — or items under `calls` — count, so ordinary code samples are ignored),
+  resolves each name with `to_argv`
   (`find_prompt` + `schema::parse`), asks `policy::engine::require_chain` for
   the whole `prompt <name> …` command — except for the read-only tools
   (`read`, `grep`, `glob`, `files`), which need no approval, so an agent can
   explore freely (a deny or a cancelled ask always aborts,
   whatever `--on-call-error` says), runs it in-process with `run_sub_prompt`
   and appends a `### Tool: <name>` block (`tool_call::format_result`) to the
-  context. Every call in the answer runs, in order, so batching several calls
-  costs one turn. The execution itself lives in `runtime/tool_exec.*`
+  context. The block is deliberately compact — no input echo and no `Status: ok`
+  line, because it is replayed on every later turn; a failure marks the heading
+  (`### Tool: edit (failed, exit 1)`). Every call in the answer runs, in order,
+  so batching several calls costs one turn. The execution itself lives in
+  `runtime/tool_exec.*`
   (`tool_exec::run`), which `.tools.run` and the `.ai.loop` agent loop share, so
   the two can never disagree about what a call is or how it runs. `extract` also
   accepts the envelope shapes models actually

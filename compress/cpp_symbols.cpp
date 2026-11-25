@@ -26,7 +26,13 @@ namespace dana::compress::cpp_symbols {
     } // namespace
 
     outcome compress(region const& r, signals const& s) {
-        cpp::scan_result const scanned = cpp::scan(r.text);
+        cpp::scan_result const scanned        = cpp::scan(r.text);
+        std::size_t            local_includes = 0;
+        for (auto const& include : scanned.includes) {
+            if (!cpp::is_system_include(include)) {
+                ++local_includes;
+            }
+        }
 
         outcome o;
         o.total = count_lines(r.text);
@@ -47,7 +53,7 @@ namespace dana::compress::cpp_symbols {
 
         o.markdown = std::move(markdown);
         o.kept     = count_lines(o.markdown);
-        if (o.kept >= o.total) {
+        if (o.markdown.empty() || o.kept >= o.total) {
             return {};
         }
 
@@ -62,7 +68,7 @@ namespace dana::compress::cpp_symbols {
         }
 
         std::string legend = "cpp.symbols: " + plural(declarations, "declaration", "declarations") + ", " +
-                             plural(scanned.includes.size(), "include", "includes");
+                             plural(local_includes, "include", "includes");
         if (s.level >= 2) {
             legend += ", doc comments dropped";
         }

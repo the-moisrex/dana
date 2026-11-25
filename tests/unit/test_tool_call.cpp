@@ -274,12 +274,50 @@ namespace {
     void test_format() {
         tool_call::call const call{.name = "glob", .input = nlohmann::json{{"pattern", "*.cpp"}}, .block = {}};
         std::string const     ok = tool_call::format_result(call, "a.cpp\n", 0, true);
-        check(ok.contains("### Tool: glob"), "format_result has the heading");
-        check(ok.contains("Status: ok"), "format_result marks success");
-        check(ok.contains("a.cpp"), "format_result carries the output");
+        check(ok == "### Tool: glob\na.cpp\n", "format_result is a compact heading plus output");
+        check(!ok.contains("Input:"), "format_result does not echo the input");
+        check(!ok.contains("Status: ok"), "format_result does not add a success status line");
 
         std::string const failed = tool_call::format_result(call, "boom\n", 2, false);
-        check(failed.contains("Status: failed (exit 2)"), "format_result marks failure");
+        check(failed == "### Tool: glob (failed, exit 2)\nboom\n", "format_result marks failure in the heading");
+    }
+
+    void test_batch() {
+        // One block, several calls, with the tool and target inherited.
+        auto const batch = tool_call::extract(R"(
+```json
+{"calls": [
+  {"tool": "edit", "path": "src/a.cpp", "line": 10, "new": "x"},
+  {"line": 20, "new": "y"},
+  {"tool": "read", "file": "src/b.cpp"},
+  {"head": 5}
+]}
+```
+)");
+        check(batch.size() == 4, "extract reads a calls array");
+        check(batch[0].name == "edit" && batch[1].name == "edit", "a batch item inherits the previous tool");
+        check(batch[0].input["path"] == "src/a.cpp" && batch[1].input["path"] == "src/a.cpp",
+              "a batch item inherits the previous path");
+        check(batch[1].input["line"] == 20, "a batch item keeps its own input");
+        check(batch[2].name == "read" && batch[3].name == "read", "a batch switches tools");
+        check(batch[3].input["file"] == "src/b.cpp", "a batch inherits the previous file");
+        check(batch[3].input["head"] == 5, "a batch item keeps its own input after inheriting");
+
+        // The envelope may name the tool once for every item.
+        auto const seeded = tool_call::extract(R"({"tool": "grep", "calls": [{"pattern": "a"}, {"pattern": "b"}]})");
+        check(seeded.size() == 2 && seeded[0].name == "grep" && seeded[1].name == "grep",
+              "a calls envelope seeds the tool name");
+
+        // A normal object is still a single call, not a batch.
+        auto const single = tool_call::extract(R"({"tool": "glob", "input": {"pattern": "*.cpp"}})");
+        check(single.size() == 1 && single[0].name == "glob", "a plain call is not a batch");
+
+        // A different tool does not inherit the previous target: `path`/`file` are
+        // tool-specific operands, so inheriting across a switch would be wrong.
+        auto const switched = tool_call::extract(
+          R"({"calls": [{"tool": "edit", "path": "a.cpp", "line": 1, "new": "x"}, {"tool": "grep", "pattern": "y"}]})");
+        check(switched.size() == 2 && !switched[1].input.contains("path"),
+              "a different tool does not inherit the previous target");
     }
 
 } // namespace
@@ -289,6 +327,7 @@ int main() {
     test_parse_shapes();
     test_extract();
     test_dsml();
+    test_batch();
     test_format();
     if (failures != 0) {
         std::fprintf(stderr, "%d tool-call check(s) failed\n", failures);

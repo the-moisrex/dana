@@ -49,23 +49,26 @@ namespace dana::tool_call {
         std::string    block; // the fenced body the call came from
     };
 
-    // Every `{"tool": …}` object in `text`: a bare JSON document, a JSON array, or
-    // any fenced ```json block (untagged blocks are tried too). A block that is
-    // valid JSON without a `tool` key is ignored, so ordinary code samples and
-    // `.delegate` output are never mistaken for calls.
+    // Every `{"tool": …}` object in `text`: a bare JSON document, a JSON array, a
+    // `{"calls": [...]}` batch, or any fenced ```json block (untagged blocks are
+    // tried too). In a batch, an item may omit `tool` and `path`/`file` to reuse
+    // the previous item's. A block that is valid JSON without a `tool` key (and
+    // no `calls` array) is ignored, so ordinary code samples and `.delegate`
+    // output are never mistaken for calls.
     [[nodiscard]] std::vector<call> extract(std::string_view text);
 
     // `find_prompt(name)` + `schema::parse`. Throws usage_error when the name is
     // unknown or the prompt declares no input schema (i.e. is not a tool).
     [[nodiscard]] std::vector<std::string> to_argv(call const& value);
 
-    // The model-facing result block:
+    // The model-facing result block, kept compact because it is replayed on
+    // every later turn:
     //
     //     ### Tool: grep
-    //     Input: {"pattern": "TODO"}
-    //     Status: ok
-    //
     //     <output>
+    //
+    // A failed call marks the heading (`### Tool: grep (failed, exit 2)`) instead
+    // of adding a separate status line.
     [[nodiscard]] std::string format_result(call const& value, std::string_view output, int exit_code, bool ok);
 
 } // namespace dana::tool_call

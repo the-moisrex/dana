@@ -105,6 +105,14 @@ A call is a fenced ```json block emitted by an AI answer:
 
   {"tool": "grep", "input": {"pattern": "TODO", "path": "src"}}
 
+Several calls can share one block as a `calls` array; a later item may omit
+`tool` and `path`/`file` to reuse the previous call's:
+
+  {"calls": [
+    {"tool": "edit", "path": "src/a.cpp", "line": 10, "new": "  return x;"},
+    {"line": 20, "new": "  return y;"}
+  ]}
+
 Inline markup is accepted too, so a DeepSeek-style answer works unchanged:
 
   <｜126｜ calls>

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -44,6 +45,17 @@ namespace dana {
             std::size_t start{};
             std::size_t end{};
         };
+
+        // --line/--end take a 1-based line number. Reject zero, a negative sign and
+        // trailing junk, so a model gets a clear error instead of an off-by-one.
+        [[nodiscard]] std::size_t parse_line_number(std::string_view text, std::string_view flag) {
+            std::size_t value    = 0;
+            auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (ec != std::errc{} || ptr != text.data() + text.size() || value == 0) {
+                throw usage_error{std::string(flag) + " needs a positive line number.\n"};
+            }
+            return value;
+        }
 
         // ---- UTF-8 helpers ---------------------------------------------------------
 
@@ -842,7 +854,10 @@ namespace dana {
             // diff compared the new file against the live path and printed the
             // change backwards.
             std::array<std::string, 4> const diff_args{
-              "edit-diff", old_file.string(), new_file.string(), std::string{path}};
+              "edit-diff",
+              old_file.string(),
+              new_file.string(),
+              std::string{path}};
             auto result = dana::process::run_script(
               R"(diff -u --label "a/$3" --label "b/$3" -- "$1" "$2")",
               diff_args,
@@ -1013,6 +1028,9 @@ namespace dana {
         std::optional<std::string> new_string;
         std::optional<std::string> old_file;
         std::optional<std::string> new_file;
+        std::optional<std::size_t> line_number;
+        std::optional<std::size_t> end_number;
+        std::optional<std::string> expect_text;
         bool                       replace_all{};
         bool                       dry_run{};
         bool                       show_diff{};
@@ -1062,6 +1080,30 @@ namespace dana {
                 i        += 2;
                 continue;
             }
+            if (arg == "--line") {
+                if (i + 1 >= v.args.size()) [[unlikely]] {
+                    throw usage_error{"--line requires a line number.\n"};
+                }
+                line_number  = parse_line_number(v.args[i + 1], "--line");
+                i           += 2;
+                continue;
+            }
+            if (arg == "--end") {
+                if (i + 1 >= v.args.size()) [[unlikely]] {
+                    throw usage_error{"--end requires a line number.\n"};
+                }
+                end_number  = parse_line_number(v.args[i + 1], "--end");
+                i          += 2;
+                continue;
+            }
+            if (arg == "--expect") {
+                if (i + 1 >= v.args.size()) [[unlikely]] {
+                    throw usage_error{"--expect requires a value.\n"};
+                }
+                expect_text  = std::string{v.args[i + 1]};
+                i           += 2;
+                continue;
+            }
             if (arg == "--all" || arg == "--replace-all") {
                 replace_all = true;
                 ++i;
@@ -1092,14 +1134,32 @@ namespace dana {
         if (!path_set) [[unlikely]] {
             throw usage_error{"Missing <path>.\n"};
         }
+        if (line_number) {
+            if (old_string || old_file) [[unlikely]] {
+                throw usage_error{"--line and --old/--old-file are mutually exclusive.\n"};
+            }
+            if (replace_all) [[unlikely]] {
+                throw usage_error{"--all cannot be combined with --line.\n"};
+            }
+            if (end_number && *end_number < *line_number) [[unlikely]] {
+                throw usage_error{"--end must be greater than or equal to --line.\n"};
+            }
+        } else {
+            if (end_number) [[unlikely]] {
+                throw usage_error{"--end requires --line.\n"};
+            }
+            if (expect_text) [[unlikely]] {
+                throw usage_error{"--expect requires --line.\n"};
+            }
+            if (!old_string && !old_file) [[unlikely]] {
+                throw usage_error{"Provide --old <text> or --old-file <path>, or --line N.\n"};
+            }
+        }
         if (old_string && old_file) [[unlikely]] {
             throw usage_error{"--old and --old-file are mutually exclusive.\n"};
         }
         if (new_string && new_file) [[unlikely]] {
             throw usage_error{"--new and --new-file are mutually exclusive.\n"};
-        }
-        if (!old_string && !old_file) [[unlikely]] {
-            throw usage_error{"Provide --old <text> or --old-file <path>.\n"};
         }
         if (!new_string && !new_file) [[unlikely]] {
             throw usage_error{"Provide --new <text> or --new-file <path>.\n"};
@@ -1129,84 +1189,133 @@ namespace dana {
             return read_checked(*from_path);
         };
 
-        auto const old_text = read_arg(old_string, old_file, "old");
         auto const new_text = read_arg(new_string, new_file, "new");
 
-        if (old_text.empty()) [[unlikely]] {
-            throw usage_error{"oldString must not be empty; provide a non-empty anchor.\n"};
-        }
-        if (old_text == new_text) [[unlikely]] {
-            throw usage_error{"oldString and newString are identical; nothing to do.\n"};
+        std::string old_text;
+        if (!line_number) {
+            old_text = read_arg(old_string, old_file, "old");
+            if (old_text.empty()) [[unlikely]] {
+                throw usage_error{"oldString must not be empty; provide a non-empty anchor.\n"};
+            }
+            if (old_text == new_text) [[unlikely]] {
+                throw usage_error{"oldString and newString are identical; nothing to do.\n"};
+            }
         }
 
         auto const source = read_checked(path);
 
-        // --head limits matching to the first N newline-terminated lines.
-        std::string_view scan_view{source};
-        if (opts.head_lines) {
-            std::size_t line_count{};
-            std::size_t pos{};
-
-            while (pos < source.size() && line_count < *opts.head_lines) {
-                if (source[pos] == '\n') {
-                    ++line_count;
-                }
-                ++pos;
-            }
-
-            scan_view = scan_view.substr(0, pos);
-        }
-
-        // A pure CR-removal/addition edit intentionally uses raw-byte matching so
-        // callers can explicitly change line-ending bytes.
-        bool const endings_only = strip_cr(old_text) == strip_cr(new_text);
-
-        std::vector<byte_match> matches;
-        if (endings_only) {
-            matches = find_occurrences(scan_view, old_text);
-        } else {
-            matches = match_view(scan_view, old_text);
-        }
-
-        if (matches.empty()) [[unlikely]] {
-            auto const  hint    = miss_hint(scan_view, old_text, new_text);
-            std::string message = "Could not find oldString in " + path + ".";
-            if (!hint.empty()) {
-                message += "\n\n";
-                message += hint;
-            }
-            message += '\n';
-            throw soft_error{std::move(message)};
-        }
-
-        if (matches.size() > 1 && !replace_all) [[unlikely]] {
-            throw soft_error{"Found " + std::to_string(matches.size()) +
-                             " matches for oldString, but expected exactly one. "
-                             "Add more surrounding context, or pass --all to replace every occurrence.\n"};
-        }
-
         std::string replaced;
-        if (endings_only) {
-            replaced = apply_replacements(source, matches, [&](byte_match const&) {
-                return new_text;
-            });
+        std::size_t replacements = 1;
+        bool        endings_only = false;
+
+        if (line_number) {
+            // Line mode: replace a 1-based line range without repeating its text.
+            // The model read the file with numbered lines, so it can name the lines
+            // it wants to change and send only the replacement.
+            auto const lines = split_lines(source);
+            if (*line_number > lines.size()) [[unlikely]] {
+                throw soft_error{
+                  std::format("Line {} is past the end of {} ({} lines).\n", *line_number, path, lines.size())};
+            }
+            std::size_t const end_line = end_number.value_or(*line_number);
+            if (end_line > lines.size()) [[unlikely]] {
+                throw soft_error{
+                  std::format("Line {} is past the end of {} ({} lines).\n", end_line, path, lines.size())};
+            }
+            auto const&            first = lines.at(*line_number - 1);
+            auto const&            last  = lines.at(end_line - 1);
+            std::string_view const content{source};
+            std::string_view const region = content.substr(first.start, last.end - first.start);
+
+            // `--expect` is a cheap guard against editing a stale snapshot: the
+            // region must still start with the short prefix the model saw.
+            if (expect_text && !region.starts_with(*expect_text)) [[unlikely]] {
+                throw soft_error{"Line " + std::to_string(*line_number) + " of " + path +
+                                 " does not start with --expect; re-read the file before editing.\n"};
+            }
+
+            auto const  file_ending = line_ending(source, lf_only);
+            std::string replacement =
+              with_region_endings(region, normalize_newlines(new_text), line_ending(region, file_ending));
+            // Keep the newline that ended the replaced range, unless the caller is
+            // deleting the lines outright.
+            if (last.has_newline && !replacement.empty() && !replacement.ends_with('\n')) {
+                replacement += line_ending(region, file_ending);
+            }
+
+            if (replacement == region) [[unlikely]] {
+                throw soft_error{"No changes to apply: the edit leaves " + path + " unchanged.\n"};
+            }
+
+            replaced = std::string{source};
+            replaced.replace(first.start, last.end - first.start, replacement);
         } else {
-            auto const normalized_replacement = normalize_newlines(new_text);
-            auto const file_ending            = line_ending(source, lf_only);
+            // --head limits matching to the first N newline-terminated lines.
+            std::string_view scan_view{source};
+            if (opts.head_lines) {
+                std::size_t line_count{};
+                std::size_t pos{};
 
-            replaced = apply_replacements(source, matches, [&](byte_match const& match) {
-                auto const region = std::string_view{source}.substr(match.start, match.end - match.start);
+                while (pos < source.size() && line_count < *opts.head_lines) {
+                    if (source[pos] == '\n') {
+                        ++line_count;
+                    }
+                    ++pos;
+                }
 
-                return with_region_endings(region, normalized_replacement, line_ending(region, file_ending));
-            });
+                scan_view = scan_view.substr(0, pos);
+            }
+
+            // A pure CR-removal/addition edit intentionally uses raw-byte matching so
+            // callers can explicitly change line-ending bytes.
+            endings_only = strip_cr(old_text) == strip_cr(new_text);
+
+            std::vector<byte_match> matches;
+            if (endings_only) {
+                matches = find_occurrences(scan_view, old_text);
+            } else {
+                matches = match_view(scan_view, old_text);
+            }
+
+            if (matches.empty()) [[unlikely]] {
+                auto const  hint    = miss_hint(scan_view, old_text, new_text);
+                std::string message = "Could not find oldString in " + path + ".";
+                if (!hint.empty()) {
+                    message += "\n\n";
+                    message += hint;
+                }
+                message += '\n';
+                throw soft_error{std::move(message)};
+            }
+
+            if (matches.size() > 1 && !replace_all) [[unlikely]] {
+                throw soft_error{"Found " + std::to_string(matches.size()) +
+                                 " matches for oldString, but expected exactly one. "
+                                 "Add more surrounding context, or pass --all to replace every occurrence.\n"};
+            }
+
+            if (endings_only) {
+                replaced = apply_replacements(source, matches, [&](byte_match const&) {
+                    return new_text;
+                });
+            } else {
+                auto const normalized_replacement = normalize_newlines(new_text);
+                auto const file_ending            = line_ending(source, lf_only);
+
+                replaced = apply_replacements(source, matches, [&](byte_match const& match) {
+                    auto const region = std::string_view{source}.substr(match.start, match.end - match.start);
+
+                    return with_region_endings(region, normalized_replacement, line_ending(region, file_ending));
+                });
+            }
+
+            if (replaced == source) [[unlikely]] {
+                throw soft_error{endings_only ? "No changes to apply: " + path + " already has those line endings.\n"
+                                              : "No changes to apply: the edit leaves " + path + " unchanged.\n"};
+            }
+
+            replacements = matches.size();
         }
-
-        if (replaced == source) [[unlikely]] {
-            throw soft_error{endings_only ? "No changes to apply: " + path + " already has those line endings.\n"
-                                          : "No changes to apply: the edit leaves " + path + " unchanged.\n"};
-        }
-
-        auto const replacements = matches.size();
 
         std::string diff;
         if (show_diff) {
@@ -1220,13 +1329,18 @@ namespace dana {
         std::string status  = dry_run ? "[dry-run] " : "";
         status             += "Edited ";
         status             += path;
-        status             += " (";
-        status             += std::to_string(replacements);
-        status             += " replacement";
-        if (replacements != 1) {
-            status += 's';
+        if (line_number) {
+            status += std::format(" (lines {}-{})", *line_number, end_number.value_or(*line_number));
+        } else {
+            status += " (";
+            status += std::to_string(replacements);
+            status += " replacement";
+            if (replacements != 1) {
+                status += 's';
+            }
+            status += ')';
         }
-        status += ")\n";
+        status += '\n';
 
         if (show_diff) {
             if (!diff.empty()) {
@@ -1240,8 +1354,18 @@ namespace dana {
     }
 
     static void render_help_edit(std::ostream& os) {
-        os << file_usage_help("edit", " --old <text> --new <text> [--all] [--diff] [--dry-run]") << R"EOF(
-Find exact text in a file and replace it. The file is edited in place.
+        os << file_usage_help("edit", "[--old <text> | --line N [--end M]] --new <text> [--all] [--diff] [--dry-run]")
+           << R"EOF(
+Find text in a file and replace it. The file is edited in place.
+
+Two ways to name the region:
+
+  --old <text>             Replace exact text (the default).
+  --line N [--end M]       Replace lines N..M (1-based, inclusive; M defaults to N)
+                           without repeating their content. `read` numbers every
+                           line, so use those numbers. --expect <text> optionally
+                           requires the region to still start with <text>, which
+                           catches an edit against a stale snapshot.
 
 Matching: exact first, then typographic variants (curly quotes, dashes, non-
 breaking spaces), then line-wise trailing-whitespace tolerance. Line endings
@@ -1249,11 +1373,14 @@ breaking spaces), then line-wise trailing-whitespace tolerance. Line endings
 --new differ only in \r.
 
 Without --all, the old text must appear exactly once. With --all, every
-occurrence is replaced.
+occurrence is replaced. --all cannot be combined with --line.
 
 Options:
   --old <text>             The text to find (must not be empty).
-  --new <text>             The replacement text.
+  --line N                 Replace line N (1-based) instead of matching text.
+  --end M                  Last line of the --line range (default: N).
+  --expect <text>          With --line: require the region to start with this.
+  --new <text>             The replacement text (empty deletes the region).
   --old-file <path>        Read the old text from a file (`-` = stdin).
   --new-file <path>        Read the new text from a file (`-` = stdin).
   --all, --replace-all     Replace every occurrence, not just a unique one.
@@ -1265,10 +1392,14 @@ Options:
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization) — a file-local constant, built once at startup.
     schema::tool const k_edit_tool = schema::make_tool(
       "edit",
-      "Find exact text in a file and replace it; the old text must appear exactly once unless `all` is set.",
+      "Replace text in a file: exact `old` text, or a 1-based `line`/`end` range, with `new`. "
+      "Line mode avoids repeating the old content; `expect` guards a stale snapshot.",
       {
         schema::str_flag("old", "The exact text to find (must not be empty).", "TEXT"),
-        schema::str_flag("new", "The replacement text.", "TEXT"),
+        schema::int_flag("line", "Replace this 1-based line instead of matching text."),
+        schema::int_flag("end", "Last line of the `line` range (default: `line`)."),
+        schema::str_flag("expect", "With `line`: require the region to start with this text.", "TEXT"),
+        schema::str_flag("new", "The replacement text; empty deletes the region.", "TEXT"),
         schema::str_flag("old-file", "Read the old text from this file instead of `old`.", "PATH"),
         schema::str_flag("new-file", "Read the replacement text from this file instead of `new`.", "PATH"),
         schema::bool_flag("all", "Replace every occurrence, not just a unique one."),
@@ -1280,8 +1411,8 @@ Options:
 
     [[maybe_unused]] bool const registered = dana::register_prompt(
       "edit",
-      "Find exact text in a file and replace it; --old/--new or --old-file/--new-file, "
-      "--all for every occurrence, --diff to show the change.",
+      "Replace text in a file: --old/--new, or --line/--end with --new to avoid repeating "
+      "the old text; --all for every occurrence, --diff to show the change.",
       &execute_edit,
       &render_help_edit,
       nullptr,

@@ -3,6 +3,7 @@
 // prompt-level CLI (`.compress`, `.compress.list`, `.project`) is covered by the
 // ctest smokes in tests/CMakeLists.txt.
 #include "../../compress/compress.hpp"
+#include "../../compress/cpp_scan.hpp"
 #include "../../runtime/signals.hpp"
 
 #include <cstdio>
@@ -115,6 +116,49 @@ namespace {
         check_contains(o.markdown, "int add(int a, int b)", "cpp.symbols keeps the signature");
         check_absent(o.markdown, "return a + b", "cpp.symbols elides the body");
         check_contains(o.legend, "cpp.symbols", "cpp.symbols legend names the unit");
+    }
+
+    // -- cpp scanner ------------------------------------------------------------
+
+    void test_cpp_render() {
+        std::string const src =
+          "#include <vector>\n"
+          "#include \"local.hpp\"\n"
+          "\n"
+          "// Adds two numbers.\n"
+          "int add(int a, int b) {\n"
+          "    return a + b;\n"
+          "}\n"
+          "\n"
+          "struct [[nodiscard]] holder {\n"
+          "    int a = 0; // trailing a\n"
+          "    // doc for b\n"
+          "    int b = 0;\n"
+          "};\n";
+
+        auto const scanned  = compress::cpp::scan(src);
+        auto const rendered = compress::cpp::render(scanned, 1);
+
+        check_absent(rendered, "#include <vector>", "system includes are not echoed");
+        check_contains(rendered, "#include \"local.hpp\"", "quoted includes stay");
+        check_contains(rendered, "// Adds two numbers.", "doc comments keep their comment marker");
+        check_contains(rendered, "// doc for b", "leading doc comment rendered");
+        check_absent(rendered, "trailing a", "trailing comment is not a doc");
+        check_contains(rendered, "struct [[nodiscard]] holder", "attribute stays in the signature");
+
+        bool named = false;
+        for (auto const& sym : scanned.symbols) {
+            if (sym.kind == "struct") {
+                named = sym.name == "holder";
+            }
+        }
+        check(named, "attribute before the struct name is skipped");
+
+        compress::region only_system;
+        only_system.path = "pch.hpp";
+        only_system.lang = "cpp";
+        only_system.text = "#include <vector>\n#include <map>\n";
+        check(!run("cpp.symbols", only_system).changed, "a file of only system includes is left alone");
     }
 
     // -- csv.sample -------------------------------------------------------------
@@ -281,6 +325,7 @@ int main() {
     try {
         test_signals();
         test_cpp_symbols();
+        test_cpp_render();
         test_csv_sample();
         test_csv_small_untouched();
         test_csv_sniffed_from_text();

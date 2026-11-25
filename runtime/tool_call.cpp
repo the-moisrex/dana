@@ -334,11 +334,71 @@ namespace dana::tool_call {
             return out;
         }
 
+        // One fenced block can hold several calls as a `calls` array, so a model
+        // does not need a new block per call. A later item may omit `tool` to
+        // reuse the previous name and `path`/`file` to reuse the previous target,
+        // which keeps repeated edits to one file short:
+        //
+        //     {"calls": [
+        //       {"tool": "edit", "path": "src/a.cpp", "line": 10, "new": "..."},
+        //       {"line": 20, "new": "..."}
+        //     ]}
+        void append_batch(std::vector<call>&    calls,
+                          nlohmann::json const& batch,
+                          std::string_view      block,
+                          std::string           previous_tool = {}) {
+            nlohmann::json previous_input = nlohmann::json::object();
+            for (auto const& item : batch) {
+                if (!item.is_object()) {
+                    continue;
+                }
+                std::string name          = previous_tool;
+                bool        explicit_tool = false;
+                if (auto const tool = item.find("tool"); tool != item.end() && tool->is_string()) {
+                    name          = tool->get<std::string>();
+                    explicit_tool = true;
+                }
+                if (name.empty()) {
+                    continue;
+                }
+                nlohmann::json input = input_of(item);
+                // Only a continuation of the same tool may reuse its target: a
+                // different tool names a different operand (`path` vs `file`), so
+                // inheriting across a switch would send an unknown key.
+                bool const same_tool = !explicit_tool || name == previous_tool;
+                if (same_tool) {
+                    for (char const* key : {"path", "file"}) {
+                        if (input.contains(key)) {
+                            continue;
+                        }
+                        if (auto const previous = previous_input.find(key); previous != previous_input.end()) {
+                            input.emplace(key, *previous);
+                        }
+                    }
+                }
+                call found;
+                found.name     = name;
+                found.input    = std::move(input);
+                found.block    = std::string(block);
+                previous_tool  = found.name;
+                previous_input = found.input;
+                calls.push_back(std::move(found));
+            }
+        }
+
         // A top-level array may nest further arrays, so this recurses; the depth is the
         // JSON document's own, which nlohmann already bounded when it parsed.
         // NOLINTNEXTLINE(misc-no-recursion)
         void append_call(std::vector<call>& calls, nlohmann::json const& value, std::string_view block) {
             if (value.is_object()) {
+                if (auto const batch = value.find("calls"); batch != value.end() && batch->is_array()) {
+                    std::string seed;
+                    if (auto const tool = value.find("tool"); tool != value.end() && tool->is_string()) {
+                        seed = tool->get<std::string>();
+                    }
+                    append_batch(calls, *batch, block, std::move(seed));
+                    return;
+                }
                 auto const tool = value.find("tool");
                 if (tool == value.end() || !tool->is_string()) {
                     return;
@@ -591,12 +651,13 @@ namespace dana::tool_call {
     }
 
     std::string format_result(call const& value, std::string_view output, int exit_code, bool ok) {
-        std::string out  = "### Tool: " + value.name + "\n";
-        out             += "Input: " + value.input.dump() + "\n";
-        if (ok) {
-            out += "Status: ok\n";
-        } else {
-            out += std::format("Status: failed (exit {})\n", exit_code);
+        // Keep this block small: it is replayed into the model's context on every
+        // later turn. The model already knows the call it made, so echoing the
+        // input and a redundant "Status: ok" only burns tokens. A failure is the
+        // one case worth marking, and the error body carries the detail.
+        std::string out = "### Tool: " + value.name;
+        if (!ok) {
+            out += std::format(" (failed, exit {})", exit_code);
         }
         out += '\n';
         if (!output.empty()) {

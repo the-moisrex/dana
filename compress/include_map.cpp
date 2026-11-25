@@ -243,14 +243,21 @@ namespace dana::compress::include_map {
         outcome run_include_map(region const& r, signals const& s) {
             cpp::scan_result const scanned = cpp::scan(r.text);
 
+            std::vector<std::string_view> local_includes;
+            for (auto const& include : scanned.includes) {
+                if (!cpp::is_system_include(include)) {
+                    local_includes.push_back(include);
+                }
+            }
+
             std::string       out;
             std::size_t const cap = 20;
-            for (std::size_t i = 0; i < scanned.includes.size() && i < cap; ++i) {
-                out += scanned.includes[i];
+            for (std::size_t i = 0; i < local_includes.size() && i < cap; ++i) {
+                out += local_includes[i];
                 out.push_back('\n');
             }
-            if (scanned.includes.size() > cap) {
-                out += "// … " + std::to_string(scanned.includes.size() - cap) + " more includes\n";
+            if (local_includes.size() > cap) {
+                out += "// … " + std::to_string(local_includes.size() - cap) + " more includes\n";
             }
             if (!out.empty()) {
                 out.push_back('\n');
@@ -274,7 +281,7 @@ namespace dana::compress::include_map {
             if (o.markdown.empty() || o.kept >= o.total) {
                 return {};
             }
-            o.legend = "include.map: " + plural(scanned.includes.size(), "include", "includes") + ", " +
+            o.legend = "include.map: " + plural(local_includes.size(), "include", "includes") + ", " +
                        plural(scanned.symbols.size(), "declaration", "declarations") + " indexed" + expand_hint(r.path);
             o.changed = true;
             return o;

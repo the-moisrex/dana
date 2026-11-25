@@ -698,8 +698,12 @@ namespace {
         out += "\nRules:\n";
         out += "- Read a file before you change it; use `read`, `grep` and `glob` to find things.\n";
         out += "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n";
+        out += "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n";
+        out += "  and `new` (plus optional `expect`) instead of repeating the old text.\n";
         out += "- Use `cli` to run commands (build, tests, git).\n";
         out += "- Batch independent calls into one answer; split them only when one depends on another.\n";
+        out += "- Put several calls in one block as a `calls` array; a later item may omit `tool`\n";
+        out += "  and `path`/`file` to reuse the previous call's.\n";
         out += "- Never guess a file's contents.\n";
         if (!aliases.empty()) {
             out += "- The working directory is shown as a placeholder path (for example\n";
@@ -816,9 +820,8 @@ namespace {
         ai::agent_loop_io      io;
         ai::agent_loop_options loop = cli.loop;
         loop.tool_result_prefix =
-          "The tool results are below. Continue the task: emit the next fenced ```json\n"
-          "call, or answer without a tool block when done. Do not repeat a call whose\n"
-          "result is already shown, and do not use a built-in sandbox.\n\n";
+          "Continue the task: emit the next tool call, or answer without one when done.\n"
+          "Do not repeat a call whose result is already shown.\n\n";
         // Web models sometimes fall back to their site's own agent and refuse
         // ("I couldn't inspect or edit f.cpp in the workspace") when the task
         // arrives with embedded file content. One corrective turn usually gets
@@ -910,19 +913,28 @@ namespace {
             }
             // A failed edit/write/read means the task is not done, so a later
             // "DONE" must not end the loop; let the agent loop nudge instead.
-            last_edit_failed    = std::ranges::any_of(outcome.failed_calls, [](std::string const& name) {
+            last_edit_failed   = std::ranges::any_of(outcome.failed_calls, [](std::string const& name) {
                 return name == "edit" || name == "write" || name == "read";
             });
-            std::string blocks  = aliases.hide(outcome.blocks);
+            std::string blocks = aliases.hide(outcome.blocks);
             // A web model can get stuck re-emitting a call whose result it has
             // already seen. Feeding the same block back repeats our own text
             // and burns turns, so skip it and tell the model plainly to move on.
-            auto const inserted = seen_results.insert(std::hash<std::string>{}(blocks));
+            // Key on the calls, not on the rendered blocks: the compact result
+            // omits the input, so two different edits can render identically.
+            std::string key;
+            for (auto const& call : outcome.calls) {
+                key += call.name;
+                key += '\0';
+                key += call.input.dump();
+                key += '\0';
+            }
+            auto const inserted = seen_results.insert(std::hash<std::string>{}(key));
             if (!inserted.second) {
                 ++repeated_results;
-                std::string note  = "### Tool: repeat\nStatus: skipped (";
+                std::string note  = "### Tool: repeat (skipped ";
                 note             += std::to_string(repeated_results);
-                note             += ")\nThis exact call already ran and its result is above. Do not call it again. ";
+                note             += ")\nThis exact call already ran; its result is above. Do not call it again. ";
                 note             += "Make a different call or answer without a tool block.\n";
                 return aliases.hide(note);
             }

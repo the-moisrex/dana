@@ -50,6 +50,12 @@ the matching `.ai.*` loop talks to the vendor's API (`ai.loop gap-api` or
   truncate each result so one big read cannot poison the context. Reaching
   `--max-turns` while the model is still calling tools is not an error: it is
   reported on stderr and the last answer is kept.
+- **Token economy.** Everything the loop replays is kept small: a tool result is
+  the compact `### Tool: <name>` block (no input echo, no `Status: ok`), the
+  per-turn prefix is two lines, `read` numbers every line so `edit` can name a
+  `line`/`end` range instead of repeating the old text, and a `{"calls": [...]}`
+  block batches several calls while a later item inherits `tool` and
+  `path`/`file` from the previous one.
 - **Output.** Streamed turns are display-only (the engine's styled frames never
   reach the chain); the final context is the last answer, or the whole loop with
   `--transcript`. The chat is saved through `save_sink_state`, so a later

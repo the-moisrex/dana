@@ -37,6 +37,10 @@ namespace dana::compress::cpp {
     // it handles the common declaration shapes, not every preprocessor trick.
     [[nodiscard]] scan_result scan(std::string_view text);
 
+    // True for an `#include <…>` line: a system or third-party header that the
+    // compressed view does not echo back. Quoted includes are treated as local.
+    [[nodiscard]] bool is_system_include(std::string_view include_line);
+
     // Render a compressed view: the includes, then each declaration's doc comment
     // and signature with bodies elided and containers indented. `level` 1 keeps doc
     // comments, 2 drops them, 3 keeps only the signatures (and caps the includes).

@@ -240,22 +240,33 @@ namespace dana {
         std::string render_chat_preamble() {
             return R"EOF(# Tools
 
-You can call the following tools. To call one, emit a fenced ```json block
-containing a single object:
+Call a tool with a fenced ```json block:
 
 {"tool": "<name>", "input": {<parameters>}}
 
-Batch independent calls into the SAME answer: when you need several files,
-several searches, or several commands, emit one block per call together instead
-of asking for them one at a time. They all run in this turn and you get every
-result back together, so batching saves round trips. Split calls across turns
-only when one depends on another's result.
-
-For example, to read two files at once:
+Put several calls in ONE block as a `calls` array. They all run this turn and
+you get every result back together, so batching saves round trips. A later
+item may omit `tool` to reuse the previous tool, and `path`/`file` to reuse the
+previous target:
 
 ```json
-{"tool": "read", "input": {"file": ["src/a.cpp", "src/b.cpp"]}}
+{"calls": [
+  {"tool": "read", "file": ["src/a.cpp", "src/b.cpp"]},
+  {"tool": "read", "file": "src/c.cpp", "head": 40}
+]}
 ```
+
+```json
+{"calls": [
+  {"tool": "edit", "path": "src/a.cpp", "line": 10, "new": "  return x;"},
+  {"line": 20, "new": "  return y;"}
+]}
+```
+
+`read` numbers every line. To change a few lines, use `edit` with `line`/`end`
+and `new` instead of repeating the old text; add `expect` (a short prefix) to
+guard against a stale snapshot. Split calls across turns only when one depends
+on another's result.
 
 After the calls run you will see a `### Tool: <name>` result for each; then
 answer the user or call more tools. If no tool is needed, answer directly

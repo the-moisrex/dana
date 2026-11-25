@@ -75,12 +75,35 @@ namespace dana::compress::cpp {
             return out;
         }
 
+        // Skip whitespace and any leading `[[…]]` attribute groups, so a name is
+        // read from `struct [[nodiscard]] Foo` rather than from the attribute.
+        std::size_t skip_attributes(std::string_view sig, std::size_t pos) {
+            while (true) {
+                while (pos < sig.size() && std::isspace(static_cast<unsigned char>(sig[pos])) != 0) {
+                    ++pos;
+                }
+                if (pos + 1 >= sig.size() || sig[pos] != '[' || sig[pos + 1] != '[') {
+                    return pos;
+                }
+                int depth = 0;
+                for (; pos < sig.size(); ++pos) {
+                    if (sig[pos] == '[') {
+                        ++depth;
+                    } else if (sig[pos] == ']' && --depth == 0) {
+                        ++pos;
+                        break;
+                    }
+                }
+            }
+        }
+
         std::string identifier_after(std::string_view sig, std::string_view keyword) {
             std::size_t pos = sig.find(keyword);
             if (pos == std::string_view::npos) {
                 return {};
             }
             pos += keyword.size();
+            pos  = skip_attributes(sig, pos);
             while (pos < sig.size() && !is_word_char(sig[pos])) {
                 ++pos;
             }
@@ -194,6 +217,7 @@ namespace dana::compress::cpp {
             std::size_t start_line = 0;
             std::size_t end_line   = 0;
             std::string text;
+            bool        trailing = false; // code precedes it on its first line
         };
 
         std::size_t skip_quoted(std::string_view text, std::size_t i, char quote, std::string& code) {
@@ -255,6 +279,16 @@ namespace dana::compress::cpp {
                 auto const it = std::upper_bound(out.line_starts.begin(), out.line_starts.end(), index);
                 return static_cast<std::size_t>(it - out.line_starts.begin());
             };
+            auto const trailing_of = [&](std::size_t index) {
+                std::size_t const newline = index == 0 ? std::string_view::npos : text.rfind('\n', index - 1);
+                std::size_t const start   = newline == std::string_view::npos ? 0 : newline + 1;
+                for (std::size_t k = start; k < index; ++k) {
+                    if (std::isspace(static_cast<unsigned char>(text[k])) == 0) {
+                        return true;
+                    }
+                }
+                return false;
+            };
 
             std::size_t i = 0;
             while (i < text.size()) {
@@ -269,6 +303,7 @@ namespace dana::compress::cpp {
                           .start_line = line_of(i),
                           .end_line   = line_of(end == 0 ? 0 : end - 1),
                           .text       = clean_line_comment(text.substr(i, end - i)),
+                          .trailing   = trailing_of(i),
                         });
                     }
                     i = end;
@@ -282,6 +317,7 @@ namespace dana::compress::cpp {
                           .start_line = line_of(i),
                           .end_line   = line_of(end - 1),
                           .text       = clean_block_comment(text.substr(i, end - i)),
+                          .trailing   = trailing_of(i),
                         });
                     }
                     for (std::size_t k = i; k < end; ++k) {
@@ -420,6 +456,9 @@ namespace dana::compress::cpp {
                     continue;
                 }
                 if (it->end_line != want) {
+                    break;
+                }
+                if (it->trailing) {
                     break;
                 }
                 if (!doc.empty()) {
@@ -594,17 +633,35 @@ namespace dana::compress::cpp {
         return result;
     }
 
+    bool is_system_include(std::string_view include_line) {
+        std::size_t pos = include_line.find("#include");
+        if (pos == std::string_view::npos) {
+            return false;
+        }
+        pos += std::string_view("#include").size();
+        while (pos < include_line.size() && std::isspace(static_cast<unsigned char>(include_line[pos])) != 0) {
+            ++pos;
+        }
+        return pos < include_line.size() && include_line[pos] == '<';
+    }
+
     std::string render(scan_result const& result, int level) {
-        std::string out;
-        if (!result.includes.empty()) {
-            std::size_t const cap  = level >= 3 ? 20 : result.includes.size();
-            std::size_t const keep = std::min(cap, result.includes.size());
+        std::string                   out;
+        std::vector<std::string_view> local_includes;
+        for (auto const& include : result.includes) {
+            if (!is_system_include(include)) {
+                local_includes.push_back(include);
+            }
+        }
+        if (!local_includes.empty()) {
+            std::size_t const cap  = level >= 3 ? 20 : local_includes.size();
+            std::size_t const keep = std::min(cap, local_includes.size());
             for (std::size_t i = 0; i < keep; ++i) {
-                out += result.includes[i];
+                out += local_includes[i];
                 out.push_back('\n');
             }
-            if (keep < result.includes.size()) {
-                out += "// … " + std::to_string(result.includes.size() - keep) + " more includes\n";
+            if (keep < local_includes.size()) {
+                out += "// … " + std::to_string(local_includes.size() - keep) + " more includes\n";
             }
             out.push_back('\n');
         }
@@ -623,7 +680,14 @@ namespace dana::compress::cpp {
             }
             if (level <= 1 && !sym.doc.empty()) {
                 for (auto const& line : text::split_lines(sym.doc)) {
-                    out += indent + line + "\n";
+                    out += indent;
+                    if (line.empty()) {
+                        out += "//";
+                    } else {
+                        out += "// ";
+                        out += line;
+                    }
+                    out.push_back('\n');
                 }
             }
             std::string line = indent + sym.signature;
