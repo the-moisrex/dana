@@ -17,12 +17,28 @@ namespace dana::ai {
         // ("I can't access the workspace", "the tools aren't connected"). Detect
         // that so the loop can nudge it instead of ending on the refusal.
         bool looks_like_refusal(std::string_view answer) {
+            // Models often write the apostrophe as U+2019 ("can’t", "wasn’t"),
+            // so fold the typographic forms to ASCII before matching. Without
+            // this a refusal written that way slips through and ends the loop.
             std::string lower;
             lower.reserve(answer.size());
-            for (char const character : answer) {
+            for (std::size_t i = 0; i < answer.size();) {
+                if (answer.substr(i, 3) == "\xE2\x80\x99" || answer.substr(i, 3) == "\xE2\x80\x98" ||
+                    answer.substr(i, 3) == "\xE2\x80\xB2")
+                {
+                    lower.push_back('\'');
+                    i += 3;
+                    continue;
+                }
+                if (answer.substr(i, 2) == "\xC2\xB4") {
+                    lower.push_back('\'');
+                    i += 2;
+                    continue;
+                }
+                char const character = answer[i++];
                 lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
             }
-            constexpr std::array<std::string_view, 10> negations{
+            constexpr std::array<std::string_view, 14> negations{
               "can't",
               "cannot",
               "couldn't",
@@ -32,9 +48,22 @@ namespace dana::ai {
               "don't have",
               "do not have",
               "not available",
-              "not connected"};
-            constexpr std::array<std::string_view, 7>
-                       subjects{"tool", "terminal", "workspace", "access", "connected", "repository", "file"};
+              "not connected",
+              "wasn't able",
+              "weren't able",
+              "isn't able",
+              "aren't able"};
+            constexpr std::array<std::string_view, 10> subjects{
+              "tool",
+              "terminal",
+              "workspace",
+              "access",
+              "connected",
+              "repository",
+              "file",
+              "change",
+              "edit",
+              "task"};
             auto const has = [&lower](auto const& needles) {
                 return std::ranges::any_of(needles, [&lower](std::string_view needle) {
                     return lower.contains(needle);

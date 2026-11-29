@@ -733,7 +733,7 @@ namespace dana::tool_call {
                     continue;
                 }
                 std::string_view const slice  = text.substr(at, *end - at);
-                auto                   parsed = nlohmann::json::parse(repair_json_escapes(slice), nullptr, false);
+                auto const             parsed = nlohmann::json::parse(repair_json_escapes(slice), nullptr, false);
                 if (parsed.is_discarded()) {
                     ++at;
                     continue;

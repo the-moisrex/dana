@@ -222,6 +222,59 @@ namespace {
         check_equal(result.answer, "I cannot access the workspace.", "the refusal is the final answer");
     }
 
+    void test_typographic_refusal_is_retried() {
+        std::vector<std::string>     prompts;
+        dana::ai::agent_loop_options options;
+        options.refusal_retries = 1;
+        options.refusal_nudge   = "nudge";
+        dana::ai::agent_loop_io io;
+        io.turn = [&](std::string_view prompt) {
+            prompts.emplace_back(prompt);
+            if (prompts.size() == 1) {
+                // U+2019, the apostrophe a model commonly emits.
+                return answered("I can\u2019t access the workspace or the files.");
+            }
+            return answered(prompts.size() == 2 ? "calling" : "finished");
+        };
+        io.run_tools = [](std::string_view answer) -> std::optional<std::string> {
+            if (answer == "calling") {
+                return "### Tool: read\nbody";
+            }
+            return std::nullopt;
+        };
+
+        auto const result = dana::ai::run_agent_loop("task", options, io);
+        check_equal(result.turns, std::size_t{3}, "a typographic-apostrophe refusal is retried");
+        check_equal(result.answer, "finished", "the retry can recover");
+        check_equal(prompts[1], "nudge", "the retry sends the nudge");
+    }
+
+    void test_wasnt_able_is_retried() {
+        std::vector<std::string>     prompts;
+        dana::ai::agent_loop_options options;
+        options.refusal_retries = 1;
+        options.refusal_nudge   = "nudge";
+        dana::ai::agent_loop_io io;
+        io.turn = [&](std::string_view prompt) {
+            prompts.emplace_back(prompt);
+            if (prompts.size() == 1) {
+                return answered("I wasn\u2019t able to apply the requested changes in this turn.");
+            }
+            return answered(prompts.size() == 2 ? "calling" : "finished");
+        };
+        io.run_tools = [](std::string_view answer) -> std::optional<std::string> {
+            if (answer == "calling") {
+                return "### Tool: edit\nbody";
+            }
+            return std::nullopt;
+        };
+
+        auto const result = dana::ai::run_agent_loop("task", options, io);
+        check_equal(result.turns, std::size_t{3}, "a \"wasn't able\" refusal is retried");
+        check_equal(result.answer, "finished", "the retry can recover");
+        check_equal(prompts[1], "nudge", "the retry sends the nudge");
+    }
+
     void test_code_answer_is_nudged() {
         std::vector<std::string>     prompts;
         dana::ai::agent_loop_options options;
@@ -399,6 +452,8 @@ int main() {
     test_status_callback();
     test_refusal_retry();
     test_refusal_retry_gives_up();
+    test_typographic_refusal_is_retried();
+    test_wasnt_able_is_retried();
     test_code_answer_is_nudged();
     test_completion_marker_keeps_previous_answer();
     test_site_tools_are_nudged();
