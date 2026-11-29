@@ -1,14 +1,19 @@
+#include "../ai/http.hpp"
+#include "../core/hash.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "read_url.hpp"
 
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -22,7 +27,97 @@
 
 namespace dana {
 
+    std::string read_url::raw(std::string_view url) {
+        constexpr std::string_view gh = "https://github.com/";
+        constexpr std::string_view gl = "https://gitlab.com/";
+        constexpr std::string_view bb = "https://bitbucket.org/";
+        if (url.starts_with(gh)) {
+            std::string_view rest   = url.substr(gh.size());
+            auto const       marker = rest.find("/blob/");
+            if (marker != std::string_view::npos) {
+                return std::format("https://raw.githubusercontent.com/{}/{}",
+                                   rest.substr(0, marker),
+                                   rest.substr(marker + 6));
+            }
+        }
+        if (url.starts_with(gl)) {
+            std::string_view rest   = url.substr(gl.size());
+            auto const       marker = rest.find("/-/blob/");
+            if (marker != std::string_view::npos) {
+                return std::format("https://{}/-/raw/{}", rest.substr(0, marker), rest.substr(marker + 8));
+            }
+        }
+        if (url.starts_with(bb)) {
+            std::string_view rest   = url.substr(bb.size());
+            auto const       marker = rest.find("/src/");
+            if (marker != std::string_view::npos) {
+                return std::format("https://{}/raw/{}", rest.substr(0, marker), rest.substr(marker + 5));
+            }
+        }
+        return std::string(url);
+    }
+
     namespace {
+
+        [[nodiscard]] std::filesystem::path download_cache_path(std::string_view url) {
+            std::filesystem::path root;
+            if (char const* override_dir = std::getenv("PROMPT_READ_CACHE_DIR");
+                override_dir != nullptr && *override_dir != '\0')
+            {
+                root = override_dir;
+            } else if (char const* xdg = std::getenv("XDG_CACHE_HOME"); xdg != nullptr && *xdg != '\0') {
+                root = std::filesystem::path(xdg) / "prompt" / "read";
+            } else if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+                root = std::filesystem::path(home) / ".cache" / "prompt" / "read";
+            } else {
+                root = std::filesystem::temp_directory_path() / "prompt-read-cache";
+            }
+            return root / std::format("{:08x}.cache", hash::fnv1a_32(url));
+        }
+
+        [[nodiscard]] std::optional<std::filesystem::path> download_url(
+          std::string_view input_url,
+          std::string&     error) {
+            std::string const url   = read_url::raw(input_url);
+            auto const        cache = download_cache_path(url);
+            std::error_code   ec;
+            if (std::filesystem::is_regular_file(cache, ec)) {
+                return cache;
+            }
+            try {
+                ai::http_request request;
+                request.url             = url;
+                request.timeout_seconds = 60;
+                request.retries         = 1;
+                auto const body         = ai::request_text(request);
+                std::filesystem::create_directories(cache.parent_path(), ec);
+                if (ec) {
+                    error += std::format("read: {}: cannot create download cache: {}\n", input_url, ec.message());
+                    return std::nullopt;
+                }
+                auto const temp = cache.string() + ".tmp";
+                {
+                    std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+                    file.write(body.data(), static_cast<std::streamsize>(body.size()));
+                    if (!file) {
+                        error += std::format("read: {}: cannot write download cache\n", input_url);
+                        return std::nullopt;
+                    }
+                }
+                std::filesystem::rename(temp, cache, ec);
+                if (ec) {
+                    std::filesystem::remove(temp, ec);
+                    if (!std::filesystem::is_regular_file(cache, ec)) {
+                        error += std::format("read: {}: cannot save download cache: {}\n", input_url, ec.message());
+                        return std::nullopt;
+                    }
+                }
+            } catch (std::exception const& failure) {
+                error += std::format("read: {}: download failed: {}\n", input_url, failure.what());
+                return std::nullopt;
+            }
+            return cache;
+        }
 
         // --offset N: the 1-based starting position of the read window.
         [[nodiscard]] std::size_t parse_offset(text::string_views args) {
@@ -109,9 +204,10 @@ namespace dana {
 
         std::string output;
         std::string error;
+        auto const  paths = read_positionals(v.args);
 
         // Piped stdin is consumed once and shared with subsequent chain segments.
-        if (v.in.available()) {
+        if (v.in.available() && paths.empty()) {
             std::string_view const text = v.in.text();
             v.in.spend();
 
@@ -154,7 +250,6 @@ namespace dana {
             return;
         }
 
-        auto const paths = read_positionals(v.args);
         if (paths.empty()) [[unlikely]] {
             throw usage_error("read: no FILE or DIRECTORY arguments\n");
         }
@@ -162,8 +257,14 @@ namespace dana {
         file_scope        scope(v.prior);
         file_filter const filter = file_filter::from(v.prior, v.env);
 
-        for (auto const& path_str : paths) {
-            auto const resolved = filter.resolve(v.env, path_str);
+        for (auto const& original_path : paths) {
+            std::string const&                   path_str = original_path;
+            std::optional<std::filesystem::path> resolved;
+            if (path_str.starts_with("http://") || path_str.starts_with("https://")) {
+                resolved = download_url(path_str, error);
+            } else {
+                resolved = filter.resolve(v.env, path_str);
+            }
             if (!resolved) {
                 warn_missing_file(error, path_str);
                 continue;
@@ -294,7 +395,7 @@ namespace dana {
 
     static void render_help_read(std::ostream& os) {
         os << file_usage_help("read", "[--offset N] [FILE...]") << R"EOF(
-Read the contents of a file or directory, with each text line prefixed by its 1-based line number.
+Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line number. Downloads are cached under the user's cache directory.
 
 Directory entries are returned one per line. Use --offset to start at line or entry N and --head to limit how many lines or entries are read (default 2000). Files excluded by `.files.exclude` are skipped, and a relative path is resolved against `.files.scope` first when that step set one.
 
@@ -307,7 +408,8 @@ Options:
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization)
     schema::tool const k_read_tool = schema::make_tool(
       "read",
-      "Read the contents of a file or directory, with each text line prefixed by its 1-based line number.",
+      "Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line "
+      "number.",
       {
         schema::int_flag("offset", "Start reading from line or entry N (1-based, default 1)"),
         schema::int_flag("head", "Keep only the first N lines or entries"),
@@ -319,7 +421,8 @@ Options:
 
     [[maybe_unused]] bool const registered = dana::register_file_prompt(
       "read",
-      "Read the contents of a file or directory, with each text line prefixed by its 1-based line number.",
+      "Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line "
+      "number.",
       &execute_read,
       &render_help_read,
       nullptr,

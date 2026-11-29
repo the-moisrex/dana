@@ -591,6 +591,26 @@ namespace {
             view.finish();
             check_equal(out, "# Heading\n", "render no color");
         }
+        {
+            std::string    err;
+            render_options options;
+            options.force_tty = true;
+            options.color     = false;
+            renderer view(
+              options,
+              [](std::string_view) {},
+              [&err](std::string_view chunk) {
+                  err.append(chunk);
+              });
+            view.handle(usage(nlohmann::json{
+              {            "prompt_tokens",                    29'705},
+              {        "completion_tokens",                        51},
+              {             "total_tokens",                    29'756},
+              {"completion_tokens_details", {{"reasoning_tokens", 0}}},
+            }));
+            view.finish();
+            check_equal(err, "[usage] 29.8k tokens (29.7k in · 51 out)\n", "render compact usage");
+        }
     }
 
 } // namespace

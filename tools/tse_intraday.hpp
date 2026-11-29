@@ -4,6 +4,8 @@
 // per-trade tape and rendered as the Markdown dataset the `tse.intraday`
 // prompt prints.
 
+#include "tse_cache.hpp"
+
 #include <optional>
 #include <string>
 
@@ -17,6 +19,7 @@ namespace dana::tools::tse {
         std::optional<int>         interval; // nullopt means "auto"
         bool                       depth   = false;
         bool                       no_live = false;
+        cache_options              cache;
     };
 
     // Returns the Markdown dataset exactly as `tse.intraday` prints it for the

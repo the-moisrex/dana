@@ -61,6 +61,12 @@ namespace dana::tool_call {
     // unknown or the prompt declares no input schema (i.e. is not a tool).
     [[nodiscard]] std::vector<std::string> to_argv(call const& value);
 
+    // A one-line, human-readable label for a call, for progress output:
+    // `read tools/x.cpp (1-631)`, `grep "TODO"`, `cli git status --short`. The
+    // full JSON is the model's protocol, not something a person wants to read.
+    [[nodiscard]] std::string describe(std::string_view name, nlohmann::json const& input);
+    [[nodiscard]] std::string describe(call const& value);
+
     // The model-facing result block, kept compact because it is replayed on
     // every later turn:
     //

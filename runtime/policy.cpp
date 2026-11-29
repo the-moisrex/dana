@@ -7,7 +7,9 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -105,16 +107,516 @@ namespace dana::policy {
             return words;
         }
 
+        // ---- built-in guards ---------------------------------------------------
+
+        bool glob_any(std::string_view value, std::initializer_list<std::string_view> patterns) {
+            return std::ranges::any_of(patterns, [value](std::string_view pattern) {
+                return glob_match(pattern, value);
+            });
+        }
+
+        bool
+        any_arg_matches(text::string_views argv, std::size_t from, std::initializer_list<std::string_view> patterns) {
+            for (std::size_t i = from; i < argv.size(); ++i) {
+                if (glob_any(argv[i], patterns)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // `true` when `raw` resolves inside `root`. Relative paths resolve against
+        // `cwd`; symlinks are followed, so a link inside the repo that points out of
+        // it is not treated as inside.
+        bool path_inside(std::string_view raw, std::filesystem::path const& root, std::filesystem::path const& cwd) {
+            if (root.empty() || raw.empty()) {
+                return false;
+            }
+            std::error_code       ec;
+            std::filesystem::path target{std::string(raw)};
+            if (target.is_relative()) {
+                target = cwd / target;
+            }
+            auto const resolved = std::filesystem::weakly_canonical(target, ec);
+            if (ec) {
+                return false;
+            }
+            auto const base = std::filesystem::weakly_canonical(root, ec);
+            if (ec) {
+                return false;
+            }
+            auto const relative = resolved.lexically_relative(base);
+            if (relative.empty() || relative.is_absolute()) {
+                return false;
+            }
+            auto const first = relative.begin();
+            if (first == relative.end() || *first == "..") {
+                return false;
+            }
+            // Repository metadata and the policy itself are not "current files":
+            // writing `.git/hooks/*` or `.prompt/policy` would let a tool call
+            // escalate its own permissions.
+            for (auto const& component : relative) {
+                if (component == ".git" || component == ".prompt") {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // `find` can write (`-fprint*`, `-fls`) and execute (`-exec*`, `-ok*`).
+        bool find_read_only(text::string_views argv) {
+            return !any_arg_matches(
+              argv,
+              1,
+              {
+                "-delete",
+                "-exec",
+                "-exec*",
+                "-ok",
+                "-ok*",
+                "-fprint*",
+                "-fls*",
+                "-fprintf*",
+              });
+        }
+
+        // `tree -o FILE` writes its output to a file.
+        bool tree_read_only(text::string_views argv) {
+            return !any_arg_matches(argv, 1, {"-o", "-o*", "--output", "--output=*"});
+        }
+
+        // `sort -o FILE` writes; `--compress-program` executes a program.
+        bool sort_read_only(text::string_views argv) {
+            return !any_arg_matches(
+              argv,
+              1,
+              {
+                "-o",
+                "-o*",
+                "--output",
+                "--output=*",
+                "--compress-program",
+                "--compress-program=*",
+              });
+        }
+
+        // `date -s`/`--set` changes the system clock.
+        bool date_read_only(text::string_views argv) {
+            return !any_arg_matches(argv, 1, {"-s", "-s*", "--set", "--set=*"});
+        }
+
+        // `rg --pre` runs a command per file; `-z`/`--search-zip` may spawn a
+        // decompressor. A combined short flag (`-nz`) is rejected too.
+        bool rg_read_only(text::string_views argv) {
+            if (any_arg_matches(
+                  argv,
+                  1,
+                  {
+                    "--pre",
+                    "--pre=*",
+                    "--pre-glob",
+                    "--pre-glob=*",
+                    "--search-zip",
+                    "--search-zip=*",
+                  }))
+            {
+                return false;
+            }
+            for (std::size_t i = 1; i < argv.size(); ++i) {
+                std::string_view const arg = argv[i];
+                if (arg.size() >= 2 && arg.front() == '-' && arg[1] != '-' && arg.contains('z')) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Global git options that do not run a program or change the repository.
+        bool git_global_safe(std::string_view arg) {
+            return arg == "--no-pager" || arg == "-P" || arg == "--no-optional-locks" || arg == "--literal-pathspecs" ||
+                   arg == "--no-replace-objects" || arg == "--no-advice";
+        }
+
+        // `git branch`/`git tag` list by default, but a positional creates one and
+        // several flags mutate. Only listing flags are accepted; a positional is
+        // allowed only after `--list`/`-l` (a pattern) or as the value of a
+        // listing-only flag such as `--contains`.
+        bool git_listing(text::string_views argv, std::size_t index, bool tag) {
+            bool list = false;
+            for (; index < argv.size(); ++index) {
+                std::string_view const arg = argv[index];
+                if (arg == "--") {
+                    for (++index; index < argv.size(); ++index) {
+                        if (!list) {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+                if (arg == "-l" || arg == "--list") {
+                    list = true;
+                    continue;
+                }
+                if (!arg.empty() && arg.front() == '-') {
+                    if (tag) {
+                        if (glob_any(
+                              arg,
+                              {
+                                "-d",
+                                "--delete",
+                                "-a",
+                                "--annotate",
+                                "-s",
+                                "--sign",
+                                "-u",
+                                "--local-user",
+                                "-m",
+                                "--message",
+                                "-F",
+                                "--file",
+                                "-f",
+                                "--force",
+                                "-e",
+                                "--edit",
+                                "--create-reflog",
+                                "--help",
+                                "--web",
+                              }))
+                        {
+                            return false;
+                        }
+                    } else {
+                        if (glob_any(
+                              arg,
+                              {
+                                "-d",
+                                "-D",
+                                "--delete",
+                                "-m",
+                                "-M",
+                                "--move",
+                                "-c",
+                                "-C",
+                                "--copy",
+                                "-f",
+                                "--force",
+                                "-u",
+                                "--set-upstream-to",
+                                "--unset-upstream",
+                                "--edit-description",
+                                "-t",
+                                "--track",
+                                "--create-reflog",
+                                "--no-create-reflog",
+                                "--help",
+                                "--web",
+                              }))
+                        {
+                            return false;
+                        }
+                    }
+                    if (arg == "--contains" || arg == "--merged" || arg == "--no-merged" || arg == "--points-at" ||
+                        arg == "--sort" || arg == "--format")
+                    {
+                        ++index; // consume the value
+                        continue;
+                    }
+                    if (tag) {
+                        if (glob_any(
+                              arg,
+                              {
+                                "-n",
+                                "-n*",
+                                "--contains=*",
+                                "--merged=*",
+                                "--no-merged=*",
+                                "--points-at=*",
+                                "--sort=*",
+                                "--format=*",
+                                "--column*",
+                                "--no-column",
+                                "--color*",
+                                "--no-color",
+                                "-i",
+                                "--ignore-case",
+                                "--omit-empty",
+                              }))
+                        {
+                            continue;
+                        }
+                    } else {
+                        if (glob_any(
+                              arg,
+                              {
+                                "-a",
+                                "--all",
+                                "-r",
+                                "--remotes",
+                                "-v",
+                                "-v*",
+                                "--verbose",
+                                "--show-current",
+                                "--no-color",
+                                "--color",
+                                "--color=*",
+                                "--column",
+                                "--column=*",
+                                "--no-column",
+                                "--sort=*",
+                                "--format=*",
+                                "--contains=*",
+                                "--merged=*",
+                                "--no-merged=*",
+                                "--points-at=*",
+                                "--ignore-case",
+                                "-i",
+                                "--no-abbrev",
+                                "--abbrev=*",
+                              }))
+                        {
+                            continue;
+                        }
+                    }
+                    return false;
+                }
+                if (!list) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // `git config <key>` reads; `<key> <value>` writes. A `--get*`/`--list`
+        // flag makes the intent explicit; the mutating flags are refused.
+        bool git_config_read_only(text::string_views argv, std::size_t index) {
+            bool        get         = false;
+            std::size_t positionals = 0;
+            for (; index < argv.size(); ++index) {
+                std::string_view const arg = argv[index];
+                if (arg == "--get" || arg == "--get-all" || arg == "--get-regexp" || arg == "--get-urlmatch" ||
+                    arg == "--list" || arg == "-l")
+                {
+                    get = true;
+                    continue;
+                }
+                if (arg.starts_with("--get=")) {
+                    get = true;
+                    continue;
+                }
+                if (glob_any(
+                      arg,
+                      {
+                        "--unset",
+                        "--unset-all",
+                        "--add",
+                        "--replace-all",
+                        "--rename-section",
+                        "--remove-section",
+                        "--edit",
+                        "-e",
+                        "--help",
+                        "--web",
+                      }))
+                {
+                    return false;
+                }
+                if (!arg.empty() && arg.front() == '-') {
+                    continue;
+                }
+                ++positionals;
+            }
+            return get || positionals <= 1;
+        }
+
+        // The read-only git surface an agent uses: inspect the tree, history,
+        // branches, tags, the stash and the configuration. Anything that writes,
+        // fetches, runs a hook or opens a pager asks.
+        bool git_read_only(text::string_views argv) {
+            std::size_t index = 1;
+            while (index < argv.size() && git_global_safe(argv[index])) {
+                ++index;
+            }
+            if (index >= argv.size()) {
+                return false;
+            }
+            std::string_view const sub = argv[index];
+            ++index;
+            if (sub.empty() || sub.front() == '-') {
+                return false;
+            }
+            if (sub == "status") {
+                return !any_arg_matches(argv, index, {"--help", "--web"});
+            }
+            if (sub == "diff" || sub == "log" || sub == "show") {
+                return !any_arg_matches(
+                  argv,
+                  index,
+                  {
+                    "--output",
+                    "--output=*",
+                    "--ext-diff",
+                    "--textconv",
+                    "--show-signature",
+                    "--format=*%G*",
+                    "--pretty=*%G*",
+                    "--help",
+                    "--web",
+                  });
+            }
+            if (sub == "grep") {
+                return !any_arg_matches(argv, index, {"--open-files-in-pager", "-O", "-O*", "--help", "--web"});
+            }
+            if (sub == "blame") {
+                return !any_arg_matches(argv, index, {"--textconv", "--output", "--output=*", "--help", "--web"});
+            }
+            if (sub == "branch" || sub == "tag") {
+                return git_listing(argv, index, sub == "tag");
+            }
+            if (sub == "stash") {
+                if (index >= argv.size()) {
+                    return false;
+                }
+                std::string_view const op = argv[index];
+                return (op == "list" || op == "show") && !any_arg_matches(argv, index + 1, {"--help", "--web"});
+            }
+            if (sub == "worktree") {
+                return index < argv.size() && argv[index] == "list" &&
+                       !any_arg_matches(argv, index + 1, {"--help", "--web"});
+            }
+            if (sub == "remote") {
+                if (index >= argv.size()) {
+                    return true;
+                }
+                std::string_view const op = argv[index];
+                return (op == "-v" || op == "--verbose" || op == "show" || op == "get-url") &&
+                       !any_arg_matches(argv, index + 1, {"--help", "--web"});
+            }
+            if (sub == "config") {
+                return git_config_read_only(argv, index);
+            }
+            if (sub == "reflog") {
+                if (index >= argv.size()) {
+                    return true;
+                }
+                std::string_view const op = argv[index];
+                return (op == "show" || op == "list" || op == "exists") &&
+                       !any_arg_matches(argv, index + 1, {"--help", "--web"});
+            }
+            if (sub == "rev-parse" || sub == "rev-list" || sub == "ls-files" || sub == "ls-tree" || sub == "cat-file" ||
+                sub == "shortlog" || sub == "describe" || sub == "merge-base" || sub == "show-ref" ||
+                sub == "for-each-ref" || sub == "name-rev")
+            {
+                return !any_arg_matches(argv, index, {"--help", "--web"});
+            }
+            return false;
+        }
+
+        // A `cli` token is safe to unwrap only when bash's `eval` would reproduce
+        // it exactly: no whitespace, quotes, globs, expansions or compound syntax.
+        bool shell_simple(std::string_view token) {
+            if (token.empty()) {
+                return false;
+            }
+            return std::ranges::none_of(token, [](char const c) {
+                return std::isspace(static_cast<unsigned char>(c)) != 0 || c == ';' || c == '|' || c == '&' ||
+                       c == '$' || c == '`' || c == '<' || c == '>' || c == '(' || c == ')' || c == '{' || c == '}' ||
+                       c == '*' || c == '?' || c == '[' || c == ']' || c == '~' || c == '\'' || c == '"' || c == '\\' ||
+                       c == '!' || c == '#';
+            });
+        }
+
+        // A built-in allow is for the real tool, not a relative script that happens
+        // to share its name: `git` and `/usr/bin/git` are fine, `./git` is not.
+        bool trusted_program(std::string_view program) {
+            return program.find_last_of('/') == npos || program.front() == '/';
+        }
+
+        [[noreturn]] void deny_command(std::string_view display) {
+            throw soft_error{"prompt: command denied by policy: " + std::string(display) +
+                             "\n(edit ~/.config/prompt/policy or .prompt/policy to change this)\n"};
+        }
+
+        // The command `cli` will run, with its `--head` flag removed. Returns false
+        // when the call is not a plain command (so the wrapper itself is checked).
+        bool cli_command(text::string_views argv, std::vector<std::string>& out) {
+            std::size_t index = 0;
+            while (index < argv.size()) {
+                std::string_view const arg = argv[index];
+                if (arg == "--head") {
+                    index += 2;
+                    continue;
+                }
+                if (arg.starts_with("--head=")) {
+                    ++index;
+                    continue;
+                }
+                break;
+            }
+            if (index >= argv.size()) {
+                return false;
+            }
+            for (std::size_t i = index; i < argv.size(); ++i) {
+                if (!shell_simple(argv[i])) {
+                    return false;
+                }
+                out.emplace_back(argv[i]);
+            }
+            return !out.empty();
+        }
+
     } // namespace
 
-    engine::engine(environment const& env) {
+    engine::engine(environment const& env) : git_root_(env.git_root), working_dir_(env.working_dir) {
+        // Wrap every built-in allow so a relative path (`./git`) cannot borrow it.
+        auto const builtin = [](std::function<bool(text::string_views)> inner = {}) {
+            return [inner = std::move(inner)](text::string_views argv) {
+                if (argv.empty() || !trusted_program(argv[0])) {
+                    return false;
+                }
+                return !inner || inner(argv);
+            };
+        };
+
         // TSE tools are read-only data fetchers; md.extract only reads its input.
         for (
           auto const* program :
           {"tse", "tse.intraday", "tse.codal", "tse.find", "tse.resolve", "tse.snapshot", "tse.schema", "md.extract"})
         {
-            add(action::allow, program, {}, 0);
+            add(action::allow, program, {}, 0, builtin());
         }
+
+        // Read-only inspection commands. These only read the workspace; the ones
+        // with a write/exec flag get a guard below.
+        for (auto const* program :
+             {
+               "ls",       "pwd",     "cat",      "head",     "tail",     "wc",      "stat",      "file", "du",
+               "df",       "grep",    "which",    "type",     "uname",    "id",      "whoami",    "echo", "printf",
+               "tr",       "diff",    "cmp",      "comm",     "jq",       "true",    "false",     "test", "[",
+               "basename", "dirname", "realpath", "readlink", "md5sum",   "sha1sum", "sha256sum", "od",   "hexdump",
+               "nl",       "column",  "fold",     "fmt",      "rev",      "tac",     "paste",     "join", "expand",
+               "unexpand", "numfmt",  "expr",     "seq",      "printenv",
+             })
+        {
+            add(action::allow, program, {}, 0, builtin());
+        }
+
+        add(action::allow, "find", {}, 0, builtin(&find_read_only));
+        add(action::allow, "tree", {}, 0, builtin(&tree_read_only));
+        add(action::allow, "sort", {}, 0, builtin(&sort_read_only));
+        add(action::allow, "date", {}, 0, builtin(&date_read_only));
+        add(action::allow, "rg", {}, 0, builtin(&rg_read_only));
+        add(action::allow, "git", {}, 0, builtin(&git_read_only));
+
+        // Editing a file in the current repository is the agent's normal work. The
+        // target is the last operand (`schema::parse` emits flags before operands),
+        // and a path outside the git root still asks.
+        auto const in_repo = [root = git_root_, cwd = working_dir_](text::string_views argv) {
+            return argv.size() >= 2 && path_inside(argv.back(), root, cwd);
+        };
+        add(action::allow, "edit", {}, 0, in_repo);
+        add(action::allow, "write", {}, 0, in_repo);
+
         for (auto const* program : {"sudo", "su", "dd", "mkfs*", "shutdown", "reboot", "poweroff", "halt"}) {
             add(action::deny, program, {}, 0);
         }
@@ -139,7 +641,7 @@ namespace dana::policy {
         parse_env("PROMPT_INNER_ALLOW", action::allow, 0);
     }
 
-    void engine::add(action verdict, std::string program, std::vector<std::string> args, int source) {
+    void engine::add(action verdict, std::string program, std::vector<std::string> args, int source, guard check) {
         std::size_t specificity = 0;
         if (!program.empty() && !has_wildcard(program)) {
             ++specificity;
@@ -155,6 +657,7 @@ namespace dana::policy {
           .args        = std::move(args),
           .source      = source,
           .specificity = specificity,
+          .check       = std::move(check),
         });
     }
 
@@ -228,6 +731,9 @@ namespace dana::policy {
             if (!args_match(candidate.args, argv)) {
                 continue;
             }
+            if (candidate.check && !candidate.check(argv)) {
+                continue;
+            }
             if (best == nullptr) {
                 best = &candidate;
                 continue;
@@ -249,6 +755,22 @@ namespace dana::policy {
         return best == nullptr ? action::ask : best->verdict;
     }
 
+    engine::action engine::decide_tool(std::string_view name, text::string_views argv) const {
+        std::vector<std::string> inner;
+        if (name == "cli" && cli_command(argv, inner)) {
+            action const inner_verdict = decide(inner);
+            if (inner_verdict != action::ask) {
+                return inner_verdict;
+            }
+            std::vector<std::string> wrapper{std::string(name)};
+            wrapper.insert(wrapper.end(), argv.begin(), argv.end());
+            return decide(wrapper);
+        }
+        std::vector<std::string> chain{std::string(name)};
+        chain.insert(chain.end(), argv.begin(), argv.end());
+        return decide(chain);
+    }
+
     void engine::require(text::string_views argv, std::string_view label) {
         if (argv.empty()) {
             throw usage_error{"prompt: empty command\n"};
@@ -260,8 +782,7 @@ namespace dana::policy {
             return;
         }
         if (verdict == action::deny) {
-            throw soft_error{"prompt: command denied by policy: " + display +
-                             "\n(edit ~/.config/prompt/policy or .prompt/policy to change this)\n"};
+            deny_command(display);
         }
         if (yes_ || std::getenv("PROMPT_INNER_YES") != nullptr) {
             return;
@@ -304,6 +825,35 @@ namespace dana::policy {
             argv.emplace_back(token);
         }
         require(argv, agent::join_argv(argv));
+    }
+
+    void engine::require_tool(std::string_view name, text::string_views argv) {
+        std::vector<std::string> inner;
+        if (name == "cli" && cli_command(argv, inner)) {
+            action const inner_verdict = decide(inner);
+            if (inner_verdict == action::deny) {
+                deny_command(agent::join_argv(inner));
+            }
+            if (inner_verdict == action::allow) {
+                return;
+            }
+            std::vector<std::string> wrapper{std::string(name)};
+            wrapper.insert(wrapper.end(), argv.begin(), argv.end());
+            action const wrapper_verdict = decide(wrapper);
+            if (wrapper_verdict == action::deny) {
+                deny_command(agent::join_argv(wrapper));
+            }
+            if (wrapper_verdict == action::allow) {
+                return;
+            }
+            // The inner command is the more useful thing to show at the prompt.
+            require(inner, agent::join_argv(inner));
+            return;
+        }
+
+        std::vector<std::string> chain{std::string(name)};
+        chain.insert(chain.end(), argv.begin(), argv.end());
+        require(chain, agent::join_argv(chain));
     }
 
 } // namespace dana::policy

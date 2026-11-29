@@ -134,7 +134,7 @@ namespace dana::ai {
                 if (refusals < options.refusal_retries && !options.refusal_nudge.empty() && retryable) {
                     ++refusals;
                     if (io.status) {
-                        io.status("ai.loop: model answered without a tool call; retrying with a corrective nudge\n");
+                        io.status("! no tool call; nudging the model\n");
                     }
                     last_answer = std::move(answered.answer);
                     prompt      = options.refusal_nudge;

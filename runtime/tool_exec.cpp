@@ -36,11 +36,19 @@ namespace dana::tool_exec {
             return body;
         }
 
-        void record(nlohmann::ordered_json& report,
+        void record(outcome&                out,
+                    nlohmann::ordered_json& report,
                     tool_call::call const&  call,
                     std::string_view        body,
                     int                     exit_code,
                     bool                    ok) {
+            out.results.push_back({
+              .name      = call.name,
+              .input     = call.input,
+              .output    = std::string(body),
+              .exit_code = exit_code,
+              .ok        = ok,
+            });
             report.push_back(nlohmann::ordered_json{
               {  "tool",  call.name},
               { "input", call.input},
@@ -88,31 +96,32 @@ namespace dana::tool_exec {
                 std::string const body  = body_of(err);
                 blocks                 += tool_call::format_result(call, body, err.exit_code(), false);
                 out.failed_calls.push_back(call.name);
-                record(report, call, body, err.exit_code(), false);
+                record(out, report, call, body, err.exit_code(), false);
                 if (opts.abort_on_error) {
                     throw prompt_error{err.exit_code(), err.what(), blocks};
                 }
                 continue;
             }
 
-            std::vector<std::string> chain{call.name};
-            chain.insert(chain.end(), argv.begin(), argv.end());
             // A policy deny or a cancelled approval is the user saying no: it always
             // aborts, whatever --on-call-error says. Read-only tools skip the ask.
+            // `require_tool` checks the tool's own argv (not the `prompt <name> …`
+            // wrapper), so `edit`/`write` are scoped to the git root and `cli` is
+            // approved as the command it will run.
             if (!is_read_only_tool(call.name)) {
-                policy_engine.require_chain(chain);
+                policy_engine.require_tool(call.name, argv);
             }
 
             try {
                 auto const        res   = run_sub_prompt(v, call.name, argv, std::nullopt, nullptr, false);
                 std::string const body  = body_of(res);
                 blocks                 += tool_call::format_result(call, body, 0, true);
-                record(report, call, body, 0, true);
+                record(out, report, call, body, 0, true);
             } catch (prompt_error const& err) {
                 std::string const body  = body_of(err);
                 blocks                 += tool_call::format_result(call, body, err.exit_code(), false);
                 out.failed_calls.push_back(call.name);
-                record(report, call, body, err.exit_code(), false);
+                record(out, report, call, body, err.exit_code(), false);
                 if (opts.abort_on_error) {
                     throw prompt_error{err.exit_code(), err.what(), blocks};
                 }

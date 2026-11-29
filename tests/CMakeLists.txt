@@ -14,6 +14,10 @@ add_test(NAME ai_native
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ai_native.sh
         $<TARGET_FILE:prompt> $<TARGET_FILE:ai.cli>)
 
+add_test(NAME tse_cache
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_tse_cache.sh
+        $<TARGET_FILE:prompt>)
+
 # Environment setup for all tests
 get_property(_prompt_tests DIRECTORY PROPERTY TESTS)
 if(_prompt_tests)

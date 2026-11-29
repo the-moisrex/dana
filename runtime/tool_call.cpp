@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -526,6 +528,54 @@ namespace dana::tool_call {
             return std::string(value);
         }
 
+        std::optional<std::int64_t> integer_at(nlohmann::json const& input, std::string_view key) {
+            auto const it = input.find(std::string(key));
+            if (it == input.end()) {
+                return std::nullopt;
+            }
+            if (it->is_number_integer()) {
+                return it->get<std::int64_t>();
+            }
+            if (it->is_number_unsigned()) {
+                return static_cast<std::int64_t>(it->get<std::uint64_t>());
+            }
+            return std::nullopt;
+        }
+
+        std::string string_at(nlohmann::json const& input, std::string_view key) {
+            auto const it = input.find(std::string(key));
+            if (it == input.end() || !it->is_string()) {
+                return {};
+            }
+            return it->get<std::string>();
+        }
+
+        std::string join_command(nlohmann::json const& value) {
+            if (value.is_string()) {
+                return value.get<std::string>();
+            }
+            if (!value.is_array()) {
+                return {};
+            }
+            std::string out;
+            for (auto const& item : value) {
+                if (!out.empty()) {
+                    out += ' ';
+                }
+                out += item.is_string() ? item.get<std::string>() : item.dump();
+            }
+            return out;
+        }
+
+        std::string clip(std::string text, std::size_t limit) {
+            if (text.size() <= limit) {
+                return text;
+            }
+            text.resize(limit);
+            text += "…";
+            return text;
+        }
+
         std::vector<call> parse_dsml(std::string_view text) {
             std::string const normalized = normalize_dsml(text);
             // Require a wrapper or at least one parameter, so prose that merely shows
@@ -648,6 +698,63 @@ namespace dana::tool_call {
             throw usage_error{std::format("'{}' is not a callable tool (it declares no input schema)\n", value.name)};
         }
         return schema::parse(*desc->input, value.input);
+    }
+
+    std::string describe(std::string_view name, nlohmann::json const& input) {
+        std::string out(name);
+
+        std::string detail;
+        if (auto const command = input.find("command"); command != input.end()) {
+            detail = join_command(*command);
+        }
+        if (detail.empty()) {
+            detail = string_at(input, "pattern");
+            if (!detail.empty()) {
+                detail = "\"" + detail + "\"";
+            }
+        }
+        if (detail.empty()) {
+            detail = string_at(input, "path");
+        }
+        if (detail.empty()) {
+            detail = string_at(input, "file");
+        }
+        if (detail.empty()) {
+            detail = string_at(input, "target");
+        }
+        if (!detail.empty()) {
+            constexpr std::size_t kDetailLimit  = 80;
+            out                                += ' ';
+            out                                += clip(std::move(detail), kDetailLimit);
+        }
+
+        // Only read/edit take a line range; `head` on grep/glob/cli is a match or
+        // output limit, not a line span.
+        if (name == "read") {
+            if (auto const offset = integer_at(input, "offset")) {
+                auto const head  = integer_at(input, "head");
+                out             += " (" + std::to_string(*offset);
+                if (head && *head > 0) {
+                    out += "-" + std::to_string(*offset + *head - 1);
+                }
+                out += ')';
+            } else if (auto const head = integer_at(input, "head"); head && *head > 0) {
+                out += " (1-" + std::to_string(*head) + ")";
+            }
+        } else if (name == "edit") {
+            if (auto const line = integer_at(input, "line")) {
+                out += " (" + std::to_string(*line);
+                if (auto const end = integer_at(input, "end"); end && *end != *line) {
+                    out += "-" + std::to_string(*end);
+                }
+                out += ')';
+            }
+        }
+        return out;
+    }
+
+    std::string describe(call const& value) {
+        return describe(value.name, value.input);
     }
 
     std::string format_result(call const& value, std::string_view output, int exit_code, bool ok) {

@@ -50,6 +50,9 @@ namespace dana::tse_data {
         bool                               full        = false;
         bool                               fetch_flags = false;
         bool                               cache_mode  = false;
+        bool                               refresh     = false;
+        bool                               no_cache    = false;
+        bool                               offline     = false;
         std::vector<std::filesystem::path> snapshot_files;
         std::vector<snapshot_info>         snapshot_infos;
         bool                               failed    = false;
@@ -299,6 +302,18 @@ namespace dana::tse_data {
                 cfg.unadjusted  = true;
                 continue;
             }
+            if (arg == "--refresh") {
+                cfg.refresh = true;
+                continue;
+            }
+            if (arg == "--no-cache") {
+                cfg.no_cache = true;
+                continue;
+            }
+            if (arg == "--offline") {
+                cfg.offline = true;
+                continue;
+            }
             if (arg == "--") {
                 continue;
             }
@@ -351,6 +366,11 @@ namespace dana::tse_data {
         if (!file_inputs.empty() && cfg.fetch_flags) {
             cfg.failed = true;
             cfg.error = pfx + "--days/--full/--without/--unadjusted need a live fetch; snapshot files are used as-is\n";
+            return cfg;
+        }
+        if (!file_inputs.empty() && (cfg.refresh || cfg.no_cache || cfg.offline)) {
+            cfg.failed = true;
+            cfg.error  = pfx + "--refresh/--no-cache/--offline need a live fetch; snapshot files are used as-is\n";
             return cfg;
         }
         if (ident_inputs.size() > 1) {
@@ -455,8 +475,11 @@ namespace dana::tse_data {
     // rendered snapshot files. Fetch failures throw, exactly as before.
     inline std::string fetch_live(config const& cfg) {
         tools::tse::market_options options;
-        options.days     = cfg.days_set ? cfg.days : 0;
-        options.adjusted = !cfg.unadjusted;
+        options.days           = cfg.days_set ? cfg.days : 0;
+        options.adjusted       = !cfg.unadjusted;
+        options.cache.refresh  = cfg.refresh;
+        options.cache.no_cache = cfg.no_cache;
+        options.cache.offline  = cfg.offline;
         for (auto const& name : cfg.skip) {
             options.skip.insert(name);
         }

@@ -245,7 +245,9 @@ No shell is involved: an extracted command line is split with quotes and
 backslashes only; program arguments given directly are used verbatim. Pipes,
 redirections, `&&`, substitutions and globs in a command line are refused.
 Commands are checked by the policy (`~/.config/prompt/policy`,
-`<git-root>/.prompt/policy`, then built-ins); a prompt chain is shown whole
+`<git-root>/.prompt/policy`, then built-ins). The built-ins allow read-only
+inspection commands (`git status`, `git diff`, `ls`, `rg`, `find`, …) and ask
+for anything that writes or runs a program; a prompt chain is shown whole
 before it runs.
 
 Put `--` before a `prompt` command passed as arguments, or the outer chain

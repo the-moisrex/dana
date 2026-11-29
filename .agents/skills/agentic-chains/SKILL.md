@@ -73,9 +73,15 @@ Each `.each` item is a child `prompt` process with `PROMPT_INNER=1`,
 `PROMPT_INNER_ALLOW` (the static-program grants). The parent owns the clipboard
 and prints one redaction legend, so an inner process does neither.
 
-`policy::engine` (`runtime/policy.*`) decides commands: built-ins (`tse*` and
-`md.extract` allow; `sudo`, `su`, `dd`, `mkfs*`, `shutdown`, `reboot`,
-`poweroff`, `halt` deny; everything else ask), then
+`policy::engine` (`runtime/policy.*`) decides commands. Built-ins allow `tse*`
+and `md.extract`, the read-only inspection commands an agent needs constantly
+(`git status`/`diff`/`log`/`show`/`branch --list`/`tag --list`/`stash list`/…,
+`ls`, `cat`, `rg`, `grep`, `find`, `sort`, `tree`, `date`, …), and `edit`/`write`
+when the target path resolves inside the git root. Guards narrow a read-only
+allow to the flags that stay read-only (`find -exec`/`-delete`, `sort -o`,
+`tree -o`, `rg --pre`, `git diff --output=…`/`--ext-diff`, `git branch NAME`,
+`git config KEY VALUE`, …). `sudo`, `su`, `dd`, `mkfs*`, `shutdown`, `reboot`,
+`poweroff` and `halt` are denied; everything else asks. Then
 `$XDG_CONFIG_HOME/prompt/policy` (or `~/.config/prompt/policy`), then
 `<git-root>/.prompt/policy`, then `PROMPT_POLICY_ALLOW`/`PROMPT_POLICY_DENY`
 and `PROMPT_INNER_ALLOW`/`PROMPT_INNER_YES`. Rules are

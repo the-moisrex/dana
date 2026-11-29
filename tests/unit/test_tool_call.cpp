@@ -22,6 +22,13 @@ namespace {
         }
     }
 
+    void check_equal(std::string const& actual, std::string const& expected, char const* what) {
+        if (actual != expected) {
+            std::fprintf(stderr, "FAIL: %s (got '%s', want '%s')\n", what, actual.c_str(), expected.c_str());
+            ++failures;
+        }
+    }
+
     // A tool shaped like `.grep`: a boolean, a repeatable value flag, an integer
     // and two operands (one required, one optional).
     schema::tool grep_like() {
@@ -320,6 +327,48 @@ namespace {
               "a different tool does not inherit the previous target");
     }
 
+    void test_describe() {
+        check_equal(tool_call::describe({
+                      "read",
+                      {{"file", "tools/x.cpp"}, {"head", 631}},
+                      {}
+        }),
+                    "read tools/x.cpp (1-631)",
+                    "describe read head");
+        check_equal(tool_call::describe({
+                      "read",
+                      {{"file", "tools/x.cpp"}, {"offset", 399}, {"head", 233}},
+                      {}
+        }),
+                    "read tools/x.cpp (399-631)",
+                    "describe read offset");
+        check_equal(tool_call::describe({
+                      "edit",
+                      {{"path", "a.cpp"}, {"line", 10}, {"end", 12}, {"new", "x"}},
+                      {}
+        }),
+                    "edit a.cpp (10-12)",
+                    "describe edit range");
+        check_equal(tool_call::describe({
+                      "grep",
+                      {{"pattern", "TODO"}, {"path", "src"}},
+                      {}
+        }),
+                    "grep \"TODO\"",
+                    "describe grep");
+        check_equal(tool_call::describe({"cli", {{"command", {"git", "status", "--short"}}}, {}}),
+                    "cli git status --short",
+                    "describe cli");
+        check_equal(tool_call::describe({"glob", {{"pattern", "**/*.cpp"}}, {}}), "glob \"**/*.cpp\"", "describe glob");
+        check_equal(tool_call::describe({
+                      "write",
+                      {{"file", "out.txt"}, {"content", "x"}},
+                      {}
+        }),
+                    "write out.txt",
+                    "describe write");
+    }
+
 } // namespace
 
 int main() {
@@ -329,6 +378,7 @@ int main() {
     test_dsml();
     test_batch();
     test_format();
+    test_describe();
     if (failures != 0) {
         std::fprintf(stderr, "%d tool-call check(s) failed\n", failures);
         return 1;

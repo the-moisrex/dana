@@ -46,6 +46,10 @@ Modes:
                      relax one filter at a time (up to --max-iter attempts)
   --max-iter N       relaxation attempts allowed in agentic mode (default: 5)
   --dry-run          agentic: print the command sequence instead of executing it
+  --refresh          refetch per-symbol daily history instead of using the cache
+  --no-cache         bypass the on-disk history cache entirely
+  --offline          use only cached per-symbol history (the universe is still
+                     fetched live, or piped on stdin)
   --head N           cap embedded help/snapshot content at N lines
   -h, --help         show this help
 

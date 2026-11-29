@@ -1,6 +1,7 @@
 #include "tse_market.hpp"
 
 #include "ai/http.hpp"
+#include "tse_cache.hpp"
 #include "tse_resolver.hpp"
 
 #include <algorithm>
@@ -211,8 +212,24 @@ namespace dana::tools::tse {
             };
         }
 
-        [[nodiscard]] std::vector<json>
-        book_stream(client& http, std::string const& code, std::string const& greg, int attempts = 4) {
+        [[nodiscard]] std::vector<json> book_stream(
+          client&              http,
+          std::string const&   code,
+          std::string const&   greg,
+          cache_options const& cache_opts,
+          int                  attempts = 4) {
+            if (!cache_opts.no_cache) {
+                auto entry = read_part("books/" + code, greg);
+                if (entry) {
+                    auto const updates = pick(entry->payload, {"updates"});
+                    if (updates.is_array() && !updates.empty()) {
+                        return updates.get<std::vector<json>>();
+                    }
+                }
+            }
+            if (cache_opts.offline) {
+                return {};
+            }
             auto const        url = std::format("{}/BestLimits/{}/{}", tsetmc_base, code, greg);
             std::vector<json> best;
             for (int attempt = 0; attempt < attempts; ++attempt) {
@@ -254,6 +271,13 @@ namespace dana::tools::tse {
                     if (clock_seconds(num_or(field(updates.back(), "hhmmss"))) + book_cover_slack_seconds >=
                         book_close_seconds)
                     {
+                        if (!cache_opts.no_cache) {
+                            (void) write_part("books/" + code,
+                                              greg,
+                                              json{
+                                                {"updates", updates}
+                            });
+                        }
                         return updates;
                     }
                 } else if (attempt >= 1) {
@@ -263,16 +287,6 @@ namespace dana::tools::tse {
                     http.drop(url);
                     std::this_thread::sleep_for(std::chrono::milliseconds(500 * (attempt + 1)));
                 }
-            }
-            if (!best.empty()) {
-                std::stable_sort(best.begin(), best.end(), [](json const& a, json const& b) {
-                    auto const ta = num_or(field(a, "hhmmss"));
-                    auto const tb = num_or(field(b, "hhmmss"));
-                    if (ta != tb) {
-                        return ta < tb;
-                    }
-                    return num_or(field(a, "level")) < num_or(field(b, "level"));
-                });
             }
             return best;
         }
@@ -321,9 +335,13 @@ namespace dana::tools::tse {
             return out;
         }
 
-        [[nodiscard]] json
-        last_session_book(client& http, std::string const& code, std::string const& greg, std::string const& jalali) {
-            auto const updates = book_stream(http, code, greg);
+        [[nodiscard]] json last_session_book(
+          client&              http,
+          std::string const&   code,
+          std::string const&   greg,
+          std::string const&   jalali,
+          cache_options const& cache_opts) {
+            auto const updates = book_stream(http, code, greg, cache_opts);
             if (updates.empty()) {
                 return nullptr;
             }
@@ -595,19 +613,11 @@ namespace dana::tools::tse {
             return adjusted;
         }
 
-        [[nodiscard]] json history_impl(client& http, std::string const& code, int days, bool adjusted, json& errors) {
-            auto const rows =
-              http.api(std::format("ClosingPrice/GetClosingPriceDailyList/{}/{}", code, days), "closingPriceDaily");
-            if (!rows.is_array()) {
-                throw error("Unexpected daily history result");
-            }
-            json flow_by_date = json::object();
-            try {
-                flow_by_date = client_type_history_impl(http, code);
-            } catch (error const& exc) {
-                errors["client_type_history"] = exc.what();
-            }
+        [[nodiscard]] json normalize_history_rows(json const& rows) {
             json unadjusted = json::array();
+            if (!rows.is_array()) {
+                return unadjusted;
+            }
             for (auto const& row : rows) {
                 if (!row.is_object()) {
                     continue;
@@ -631,14 +641,187 @@ namespace dana::tools::tse {
             std::stable_sort(unadjusted.begin(), unadjusted.end(), [](json const& a, json const& b) {
                 return field_text(a, "date") < field_text(b, "date");
             });
-            if (days > 0 && unadjusted.size() > static_cast<std::size_t>(days)) {
-                json trimmed = json::array();
-                for (std::size_t i = unadjusted.size() - static_cast<std::size_t>(days); i < unadjusted.size(); ++i) {
-                    trimmed.push_back(unadjusted[i]);
+            return unadjusted;
+        }
+
+        [[nodiscard]] json merge_flow_maps(json const& cached, json const& fetched) {
+            json merged = json::object();
+            auto add    = [&merged](json const& source) {
+                if (!source.is_object()) {
+                    return;
                 }
-                unadjusted = std::move(trimmed);
+                for (auto it = source.begin(); it != source.end(); ++it) {
+                    merged[it.key()] = it.value();
+                }
+            };
+            add(cached);
+            add(fetched);
+            return merged;
+        }
+
+        [[nodiscard]] std::string newest_map_key(json const& object) {
+            std::string newest;
+            if (!object.is_object()) {
+                return newest;
             }
-            for (auto& row : unadjusted) {
+            for (auto it = object.begin(); it != object.end(); ++it) {
+                if (it.key() > newest) {
+                    newest = it.key();
+                }
+            }
+            return newest;
+        }
+
+        [[nodiscard]] json history_impl(
+          client&              http,
+          std::string const&   code,
+          int                  days,
+          bool                 adjusted,
+          json&                errors,
+          cache_options const& cache_opts,
+          std::string const&   latest_session) {
+            auto const now = tehran_now();
+
+            auto history_entry = cache_opts.no_cache ? std::nullopt : read_history_cache(code);
+            auto flow_entry    = cache_opts.no_cache ? std::nullopt : read_market_part(code, "flow");
+            auto adj_entry     = cache_opts.no_cache ? std::nullopt : read_market_part(code, "adjustments");
+            auto sc_entry      = cache_opts.no_cache ? std::nullopt : read_market_part(code, "share_changes");
+
+            history_request request;
+            request.days     = days;
+            request.adjusted = adjusted;
+            request.refresh  = cache_opts.refresh;
+            request.offline  = cache_opts.offline;
+            request.no_cache = cache_opts.no_cache;
+
+            auto plan = plan_history(
+              history_entry,
+              flow_entry,
+              adj_entry,
+              request,
+              latest_session.empty() ? jalali_date_today(now) : latest_session,
+              now);
+            if (adjusted && !cache_opts.offline && (!adj_entry || !sc_entry)) {
+                plan.fetch_adjustments = true;
+            }
+
+            if (cache_opts.offline && !history_entry) {
+                throw error("No cached daily history for this instrument and --offline was given");
+            }
+
+            json        rows       = history_entry ? history_entry->rows : json::array();
+            bool        complete   = history_entry ? history_entry->complete : false;
+            std::size_t delta_rows = 0;
+
+            if (plan.fetch_history) {
+                json fetched;
+                try {
+                    fetched =
+                      http.api(std::format("ClosingPrice/GetClosingPriceDailyList/{}/{}", code, plan.fetch_days),
+                               "closingPriceDaily");
+                } catch (error const& exc) {
+                    if (!history_entry || cache_opts.refresh) {
+                        throw;
+                    }
+                    errors["history"] = exc.what();
+                    fetched           = json::array();
+                }
+                if (!fetched.is_array()) {
+                    if (!history_entry) {
+                        throw error("Unexpected daily history result");
+                    }
+                    errors["history"] = "Unexpected daily history result";
+                    fetched           = json::array();
+                }
+                auto const normalized = normalize_history_rows(fetched);
+                delta_rows            = normalized.size();
+                rows                  = merge_history_rows(rows, normalized);
+                complete              = complete || plan.fetch_days == 0;
+                if (!cache_opts.no_cache) {
+                    history_cache cache;
+                    cache.rows        = rows;
+                    cache.newest_date = rows.empty() ? std::string{} : field_text(rows.back(), "date");
+                    cache.complete    = complete;
+                    (void) write_history_cache(code, cache);
+                }
+            }
+
+            json flow_by_date = json::object();
+            if (flow_entry) {
+                auto const cached = pick(flow_entry->payload, {"by_date"});
+                if (cached.is_object()) {
+                    flow_by_date = cached;
+                }
+            }
+            if (plan.fetch_flow) {
+                try {
+                    auto const fetched = client_type_history_impl(http, code);
+                    flow_by_date       = merge_flow_maps(flow_by_date, fetched);
+                    if (!cache_opts.no_cache) {
+                        json payload;
+                        payload["by_date"]     = flow_by_date;
+                        payload["newest_date"] = newest_map_key(flow_by_date);
+                        (void) write_market_part(code, "flow", payload);
+                    }
+                } catch (error const& exc) {
+                    errors["client_type_history"] = exc.what();
+                }
+            }
+
+            json pa = json::array();
+            json sc = json::array();
+            if (adj_entry) {
+                auto const cached = pick(adj_entry->payload, {"rows"});
+                if (cached.is_array()) {
+                    pa = cached;
+                }
+            }
+            if (sc_entry) {
+                auto const cached = pick(sc_entry->payload, {"rows"});
+                if (cached.is_array()) {
+                    sc = cached;
+                }
+            }
+            if (adjusted) {
+                if (plan.fetch_adjustments) {
+                    try {
+                        auto const fetched_pa = price_adjustments_impl(http, code);
+                        auto const fetched_sc = share_changes_impl(http, code);
+                        pa                    = merge_history_rows(pa, fetched_pa);
+                        sc                    = merge_history_rows(sc, fetched_sc);
+                        if (!cache_opts.no_cache) {
+                            (void) write_market_part(
+                              code,
+                              "adjustments",
+                              json{
+                                {"rows", pa}
+                            });
+                            (void) write_market_part(
+                              code,
+                              "share_changes",
+                              json{
+                                {"rows", sc}
+                            });
+                        }
+                    } catch (error const& exc) {
+                        if (!adj_entry || cache_opts.refresh) {
+                            throw;
+                        }
+                        errors["price_adjustments"] = exc.what();
+                    }
+                }
+                if (cache_opts.offline && pa.empty() && sc.empty()) {
+                    throw error("No cached price adjustments for this instrument; rerun online or pass --unadjusted");
+                }
+            }
+
+            json view = trim_history_rows(rows, days);
+            if (cache_opts.offline && days > 0 && view.size() < static_cast<std::size_t>(days)) {
+                errors["cache"] =
+                  std::format("offline cache holds only {} of the requested {} sessions", view.size(), days);
+            }
+
+            for (auto& row : view) {
                 auto const date = field_text(row, "date");
                 auto const flow = field(flow_by_date, date);
                 if (flow.is_object()) {
@@ -651,17 +834,25 @@ namespace dana::tools::tse {
                     }
                 }
             }
+
+            json cache_meta;
+            cache_meta["source"]      = plan.fetch_history ? (history_entry ? "delta" : "live") : "cache";
+            cache_meta["newest_date"] = rows.empty() ? json(nullptr) : json(field_text(rows.back(), "date"));
+            cache_meta["delta_rows"]  = delta_rows;
+            cache_meta["fetched_at"] =
+              plan.fetch_history ? jalali_stamp(now) : (history_entry ? history_entry->fetched_at : std::string{});
+
             if (!adjusted) {
                 return json{
-                  {"unadjusted", unadjusted}
+                  {"unadjusted",       view},
+                  {     "cache", cache_meta}
                 };
             }
-            auto const pa = price_adjustments_impl(http, code);
-            auto const sc = share_changes_impl(http, code);
             return json{
-              {"unadjusted", unadjusted},
-              {"adjusted", adjust_history_impl(unadjusted, pa, sc)},
-              {"adjustment_events", json{{"price_adjustments", pa}, {"share_changes", sc}}}
+              {"unadjusted", view},
+              {"adjusted", adjust_history_impl(view, pa, sc)},
+              {"adjustment_events", json{{"price_adjustments", pa}, {"share_changes", sc}}},
+              {"cache", cache_meta}
             };
         }
 
@@ -1504,68 +1695,104 @@ namespace dana::tools::tse {
 
         // ------------------------------------------------------------ market context
 
-        [[nodiscard]] json market_currencies(client& http) {
-            (void) http;
-            ai::http_request request;
-            request.url             = "https://www.tasnimnews.ir/common/CurrencyTable";
-            request.method          = "POST";
-            request.body            = "{}";
-            request.content_type    = "application/json; charset=utf-8";
-            request.timeout_seconds = 20;
-            request.retries         = 1;
-            std::string body;
-            try {
-                body = ai::perform(request).body;
-            } catch (ai::http_error const& exc) {
-                throw error(std::format("Cannot reach tasnimnews.ir: {}", exc.what()));
+        template <typename Fetch>
+        [[nodiscard]] json cached_json(
+          std::string_view     kind,
+          std::string_view     key,
+          cache_options const& cache_opts,
+          std::int64_t         ttl_seconds,
+          Fetch&&              fetch) {
+            std::optional<cache_entry> entry;
+            if (!cache_opts.no_cache) {
+                entry = read_part(kind, key);
             }
-            auto const response = std::string_view(body);
-            auto       outer    = json::parse(response, nullptr, false);
-            if (outer.is_discarded()) {
-                throw error("Non-JSON output from tasnim currency feed");
+            if (entry && !cache_opts.refresh && cache_fresh(*entry, ttl_seconds, tehran_now())) {
+                return entry->payload;
             }
-            json inner = outer;
-            if (outer.is_string()) {
-                inner = json::parse(outer.get<std::string>(), nullptr, false);
-            }
-            auto const items = field(inner, "currency");
-            if (!items.is_array()) {
-                throw error("Unexpected tasnim currency JSON output");
-            }
-            static std::set<std::string> const currency_titles{
-              "price_dollar_rl", "price_eur", "price_gbp", "price_aed", "price_try", "price_cny", "price_jpy",
-              "price_cad",       "price_aud", "price_chf", "price_sar", "price_kwd", "price_qar", "price_omr",
-              "price_iqd",       "price_afn", "price_sek", "price_dkk", "price_nok", "price_hkd", "price_krw",
-              "price_myr",       "price_thb", "price_rub", "price_azn", "price_bhd"};
-            static std::set<std::string> const gold_titles{"geram18", "geram24", "silver_999"};
-            static std::set<std::string> const coin_titles{
-              "sekee",
-              "sekeb",
-              "nim",
-              "rob",
-              "gerami",
-              "retail_sekee",
-              "retail_sekeb",
-              "retail_nim",
-              "retail_rob",
-              "retail_gerami"};
-            json currencies = json::array();
-            json gold       = json::array();
-            json coins      = json::array();
-            for (auto const& item : items) {
-                auto const title = field_text(item, "title");
-                if (currency_titles.contains(title)) {
-                    currencies.push_back(item);
-                } else if (gold_titles.contains(title)) {
-                    gold.push_back(item);
-                } else if (coin_titles.contains(title)) {
-                    coins.push_back(item);
+            if (cache_opts.offline) {
+                if (entry) {
+                    return entry->payload;
                 }
+                throw error(std::format("No cached {} data and --offline was given", key));
             }
-            return json{
-              {    "source",                                        "tasnimnews.ir/fa/currency"},
-              {"categories", json{{"currencies", currencies}, {"gold", gold}, {"coins", coins}}}
-            };
+            try {
+                auto payload = fetch();
+                if (!cache_opts.no_cache) {
+                    (void) write_part(kind, key, payload);
+                }
+                return payload;
+            } catch (error const&) {
+                if (entry && !cache_opts.refresh) {
+                    return entry->payload;
+                }
+                throw;
+            }
+        }
+
+        [[nodiscard]] json market_currencies(client& http, cache_options const& cache_opts) {
+            (void) http;
+            return cached_json("context", "currencies", cache_opts, currencies_ttl_seconds, [] {
+                ai::http_request request;
+                request.url             = "https://www.tasnimnews.ir/common/CurrencyTable";
+                request.method          = "POST";
+                request.body            = "{}";
+                request.content_type    = "application/json; charset=utf-8";
+                request.timeout_seconds = 20;
+                request.retries         = 1;
+                std::string body;
+                try {
+                    body = ai::perform(request).body;
+                } catch (ai::http_error const& exc) {
+                    throw error(std::format("Cannot reach tasnimnews.ir: {}", exc.what()));
+                }
+                auto const response = std::string_view(body);
+                auto       outer    = json::parse(response, nullptr, false);
+                if (outer.is_discarded()) {
+                    throw error("Non-JSON output from tasnim currency feed");
+                }
+                json inner = outer;
+                if (outer.is_string()) {
+                    inner = json::parse(outer.get<std::string>(), nullptr, false);
+                }
+                auto const items = field(inner, "currency");
+                if (!items.is_array()) {
+                    throw error("Unexpected tasnim currency JSON output");
+                }
+                static std::set<std::string> const currency_titles{
+                  "price_dollar_rl", "price_eur", "price_gbp", "price_aed", "price_try", "price_cny", "price_jpy",
+                  "price_cad",       "price_aud", "price_chf", "price_sar", "price_kwd", "price_qar", "price_omr",
+                  "price_iqd",       "price_afn", "price_sek", "price_dkk", "price_nok", "price_hkd", "price_krw",
+                  "price_myr",       "price_thb", "price_rub", "price_azn", "price_bhd"};
+                static std::set<std::string> const gold_titles{"geram18", "geram24", "silver_999"};
+                static std::set<std::string> const coin_titles{
+                  "sekee",
+                  "sekeb",
+                  "nim",
+                  "rob",
+                  "gerami",
+                  "retail_sekee",
+                  "retail_sekeb",
+                  "retail_nim",
+                  "retail_rob",
+                  "retail_gerami"};
+                json currencies = json::array();
+                json gold       = json::array();
+                json coins      = json::array();
+                for (auto const& item : items) {
+                    auto const title = field_text(item, "title");
+                    if (currency_titles.contains(title)) {
+                        currencies.push_back(item);
+                    } else if (gold_titles.contains(title)) {
+                        gold.push_back(item);
+                    } else if (coin_titles.contains(title)) {
+                        coins.push_back(item);
+                    }
+                }
+                return json{
+                  {    "source",                                        "tasnimnews.ir/fa/currency"},
+                  {"categories", json{{"currencies", currencies}, {"gold", gold}, {"coins", coins}}}
+                };
+            });
         }
 
         [[nodiscard]] json world_bank_series(client& http, std::string const& indicator) {
@@ -1597,107 +1824,158 @@ namespace dana::tools::tse {
             return series;
         }
 
-        [[nodiscard]] json economy_impl(client& http) {
-            return json{
-              {"source", "World Bank (annual data)"},
-              {"inflation_cpi_annual_pct", world_bank_series(http, "FP.CPI.TOTL.ZG")},
-              {"gdp_growth_annual_pct", world_bank_series(http, "NY.GDP.MKTP.KD.ZG")}
-            };
-        }
-
-        [[nodiscard]] json instrument_statistics_impl(client& http, std::string const& code) {
-            static std::map<std::pair<long long, long long>, std::string> const fields{
-              {  {1, 5},                    "avg_value_3m_rial"},
-              {  {2, 5},                   "avg_value_12m_rial"},
-              {  {5, 7},                 "avg_volume_3m_shares"},
-              {  {6, 7},                "avg_volume_12m_shares"},
-              {  {9, 4},                        "avg_trades_3m"},
-              { {10, 4},                       "avg_trades_12m"},
-              { {13, 8},                       "last_vwap_rial"},
-              { {14, 8},                "last_vwap_capped_rial"},
-              { {15, 5},                      "last_value_rial"},
-              { {16, 7},                   "last_volume_shares"},
-              { {17, 4},                          "last_trades"},
-              { {36, 6},                   "company_value_rial"},
-              { {37, 6},                   "company_value_rank"},
-              {{50, 11},  "avg_individual_buy_volume_3m_shares"},
-              {{54, 11},       "avg_legal_buy_volume_3m_shares"},
-              {{58, 11},             "avg_individual_buyers_3m"},
-              {{62, 11},                  "avg_legal_buyers_3m"},
-              {{70, 11}, "avg_individual_sell_volume_3m_shares"},
-              {{74, 11},      "avg_legal_sell_volume_3m_shares"},
-              {{78, 11},            "avg_individual_sellers_3m"},
-              {{82, 11},                 "avg_legal_sellers_3m"}
-            };
-            json rows = json::array();
-            for (int attempt = 0; attempt < 3; ++attempt) {
-                rows = unwrap(http.json_get(std::format("{}/MarketData/GetInstrumentStatistic/{}", tsetmc_base, code)),
-                              "instrumentStatistic");
-                if (!rows.is_array()) {
-                    throw error("Unexpected instrument statistics result");
-                }
-                if (!rows.empty()) {
-                    break;
-                }
-            }
-            json result = json::object();
-            for (auto const& row : rows) {
-                if (!row.is_object()) {
-                    continue;
-                }
-                auto const data_type = value_of(row, {"dataType"});
-                auto const partition = value_of(row, {"partitionCode"});
-                auto const key       = std::make_pair(as_int(data_type).value_or(-1), as_int(partition).value_or(-1));
-                auto const it        = fields.find(key);
-                if (it == fields.end()) {
-                    continue;
-                }
-                auto const parsed = number(pick(row, {"dataValue"}));
-                if (!parsed.is_null()) {
-                    result[it->second] = parsed;
-                }
-            }
-            return result.empty() ? json(nullptr) : result;
+        [[nodiscard]] json economy_impl(client& http, cache_options const& cache_opts) {
+            return cached_json("context", "economy", cache_opts, economy_ttl_seconds, [&http] {
+                return json{
+                  {"source", "World Bank (annual data)"},
+                  {"inflation_cpi_annual_pct", world_bank_series(http, "FP.CPI.TOTL.ZG")},
+                  {"gdp_growth_annual_pct", world_bank_series(http, "NY.GDP.MKTP.KD.ZG")}
+                };
+            });
         }
 
         [[nodiscard]] json
-        market_breadth_day(client& http, std::string const& greg, std::optional<std::string> const& code) {
-            auto const rows = http.api(std::format("ClosingPrice/GetInstrmentsHistoryInDay/{}", greg),
-                                       "closingPriceDailyHistoryWithInstDetails");
-            if (!rows.is_array() || rows.empty()) {
-                return nullptr;
+        instrument_statistics_impl(client& http, std::string const& code, cache_options const& cache_opts) {
+            return cached_json("stats", code, cache_opts, statistics_ttl_seconds, [&http, &code] {
+                static std::map<std::pair<long long, long long>, std::string> const fields{
+                  {  {1, 5},                    "avg_value_3m_rial"},
+                  {  {2, 5},                   "avg_value_12m_rial"},
+                  {  {5, 7},                 "avg_volume_3m_shares"},
+                  {  {6, 7},                "avg_volume_12m_shares"},
+                  {  {9, 4},                        "avg_trades_3m"},
+                  { {10, 4},                       "avg_trades_12m"},
+                  { {13, 8},                       "last_vwap_rial"},
+                  { {14, 8},                "last_vwap_capped_rial"},
+                  { {15, 5},                      "last_value_rial"},
+                  { {16, 7},                   "last_volume_shares"},
+                  { {17, 4},                          "last_trades"},
+                  { {36, 6},                   "company_value_rial"},
+                  { {37, 6},                   "company_value_rank"},
+                  {{50, 11},  "avg_individual_buy_volume_3m_shares"},
+                  {{54, 11},       "avg_legal_buy_volume_3m_shares"},
+                  {{58, 11},             "avg_individual_buyers_3m"},
+                  {{62, 11},                  "avg_legal_buyers_3m"},
+                  {{70, 11}, "avg_individual_sell_volume_3m_shares"},
+                  {{74, 11},      "avg_legal_sell_volume_3m_shares"},
+                  {{78, 11},            "avg_individual_sellers_3m"},
+                  {{82, 11},                 "avg_legal_sellers_3m"}
+                };
+                json rows = json::array();
+                for (int attempt = 0; attempt < 3; ++attempt) {
+                    rows =
+                      unwrap(http.json_get(std::format("{}/MarketData/GetInstrumentStatistic/{}", tsetmc_base, code)),
+                             "instrumentStatistic");
+                    if (!rows.is_array()) {
+                        throw error("Unexpected instrument statistics result");
+                    }
+                    if (!rows.empty()) {
+                        break;
+                    }
+                }
+                json result = json::object();
+                for (auto const& row : rows) {
+                    if (!row.is_object()) {
+                        continue;
+                    }
+                    auto const data_type = value_of(row, {"dataType"});
+                    auto const partition = value_of(row, {"partitionCode"});
+                    auto const key = std::make_pair(as_int(data_type).value_or(-1), as_int(partition).value_or(-1));
+                    auto const it  = fields.find(key);
+                    if (it == fields.end()) {
+                        continue;
+                    }
+                    auto const parsed = number(pick(row, {"dataValue"}));
+                    if (!parsed.is_null()) {
+                        result[it->second] = parsed;
+                    }
+                }
+                return result.empty() ? json(nullptr) : result;
+            });
+        }
+
+        [[nodiscard]] json market_breadth_day(
+          client&                           http,
+          std::string const&                greg,
+          std::optional<std::string> const& code,
+          cache_options const&              cache_opts) {
+            json      changes_rows = nullptr;
+            long long skipped      = 0;
+            if (!cache_opts.no_cache) {
+                auto entry = read_part("breadth", greg);
+                if (entry) {
+                    auto const cached = pick(entry->payload, {"changes"});
+                    if (cached.is_array() && !cached.empty()) {
+                        changes_rows = cached;
+                        skipped      = as_int(pick(entry->payload, {"skipped"})).value_or(0);
+                    }
+                }
+            }
+            if (!changes_rows.is_array()) {
+                if (cache_opts.offline) {
+                    return nullptr;
+                }
+                auto const rows = http.api(std::format("ClosingPrice/GetInstrmentsHistoryInDay/{}", greg),
+                                           "closingPriceDailyHistoryWithInstDetails");
+                if (!rows.is_array() || rows.empty()) {
+                    return nullptr;
+                }
+                json changes = json::array();
+                skipped      = 0;
+                for (auto const& row : rows) {
+                    if (!row.is_object()) {
+                        continue;
+                    }
+                    auto const yesterday = price(pick(row, {"priceYesterday"}));
+                    auto const change    = number(pick(row, {"priceChange"}));
+                    if (yesterday.is_null() || num_or(yesterday) < 10.0 || change.is_null()) {
+                        ++skipped;
+                        continue;
+                    }
+                    double const pct = num_or(change) / num_or(yesterday) * 100.0;
+                    if (std::abs(pct) > 25.0) {
+                        ++skipped;
+                        continue;
+                    }
+                    changes.push_back(json{
+                      {"ins_code", text_of(pick(row, {"insCode"}))},
+                      {"pct", pct}
+                    });
+                }
+                if (changes.empty()) {
+                    return nullptr;
+                }
+                changes_rows = changes;
+                if (!cache_opts.no_cache) {
+                    (void) write_part(
+                      "breadth",
+                      greg,
+                      json{
+                        {   "date", trade_date(json(greg))},
+                        {"skipped",                skipped},
+                        {"changes",           changes_rows}
+                    });
+                }
             }
             std::vector<double>   changes;
             long long             up   = 0;
             long long             down = 0;
             long long             flat = 0;
             std::optional<double> own;
-            long long             skipped = 0;
-            for (auto const& row : rows) {
-                if (!row.is_object()) {
+            for (auto const& item : changes_rows) {
+                auto const pct = as_double(pick(item, {"pct"}));
+                if (!pct) {
                     continue;
                 }
-                auto const yesterday = price(pick(row, {"priceYesterday"}));
-                auto const change    = number(pick(row, {"priceChange"}));
-                if (yesterday.is_null() || num_or(yesterday) < 10.0 || change.is_null()) {
-                    ++skipped;
-                    continue;
-                }
-                double const pct = num_or(change) / num_or(yesterday) * 100.0;
-                if (std::abs(pct) > 25.0) {
-                    ++skipped;
-                    continue;
-                }
-                changes.push_back(pct);
-                if (pct > 0.01) {
+                changes.push_back(*pct);
+                if (*pct > 0.01) {
                     ++up;
-                } else if (pct < -0.01) {
+                } else if (*pct < -0.01) {
                     ++down;
                 } else {
                     ++flat;
                 }
-                if (code && text_of(pick(row, {"insCode"})) == *code) {
-                    own = pct;
+                if (code && text_of(pick(item, {"ins_code"})) == *code) {
+                    own = *pct;
                 }
             }
             if (changes.empty()) {
@@ -1857,10 +2135,11 @@ namespace dana::tools::tse {
             return std::format("{:04d}{:02d}{:02d}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
         }
 
-        [[nodiscard]] json market_breadth_impl(client& http, std::optional<std::string> const& code) {
+        [[nodiscard]] json
+        market_breadth_impl(client& http, std::optional<std::string> const& code, cache_options const& cache_opts) {
             for (int offset = 0; offset < 8; ++offset) {
                 try {
-                    auto const exact = market_breadth_day(http, gregorian_day_offset(offset), code);
+                    auto const exact = market_breadth_day(http, gregorian_day_offset(offset), code, cache_opts);
                     if (!exact.is_null()) {
                         return exact;
                     }
@@ -1872,8 +2151,12 @@ namespace dana::tools::tse {
             return market_breadth_proxy(http);
         }
 
-        [[nodiscard]] json
-        market_breadth_history_impl(client& http, std::string const& code, json const& newest, int sessions) {
+        [[nodiscard]] json market_breadth_history_impl(
+          client&              http,
+          std::string const&   code,
+          json const&          newest,
+          int                  sessions,
+          cache_options const& cache_opts) {
             if (sessions < 1) {
                 return json::array();
             }
@@ -1884,7 +2167,7 @@ namespace dana::tools::tse {
             std::vector<json> found;
             for (int offset = 1; offset < sessions + 8; ++offset) {
                 try {
-                    auto const day = market_breadth_day(http, gregorian_day_offset(offset), code);
+                    auto const day = market_breadth_day(http, gregorian_day_offset(offset), code, cache_opts);
                     if (!day.is_null() && seen.insert(field_text(day, "date")).second) {
                         found.push_back(day);
                     }
@@ -2280,7 +2563,7 @@ namespace dana::tools::tse {
     }
 
     json history(client& http, std::string const& code, int days, bool adjusted, json& errors) {
-        return history_impl(http, code, days, adjusted, errors);
+        return history_impl(http, code, days, adjusted, errors, {}, {});
     }
 
     json technicals(json const& rows) {
@@ -2296,11 +2579,11 @@ namespace dana::tools::tse {
     }
 
     json economy(client& http) {
-        return economy_impl(http);
+        return economy_impl(http, {});
     }
 
     json instrument_statistics(client& http, std::string const& code) {
-        return instrument_statistics_impl(http, code);
+        return instrument_statistics_impl(http, code, {});
     }
 
     json market_overview(client& http) {
@@ -2338,7 +2621,7 @@ namespace dana::tools::tse {
     }
 
     json market_breadth(client& http, std::optional<std::string> const& code) {
-        return market_breadth_impl(http, code);
+        return market_breadth_impl(http, code, {});
     }
 
     json indexes(client& http) {
@@ -2364,6 +2647,7 @@ namespace dana::tools::tse {
         output["market_context"]      = nullptr;
         output["history"]             = nullptr;
         output["fundamentals"]        = nullptr;
+        output["cache"]               = nullptr;
         output["errors"]              = nullptr;
 
         json ident{
@@ -2410,47 +2694,39 @@ namespace dana::tools::tse {
             }
         };
 
-        submit("identity", [&] {
-            return identity_impl(http, code);
-        });
-        submit("quote", [&] {
-            return quote_impl(http, code);
-        });
-        submit("order_book", [&] {
-            return book_impl(http, code);
-        });
-        submit("client_type", [&] {
-            return flow_impl(http, code);
-        });
-        submit("indexes", [&] {
-            return indexes_impl(http);
-        });
-        submit("history", [&] {
-            json history_errors = json::object();
-            auto result         = history_impl(http, code, options.days, options.adjusted, history_errors);
-            if (!history_errors.empty()) {
-                std::lock_guard lock(err_mutex);
-                for (auto it = history_errors.begin(); it != history_errors.end(); ++it) {
-                    errors[it.key()] = it.value();
-                }
+        bool const offline = options.cache.offline;
+        if (!offline) {
+            submit("identity", [&] {
+                return identity_impl(http, code);
+            });
+            submit("quote", [&] {
+                return quote_impl(http, code);
+            });
+            submit("order_book", [&] {
+                return book_impl(http, code);
+            });
+            submit("client_type", [&] {
+                return flow_impl(http, code);
+            });
+            submit("indexes", [&] {
+                return indexes_impl(http);
+            });
+            submit("currencies", [&] {
+                return market_currencies(http, options.cache);
+            });
+            submit("economy", [&] {
+                return economy_impl(http, options.cache);
+            });
+            if (!options.skip.contains("statistics")) {
+                submit("statistics", [&] {
+                    return instrument_statistics_impl(http, code, options.cache);
+                });
             }
-            return result;
-        });
-        submit("currencies", [&] {
-            return market_currencies(http);
-        });
-        submit("economy", [&] {
-            return economy_impl(http);
-        });
-        if (!options.skip.contains("statistics")) {
-            submit("statistics", [&] {
-                return instrument_statistics_impl(http, code);
-            });
-        }
-        if (!options.skip.contains("breadth")) {
-            submit("breadth", [&] {
-                return market_breadth_impl(http, code);
-            });
+            if (!options.skip.contains("breadth")) {
+                submit("breadth", [&] {
+                    return market_breadth_impl(http, code, options.cache);
+                });
+            }
         }
 
         auto updated = take("identity");
@@ -2468,8 +2744,24 @@ namespace dana::tools::tse {
         if (!options.skip.contains("statistics")) {
             output["statistics"] = take("statistics");
         }
-        json const quote_snapshot = output["quote"];
+        json const        quote_snapshot = output["quote"];
+        std::string const latest_session = field_text(quote_snapshot, "trade_date");
+        submit("history", [&, latest_session] {
+            json history_errors = json::object();
+            auto result =
+              history_impl(http, code, options.days, options.adjusted, history_errors, options.cache, latest_session);
+            if (!history_errors.empty()) {
+                std::lock_guard lock(err_mutex);
+                for (auto it = history_errors.begin(); it != history_errors.end(); ++it) {
+                    errors[it.key()] = it.value();
+                }
+            }
+            return result;
+        });
         submit("fundamentals", [&, quote_snapshot, ident] {
+            if (options.cache.offline) {
+                return json(nullptr);
+            }
             json local_errors = json::object();
             auto result =
               info_impl(http, code, ident, quote_snapshot.is_null() ? json::object() : quote_snapshot, local_errors);
@@ -2485,6 +2777,9 @@ namespace dana::tools::tse {
         output["client_type"] = take("client_type");
         output["indexes"]     = take("indexes");
         output["history"]     = take("history");
+        if (field(output["history"], "cache").is_object()) {
+            output["cache"] = field(output["history"], "cache");
+        }
         output["client_type"] = attach_session_values(
           output["client_type"],
           field(output["history"], "unadjusted").is_array() ? field(output["history"], "unadjusted") : json::array());
@@ -2510,7 +2805,7 @@ namespace dana::tools::tse {
             auto const session = last_completed_session(history_data, now);
             if (session) {
                 submit("last_book", [&, session] {
-                    return last_session_book(http, code, session->first, session->second);
+                    return last_session_book(http, code, session->first, session->second, options.cache);
                 });
             }
         }
@@ -2519,7 +2814,7 @@ namespace dana::tools::tse {
             auto const breadth = take("breadth");
             if (!breadth.is_null()) {
                 context["breadth"] = breadth;
-                auto const trend   = market_breadth_history_impl(http, code, breadth, 5);
+                auto const trend   = market_breadth_history_impl(http, code, breadth, 5, options.cache);
                 if (!trend.empty()) {
                     context["breadth_history"] = trend;
                 }
@@ -2570,6 +2865,18 @@ namespace dana::tools::tse {
                         ? "True"
                         : "False"),
           "Prices and traded value are in rial, not toman. Missing values are unknown, not zero."};
+        if (auto const cache = field(data, "cache"); cache.is_object()) {
+            auto const source = field_text(cache, "source");
+            auto const newest = field_text(cache, "newest_date");
+            auto const stamp  = field_text(cache, "fetched_at");
+            auto const delta  = as_int(field(cache, "delta_rows")).value_or(0);
+            lines.push_back(std::format(
+              "Daily history source: {} (newest session {}, cache written {}, {} new row(s))",
+              source.empty() ? "unknown" : source,
+              newest.empty() ? "unknown" : newest,
+              stamp.empty() ? "unknown" : stamp,
+              delta));
+        }
         static std::array<std::pair<std::string_view, std::string_view>, 11> const sections{
           {
            {"Symbol / نماد", "instrument"},

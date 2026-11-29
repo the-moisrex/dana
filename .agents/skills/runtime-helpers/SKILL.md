@@ -95,7 +95,9 @@ Use these instead of re-open-coding the same loops:
   `complete_selector`, the completion callback the prompts register). See the
   `agentic-chains` skill.
 - `policy.hpp`: the permission engine — `engine::require(argv)`,
-  `require_chain(tokens)`, `set_yes`, the rule sources and the `/dev/tty` ask.
+  `require_chain(tokens)`, `require_tool(name, argv)`, `decide`/`decide_tool`,
+  `set_yes`, the rule sources, the guarded built-in read-only allowlist (plus
+  path-scoped `edit`/`write`) and the `/dev/tty` ask.
 - `schema.hpp`: a prompt's optional typed tool declaration — `tool`, `parameter`,
   `operand`, the `*_flag`/`multi_flag`/`argument`/`make_tool` factories,
   `from_help` (the catalog-only schema from a prompt's own `Options:` block),

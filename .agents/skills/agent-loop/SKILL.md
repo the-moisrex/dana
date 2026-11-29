@@ -41,10 +41,14 @@ the matching `.ai.*` loop talks to the vendor's API (`ai.loop gap-api` or
   `--print-prompt` prints the hidden message plus one stderr line mapping the
   placeholder to the real root. The saved chat keeps the hidden form, and the
   stable placeholder keeps a later `.ai.reply` coherent.
-- **Approval.** Read-only tools (`read`, `grep`, `glob`, `files`) run freely;
-  `edit`, `write`, `cli` and `run` go through `policy::engine` (ask by default,
-  `--yes` turns asks into allows but never overrides a deny). A deny or a
-  cancelled ask always aborts, whatever `--on-error` says.
+- **Approval.** Read-only tools (`read`, `grep`, `glob`, `files`) run freely.
+  `edit` and `write` are allowed when their target path resolves inside the git
+  root and ask outside it. `cli` is checked as the command it will run (a plain
+  `cli` argv is unwrapped; a compound shell command falls back to asking for
+  `cli` itself), so the built-in read-only allowlist applies to `git status`,
+  `rg`, `find`, and so on. `run` asks. `--yes` turns asks into allows but never
+  overrides a deny. A deny or a cancelled ask always aborts, whatever
+  `--on-error` says.
 - **Budgets.** `--max-turns N` (25), `--max-calls N` per turn (16, excess calls
   are dropped with a note), `--tool-head N` (400) and `--tool-bytes N` (64 KiB)
   truncate each result so one big read cannot poison the context. Reaching

@@ -4,6 +4,7 @@
 // order book, money flow, history (raw and adjusted), technicals, corrections,
 // fundamentals, market context and breadth.
 
+#include "tse_cache.hpp"
 #include "tse_common.hpp"
 
 #include <cstddef>
@@ -20,6 +21,7 @@ namespace dana::tools::tse {
         int                   days     = 0;
         bool                  adjusted = true;
         std::set<std::string> skip;
+        cache_options         cache;
     };
 
     [[nodiscard]] json resolve_symbol(client& http, std::string const& symbol);

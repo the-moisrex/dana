@@ -692,9 +692,15 @@ namespace {
 
         // The API variants have their own catalog, and `is_model` accepts both a
         // model id and a friendly alias (the positional-model check uses it).
-        check(models::list("gap-api").size() == 39, "catalog: the GapGPT API lists its models");
+        check(models::list("gap-api").size() == 40, "catalog: the GapGPT API lists its models");
         check(models::is_model("gap-api", "gpt-6.2-sol"), "catalog: an API model id is a model");
+        check(models::is_model("gap-api", "gapgpt-deepseek-v4.1-flash"),
+              "catalog: the self-hosted GapGPT model is a model");
         check(models::is_model("gap-api", "sonnet"), "catalog: an API alias is a model");
+        check(models::default_model("gap-api") == "gapgpt-deepseek-v4.1-flash",
+              "catalog: the GapGPT API defaults to its self-hosted deepseek-v4.1-flash");
+        check(models::resolve_alias("gap-api", "auto") == "gapgpt-deepseek-v4.1-flash",
+              "catalog: the GapGPT API auto alias is the default model");
         check(!models::is_model("gap-api", "A-GAP"), "catalog: a web id is not an API model");
         check(models::completion_list("gap-api").size() > models::list("gap-api").size(),
               "catalog: completion offers the aliases too");
@@ -752,7 +758,10 @@ namespace {
         check(has_line(dseek, "deepseek_chat"), "ai completion: the web DeepSeek offers both models");
 
         std::string api_gap = complete("ai.gap", "", after_model);
-        check(has_candidate(api_gap, "gpt-6.2-sol"), "ai completion: the GapGPT API offers its default model");
+        check(has_candidate(api_gap, "gapgpt-deepseek-v4.1-flash"),
+              "ai completion: the GapGPT API offers its default model");
+        check(api_gap.contains("gapgpt-deepseek-v4.1-flash\tdefault model"),
+              "ai completion: the GapGPT API default model is marked");
         check(has_line(api_gap, "claude-sonnet-4-5"), "ai completion: the GapGPT API offers its models");
         check(has_line(api_gap, "sonnet"), "ai completion: the API offers its friendly aliases");
 
@@ -766,7 +775,7 @@ namespace {
         // A bare positional word is the model too, so it offers the same catalog.
         check(has_candidate(complete("chat.gap", "A-", {}), "A-GAP"),
               "ai completion: a bare argument offers the web models");
-        check(has_candidate(complete("ai.gap", "gpt", {}), "gpt-6.2-sol"),
+        check(has_line(complete("ai.gap", "gpt", {}), "gpt-6.2-sol"),
               "ai completion: a bare argument offers the API models");
 
         // `.ai.debate -m PROVIDER=` completes that provider's models.

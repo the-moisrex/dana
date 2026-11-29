@@ -80,11 +80,14 @@ by the trailing defaulted argument of `register_prompt`/`register_sink`.
   top-level array, or a `{"calls": [...]}` batch; only objects with a `tool`
   key — or items under `calls` — count, so ordinary code samples are ignored),
   resolves each name with `to_argv`
-  (`find_prompt` + `schema::parse`), asks `policy::engine::require_chain` for
-  the whole `prompt <name> …` command — except for the read-only tools
+  (`find_prompt` + `schema::parse`), asks `policy::engine::require_tool` for
+  the tool's own argv — except for the read-only tools
   (`read`, `grep`, `glob`, `files`), which need no approval, so an agent can
   explore freely (a deny or a cancelled ask always aborts,
-  whatever `--on-call-error` says), runs it in-process with `run_sub_prompt`
+  whatever `--on-call-error` says). `require_tool` scopes `edit`/`write` to the
+  git root and unwraps a plain `cli` command so the built-in read-only allowlist
+  (`git status`, `rg`, `find`, …) applies; a user rule for the wrapper (`allow
+  cli`) still works. It runs in-process with `run_sub_prompt`
   and appends a `### Tool: <name>` block (`tool_call::format_result`) to the
   context. The block is deliberately compact — no input echo and no `Status: ok`
   line, because it is replayed on every later turn; a failure marks the heading

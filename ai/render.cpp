@@ -1,8 +1,11 @@
 #include "render.hpp"
 
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -47,6 +50,19 @@ namespace dana::ai {
 
         bool is_space(char value) {
             return std::isspace(static_cast<unsigned char>(value)) != 0;
+        }
+
+        // Token counts in a compact, human form: 987, 16.5k, 1.2M.
+        std::string format_tokens(std::int64_t value) {
+            constexpr std::int64_t kThousand = 1000;
+            constexpr std::int64_t kMillion  = 1000 * kThousand;
+            if (value < kThousand) {
+                return std::to_string(value);
+            }
+            if (value < kMillion) {
+                return std::format("{:.1f}k", static_cast<double>(value) / static_cast<double>(kThousand));
+            }
+            return std::format("{:.1f}M", static_cast<double>(value) / static_cast<double>(kMillion));
         }
 
         enum struct [[nodiscard]] inline_style : unsigned char {
@@ -220,21 +236,44 @@ namespace dana::ai {
                 emit_thinking(event.text);
                 break;
             case event_kind::tool_call: emit_tool(event); break;
-            case event_kind::usage:
-                if (event.data.is_object()) {
-                    bool first = true;
-                    for (auto const& [key, value] : event.data.items()) {
-                        if (value.is_null()) {
-                            continue;
-                        }
-                        if (!first) {
-                            usage_ += ", ";
-                        }
-                        first   = false;
-                        usage_ += key + "=" + (value.is_string() ? value.get<std::string>() : value.dump());
+            case event_kind::usage: {
+                if (!event.data.is_object()) {
+                    break;
+                }
+                auto const number = [&event](char const* key) -> std::optional<std::int64_t> {
+                    auto const entry = event.data.find(key);
+                    if (entry == event.data.end() || !entry->is_number()) {
+                        return std::nullopt;
                     }
+                    return entry->get<std::int64_t>();
+                };
+                auto const  prompt     = number("prompt_tokens");
+                auto const  completion = number("completion_tokens");
+                auto const  total      = number("total_tokens");
+                std::string line;
+                if (total) {
+                    line = format_tokens(*total) + " tokens";
+                } else if (prompt && completion) {
+                    line = format_tokens(*prompt + *completion) + " tokens";
+                }
+                if (prompt || completion) {
+                    line += " (";
+                    if (prompt) {
+                        line += format_tokens(*prompt) + " in";
+                    }
+                    if (prompt && completion) {
+                        line += " · ";
+                    }
+                    if (completion) {
+                        line += format_tokens(*completion) + " out";
+                    }
+                    line += ')';
+                }
+                if (!line.empty()) {
+                    usage_ = std::move(line);
                 }
                 break;
+            }
             case event_kind::error:
                 error_ = event.text;
                 if (thinking_dim_open_) {

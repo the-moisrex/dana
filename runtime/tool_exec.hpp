@@ -36,6 +36,18 @@ namespace dana::tool_exec {
         // Names of the calls that failed, in call order. A loop uses this to
         // tell a real completion from a premature "done" after a bad edit.
         std::vector<std::string> failed_calls;
+
+        // Per-call output, in call order, for a caller that wants to report
+        // progress. `blocks` is the same data folded into the model-facing form.
+        struct call_result {
+            std::string    name;
+            nlohmann::json input;
+            std::string    output;
+            int            exit_code = 0;
+            bool           ok        = true;
+        };
+
+        std::vector<call_result> results;
         // The `### Tool: <name>` blocks, in call order. Empty when there were no
         // calls; a call that produced no output still contributes its block.
         std::string blocks;

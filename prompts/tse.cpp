@@ -31,7 +31,7 @@ namespace dana {
 
     static void render_help_tse(std::ostream& os) {
         os
-          << R"EOF(Usage: prompt tse [<symbol|finglish|ISIN|insCode|URL>] [--days N | --full] [--without NAME] [--unadjusted] [--head N]
+          << R"EOF(Usage: prompt tse [<symbol|finglish|ISIN|insCode|URL>] [--days N | --full] [--without NAME] [--unadjusted] [--refresh|--no-cache|--offline] [--head N]
        prompt tse <FILE.stock>... [--head N]
 
 Fetch the raw TSETMC dataset for an Iranian بورس instrument — market data, fundamentals (price ranges, average volume, fund NAV), technicals (returns, volatility, ATR, moving averages, RSI, drawdown), historical corrections (structural mid-trend correction and consolidation episodes with their حقیقی/حقوقی flow and measured outcomes), market benchmarks, market context (free-market USD/IRR, Iran CPI inflation and GDP growth, whole-market breadth over the last sessions) and the last completed session's opening-auction and close order books — as Markdown, with no analysis instructions attached. Codal filings are not fetched by this prompt: chain `.tse.codal` when they are needed (it borrows this prompt's symbol unless given its own), then `.tse.analyze` for the institutional analysis, or `.tse.intraday`/`.tse.intraday.analysis` for a same-day verdict. Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite `فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data prompts in the chain are searched, then the clipboard. One or more legacy `.stock` snapshot files are rendered from cache instead, warning when a snapshot is older than 24 hours.
@@ -54,8 +54,16 @@ Options:
   --full           Include all available daily records (default; may be a large prompt)
   --without NAME   Skip a section: book, statistics, breadth, corrections
   --unadjusted     Show only unadjusted prices (default includes split/dividend-adjusted)
+  --refresh        Ignore the cached daily history and refetch the requested window
+  --no-cache       Bypass the on-disk cache entirely (neither read nor write)
+  --offline        Use only cached data; fail if the instrument is not cached
   --head N         Limit lines of collected context
   -h, --help   Show this help
+
+The daily history, حقیقی/حقوقی flow, corporate actions and slow-moving market
+context are cached under ${TSE_CACHE_DIR:-${XDG_CACHE_HOME:-~/.cache}/tse}.
+Subsequent runs fetch only the sessions published since the newest cached date
+and merge them, so `--full` stays cheap after the first run.
 
 Snapshot files are used as-is: --days/--full/--without/--unadjusted apply to live
 fetches only and are rejected together with FILE arguments. Old snapshots that

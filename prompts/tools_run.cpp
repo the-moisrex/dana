@@ -122,10 +122,12 @@ Inline markup is accepted too, so a DeepSeek-style answer works unchanged:
   </｜126｜ calls>
 
 Each call is resolved to a registered prompt that declares an input schema, its
-input is parsed into argv, the command is checked by the policy (the same
-`prompt ...` chain approval `.exec` uses), and the prompt runs in-process. The
-result is fed back as a `### Tool: <name>` block, so a following `.ai.reply`
-continues the conversation with the results.
+input is parsed into argv, and the call is checked by the policy. `edit` and
+`write` are allowed when their target is inside the git root; a plain `cli`
+command is checked as the command it will run, so the built-in read-only
+allowlist (`git status`, `rg`, `find`, …) applies. The prompt runs in-process,
+and the result is fed back as a `### Tool: <name>` block, so a following
+`.ai.reply` continues the conversation with the results.
 
 No calls in the context is not an error: the sink leaves the context unchanged
 and notes it on stderr, so a plain answer still flows to the next segment.

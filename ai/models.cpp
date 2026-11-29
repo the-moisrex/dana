@@ -222,7 +222,7 @@ namespace dana::ai::models {
         // group-specific, so this is a completion/help hint: a stale id fails
         // with the endpoint's own "Available models" list, and `--list` always
         // asks the endpoint.
-        constexpr std::array<std::string_view, 39> kGapApiModels{
+        constexpr std::array<std::string_view, 40> kGapApiModels{
           "gpt-6.2-sol",
           "gpt-6.2-astra",
           "gpt-6.1-sol",
@@ -259,6 +259,7 @@ namespace dana::ai::models {
           "kimi-for-coding",
           "k3",
           "deepseek-v4.1-flash",
+          "gapgpt-deepseek-v4.1-flash",
           "deepseek-v4-flash",
           "glm-5.3",
           "glm-5.3-flash",
@@ -266,7 +267,7 @@ namespace dana::ai::models {
         constexpr std::array<alias, 15> kGapApiAliases{
           {
            {.from = "gap", .to = "gpt-6.2-sol"},
-           {.from = "auto", .to = "gpt-6.2-sol"},
+           {.from = "auto", .to = "gapgpt-deepseek-v4.1-flash"},
            {.from = "gpt", .to = "gpt-6.2-sol"},
            {.from = "sol", .to = "gpt-6.2-sol"},
            {.from = "astra", .to = "gpt-6.2-astra"},
@@ -371,7 +372,10 @@ namespace dana::ai::models {
              .default_model = "deepseek-chat",
              .models        = kDeepseekApiModels,
              .aliases       = kDeepseekApiAliases},
-           {.provider = "gap-api", .default_model = "gpt-6.2-sol", .models = kGapApiModels, .aliases = kGapApiAliases},
+           {.provider      = "gap-api",
+             .default_model = "gapgpt-deepseek-v4.1-flash",
+             .models        = kGapApiModels,
+             .aliases       = kGapApiAliases},
            {.provider      = "gemini-api",
              .default_model = "gemini-2.5-flash",
              .models        = kGeminiApiModels,

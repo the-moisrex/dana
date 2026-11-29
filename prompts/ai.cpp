@@ -232,7 +232,23 @@ namespace {
             return false;
         }
 
-        auto const models = ai::models::completion_list(provider);
+        auto models = ai::models::completion_list(provider);
+        // The browser-backed provider can use model ids from its matching API
+        // variant as well. Keep the static catalogs as the source of truth and
+        // offer the API catalog as additional candidates (e.g. gap-api's
+        // gpt-6-luna), without doing network I/O during shell completion.
+        std::string api_provider(provider);
+        if (!provider.ends_with("-api") &&
+            (provider == "chatgpt" || provider == "claude" || provider == "dseek" || provider == "gap" ||
+             provider == "gemini" || provider == "grok" || provider == "kimi" || provider == "perplexity"))
+        {
+            api_provider += "-api";
+            for (auto const& model : ai::models::completion_list(api_provider)) {
+                if (std::ranges::find(models, model) == models.end()) {
+                    models.push_back(model);
+                }
+            }
+        }
         if (positional && models.empty()) {
             return false;
         }
@@ -537,6 +553,9 @@ namespace {
         bool                          agents       = false;
         bool                          real_paths   = false;
         bool                          any          = false;
+        bool                          show_tools   = false;
+        bool                          no_tools     = false;
+        std::size_t                   tool_preview = 12;
         std::string                   tools;
         std::string                   provider;
         std::string                   fallback_model;
@@ -617,6 +636,10 @@ namespace {
                 cli.loop.tool_max_bytes = parse_positive("--tool-bytes", *value);
                 continue;
             }
+            if (auto value = match_value("--tool-preview")) {
+                cli.tool_preview = parse_positive("--tool-preview", *value);
+                continue;
+            }
             if (auto value = match_value("--tools")) {
                 cli.tools = std::string(*value);
                 continue;
@@ -636,7 +659,9 @@ namespace {
             } else if (arg == "--real-paths") {
                 cli.real_paths = true;
             } else if (arg == "--show-tools") {
-                cli.loop.show_tools = true;
+                cli.show_tools = true;
+            } else if (arg == "--no-tools") {
+                cli.no_tools = true;
             } else if (arg == "--transcript") {
                 cli.loop.transcript = true;
             } else if (arg == "--yes") {
@@ -760,6 +785,177 @@ namespace {
         return aliases.hide(out);
     }
 
+    // ---- loop display ---------------------------------------------------------
+
+    constexpr std::string_view kDim   = "\x1b[2m";
+    constexpr std::string_view kReset = "\x1b[0m";
+
+    bool stderr_wants_color(bool no_color) {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): read once per run, no threads.
+        return !no_color && std::getenv("NO_COLOR") == nullptr && ::isatty(STDERR_FILENO) != 0;
+    }
+
+    std::string dimmed(std::string_view text, bool color) {
+        if (!color) {
+            return std::string(text);
+        }
+        std::string out(kDim);
+        out += text;
+        out += kReset;
+        return out;
+    }
+
+    std::string_view trim_left_view(std::string_view text) {
+        std::size_t index = 0;
+        while (index < text.size() && (text.at(index) == ' ' || text.at(index) == '\t')) {
+            ++index;
+        }
+        return text.substr(index);
+    }
+
+    // A Markdown code fence (``` or ~~~), possibly indented.
+    bool is_fence(std::string_view line) {
+        std::string_view const trimmed = trim_left_view(line);
+        if (trimmed.size() < 3) {
+            return false;
+        }
+        char const marker = trimmed.front();
+        if (marker != '`' && marker != '~') {
+            return false;
+        }
+        return trimmed.substr(0, 3) == std::string(3, marker);
+    }
+
+    // The model's prose, with the blocks that carry tool calls removed. A bare
+    // JSON document (the whole answer is one call) has no prose.
+    std::string prose_of(std::string_view answer) {
+        auto const calls = tool_call::extract(answer);
+        if (calls.empty()) {
+            return std::string(answer);
+        }
+        std::string out;
+        std::size_t pos = 0;
+        while (pos < answer.size()) {
+            auto const             newline  = answer.find('\n', pos);
+            auto const             line_end = newline == std::string_view::npos ? answer.size() : newline;
+            std::string_view const line     = answer.substr(pos, line_end - pos);
+            if (!is_fence(line)) {
+                out.append(line);
+                out += '\n';
+                pos  = newline == std::string_view::npos ? answer.size() : newline + 1;
+                continue;
+            }
+            char const        marker      = trim_left_view(line).front();
+            std::size_t       cursor      = newline == std::string_view::npos ? answer.size() : newline + 1;
+            std::size_t const body_start  = cursor;
+            std::size_t       close_start = answer.size();
+            std::size_t       close_end   = answer.size();
+            while (cursor < answer.size()) {
+                auto const             inner_end  = answer.find('\n', cursor);
+                auto const             inner_stop = inner_end == std::string_view::npos ? answer.size() : inner_end;
+                std::string_view const inner      = answer.substr(cursor, inner_stop - cursor);
+                if (is_fence(inner) && trim_left_view(inner).front() == marker) {
+                    close_start = cursor;
+                    close_end   = inner_end == std::string_view::npos ? answer.size() : inner_end + 1;
+                    break;
+                }
+                cursor = inner_end == std::string_view::npos ? answer.size() : inner_end + 1;
+            }
+            std::string_view const body = answer.substr(body_start, close_start - body_start);
+            if (tool_call::extract(body).empty()) {
+                out.append(answer.substr(pos, close_end - pos));
+            }
+            pos = close_end;
+        }
+        // A bare JSON document or inline DSML markup is the call itself. A fenced
+        // block starts with a backtick, so this only drops an answer that *is* the
+        // protocol, not prose that happens to mention JSON.
+        std::string_view const trimmed = trim_left_view(answer);
+        if (!trimmed.empty() && (trimmed.front() == '{' || trimmed.front() == '[' || trimmed.front() == '<')) {
+            return {};
+        }
+        // Inline markup has no fence to strip, so erase the call text itself.
+        for (auto const& call : calls) {
+            if (call.block.empty()) {
+                continue;
+            }
+            for (std::size_t at = out.find(call.block); at != std::string::npos; at = out.find(call.block, at)) {
+                out.erase(at, call.block.size());
+            }
+        }
+        return out;
+    }
+
+    void write_prose(view const& v, result& r, std::string_view prose, bool no_color, bool raw) {
+        if (text::strip_newlines(prose).empty()) {
+            return;
+        }
+        ai::render_options options;
+        options.color         = !no_color;
+        options.raw           = raw;
+        options.show_thinking = false;
+        ai::renderer view(
+          options,
+          [&v, &r](std::string_view chunk) {
+              write_stdout(v, r, chunk);
+          },
+          [&v, &r](std::string_view chunk) {
+              write_stderr(v, r, chunk);
+          });
+        view.handle(ai::text(prose));
+        view.finish();
+    }
+
+    std::size_t line_count(std::string_view text) {
+        std::size_t count = 1;
+        for (char const byte : text) {
+            if (byte == '\n') {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    void write_tool_results(
+      view const&               v,
+      result&                   r,
+      tool_exec::outcome const& outcome,
+      std::size_t               preview_lines,
+      bool                      full,
+      bool                      color) {
+        for (auto const& call : outcome.results) {
+            std::string header = "  ⚙ " + tool_call::describe(call.name, call.input);
+            if (!call.ok) {
+                header += " (failed, exit " + std::to_string(call.exit_code) + ")";
+            }
+            header += '\n';
+            write_stderr(v, r, dimmed(header, color));
+
+            std::string_view body = call.output;
+            while (!body.empty() && (body.back() == '\n' || body.back() == '\r')) {
+                body.remove_suffix(1);
+            }
+            if (body.empty()) {
+                continue;
+            }
+            std::size_t const total    = line_count(body);
+            std::size_t const shown    = full ? total : std::min(total, preview_lines);
+            std::size_t       position = 0;
+            for (std::size_t index = 0; index < shown && position < body.size(); ++index) {
+                auto const        newline = body.find('\n', position);
+                auto const        end     = newline == std::string_view::npos ? body.size() : newline;
+                std::string const line    = "    " + std::string(body.substr(position, end - position)) + "\n";
+                write_stderr(v, r, dimmed(line, color));
+                position = newline == std::string_view::npos ? body.size() : newline + 1;
+            }
+            if (shown < total) {
+                std::string const note =
+                  "    … " + std::to_string(total - shown) + " more lines (--show-tools for the full result)\n";
+                write_stderr(v, r, dimmed(note, color));
+            }
+        }
+    }
+
     void execute_ai_loop(view const& v, result& r) {
         loop_cli const cli = parse_loop_args(v);
 
@@ -799,7 +995,8 @@ namespace {
             r.out = ai::session_report_text(*setup.instance, setup.options);
             return;
         }
-        auto session = ai::open_sink_session(std::move(setup));
+        auto       session = ai::open_sink_session(std::move(setup));
+        bool const color   = stderr_wants_color(session.options.no_color);
 
         // Web providers can route a task to their own site agent (GapGPT's
         // `code-run`/`canvas`), which ignores the JSON tool protocol and repeats
@@ -817,6 +1014,7 @@ namespace {
         bool                   switched_model    = false;
         bool                   send_initial_next = false;
         bool                   saw_no_action     = false;
+        std::string            pending_usage;
         ai::agent_loop_io      io;
         ai::agent_loop_options loop = cli.loop;
         loop.tool_result_prefix =
@@ -850,17 +1048,37 @@ namespace {
             write_stderr(
               v,
               r,
-              "ai.loop: turn " + std::to_string(turn_number) + "/" + std::to_string(cli.loop.max_turns) + "\n");
+              dimmed("· turn " + std::to_string(turn_number) + "/" + std::to_string(cli.loop.max_turns) + "\n", color));
             std::string_view const actual = send_initial_next ? std::string_view{initial} : prompt;
             send_initial_next             = false;
             auto turn_options             = ai::make_turn_options(session.options, *session.chat);
-            auto out                      = [&v, &r](std::string_view chunk) {
-                write_stdout(v, r, chunk);
+            // The loop renders the answer itself (prose and compact calls), so the
+            // provider stream is collected instead of written. `--json` keeps the
+            // raw event stream for machine consumers.
+            auto out                      = [&v, &r, &turn_options](std::string_view chunk) {
+                if (turn_options.json) {
+                    write_stdout(v, r, chunk);
+                }
             };
-            auto err = [&v, &r](std::string_view chunk) {
+            auto err = [&v, &r, &pending_usage](std::string_view chunk) {
+                // The renderer reports usage at the end of the turn, before the
+                // answer is rendered and before the tool results run. Hold it so
+                // it lands after the turn's output instead of on top of it.
+                if (chunk.find("[usage]") != std::string_view::npos) {
+                    pending_usage.append(chunk);
+                    return;
+                }
                 write_stderr(v, r, chunk);
             };
             auto result = ai::run_turn(*session.chat, *session.instance, actual, turn_options, out, err);
+
+            if (!turn_options.json) {
+                write_prose(v,
+                            r,
+                            prose_of(aliases.reveal(result.answer)),
+                            session.options.no_color,
+                            session.options.raw);
+            }
 
             bool const no_action = !result.used_site_tools && tool_call::extract(result.answer).empty();
             if (!switched_model && !fallback_model.empty() &&
@@ -886,11 +1104,15 @@ namespace {
                     auto fallback     = ai::open_sink_session(ai::prepare_sink(provider, fallback_args));
                     session           = std::move(fallback);
                     send_initial_next = true;
-                    write_stderr(v,
-                                 r,
-                                 "ai.loop: the model did not use the tools; retrying with " + fallback_model + "\n");
+                    write_stderr(
+                      v,
+                      r,
+                      dimmed("! the model did not use the tools; retrying with " + fallback_model + "\n", color));
                 } catch (std::exception const& failure) {
-                    write_stderr(v, r, "ai.loop: could not switch to " + fallback_model + ": " + failure.what() + "\n");
+                    write_stderr(
+                      v,
+                      r,
+                      dimmed("! could not switch to " + fallback_model + ": " + failure.what() + "\n", color));
                 }
             }
             saw_no_action = no_action;
@@ -902,13 +1124,17 @@ namespace {
         io.tools_failed                                  = [&last_edit_failed] {
             return last_edit_failed;
         };
-        io.run_tools = [&v, &cli, &aliases, &seen_results, &repeated_results, &last_edit_failed](
-                         std::string_view answer) -> std::optional<std::string> {
+        io.run_tools =
+          [&v, &r, &cli, &aliases, &seen_results, &repeated_results, &last_edit_failed, &pending_usage, color](
+            std::string_view answer) -> std::optional<std::string> {
             tool_exec::options exec_options;
-            exec_options.yes       = cli.yes;
-            exec_options.max_calls = cli.loop.max_calls_per_turn;
-            auto const outcome     = tool_exec::run(v, aliases.reveal(answer), exec_options);
+            exec_options.yes           = cli.yes;
+            exec_options.max_calls     = cli.loop.max_calls_per_turn;
+            std::string const revealed = aliases.reveal(answer);
+            auto const        outcome  = tool_exec::run(v, revealed, exec_options);
             if (outcome.calls.empty()) {
+                write_stderr(v, r, pending_usage);
+                pending_usage.clear();
                 return std::nullopt;
             }
             // A failed edit/write/read means the task is not done, so a later
@@ -932,16 +1158,35 @@ namespace {
             auto const inserted = seen_results.insert(std::hash<std::string>{}(key));
             if (!inserted.second) {
                 ++repeated_results;
+                if (!cli.no_tools) {
+                    write_stderr(v, r, dimmed("  ! repeat call skipped\n", color));
+                }
                 std::string note  = "### Tool: repeat (skipped ";
                 note             += std::to_string(repeated_results);
                 note             += ")\nThis exact call already ran; its result is above. Do not call it again. ";
                 note             += "Make a different call or answer without a tool block.\n";
+                write_stderr(v, r, pending_usage);
+                pending_usage.clear();
                 return aliases.hide(note);
             }
+            if (!cli.no_tools) {
+                auto const found = tool_call::extract(revealed).size();
+                if (found > outcome.calls.size()) {
+                    write_stderr(
+                      v,
+                      r,
+                      dimmed("  ! dropped " + std::to_string(found - outcome.calls.size()) +
+                               " call(s); the per-turn limit is " + std::to_string(cli.loop.max_calls_per_turn) + "\n",
+                             color));
+                }
+                write_tool_results(v, r, outcome, cli.tool_preview, cli.show_tools, color);
+            }
+            write_stderr(v, r, pending_usage);
+            pending_usage.clear();
             return blocks;
         };
-        io.status = [&v, &r](std::string_view text) {
-            write_stderr(v, r, text);
+        io.status = [&v, &r, color](std::string_view text) {
+            write_stderr(v, r, dimmed(text, color));
         };
 
         auto const result = ai::run_agent_loop(initial, loop, io);
@@ -950,10 +1195,12 @@ namespace {
             throw prompt_error{result.status, "ai.loop: " + result.error + "\n", r.out, r.no_clipboard, v.in.piped()};
         }
         if (result.exhausted) {
-            write_stderr(v,
-                         r,
-                         "ai.loop: stopped after " + std::to_string(result.turns) +
-                           " turns while the model was still calling tools\n");
+            write_stderr(
+              v,
+              r,
+              dimmed(
+                "! stopped after " + std::to_string(result.turns) + " turns while the model was still calling tools\n",
+                color));
         }
 
         ai::save_sink_state(session);
@@ -980,7 +1227,9 @@ namespace {
             << "(read, grep, glob, files, edit, write, cli, run), the project's AGENTS.md\n"
             << "(`--agents`) and the chain context. Absolute paths are replaced with a stable\n"
             << "placeholder workspace (`/prompt-ws-…`) and translated back on every tool call;\n"
-            << "`--real-paths` sends the real ones. Each later turn carries only the\n"
+            << "`--real-paths` sends the real ones. Read-only tools and edits inside the\n"
+            << "workspace run without asking; anything else goes through the policy\n"
+            << "(`--yes` allows asks but never a deny). Each later turn carries only the\n"
             << "`### Tool:` results, so the conversation stays coherent. The final answer\n"
             << "becomes the chain context and the clipboard; the streamed turns are\n"
             << "display-only. The chat is saved, so a later `.ai.reply` continues it.\n"
@@ -1001,7 +1250,9 @@ namespace {
             << "  --read-only              Drop edit/write/cli/run from the catalog\n"
             << "  --agents                 Embed the project's AGENTS.md and friends\n"
             << "  --real-paths             Send real absolute paths, not a placeholder workspace\n"
-            << "  --show-tools             Print each tool result on stderr\n"
+            << "  --show-tools             Show the full tool result, not a preview\n"
+            << "  --no-tools               Do not show tool results at all\n"
+            << "  --tool-preview N         Lines of each tool result to show (default 12)\n"
             << "  --transcript             Final context is the whole loop, not the last answer\n"
             << "  --yes                    Turn policy asks into allows (never a deny)\n"
             << "  --print-prompt           Print the assembled first message and exit\n"
@@ -1541,7 +1792,7 @@ namespace {
       .base_url_env  = "GAPGPT_BASE_URL",
       .key_env       = "GAPGPT_API_KEY",
       .model_env     = "GAPGPT_MODEL",
-      .default_model = "gpt-6.2-sol",
+      .default_model = "gapgpt-deepseek-v4.1-flash",
       .prompt_name   = "gap",
     };
     constexpr ai_provider kGeminiApi{

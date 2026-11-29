@@ -95,6 +95,18 @@ namespace dana {
                     config.options.no_live = true;
                     continue;
                 }
+                if (arg == "--refresh") {
+                    config.options.cache.refresh = true;
+                    continue;
+                }
+                if (arg == "--no-cache") {
+                    config.options.cache.no_cache = true;
+                    continue;
+                }
+                if (arg == "--offline") {
+                    config.options.cache.offline = true;
+                    continue;
+                }
                 if (arg == "--") {
                     continue;
                 }
@@ -159,7 +171,7 @@ namespace dana {
 
     static void render_help_tse_intraday(std::ostream& os) {
         os
-          << R"EOF(Usage: prompt tse.intraday [<symbol|finglish|ISIN|insCode|URL>] [--days N | --date DATE | --from DATE --to DATE] [--interval auto|M] [--depth] [--no-live] [--head N]
+          << R"EOF(Usage: prompt tse.intraday [<symbol|finglish|ISIN|insCode|URL>] [--days N | --date DATE | --from DATE --to DATE] [--interval auto|M] [--depth] [--no-live] [--refresh|--no-cache|--offline] [--head N]
 
 Fetch per-minute OHLCV bars for an Iranian بورس instrument with `tse.intraday` — rebuilt from the per-trade tape and aggregated locally (the live session falling back to TSETMC's native 2-minute bars), with each bar's VWAP, the official daily row, each session's high/low times, opening ranges, value area (POC/VAH/VAL) and largest prints, the daily حقیقی/حقوقی breakdown, the order-book summaries, market breadth and instrument statistics, today's static price limits and, with --depth, five-level order-book depth — as Markdown, with no analysis instructions attached (append `.tse.intraday.analysis` for the same-day trade verdict). Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite `فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data prompts in the chain are searched, then the clipboard.
 
@@ -185,8 +197,15 @@ Options:
   --interval M     Bar size in minutes, or auto (default: finest that fits the tool's row budget)
   --depth          Add order-book depth columns to every bar
   --no-live        Skip the current (live) session
+  --refresh        Refetch tapes and order books instead of using the cache
+  --no-cache       Bypass the on-disk cache entirely (neither read nor write)
+  --offline        Use only cached data; fail if the session is not cached
   --head N         Limit lines of collected context
   -h, --help   Show this help
+
+Completed tapes and order books are cached under
+${TSE_CACHE_DIR:-${XDG_CACHE_HOME:-~/.cache}/tse}, so re-running a session only
+fetches what is missing.
 )EOF";
     }
 

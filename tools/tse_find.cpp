@@ -1,5 +1,6 @@
 #include "tse_find.hpp"
 
+#include "tse_cache.hpp"
 #include "tse_common.hpp"
 #include "tse_resolver.hpp"
 
@@ -940,6 +941,7 @@ namespace dana::tools::tse {
             bool                       stats = false;
             bool                       quiet = false;
             bool                       help  = false;
+            cache_options              cache;
         };
 
         [[nodiscard]] std::string py_number_text(double value) {
@@ -1495,14 +1497,10 @@ namespace dana::tools::tse {
           client&                        http,
           record&                        item,
           long long                      days,
+          cache_options const&           cache_opts,
           std::vector<cross_spec> const& crosses,
           std::vector<long long> const&  sma_periods) {
             auto const code = text_of(field_of(item.data, "code"));
-            auto const payload =
-              http.api(std::format("ClosingPrice/GetClosingPriceDailyList/{}/{}", code, days), "closingPriceDaily");
-            if (!payload.is_array()) {
-                throw error("Unexpected daily history result");
-            }
 
             struct bar {
                 std::string date;
@@ -1510,23 +1508,108 @@ namespace dana::tools::tse {
                 double      volume = 0.0;
             };
 
-            std::vector<bar> bars;
-            bars.reserve(payload.size());
-            for (auto const& row : payload) {
-                if (!row.is_object()) {
-                    continue;
+            std::map<std::string, bar> by_date;
+            auto                       add_rows = [&by_date](json const& rows) {
+                if (!rows.is_array()) {
+                    return;
                 }
-                auto const date = trade_date(pick(row, {"dEven"}));
-                if (date.empty()) {
-                    continue;
+                for (auto const& row : rows) {
+                    if (!row.is_object()) {
+                        continue;
+                    }
+                    auto const date = scalar_text(pick(row, {"date"}));
+                    if (date.empty()) {
+                        continue;
+                    }
+                    bar entry;
+                    entry.date    = date;
+                    entry.close   = as_double(pick(row, {"close"})).value_or(0.0);
+                    entry.volume  = as_double(pick(row, {"volume"})).value_or(0.0);
+                    by_date[date] = std::move(entry);
                 }
-                auto const closing = price(pick(row, {"pClosing", "pc"}));
-                auto const volume  = value_of(row, {"qTotTran5J", "tvol"});
-                bars.push_back(bar{date, closing.is_null() ? 0.0 : num(closing), volume.is_null() ? 0.0 : num(volume)});
+            };
+
+            std::optional<cache_entry> cached;
+            if (!cache_opts.no_cache) {
+                cached = read_part("find_history/" + code, "history");
             }
-            std::stable_sort(bars.begin(), bars.end(), [](bar const& a, bar const& b) {
-                return a.date < b.date;
-            });
+            bool have_cache = false;
+            if (cached && !cache_opts.refresh) {
+                auto const rows = pick(cached->payload, {"rows"});
+                if (rows.is_array() && !rows.empty()) {
+                    add_rows(rows);
+                    have_cache = true;
+                }
+            }
+
+            auto const now        = tehran_now();
+            auto const have       = static_cast<long long>(by_date.size());
+            bool const covered    = have_cache && have >= days &&
+                                    cache_fresh(*cached, market_day_active(now) ? live_ttl_seconds : 6 * 3600, now);
+            bool const need_fetch = !covered && !cache_opts.offline;
+            if (cache_opts.offline && !have_cache) {
+                throw error("No cached daily history for this instrument and --offline was given");
+            }
+
+            if (need_fetch) {
+                long long fetch_days = days;
+                if (have_cache && have >= days) {
+                    auto const newest = by_date.rbegin()->first;
+                    auto const gap    = days_between_jalali(newest, jalali_date_today(now));
+                    fetch_days        = std::max<long long>(5, gap + 5);
+                }
+                auto const payload =
+                  http.api(std::format("ClosingPrice/GetClosingPriceDailyList/{}/{}", code, fetch_days),
+                           "closingPriceDaily");
+                if (!payload.is_array()) {
+                    throw error("Unexpected daily history result");
+                }
+                json normalized = json::array();
+                for (auto const& row : payload) {
+                    if (!row.is_object()) {
+                        continue;
+                    }
+                    auto const date = trade_date(pick(row, {"dEven"}));
+                    if (date.empty()) {
+                        continue;
+                    }
+                    auto const closing = price(pick(row, {"pClosing", "pc"}));
+                    auto const volume  = value_of(row, {"qTotTran5J", "tvol"});
+                    normalized.push_back(json{
+                      {  "date",                                               date},
+                      { "close", closing.is_null() ? json(0.0) : json(num(closing))},
+                      {"volume",   volume.is_null() ? json(0.0) : json(num(volume))}
+                    });
+                }
+                add_rows(normalized);
+                if (!cache_opts.no_cache) {
+                    json store = json::array();
+                    auto it    = by_date.begin();
+                    if (days > 0 && static_cast<long long>(by_date.size()) > days) {
+                        auto const skip = static_cast<std::ptrdiff_t>(static_cast<long long>(by_date.size()) - days);
+                        std::advance(it, skip);
+                    }
+                    for (; it != by_date.end(); ++it) {
+                        store.push_back(json{
+                          {  "date",   it->second.date},
+                          { "close",  it->second.close},
+                          {"volume", it->second.volume}
+                        });
+                    }
+                    (void) write_part("find_history/" + code,
+                                      "history",
+                                      json{
+                                        {"rows", store}
+                    });
+                }
+            }
+
+            std::vector<bar> bars;
+            bars.reserve(by_date.size());
+            for (auto const& [date, entry] : by_date) {
+                (void) date;
+                bars.push_back(entry);
+            }
             if (days != 0 && bars.size() > static_cast<std::size_t>(days)) {
                 bars.erase(bars.begin(), bars.end() - static_cast<std::ptrdiff_t>(days));
             }
@@ -2596,6 +2679,15 @@ namespace dana::tools::tse {
                 } else if (name == "--quiet") {
                     reject_inline(name, inline_value);
                     opts.quiet = true;
+                } else if (name == "--refresh") {
+                    reject_inline(name, inline_value);
+                    opts.cache.refresh = true;
+                } else if (name == "--no-cache") {
+                    reject_inline(name, inline_value);
+                    opts.cache.no_cache = true;
+                } else if (name == "--offline") {
+                    reject_inline(name, inline_value);
+                    opts.cache.offline = true;
                 } else {
                     throw arg_error(std::format("unrecognized arguments: {}", token));
                 }
@@ -2808,6 +2900,10 @@ fetch control:
   --max-enrich N        max survivors to enrich per stage, most liquid first
                         (0 = unlimited, default 300)
   --jobs N              parallel enrichment requests (default 8)
+  --refresh             refetch daily history instead of using the cache
+  --no-cache            bypass the on-disk history cache entirely
+  --offline             use only cached per-symbol history (the universe is
+                        still fetched live, or piped on stdin)
 
 output:
   --format FMT          table, json, jsonl, csv, md, tse (jsonl = one object
@@ -3042,8 +3138,8 @@ are applied first; flags given on the command line override them.)EOF";
             if (need_hist && !records.empty()) {
                 auto const counts = enrich(
                   records,
-                  [&http, days = opts.history_days, &cross_specs, &sma_list](record& item) {
-                      fetch_history(http, item, days, cross_specs, sma_list);
+                  [&http, days = opts.history_days, cache = opts.cache, &cross_specs, &sma_list](record& item) {
+                      fetch_history(http, item, days, cache, cross_specs, sma_list);
                   },
                   opts.jobs,
                   cap,
