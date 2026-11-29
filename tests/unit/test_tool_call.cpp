@@ -209,6 +209,22 @@ namespace {
         auto const bare = tool_call::extract(R"({"tool": "read", "input": {"file": "a.cpp"}})");
         check(bare.size() == 1 && bare[0].name == "read", "extract accepts a bare JSON document");
 
+        // Several bare calls separated by prose/newlines, with a fabricated
+        // result object between them. A planner sometimes writes this instead of
+        // fencing each call; every call must still be found.
+        auto const bare_many = tool_call::extract(R"(
+{"tool": "read", "file": "a.cpp"}
+Here is the file:
+{"file": "a.cpp", "content": "int main() { return 0; }"}
+{"tool": "edit", "path": "a.cpp", "line": 3, "new": "x"}
+{"tool": "edit", "path": "a.cpp", "line": 9, "new": "y"}
+)");
+        check(bare_many.size() == 3, "extract finds every bare call in prose");
+        check(bare_many[0].name == "read" && bare_many[1].name == "edit" && bare_many[2].name == "edit",
+              "extract keeps the bare call order");
+        check(bare_many[1].input["line"] == 3 && bare_many[2].input["line"] == 9,
+              "extract keeps each bare call's own input");
+
         // Plain prose has no calls.
         check(tool_call::extract("just an answer").empty(), "extract ignores prose");
 

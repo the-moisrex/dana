@@ -567,6 +567,40 @@ namespace dana::tool_call {
             return out;
         }
 
+        // The end (one past the closing brace) of the JSON object starting at
+        // `open`, or nothing when it is unterminated. Strings and escapes are
+        // skipped so a `}` inside a source snippet does not close the object
+        // early. This lets a bare call be sliced out of surrounding prose.
+        std::optional<std::size_t> object_end(std::string_view text, std::size_t open) {
+            int  depth     = 0;
+            bool in_string = false;
+            bool escaped   = false;
+            for (std::size_t i = open; i < text.size(); ++i) {
+                char const c = text[i];
+                if (in_string) {
+                    if (escaped) {
+                        escaped = false;
+                    } else if (c == '\\') {
+                        escaped = true;
+                    } else if (c == '"') {
+                        in_string = false;
+                    }
+                    continue;
+                }
+                if (c == '"') {
+                    in_string = true;
+                } else if (c == '{') {
+                    ++depth;
+                } else if (c == '}') {
+                    --depth;
+                    if (depth == 0) {
+                        return i + 1;
+                    }
+                }
+            }
+            return std::nullopt;
+        }
+
         std::string clip(std::string text, std::size_t limit) {
             if (text.size() <= limit) {
                 return text;
@@ -685,6 +719,28 @@ namespace dana::tool_call {
                 continue;
             }
             append_call(calls, parsed, block.body);
+        }
+
+        // A planner sometimes writes several calls as bare JSON objects separated
+        // by prose or newlines instead of fencing them. Only scan when no fenced
+        // call was found, so a call inside a fence is not counted twice. A parsed
+        // object is skipped whole: its nested `input` is not a call of its own.
+        if (calls.empty()) {
+            for (std::size_t at = text.find('{'); at != std::string_view::npos; at = text.find('{', at)) {
+                auto const end = object_end(text, at);
+                if (!end) {
+                    ++at;
+                    continue;
+                }
+                std::string_view const slice  = text.substr(at, *end - at);
+                auto                   parsed = nlohmann::json::parse(repair_json_escapes(slice), nullptr, false);
+                if (parsed.is_discarded()) {
+                    ++at;
+                    continue;
+                }
+                append_call(calls, parsed, slice);
+                at = *end;
+            }
         }
         return calls;
     }
