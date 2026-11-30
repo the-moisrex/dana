@@ -454,8 +454,12 @@ namespace dana {
                         read_record&      record     = read_records()[key];
                         std::size_t const first_line = show_start + 1;
                         std::size_t const last_line  = show_end;
+                        // A new version replaces the old coverage: the old line
+                        // range described different content, so keeping it would
+                        // mark lines the model never saw in this version as shown.
+                        bool const same_version      = record.version == version;
                         record.version               = version;
-                        if (record.covered_end == 0) {
+                        if (!same_version || record.covered_end == 0) {
                             record.covered_start = first_line;
                             record.covered_end   = last_line;
                         } else {

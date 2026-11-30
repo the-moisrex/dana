@@ -12,6 +12,7 @@
 #include "stage.hpp"
 #include "tool_call.hpp"
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,12 @@ namespace dana::tool_exec {
         // Run at most this many calls (0 = unlimited). Excess calls are dropped
         // with a note in `blocks`, so a runaway answer cannot execute forever.
         std::size_t max_calls = 0;
+        // Optional per-call gate, run after the call parses but before the policy
+        // and the prompt. Returning false with a reason rejects the call: it is
+        // reported as a failed `### Tool:` block and never runs. The agent loop
+        // uses it to refuse a blind line edit to a file that was not read (or
+        // changed since the read); `.tools.run` leaves it unset.
+        std::function<bool(tool_call::call const&, std::string&)> guard;
     };
 
     struct outcome {

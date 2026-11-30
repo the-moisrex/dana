@@ -120,11 +120,37 @@ namespace {
         std::filesystem::remove(path, ec);
     }
 
+    // A changed file starts a new coverage: the old line range described other
+    // content, so a later wider read must show the new tail instead of claiming
+    // every line was already shown.
+    void test_changed_file_resets_coverage() {
+        auto const path = std::filesystem::temp_directory_path() / "dana_read_delta_reset.txt";
+        write_file(path, "a\nb\nc\nd\ne\nf\n");
+
+        fixture ctx;
+
+        auto const wide = read_path(ctx, path);
+        check_contains(wide, "6: f", "reset: the wide read covers the old file");
+
+        write_file(path, "one\ntwo\nthree\nfour\n");
+        auto const narrow = read_path(ctx, path, {"--head", "2"});
+        check_contains(narrow, "2: two", "reset: the narrow read covers the new head");
+
+        auto const again = read_path(ctx, path);
+        check_contains(again, "3: three", "reset: the new tail is emitted");
+        check_contains(again, "4: four", "reset: the new tail is complete");
+        check_not_contains(again, "unchanged since the earlier read", "reset: not a false unchanged note");
+
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
+
 } // namespace
 
 int main() {
     test_unchanged_note();
     test_partial_tail();
+    test_changed_file_resets_coverage();
 
     if (failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

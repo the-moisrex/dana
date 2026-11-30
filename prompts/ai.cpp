@@ -754,7 +754,9 @@ namespace {
         out += "  {\"tool\": \"cli\", \"input\": {\"command\": [\"git\", \"status\"]}}\n";
         out += "  ```\n";
         out += "- The files quoted in the task are a snapshot for reference. The authoritative\n";
-        out += "  files are on disk: always `read` a file before you `edit` it.\n";
+        out += "  files are on disk: always `read` a file before you `edit` it. A `--line`\n";
+        out += "  edit without `expect` (or `old`) is refused unless the file was read just\n";
+        out += "  before it; pass `expect`/`old` for a self-validating edit, or read again.\n";
         if (v.prior.get(keys::clang_tidy)) {
             out += "- This is a clang-tidy session: the `clang-tidy` tool re-runs the checks on the\n";
             out += "  files you name, and edited files are re-checked automatically after each\n";
@@ -812,6 +814,48 @@ namespace {
         out += "To act, reply with a fenced ```json tool call using ONLY the tools listed\n";
         out += "above. Do not use a built-in interpreter or sandbox.\n";
         return aliases.hide(out);
+    }
+
+    // The size:mtime stamp that says whether a file changed since it was read.
+    // Empty for a path that is not a readable regular file.
+    std::string file_stamp(std::string const& path) {
+        std::error_code ec;
+        auto const      size = std::filesystem::file_size(path, ec);
+        if (ec) {
+            return {};
+        }
+        auto const mtime = std::filesystem::last_write_time(path, ec);
+        if (ec) {
+            return {};
+        }
+        return std::to_string(size) + ":" + std::to_string(mtime.time_since_epoch().count());
+    }
+
+    // A stable key for a path, so `./x.cpp` and `x.cpp` name the same read record.
+    std::string path_key(std::string const& path) {
+        std::error_code ec;
+        auto const      canonical = std::filesystem::weakly_canonical(path, ec);
+        return ec ? path : canonical.string();
+    }
+
+    // The string values of an operand/flag in a tool input, accepting the scalar
+    // and array shapes `schema::parse` accepts for a variadic operand.
+    std::vector<std::string> input_strings(nlohmann::json const& input, std::string_view key) {
+        std::vector<std::string> values;
+        auto const               it = input.find(std::string(key));
+        if (it == input.end()) {
+            return values;
+        }
+        if (it->is_string()) {
+            values.push_back(it->get<std::string>());
+        } else if (it->is_array()) {
+            for (auto const& item : *it) {
+                if (item.is_string()) {
+                    values.push_back(item.get<std::string>());
+                }
+            }
+        }
+        return values;
     }
 
     // Whether a path looks like something clang-tidy can process.
@@ -1242,6 +1286,9 @@ namespace {
         if (auto const blob = v.prior.get(keys::clang_tidy_baseline)) {
             tidy_baseline = diagnostics::parse(*blob).diagnostics;
         }
+        // The version of every file the session has read, so a line edit can be
+        // refused when the model never read the file or the file changed since.
+        std::unordered_map<std::string, std::string> read_versions;
         io.tools_failed = [&last_edit_failed] {
             return last_edit_failed;
         };
@@ -1255,37 +1302,76 @@ namespace {
            &last_edit_failed,
            &pending_usage,
            &tidy_baseline,
+           &read_versions,
            tidy_active,
            color](std::string_view answer) -> std::optional<std::string> {
             tool_exec::options exec_options;
-            exec_options.yes           = cli.yes;
-            exec_options.max_calls     = cli.loop.max_calls_per_turn;
+            exec_options.yes       = cli.yes;
+            exec_options.max_calls = cli.loop.max_calls_per_turn;
+            // Refuse a blind line edit: `--line` without `--expect`/`--old` edits
+            // whatever now sits at that line, which is how a model that never read
+            // the file (or read a stale copy) corrupts it. A self-validating edit
+            // (`--old`, or `--line` + `--expect`) is allowed, since a stale
+            // snapshot then fails loudly instead of editing the wrong lines.
+            exec_options.guard     = [&read_versions](tool_call::call const& call, std::string& reason) {
+                if (call.name != "edit" || !call.input.contains("line") || call.input.contains("expect") ||
+                    call.input.contains("old") || call.input.contains("old-file"))
+                {
+                    return true;
+                }
+                auto const paths = input_strings(call.input, "path");
+                if (paths.empty()) {
+                    return true; // let the parser report the missing operand
+                }
+                std::string const& path = paths.front();
+                std::string const  key  = path_key(path);
+                auto const         it   = read_versions.find(key);
+                if (it == read_versions.end()) {
+                    reason = "edit: read " + path +
+                             " before a line edit, or pass `expect`/`old` so a stale line fails loudly\n";
+                    return false;
+                }
+                if (it->second != file_stamp(key)) {
+                    reason = "edit: " + path + " changed since it was read; read it again, or pass `expect`/`old`\n";
+                    return false;
+                }
+                return true;
+            };
             std::string const revealed = aliases.reveal(answer);
-            auto const        outcome  = tool_exec::run(v, revealed, exec_options);
-            if (outcome.calls.empty()) {
+            auto const        calls    = tool_call::extract(revealed);
+            if (calls.empty()) {
                 write_stderr(v, r, pending_usage);
                 pending_usage.clear();
                 return std::nullopt;
             }
-            // A failed edit/write/read means the task is not done, so a later
-            // "DONE" must not end the loop; let the agent loop nudge instead.
-            last_edit_failed   = std::ranges::any_of(outcome.failed_calls, [](std::string const& name) {
-                return name == "edit" || name == "write" || name == "read";
-            });
-            std::string blocks = aliases.hide(outcome.blocks);
             // A web model can get stuck re-emitting a call whose result it has
             // already seen. Feeding the same block back repeats our own text
             // and burns turns, so skip it and tell the model plainly to move on.
-            // Key on the calls, not on the rendered blocks: the compact result
-            // omits the input, so two different edits can render identically.
-            std::string key;
-            for (auto const& call : outcome.calls) {
-                key += call.name;
-                key += '\0';
-                key += call.input.dump();
-                key += '\0';
+            // The key is built before running, so a repeated batch is not executed
+            // again. Key on the calls, not on the rendered blocks: the compact
+            // result omits the input, so two different edits can render identically.
+            // A read's key includes the file's current size/mtime, so re-reading a
+            // file that changed since the last read is not mistaken for a repeat.
+            std::string       key;
+            std::size_t const limit = cli.loop.max_calls_per_turn;
+            std::size_t const count = limit != 0 && calls.size() > limit ? limit : calls.size();
+            for (std::size_t index = 0; index < count; ++index) {
+                auto const& call  = calls[index];
+                key              += call.name;
+                key              += '\0';
+                key              += call.input.dump();
+                key              += '\0';
+                if (call.name == "read") {
+                    for (auto const& path : input_strings(call.input, "file")) {
+                        key += path_key(path);
+                        key += '=';
+                        key += file_stamp(path_key(path));
+                        key += '\0';
+                    }
+                }
             }
-            auto const inserted = seen_results.insert(std::hash<std::string>{}(key));
+            auto const key_hash = std::hash<std::string>{}(key);
+            auto const inserted = seen_results.insert(key_hash);
             if (!inserted.second) {
                 ++repeated_results;
                 if (!cli.no_tools) {
@@ -1299,6 +1385,37 @@ namespace {
                 pending_usage.clear();
                 return aliases.hide(note);
             }
+            auto const outcome = tool_exec::run(v, revealed, exec_options);
+            if (outcome.calls.empty()) {
+                seen_results.erase(key_hash);
+                write_stderr(v, r, pending_usage);
+                pending_usage.clear();
+                return std::nullopt;
+            }
+            // A batch that failed entirely is retryable: forget it, so the model
+            // can resend a corrected call or retry a transient failure.
+            if (outcome.failed_calls.size() == outcome.calls.size()) {
+                seen_results.erase(key_hash);
+            }
+            // Remember the version of every file this batch read or wrote, so the
+            // next line edit can tell a fresh view from a stale one. A successful
+            // `write` counts: the model authored the whole file.
+            for (auto const& result : outcome.results) {
+                if ((result.name != "read" && result.name != "write") || !result.ok) {
+                    continue;
+                }
+                for (auto const& path : input_strings(result.input, "file")) {
+                    if (auto const stamp = file_stamp(path_key(path)); !stamp.empty()) {
+                        read_versions[path_key(path)] = stamp;
+                    }
+                }
+            }
+            // A failed edit/write/read means the task is not done, so a later
+            // "DONE" must not end the loop; let the agent loop nudge instead.
+            last_edit_failed   = std::ranges::any_of(outcome.failed_calls, [](std::string const& name) {
+                return name == "edit" || name == "write" || name == "read";
+            });
+            std::string blocks = aliases.hide(outcome.blocks);
             if (!cli.no_tools) {
                 auto const found = tool_call::extract(revealed).size();
                 if (found > outcome.calls.size()) {

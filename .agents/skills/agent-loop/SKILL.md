@@ -61,6 +61,15 @@ the matching `.ai.*` loop talks to the vendor's API (`ai.loop gap-api` or
   `line`/`end` range instead of repeating the old text, and a `{"calls": [...]}`
   block batches several calls while a later item inherits `tool` and
   `path`/`file` from the previous one.
+- **Read-before-edit and repeat detection.** A repeated batch is skipped
+  *before* it runs, and a `read` call's repeat key includes the file's current
+  size/mtime, so re-reading a file that changed is never mistaken for a repeat
+  (an unchanged re-read still is). The loop also refuses a blind line edit
+  (`--line` without `expect`/`old`) to a file it has not read, or whose content
+  changed since the read, and feeds back "read it again, or pass
+  `expect`/`old`"; self-validating edits (`--old`, or `--line` + `--expect`) are
+  always allowed. A batch that fails entirely is not remembered, so a corrected
+  or transient retry is not skipped.
 - **clang-tidy sessions.** `.clang-tidy` publishes `keys::clang_tidy` (a marker)
   and `keys::clang_tidy_baseline` (the diagnostics it reported, round-tripped
   through `diagnostics::to_text`/`parse`). The loop then adds the two

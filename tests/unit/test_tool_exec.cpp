@@ -111,11 +111,38 @@ namespace {
         std::filesystem::remove(path, ec);
     }
 
+    // The guard runs before the prompt: a rejected call is reported as a failed
+    // block and its side effect never happens.
+    void test_guard_rejects_before_running() {
+        auto const      path = std::filesystem::temp_directory_path() / "dana_tool_exec_guard.txt";
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+
+        fixture           ctx;
+        std::string const answer = R"({"tool": "write", "input": {"file": ")" + path.string() + R"("}})";
+
+        tool_exec::options opts;
+        opts.guard = [](tool_call::call const& call, std::string& reason) {
+            if (call.name == "write") {
+                reason = "write: blocked by the test guard\n";
+                return false;
+            }
+            return true;
+        };
+        auto const outcome = tool_exec::run(ctx.make(), answer, opts);
+
+        check(outcome.calls.size() == 1, "guard: the call was seen");
+        check(outcome.failed_calls.size() == 1, "guard: the call failed");
+        check_contains(outcome.blocks, "blocked by the test guard", "guard: the reason is fed back");
+        check(!std::filesystem::exists(path), "guard: the rejected call did not run");
+    }
+
 } // namespace
 
 int main() {
     test_dropped_calls_are_named();
     test_no_cap_has_no_drop_note();
+    test_guard_rejects_before_running();
 
     if (failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

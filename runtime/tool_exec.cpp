@@ -116,6 +116,22 @@ namespace dana::tool_exec {
             // `require_tool` checks the tool's own argv (not the `prompt <name> …`
             // wrapper), so `edit`/`write` are scoped to the git root and `cli` is
             // approved as the command it will run.
+            if (opts.guard) {
+                std::string reason;
+                if (!opts.guard(call, reason)) {
+                    if (reason.empty()) {
+                        reason = "tool call rejected by the session guard\n";
+                    }
+                    blocks += tool_call::format_result(call, reason, 2, false);
+                    out.failed_calls.push_back(call.name);
+                    record(out, report, call, reason, 2, false);
+                    if (opts.abort_on_error) {
+                        throw prompt_error{2, reason, blocks};
+                    }
+                    continue;
+                }
+            }
+
             if (!is_read_only_tool(call.name)) {
                 policy_engine.require_tool(call.name, argv);
             }
