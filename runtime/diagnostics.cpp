@@ -354,4 +354,81 @@ namespace dana::diagnostics {
         return out;
     }
 
+    change_set diff(std::vector<diagnostic> const& before, std::vector<diagnostic> const& after) {
+        // Identity omits line/column on purpose: an edit above a diagnostic shifts
+        // it, and that should not read as "one fixed, one new".
+        auto const identity = [](diagnostic const& d) {
+            std::string key  = d.path;
+            key             += '\x1f';
+            key             += d.check;
+            key             += '\x1f';
+            key             += d.message;
+            return key;
+        };
+
+        std::map<std::string, std::size_t> before_count;
+        std::map<std::string, std::size_t> after_count;
+        for (auto const& d : before) {
+            if (d.severity != "note") {
+                ++before_count[identity(d)];
+            }
+        }
+        for (auto const& d : after) {
+            if (d.severity != "note") {
+                ++after_count[identity(d)];
+            }
+        }
+
+        // An identity present `after_count` times where it was `before_count` times
+        // has `max(0, after - before)` extra occurrences: the first `before` are the
+        // ones that were already known, the rest are new (and symmetric for removed).
+        change_set                         result;
+        std::map<std::string, std::size_t> removed_seen;
+        for (auto const& d : before) {
+            if (d.severity == "note") {
+                continue;
+            }
+            auto const id      = identity(d);
+            auto const surplus = before_count[id] > after_count[id] ? before_count[id] - after_count[id] : 0;
+            if (removed_seen[id]++ < surplus) {
+                result.removed.push_back(d);
+            }
+        }
+        std::map<std::string, std::size_t> added_seen;
+        for (auto const& d : after) {
+            if (d.severity == "note") {
+                continue;
+            }
+            auto const id      = identity(d);
+            auto const surplus = after_count[id] > before_count[id] ? after_count[id] - before_count[id] : 0;
+            if (added_seen[id]++ < surplus) {
+                result.added.push_back(d);
+            }
+        }
+        return result;
+    }
+
+    std::string format_change(change_set const& change) {
+        if (change.removed.empty() && change.added.empty()) {
+            return "No new or resolved diagnostics.\n";
+        }
+        std::string out =
+          std::to_string(change.removed.size()) + " fixed, " + std::to_string(change.added.size()) + " new.\n";
+        if (!change.removed.empty()) {
+            out += "Fixed:\n";
+            for (auto const& d : change.removed) {
+                out += "  " + d.path + ":" + std::to_string(d.line) + ":" + std::to_string(d.col) + "  " +
+                       (d.check.empty() ? d.severity : d.check) + "\n";
+            }
+        }
+        if (!change.added.empty()) {
+            out += "New:\n";
+            out += to_text(change.added);
+            if (!out.ends_with('\n')) {
+                out += '\n';
+            }
+        }
+        return out;
+    }
+
 } // namespace dana::diagnostics

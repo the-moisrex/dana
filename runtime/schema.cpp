@@ -59,10 +59,15 @@ namespace dana::schema {
             return word.size() <= 4; // N, M, DIR, FMT, ...
         }
 
-        // `-a, --all VALUE` or `--head N`, the flag column both renderers share.
+        // `-a, --all VALUE` or `--head N`, the flag column both renderers share. A
+        // `+name` mode toggle has no short spelling.
         std::string flag_label(parameter const& par, bool with_placeholder) {
-            std::string flag =
-              par.alias.empty() ? std::format("--{}", par.name) : std::format("-{}, --{}", par.alias, par.name);
+            std::string flag;
+            if (par.flag_prefix == "--" && !par.alias.empty()) {
+                flag = std::format("-{}, --{}", par.alias, par.name);
+            } else {
+                flag = par.flag_prefix + par.name;
+            }
             if (with_placeholder && par.takes_value) {
                 flag += ' ';
                 flag += par.value_placeholder.empty() ? "VALUE" : par.value_placeholder;
@@ -87,6 +92,15 @@ namespace dana::schema {
         par.description = std::move(description);
         par.kind        = type::boolean;
         par.alias       = std::move(alias);
+        return par;
+    }
+
+    parameter mode_flag(std::string name, std::string description) {
+        parameter par;
+        par.name        = std::move(name);
+        par.description = std::move(description);
+        par.kind        = type::boolean;
+        par.flag_prefix = "+";
         return par;
     }
 
@@ -166,7 +180,7 @@ namespace dana::schema {
             std::string_view line = eol == std::string_view::npos ? body.substr(pos) : body.substr(pos, eol - pos);
             pos                   = eol == std::string_view::npos ? body.size() : eol + 1;
             line                  = trimmed(line);
-            if (line.empty() || line.front() != '-') {
+            if (line.empty() || (line.front() != '-' && line.front() != '+')) {
                 continue; // blank, notes or a continuation line
             }
 
@@ -184,6 +198,7 @@ namespace dana::schema {
               split == std::string_view::npos ? std::string_view{} : trimmed(line.substr(split));
 
             std::vector<std::string> longs;
+            std::vector<std::string> plus_flags;
             std::string              short_flag;
             std::string              placeholder;
             std::size_t              p = 0;
@@ -200,6 +215,12 @@ namespace dana::schema {
                 p = end == std::string_view::npos ? left.size() : end;
                 if (word.starts_with("--")) {
                     longs.emplace_back(flag_token(word));
+                } else if (word.starts_with('+') && word.size() >= 2) {
+                    std::string_view token = word.substr(1);
+                    if (token.ends_with(',')) {
+                        token.remove_suffix(1);
+                    }
+                    plus_flags.emplace_back(token);
                 } else if (word.starts_with('-') && word.size() >= 2) {
                     // A single dash is a short spelling, even with a trailing comma
                     // (`-i, --ignore-case`).
@@ -208,11 +229,18 @@ namespace dana::schema {
                     placeholder = std::string(word);
                 }
             }
-            if (longs.empty() && short_flag.empty()) {
+            if (longs.empty() && short_flag.empty() && plus_flags.empty()) {
                 continue;
             }
 
             bool const takes_value = !placeholder.empty();
+            for (auto& plus : plus_flags) {
+                parameter par;
+                par.name        = std::move(plus);
+                par.description = std::string(desc);
+                par.flag_prefix = "+";
+                value.parameters.push_back(std::move(par));
+            }
             for (std::size_t i = 0; i < longs.size(); ++i) {
                 parameter par;
                 par.name              = longs[i];
@@ -287,21 +315,21 @@ namespace dana::schema {
 
     void complete(tool const& value, completion_request const& req, std::ostream& os) {
         for (auto const& par : value.parameters) {
+            std::string const long_flag = par.flag_prefix + par.name;
             if (!par.enum_values.empty()) {
                 std::vector<std::string_view> values;
                 values.reserve(par.enum_values.size());
                 for (auto const& choice : par.enum_values) {
                     values.push_back(choice);
                 }
-                if (completion::write_values_after_flag(os, req, "--" + par.name, values)) {
+                if (completion::write_values_after_flag(os, req, long_flag, values)) {
                     return;
                 }
             }
-            std::string long_flag = "--" + par.name;
             if (completion::matches(req.prefix, long_flag)) {
                 completion::write_item(os, long_flag, par.description);
             }
-            if (!par.alias.empty()) {
+            if (par.flag_prefix == "--" && !par.alias.empty()) {
                 std::string const short_flag = "-" + par.alias;
                 if (completion::matches(req.prefix, short_flag)) {
                     completion::write_item(os, short_flag, par.description);

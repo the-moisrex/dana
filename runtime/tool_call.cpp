@@ -85,7 +85,7 @@ namespace dana::schema {
             if (!par.enum_values.empty()) {
                 property["enum"] = par.enum_values;
             }
-            property["x-flag"]   = "--" + par.name;
+            property["x-flag"]   = par.flag_prefix + par.name;
             properties[par.name] = std::move(property);
             if (par.required) {
                 required.push_back(par.name);
@@ -147,7 +147,7 @@ namespace dana::schema {
                       std::format("tool input '{}': expected boolean, got {}\n", par.name, it->type_name())};
                 }
                 if (it->get<bool>()) {
-                    argv.push_back("--" + par.name);
+                    argv.push_back(par.flag_prefix + par.name);
                 }
                 continue;
             }
@@ -166,7 +166,7 @@ namespace dana::schema {
                     throw usage_error{
                       std::format("tool input '{}': '{}' is not one of the allowed values\n", par.name, scalar)};
                 }
-                argv.push_back("--" + par.name);
+                argv.push_back(par.flag_prefix + par.name);
                 argv.push_back(std::move(scalar));
             };
 

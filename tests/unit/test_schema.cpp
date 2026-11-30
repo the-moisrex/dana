@@ -3,9 +3,11 @@
 // (`.glob`, `.grep`, `.tools`) are covered by the ctest smokes in
 // tests/CMakeLists.txt.
 #include "../../runtime/schema.hpp"
+#include "../../runtime/tool_call.hpp"
 
 #include <cstdint>
 #include <cstdio>
+#include <nlohmann/json.hpp>
 #include <ostream>
 #include <sstream>
 #include <string>
@@ -90,17 +92,19 @@ Options:
   -i, --ignore-case   Case-insensitive
   --format, -f FMT    Output format
   --num, --numbered   Number the lines
+  +strip              Strip trailing blank lines
   -h, --help          Show this help message
 
 )";
         schema::tool const     tool = schema::from_help("demo", "A demo.", help);
 
-        check(tool.parameters.size() >= 5, "from_help reads every flag");
+        check(tool.parameters.size() >= 6, "from_help reads every flag");
 
         bool head     = false;
         bool ignore   = false;
         bool fmt      = false;
         bool numbered = false;
+        bool plus     = false;
         for (auto const& par : tool.parameters) {
             if (par.name == "head") {
                 head = par.kind == schema::type::integer && par.takes_value;
@@ -110,12 +114,48 @@ Options:
                 fmt = par.takes_value && par.alias == "f" && par.value_placeholder == "FMT";
             } else if (par.name == "numbered") {
                 numbered = !par.takes_value;
+            } else if (par.name == "strip") {
+                plus = !par.takes_value && par.flag_prefix == "+";
             }
         }
         check(head, "from_help reads a value flag with an integer placeholder");
         check(ignore, "from_help reads a short alias with no value");
         check(fmt, "from_help reads a comma-separated long/short flag with a placeholder");
         check(numbered, "from_help reads a second value-less spelling");
+        check(plus, "from_help reads a +mode toggle");
+    }
+
+    // -- mode flags: the `+name` toggles a prompt exposes to a tool call ---------
+
+    void test_mode_flag() {
+        schema::tool const tool = schema::make_tool(
+          "demo",
+          "A demo.",
+          {
+            schema::mode_flag("fix", "Apply fixes"),
+            schema::bool_flag("all", "Everything"),
+          },
+          {schema::argument("FILE", "The input", true)});
+
+        check(tool.parameters[0].flag_prefix == "+", "mode_flag uses the + prefix");
+        check(tool.parameters[0].kind == schema::type::boolean, "mode_flag is boolean");
+        check_contains(schema::to_markdown(tool), "+fix", "to_markdown renders +fix");
+        check_contains(schema::to_json(tool), R"("x-flag": "+fix")", "to_json renders the + flag spelling");
+
+        nlohmann::json const input = {
+          { "fix",    true},
+          { "all",    true},
+          {"file", "a.cpp"}
+        };
+        auto const argv = schema::parse(tool, input);
+        check(argv.size() == 3, "parse: two flags and one operand");
+        check(argv[0] == "+fix" && argv[1] == "--all" && argv[2] == "a.cpp", "parse: +flag, --flag and operand order");
+
+        nlohmann::json const off = {
+          { "fix",   false},
+          {"file", "a.cpp"}
+        };
+        check(schema::parse(tool, off) == std::vector<std::string>{"a.cpp"}, "parse: a false +flag is omitted");
     }
 
     // -- completion -------------------------------------------------------------
@@ -146,6 +186,7 @@ Options:
 int main() {
     test_factories();
     test_from_help();
+    test_mode_flag();
     test_completion();
     if (failures != 0) {
         std::fprintf(stderr, "%d schema check(s) failed\n", failures);

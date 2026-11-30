@@ -58,4 +58,18 @@ namespace dana::diagnostics {
     // `// NOLINT(check)` placements per file.
     std::string to_suppressions(std::vector<diagnostic> const& diagnostics);
 
+    // What changed between two diagnostic sets. Matching is by (path, check,
+    // message) with multiplicity, so a diagnostic that only moved to a new line is
+    // not a change; one that appeared or disappeared is. Notes are ignored.
+    struct [[nodiscard]] change_set {
+        std::vector<diagnostic> added;
+        std::vector<diagnostic> removed;
+    };
+
+    change_set diff(std::vector<diagnostic> const& before, std::vector<diagnostic> const& after);
+
+    // A compact report of a `change_set`, for the agent loop's automatic re-check:
+    // removed diagnostics are listed by location, added ones keep their full text.
+    std::string format_change(change_set const& change);
+
 } // namespace dana::diagnostics

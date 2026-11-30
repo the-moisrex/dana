@@ -30,7 +30,8 @@ the matching `.ai.*` loop talks to the vendor's API (`ai.loop gap-api` or
   cap.
 - **The first message** (`build_agent_message`) carries the agent preamble, the
   working directory and git root, the `.tools --for chat` catalog (read, grep,
-  glob, files, edit, write, cli, run), the project's `AGENTS.md` (opt-in with
+  glob, files, edit, write, cli, run — plus `clang-tidy`/`nolint` in a
+  `.clang-tidy` session), the project's `AGENTS.md` (opt-in with
   `--agents`) and the chain context under `# Task`. Later turns carry only the
   tool results, so the conversation stays coherent and the task is not re-sent.
 - **Path hiding.** By default the real workspace paths are replaced with a
@@ -60,6 +61,17 @@ the matching `.ai.*` loop talks to the vendor's API (`ai.loop gap-api` or
   `line`/`end` range instead of repeating the old text, and a `{"calls": [...]}`
   block batches several calls while a later item inherits `tool` and
   `path`/`file` from the previous one.
+- **clang-tidy sessions.** `.clang-tidy` publishes `keys::clang_tidy` (a marker)
+  and `keys::clang_tidy_baseline` (the diagnostics it reported, round-tripped
+  through `diagnostics::to_text`/`parse`). The loop then adds the two
+  clang-tidy-only tools to the catalog (a plain session excludes them, so no
+  tool with no build database behind it is advertised) and, after any
+  `edit`/`write`/`nolint` batch, re-runs `clang-tidy` read-only on the edited
+  C/C++ files. Only the difference against the baseline is fed back
+  (`diagnostics::diff` + `format_change`), and the baseline is updated in place,
+  so the model neither spends a turn asking for a full re-run nor trusts a
+  diagnostic the edit already removed. `--verify CMD` independently re-runs
+  `CMD` (via the `cli` tool) after an edit and feeds back its output.
 - **Output.** Streamed turns are display-only (the engine's styled frames never
   reach the chain); the final context is the last answer, or the whole loop with
   `--transcript`. The chat is saved through `save_sink_state`, so a later

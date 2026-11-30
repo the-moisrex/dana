@@ -616,6 +616,8 @@ namespace dana::policy {
         };
         add(action::allow, "edit", {}, 0, in_repo);
         add(action::allow, "write", {}, 0, in_repo);
+        // `nolint` edits a file too; its target is the last operand, like edit/write.
+        add(action::allow, "nolint", {}, 0, in_repo);
 
         for (auto const* program : {"sudo", "su", "dd", "mkfs*", "shutdown", "reboot", "poweroff", "halt"}) {
             add(action::deny, program, {}, 0);

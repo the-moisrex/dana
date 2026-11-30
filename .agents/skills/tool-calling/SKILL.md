@@ -16,8 +16,10 @@ by the trailing defaulted argument of `register_prompt`/`register_sink`.
 - **One declaration.** A `tool` is a name, a one-line summary, typed
   `parameter`s (name, description, `type` boolean/string/integer, `takes_value`,
   `repeatable`, a value placeholder, optional `enum_values`, an optional short
-  `alias`) and required/variadic `operand`s. Build it with the factories —
-  `bool_flag`, `str_flag`, `int_flag`, `enum_flag`, `multi_flag`, `argument`
+  `alias`, and a `flag_prefix` — `--` by default, `+` for a mode toggle) and
+  required/variadic `operand`s. Build it with the factories —
+  `bool_flag`, `str_flag`, `int_flag`, `enum_flag`, `multi_flag`, `mode_flag`
+  (a `+name` toggle, e.g. clang-tidy's `+fix`), `argument`
   `(name, description, required, variadic)` and
   `make_tool(name, summary, parameters, operands)` — which set the fields
   explicitly and so keep aggregate/designated-initialization warnings quiet.
@@ -39,7 +41,8 @@ by the trailing defaulted argument of `register_prompt`/`register_sink`.
   declared in `runtime/tool_call.hpp` so `schema.hpp` stays JSON-free) turns an
   `input` object into argv: flags first (a `true` boolean emits its flag, a
   `false` one is omitted, a repeatable flag takes an array, an enum value is
-  checked), then operands in declared order (variadic takes an array; operand
+  checked; the spelling uses the parameter's `flag_prefix`, so a `mode_flag`
+  emits `+fix`), then operands in declared order (variadic takes an array; operand
   keys are exposed lower-cased and marked `x-positional`). An unknown key, a
   missing required parameter/operand, a wrong type or a bad enum throws
   `usage_error`. A flag `.tools` advertises must parse here, and an
@@ -49,8 +52,9 @@ by the trailing defaulted argument of `register_prompt`/`register_sink`.
   accepted for a scalar operand, so the model is not forced to wrap a single
   file/command.
 - **Renderers and completion.** `to_json`/`schema::to_json_value` emits one flat
-  JSON-Schema object (`input.properties` keyed by name, each with an `x-flag`,
-  operands with `x-positional`, a `required` array); `to_markdown` and
+  JSON-Schema object (`input.properties` keyed by name, each with an `x-flag`
+  carrying the full spelling including its `+`/`--` prefix, operands with
+  `x-positional`, a `required` array); `to_markdown` and
   `render_options` render the human/AI form (`### name`, the summary, an
   `Options:` block); `complete(tool, request, out)` is the schema-derived
   completion callback — flags from every parameter plus an `enum_flag`'s values

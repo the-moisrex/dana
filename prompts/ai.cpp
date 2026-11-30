@@ -9,6 +9,7 @@
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
 #include "../runtime/completion.hpp"
+#include "../runtime/diagnostics.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
@@ -754,14 +755,37 @@ namespace {
         out += "  ```\n";
         out += "- The files quoted in the task are a snapshot for reference. The authoritative\n";
         out += "  files are on disk: always `read` a file before you `edit` it.\n";
+        if (v.prior.get(keys::clang_tidy)) {
+            out += "- This is a clang-tidy session: the `clang-tidy` tool re-runs the checks on the\n";
+            out += "  files you name, and edited files are re-checked automatically after each\n";
+            out += "  edit (only what changed is reported). Use the `nolint` tool to suppress a\n";
+            out += "  check on a line instead of hand-editing the line.\n";
+        }
 
         std::vector<std::string> catalog_args{"--for", "chat"};
+        std::vector<std::string> exclude;
+        if (cli.read_only) {
+            exclude = {"edit", "write", "cli", "run"};
+        }
+        // The clang-tidy-specific tools belong only in a clang-tidy session, so a
+        // plain coding loop is not offered a tool with no build database behind it.
+        if (!v.prior.get(keys::clang_tidy)) {
+            exclude.emplace_back("clang-tidy");
+            exclude.emplace_back("nolint");
+        }
         if (!cli.tools.empty()) {
             catalog_args.emplace_back("--only");
             catalog_args.push_back(cli.tools);
-        } else if (cli.read_only) {
+        } else if (!exclude.empty()) {
+            std::string joined;
+            for (std::size_t i = 0; i < exclude.size(); ++i) {
+                if (i != 0) {
+                    joined += ',';
+                }
+                joined += exclude[i];
+            }
             catalog_args.emplace_back("--exclude");
-            catalog_args.emplace_back("edit,write,cli,run");
+            catalog_args.push_back(std::move(joined));
         }
         auto const catalog = run_sub_prompt(v, "tools", catalog_args);
         text::append_block(out, catalog.out);
@@ -788,6 +812,90 @@ namespace {
         out += "To act, reply with a fenced ```json tool call using ONLY the tools listed\n";
         out += "above. Do not use a built-in interpreter or sandbox.\n";
         return aliases.hide(out);
+    }
+
+    // Whether a path looks like something clang-tidy can process.
+    bool is_cpp_source(std::string_view path) {
+        auto const dot = path.rfind('.');
+        if (dot == std::string_view::npos) {
+            return false;
+        }
+        std::string_view const            ext     = path.substr(dot);
+        static constexpr std::string_view kExts[] = {
+          ".cpp",
+          ".cc",
+          ".cxx",
+          ".c++",
+          ".hpp",
+          ".hh",
+          ".hxx",
+          ".h++",
+          ".h",
+          ".ipp",
+          ".tpp",
+        };
+        for (std::string_view const candidate : kExts) {
+            if (ext == candidate) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The C/C++ files an edit/write/nolint batch touched, in call order.
+    std::vector<std::string> edited_source_files(tool_exec::outcome const& outcome) {
+        std::vector<std::string> files;
+        for (auto const& call : outcome.calls) {
+            if (call.name != "edit" && call.name != "write" && call.name != "nolint") {
+                continue;
+            }
+            std::string path;
+            for (char const* key : {"path", "file"}) {
+                auto const it = call.input.find(key);
+                if (it != call.input.end() && it->is_string()) {
+                    path = it->get<std::string>();
+                    break;
+                }
+            }
+            if (!path.empty() && is_cpp_source(path) && std::ranges::find(files, path) == files.end()) {
+                files.push_back(path);
+            }
+        }
+        return files;
+    }
+
+    // Re-run clang-tidy on the just-edited files and return only what changed since
+    // `baseline`, which is updated in place. clang-tidy runs as an ordinary
+    // sub-prompt, so the build-dir detection and filtering match `.clang-tidy`.
+    std::string clang_tidy_recheck(view const&                           v,
+                                   std::vector<std::string> const&       files,
+                                   std::vector<diagnostics::diagnostic>& baseline) {
+        text::string_views const args(files);
+        std::string              output;
+        try {
+            output = run_sub_prompt(v, "clang-tidy", args, std::nullopt, nullptr, false).out;
+        } catch (std::exception const& failure) {
+            return "### Tool: clang-tidy (recheck)\nclang-tidy could not run: " + std::string(failure.what()) + "\n";
+        }
+        // A missing binary or a file absent from the compilation database prints an
+        // error and no diagnostics; without this guard that would read as "all fixed".
+        if (output.find("command not found") != std::string::npos ||
+            output.find("Error while processing") != std::string::npos)
+        {
+            return {};
+        }
+
+        auto const parsed = diagnostics::parse(output);
+        auto const now    = diagnostics::filter_to_targets(parsed.diagnostics, files);
+        auto const before = diagnostics::filter_to_targets(baseline, files);
+        auto const change = diagnostics::diff(before, now);
+
+        std::erase_if(baseline, [&](diagnostics::diagnostic const& d) {
+            return diagnostics::matches_targets(d.path, files);
+        });
+        baseline.insert(baseline.end(), now.begin(), now.end());
+
+        return "### Tool: clang-tidy (recheck)\n" + diagnostics::format_change(change);
     }
 
     // ---- loop display ---------------------------------------------------------
@@ -1126,12 +1234,29 @@ namespace {
         std::unordered_set<std::size_t> seen_results;
         int                             repeated_results = 0;
         bool                            last_edit_failed = false;
-        io.tools_failed                                  = [&last_edit_failed] {
+        // A clang-tidy session (set by `.clang-tidy`) gets its edited files re-checked
+        // automatically; `tidy_baseline` holds the diagnostics reported so far so each
+        // re-check can send back only what changed.
+        bool const                           tidy_active = v.prior.get(keys::clang_tidy).has_value();
+        std::vector<diagnostics::diagnostic> tidy_baseline;
+        if (auto const blob = v.prior.get(keys::clang_tidy_baseline)) {
+            tidy_baseline = diagnostics::parse(*blob).diagnostics;
+        }
+        io.tools_failed = [&last_edit_failed] {
             return last_edit_failed;
         };
         io.run_tools =
-          [&v, &r, &cli, &aliases, &seen_results, &repeated_results, &last_edit_failed, &pending_usage, color](
-            std::string_view answer) -> std::optional<std::string> {
+          [&v,
+           &r,
+           &cli,
+           &aliases,
+           &seen_results,
+           &repeated_results,
+           &last_edit_failed,
+           &pending_usage,
+           &tidy_baseline,
+           tidy_active,
+           color](std::string_view answer) -> std::optional<std::string> {
             tool_exec::options exec_options;
             exec_options.yes           = cli.yes;
             exec_options.max_calls     = cli.loop.max_calls_per_turn;
@@ -1190,7 +1315,7 @@ namespace {
             // back in the same turn, so the model does not spend a separate turn
             // discovering that the change broke something.
             bool const edited = std::ranges::any_of(outcome.calls, [](tool_call::call const& call) {
-                return call.name == "edit" || call.name == "write";
+                return call.name == "edit" || call.name == "write" || call.name == "nolint";
             });
             if (edited && !cli.verify_command.empty()) {
                 try {
@@ -1208,6 +1333,24 @@ namespace {
                     }
                 } catch (std::exception const& failure) {
                     write_stderr(v, r, dimmed("  ! verify failed: " + std::string(failure.what()) + "\n", color));
+                }
+            }
+            // In a clang-tidy session, re-check the edited C/C++ files automatically and
+            // feed back only what changed, so the model does not spend a turn asking for
+            // a full re-run (or trust a diagnostic the edit already removed).
+            if (edited && tidy_active) {
+                auto const files = edited_source_files(outcome);
+                if (!files.empty()) {
+                    std::string change = clang_tidy_recheck(v, files, tidy_baseline);
+                    if (!change.empty()) {
+                        blocks += aliases.hide(change);
+                        if (!cli.no_tools) {
+                            write_stderr(
+                              v,
+                              r,
+                              dimmed("  ⚙ clang-tidy recheck (" + std::to_string(files.size()) + " file(s))\n", color));
+                        }
+                    }
                 }
             }
             write_stderr(v, r, pending_usage);

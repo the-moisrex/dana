@@ -37,7 +37,7 @@ namespace dana::schema {
     [[nodiscard]] std::string_view to_string(type value);
 
     struct [[nodiscard]] parameter {
-        std::string              name; // long flag without dashes ("head"); the flag is `--head`
+        std::string              name; // flag without its prefix ("head"); the flag is `--head`
         std::string              description;
         type                     kind        = type::boolean;
         bool                     required    = false;
@@ -45,7 +45,10 @@ namespace dana::schema {
         bool                     repeatable  = false; // true: the flag may appear several times
         std::vector<std::string> enum_values;         // non-empty: the allowed values
         std::string              value_placeholder;   // "N", "MODE", ... for help rendering
-        std::string              alias;               // short flag without dashes ("h"); "" for none
+        // What precedes `name` on the command line. `--` for an ordinary flag; `+`
+        // for a mode toggle such as clang-tidy's `+fix`. A `+` flag has no short alias.
+        std::string flag_prefix = "--";
+        std::string alias; // short flag without dashes ("h"); "" for none
     };
 
     // A documented positional operand (a FILE, a PATTERN, ...). Schemas keep these
@@ -67,6 +70,8 @@ namespace dana::schema {
     // Factories: keep prompt files free of aggregate-initialization noise (and the
     // `-Wmissing-field-initializers` warnings that come with it).
     parameter bool_flag(std::string name, std::string description, std::string alias = {});
+    // A `+name` mode toggle (clang-tidy's `+fix`, `+headers`, ...), not a `--flag`.
+    parameter mode_flag(std::string name, std::string description);
     parameter
     str_flag(std::string name, std::string description, std::string placeholder = "VALUE", std::string alias = {});
     parameter int_flag(std::string name, std::string description, std::string alias = {});

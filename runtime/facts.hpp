@@ -87,6 +87,14 @@ namespace dana {
         project_build_dir,
         project_package,
         project_tests,
+
+        // Set by `.clang-tidy` once it has produced diagnostics, so `.ai.loop` knows
+        // the chain is a clang-tidy session: it advertises the `clang-tidy`/`nolint`
+        // tools and re-checks edited files automatically. The value is a marker
+        // ("1"); `clang_tidy_baseline` holds the verbatim diagnostics that were
+        // reported, so a later re-check can send back only what changed.
+        clang_tidy,
+        clang_tidy_baseline,
     };
 
     [[nodiscard]] std::string_view to_string(keys key) noexcept;

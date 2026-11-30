@@ -121,6 +121,33 @@ namespace {
         check_contains(list, "2. 50:9  performance-unnecessary-value-param", "worklist: second entry");
     }
 
+    void test_diff() {
+        auto const before =
+          diagnostics::parse(
+            "a.cpp:10:1: warning: same [check-a]\n"
+            "a.cpp:20:2: warning: gone [check-b]\n")
+            .diagnostics;
+        auto const after =
+          diagnostics::parse(
+            "a.cpp:11:1: warning: same [check-a]\n"
+            "a.cpp:30:5: warning: fresh [check-c]\n")
+            .diagnostics;
+
+        auto const change = diagnostics::diff(before, after);
+        check(change.removed.size() == 1, "diff: one removed");
+        check(change.added.size() == 1, "diff: one added");
+        check(change.removed[0].check == "check-b", "diff: removed identity");
+        check(change.added[0].check == "check-c", "diff: added identity");
+
+        auto const text = diagnostics::format_change(change);
+        check_contains(text, "1 fixed, 1 new.", "format: counts");
+        check_contains(text, "a.cpp:20:2  check-b", "format: fixed location");
+        check_contains(text, "fresh", "format: new message");
+
+        auto const same = diagnostics::diff(before, before);
+        check_contains(diagnostics::format_change(same), "No new or resolved diagnostics.", "format: no change");
+    }
+
     void test_suppressions() {
         auto const parsed = diagnostics::parse(sample);
         auto const kept   = diagnostics::filter_to_targets(parsed.diagnostics, {"ai/providers/grok.cpp"});
@@ -145,6 +172,7 @@ int main() {
     test_summary();
     test_worklist();
     test_suppressions();
+    test_diff();
 
     if (failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

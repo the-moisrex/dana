@@ -380,7 +380,7 @@ namespace dana {
                 if (mode.fix_errors) {
                     flags.emplace_back("--fix-errors");
                 }
-                run_tidy(flags);
+                (void) run_tidy(flags); // the fixes are applied; the report comes from the re-run below
 
                 // If anything outside the target set moved, say so instead of
                 // pretending only the target changed.
@@ -474,8 +474,32 @@ namespace dana {
             output += "\n```\n";
         }
 
+        // A clang-tidy session marker plus the baseline the `.ai.loop` agent loop
+        // diffs against when it re-checks edited files. Published even with no
+        // diagnostics, so the loop still knows this is a clang-tidy session.
+        r.published.set(keys::clang_tidy, "1");
+        r.published.set(keys::clang_tidy_baseline, diagnostics::to_text(kept));
+
         r.out = std::move(output);
     }
+
+    // NOLINTNEXTLINE(bugprone-throwing-static-initialization) — a file-local constant, built once at startup.
+    schema::tool const k_clang_tidy_tool = schema::make_tool(
+      "clang-tidy",
+      "Run clang-tidy on source files and report the diagnostics for those files (included-header "
+      "warnings are dropped unless `headers` is set). `fix` applies clang-tidy's auto-fixes and "
+      "reports what remains; `worklist` and `suppress` change the report shape.",
+      {
+        schema::mode_flag("config", "Also embed the `.clang-tidy` configuration files in the output."),
+        schema::mode_flag("headers", "Keep diagnostics from included headers too."),
+        schema::mode_flag("fix", "Apply clang-tidy's auto-fixes first, show the diff, then report the remainder."),
+        schema::mode_flag("fix-errors", "Like `fix`, but also apply fixes when compilation errors are present."),
+        schema::mode_flag("fix-dry", "Report how many fix-it sets are available without writing any file."),
+        schema::mode_flag("worklist", "Emit a numbered `line:col check` worklist per file."),
+        schema::mode_flag("suppress", "Emit ready-to-paste NOLINT suppressions per file."),
+        schema::int_flag("head", "Keep only the first N lines of the reported output."),
+      },
+      {schema::argument("FILE", "The source file(s) to check.", true, true)});
 
     static void render_help_clang_tidy(std::ostream& os) {
         os << R"EOF(Usage: prompt clang-tidy [--head N] [+flags] [FILE...]
@@ -495,7 +519,7 @@ Options:
   +fix-errors   Like +fix, but also apply fixes when compilation errors are present
   +fix-dry      Report how many fix-it sets are available without writing any file
   +worklist     Emit a numbered `line:col check` worklist per file instead of raw output
-  +suppress     Emit ready-to-paste `NOLINT`/`NOLINTBEGIN` placements per file
+  +suppress     Emit ready-to-paste NOLINT suppressions per file
   --head N      Keep only the first N lines of the reported output
   -h, --help    Show this help
 )EOF";
@@ -511,6 +535,14 @@ Options:
       "interactively. Supports +headers, +fix, +fix-errors, +fix-dry, +worklist and "
       "+suppress.",
       &execute_clang_tidy,
-      &render_help_clang_tidy);
+      &render_help_clang_tidy,
+      nullptr,
+      dana::chain_role::normal,
+      true,
+      nullptr,
+      nullptr,
+      false,
+      true,
+      &k_clang_tidy_tool);
 
 } // namespace dana
