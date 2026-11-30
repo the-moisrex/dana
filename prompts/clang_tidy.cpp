@@ -27,11 +27,11 @@ namespace dana {
 
     namespace {
 
-        std::string strip_trailing_newlines(std::string s) {
-            while (!s.empty() && s.back() == '\n') {
-                s.pop_back();
+        std::string strip_trailing_newlines(std::string str) {
+            while (!str.empty() && str.back() == '\n') {
+                str.pop_back();
             }
-            return s;
+            return str;
         }
 
         std::string git_toplevel() {
@@ -54,7 +54,7 @@ namespace dana {
             bool suppress   = false; // NOLINT placement suggestions
         };
 
-        bool consume_mode_flag(std::string_view arg, tidy_mode& mode) {
+        bool consume_mode_flag(std::string_view const arg, tidy_mode& mode) {
             if (arg == "+config") {
                 mode.config = true;
                 return true;
@@ -101,8 +101,8 @@ namespace dana {
 
         std::string mode_flags_to_string(tidy_mode const& mode) {
             std::string out;
-            auto const  add = [&](bool on, std::string_view flag) {
-                if (on) {
+            auto const  add = [&](bool is_on, std::string_view flag) {
+                if (is_on) {
                     out += ' ';
                     out += flag;
                 }
@@ -121,9 +121,9 @@ namespace dana {
         std::filesystem::path temp_fixes_path() {
             static std::atomic<std::uint64_t> counter{0};
             auto const                        stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-            auto const                        n     = counter.fetch_add(1);
+            auto const                        num   = counter.fetch_add(1);
             return std::filesystem::temp_directory_path() /
-                   ("dana-clang-tidy-" + std::to_string(stamp) + "-" + std::to_string(n) + ".yaml");
+                   ("dana-clang-tidy-" + std::to_string(stamp) + "-" + std::to_string(num) + ".yaml");
         }
 
         // Count the `DiagnosticName:` entries in a clang-tidy `--export-fixes` file.
@@ -135,7 +135,7 @@ namespace dana {
             std::size_t count = 0;
             std::string line;
             while (std::getline(file, line)) {
-                if (line.find("DiagnosticName:") != std::string::npos) {
+                if (line.contains("DiagnosticName:")) {
                     ++count;
                 }
             }
@@ -172,7 +172,8 @@ namespace dana {
                     }
                     pos = newline + 1;
                 }
-            } catch (...) {}
+            } catch (...) { // NOLINT(bugprone-empty-catch)
+            }
             return names;
         }
 
@@ -242,7 +243,7 @@ namespace dana {
         std::vector<std::string> run_args;     // ARGS
         std::vector<std::string> display_args; // $*
         if (!file_args.empty()) {
-            for (std::string_view arg : args) {
+            for (std::string_view const arg : args) {
                 display_args.emplace_back(arg);
             }
             run_args = file_args;
@@ -257,26 +258,26 @@ namespace dana {
                     display_args.push_back(display_path(v.env, path));
                 }
             } else {
-                auto selected = filter.empty() ? select_files(v.env) : select_files(v.env, filter);
+                auto const selected = filter.empty() ? select_files(v.env) : select_files(v.env, filter);
                 if (selected.empty()) {
                     r.out.clear();
                     r.err = "No files specified or selected.\n";
                     return;
                 }
-                for (auto const& s : selected) {
-                    run_args.push_back(s.string());
-                    display_args.emplace_back(s.string());
+                for (auto const& selected_path : selected) {
+                    run_args.push_back(selected_path.string());
+                    display_args.emplace_back(selected_path.string());
                 }
             }
         }
 
         // The chain-wide exclusions drop a file from both the run and the display.
         if (!filter.exclude().empty()) {
-            std::erase_if(run_args, [&](std::string_view a) {
-                return filter.excluded(a);
+            std::erase_if(run_args, [&](std::string_view arg_item) {
+                return filter.excluded(arg_item);
             });
-            std::erase_if(display_args, [&](std::string_view a) {
-                return filter.excluded(a);
+            std::erase_if(display_args, [&](std::string_view arg_item) {
+                return filter.excluded(arg_item);
             });
             if (run_args.empty() && display_args.empty()) {
                 r.out.clear();
@@ -341,7 +342,7 @@ namespace dana {
         }
 
         // clang-tidy "${CT_ARGS[@]}" "${ARGS[@]}" 2>&1 || true
-        auto run_tidy = [&](std::vector<std::string> const& extra) {
+        auto const run_tidy = [&](std::vector<std::string> const& extra) {
             std::vector<std::string> storage = {"bash", "-c", "clang-tidy \"$@\" 2>&1", "clang-tidy"};
             for (auto const& a : extra) {
                 storage.push_back(a);
