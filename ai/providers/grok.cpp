@@ -29,6 +29,14 @@ namespace dana::ai {
         /// How many transcript entries to replay when a conversation is resumed from a
         /// new process (the socket cannot be reattached).
         constexpr std::size_t kMaxReplay = 20;
+        constexpr std::size_t kErrorTextLimit = 300;
+        constexpr std::size_t kToolArgumentLimit = 400;
+        constexpr std::size_t kInlineLimit = 64UL * 1024UL;
+        constexpr std::int64_t kUploadTimeoutSeconds = 300;
+        constexpr std::size_t kUidMarkerLength = 5;
+        constexpr unsigned char kUtf8ContinuationMask = 0xC0U;
+        constexpr unsigned char kUtf8Continuation = 0x80U;
+        constexpr std::int64_t kMaxStreamWaitSeconds = 600;
 
         /// Whole-turn attempts when the socket drops before any text was emitted.
         constexpr int kTurnRetries = 2;
@@ -43,16 +51,16 @@ namespace dana::ai {
         }
 
         std::string lower(std::string text) {
-            for (char& c : text) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            for (char& character : text) {
+                character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
             }
             return text;
         }
 
         std::size_t codepoint_length(std::string_view text) {
             std::size_t count = 0;
-            for (char byte : text) {
-                if ((static_cast<unsigned char>(byte) & 0xC0U) != 0x80U) {
+            for (char const byte : text) {
+                if ((static_cast<unsigned char>(byte) & kUtf8ContinuationMask) != kUtf8Continuation) {
                     ++count;
                 }
             }
@@ -69,7 +77,10 @@ namespace dana::ai {
             std::size_t seen  = 0;
             while (index < text.size() && seen < limit) {
                 ++index;
-                while (index < text.size() && (static_cast<unsigned char>(text[index]) & 0xC0U) == 0x80U) {
+                while (index < text.size() &&
+                       (static_cast<unsigned char>(text.substr(index, 1).front()) & kUtf8ContinuationMask) ==
+                         kUtf8Continuation)
+                {
                     ++index;
                 }
                 ++seen;
@@ -81,7 +92,7 @@ namespace dana::ai {
             if (!value.is_object() || !value.contains(key)) {
                 return json::object();
             }
-            auto const& found = value[std::string(key)];
+            auto const& found = value.at(std::string(key));
             return found.is_object() ? found : json::object();
         }
 
@@ -89,7 +100,7 @@ namespace dana::ai {
             if (!value.is_object() || !value.contains(key)) {
                 return json::array();
             }
-            auto const& found = value[std::string(key)];
+            auto const& found = value.at(std::string(key));
             return found.is_array() ? found : json::array();
         }
 
@@ -108,6 +119,7 @@ namespace dana::ai {
             return json{
               {    "protocol_capabilities",
                json::array({"conversation_attached", "custom_methods_v1", "workspace_servers_v1"})},
+
               {                "use_chunk",                                                   true},
               {"accept_interleaved_phases",                                                   true},
               {     "client_side_toolsets",                         json::array({"connectors-v3"})},
@@ -129,7 +141,7 @@ namespace dana::ai {
             auto const& storage = session::localstorage(match);
             if (storage.is_object()) {
                 for (auto const& item : storage.items()) {
-                    auto const key = item.key();
+                    auto const& key = item.key();
                     if (!key.starts_with("dismissed:marketing-opt-in-prompt:")) {
                         continue;
                     }
@@ -147,28 +159,28 @@ namespace dana::ai {
 
         std::string error_text(json const& event) {
             if (event.contains("error")) {
-                auto const& value = event["error"];
+                auto const& value = event.at("error");
                 if (value.is_string() && !value.get<std::string>().empty()) {
-                    return head_codepoints(value.get<std::string>(), 300);
+                    return head_codepoints(value.get<std::string>(), kErrorTextLimit);
                 }
                 if (value.is_object() && !value.empty()) {
-                    return head_codepoints(value.dump(), 300);
+                    return head_codepoints(value.dump(), kErrorTextLimit);
                 }
             }
-            return head_codepoints(event.dump(), 300);
+            return head_codepoints(event.dump(), kErrorTextLimit);
         }
 
         std::string tool_name(json const& call) {
-            if (call.contains("function") && call["function"].is_object()) {
-                auto const& function = call["function"];
-                if (function.contains("name") && function["name"].is_string() &&
-                    !function["name"].get<std::string>().empty())
+            if (call.contains("function") && call.at("function").is_object()) {
+                auto const& function = call.at("function");
+                if (function.contains("name") && function.at("name").is_string() &&
+                    !function.at("name").get<std::string>().empty())
                 {
-                    return function["name"].get<std::string>();
+                    return function.at("name").get<std::string>();
                 }
             }
-            if (call.contains("name") && !call["name"].is_null()) {
-                std::string const name = argument_text(call["name"]);
+            if (call.contains("name") && !call.at("name").is_null()) {
+                std::string const name = argument_text(call.at("name"));
                 if (!name.empty()) {
                     return name;
                 }
@@ -205,7 +217,7 @@ namespace dana::ai {
                   .session_target      = "grok.com",
                   .default_model       = std::string(models::default_model("grok")),
                   .models              = models::list("grok"),
-                  .inline_limit        = 64UL * 1024UL,
+                  .inline_limit        = kInlineLimit,
                   .needs_session       = true,
                   .api                 = false,
                   .local               = false,
@@ -273,7 +285,7 @@ namespace dana::ai {
             request.url             = info_.origin + std::string(kUploadPath);
             request.method          = "POST";
             request.json_body       = payload.dump();
-            request.timeout_seconds = 300;
+            request.timeout_seconds = kUploadTimeoutSeconds;
             for (auto const& header : rest_headers(match)) {
                 request.headers.push_back(header);
             }
@@ -281,11 +293,11 @@ namespace dana::ai {
             if (!data.is_object()) {
                 throw std::runtime_error("upload failed: " + data.dump());
             }
-            std::string const id = data.value("fileMetadataId", "");
-            if (id.empty()) {
+            std::string const file_id = data.value("fileMetadataId", "");
+            if (file_id.empty()) {
                 throw std::runtime_error("upload failed: " + data.dump());
             }
-            return id;
+            return file_id;
         }
 
         class grok_conversation : public conversation {
@@ -294,11 +306,11 @@ namespace dana::ai {
                               session::match      match,
                               std::string_view    model,
                               open_options const& options)
-              : conversation(std::move(match), std::move(model), options),
-                owner_(owner),
+              : conversation(std::move(match), model, options),
+                owner_(&owner),
                 replay_(history_.is_array() && !history_.empty()) {
                 if (model_.empty()) {
-                    model_ = owner_.info().default_model;
+                    model_ = owner_->info().default_model;
                 }
             }
 
@@ -317,7 +329,7 @@ namespace dana::ai {
                 std::vector<std::string> file_ids;
                 for (auto const& file : attachments) {
                     try {
-                        file_ids.push_back(owner_.upload(match_, file));
+                        file_ids.push_back(owner_->upload(match_, file));
                     } catch (std::exception const& failure) {
                         sink(error(failure.what()));
                         return;
@@ -331,7 +343,7 @@ namespace dana::ai {
                 std::string answer;
                 for (int attempt = 0;; ++attempt) {
                     bool emitted  = false;
-                    auto tracking = [&emitted, &sink](stream_event const& event) {
+                    auto const tracking = [&emitted, &sink](stream_event const& event) {
                         emitted = true;
                         sink(event);
                     };
@@ -341,9 +353,9 @@ namespace dana::ai {
                             std::string url(kWsUrl);
                             auto const  marker = url.find("{uid}");
                             if (marker != std::string::npos) {
-                                url.replace(marker, 5, client_id(match_));
+                                url.replace(marker, kUidMarkerLength, client_id(match_));
                             }
-                            socket_.connect(url, grok_provider::socket_headers(match_), owner_.origin(), timeout_);
+                            socket_.connect(url, grok_provider::socket_headers(match_), owner_->origin(), timeout_);
                             session_id_ = create_session();
                         }
                         create_response(content, file_ids);
@@ -383,7 +395,7 @@ namespace dana::ai {
                       "This is a continuation of the conversation so far. Reply to the final user message below.\n\n";
                     std::size_t const start = history_.size() > kMaxReplay ? history_.size() - kMaxReplay : 0;
                     for (std::size_t i = start; i < history_.size(); ++i) {
-                        auto const& turn = history_[i];
+                        auto const& turn = history_.at(i);
                         if (!turn.is_object()) {
                             continue;
                         }
@@ -416,7 +428,7 @@ namespace dana::ai {
                   { "session", {{"model", model_}, {"x_grok", capabilities()}}},
                 };
                 send(json{
-                  {"event", event}
+                  {"event", event},
                 });
 
                 auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
@@ -441,9 +453,9 @@ namespace dana::ai {
                     json const        event_frame = object_or(frame, "event");
                     std::string const kind        = event_frame.value("type", "");
                     if (kind == "session.created") {
-                        std::string const id = frame.value("session_id", "");
-                        if (!id.empty()) {
-                            return id;
+                        std::string const created_session_id = frame.value("session_id", "");
+                        if (!created_session_id.empty()) {
+                            return created_session_id;
                         }
                     } else if (kind == "error" || kind == "session.error") {
                         throw std::runtime_error(error_text(event_frame));
@@ -461,8 +473,8 @@ namespace dana::ai {
                   {"role",    "user"},
                 };
                 item["x_grok"] = json{
-                  {"client_message_id",                                           uuid4()},
-                  {     "input_chunks", json::array({json{{"text", {{"text", prompt}}}}})},
+                  {"client_message_id", uuid4()},
+                  {"input_chunks", json::array({json{{"text", {{"text", prompt}}}}})},
                 };
                 json event{
                   {    "type",                    "response.create"},
@@ -474,16 +486,16 @@ namespace dana::ai {
                 }
                 send(json{
                   {"session_id", session_id_},
-                  {     "event",       event}
+                  {     "event",       event},
                 });
                 send(json{
                   {"session_id",                                      session_id_},
-                  {     "event", {{"type", "presence.update"}, {"visible", true}}}
+                  {     "event", {{"type", "presence.update"}, {"visible", true}}},
                 });
             }
 
             void read(event_sink const& sink, std::string& answer) {
-                int const wait = static_cast<int>(std::min<long>(timeout_, 600) * 1000);
+                int const wait = static_cast<int>(std::min<std::int64_t>(timeout_, kMaxStreamWaitSeconds) * 1000);
                 for (;;) {
                     auto message = socket_.receive(wait);
                     if (!message) {
@@ -518,8 +530,8 @@ namespace dana::ai {
                             if (!call.is_object()) {
                                 continue;
                             }
-                            json const arguments = call.contains("arguments") ? call["arguments"] : json();
-                            sink(tool_call(tool_name(call), "delta", head_codepoints(argument_text(arguments), 400)));
+                            json const arguments = call.contains("arguments") ? call.at("arguments") : json();
+                            sink(tool_call(tool_name(call), "delta", head_codepoints(argument_text(arguments), kToolArgumentLimit)));
                         }
                         continue;
                     }
@@ -534,10 +546,10 @@ namespace dana::ai {
                     }
                     if (kind == "response.grok.output") {
                         json const output = object_or(event, "output");
-                        if (output.contains("stream_error") && output["stream_error"].is_object() &&
-                            !output["stream_error"].empty())
+                        if (output.contains("stream_error") && output.at("stream_error").is_object() &&
+                            !output.at("stream_error").empty())
                         {
-                            auto const& problem = output["stream_error"];
+                            auto const& problem = output.at("stream_error");
                             sink(error(problem.value("message", "the model reported a stream error")));
                             return;
                         }
@@ -545,8 +557,8 @@ namespace dana::ai {
                     }
                     if (kind == "response.done") {
                         json const response = object_or(event, "response");
-                        if (response.contains("usage") && response["usage"].is_object() && !response["usage"].empty()) {
-                            sink(usage(response["usage"]));
+                        if (response.contains("usage") && response.at("usage").is_object() && !response.at("usage").empty()) {
+                            sink(usage(response.at("usage")));
                         }
                         sink(done());
                         return;
@@ -557,7 +569,7 @@ namespace dana::ai {
                 }
             }
 
-            grok_provider& owner_;
+            grok_provider* const owner_;
             websocket      socket_;
             std::string    session_id_;
             bool           replay_ = false;
