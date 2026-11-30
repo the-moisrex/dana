@@ -273,10 +273,11 @@ namespace dana::ai {
 
         // Turn cumulative conversation messages into deltas (deduplicated by id).
         //
-        // The site interleaves whole `message` frames with JSON-patch frames
-        // (`{"o": "patch", "v": [{"p": "/message/content/parts/0", …}]}`) that carry
-        // the rest of a streaming answer; both are applied here, keyed by message id so
-        // a fresh message starts from an empty part list.
+        // The site interleaves whole `message` frames with JSON-patch frames that
+        // carry the rest of a streaming answer.  Older frames wrap the patch list in
+        // `{"o": "patch", "v": [...]}`, while newer `event: delta` frames send a bare
+        // `{"v": [{"p": "/message/content/parts/0", …}]}`; both are applied here,
+        // keyed by message id so a fresh message starts from an empty part list.
         class message_stream {
           public:
             // A frame may nest another patch frame under `v`, so this one call is
@@ -296,7 +297,10 @@ namespace dana::ai {
                     if (value.is_object()) {
                         auto events = feed(value);
                         out.insert(out.end(), events.begin(), events.end());
-                    } else if (value.is_array() && event.value("o", "") == "patch") {
+                    } else if (value.is_array()) {
+                        // Newer `event: delta` frames omit the `o: patch` envelope,
+                        // so treat every `v` array as a patch list; apply_patches()
+                        // ignores entries that do not target the message content.
                         auto events = apply_patches(value);
                         out.insert(out.end(), events.begin(), events.end());
                     }
