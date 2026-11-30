@@ -20,29 +20,33 @@ namespace dana::policy {
 
         constexpr std::size_t npos = std::string_view::npos;
 
-        bool glob_match(std::string_view pattern, std::string_view text) {
-            std::size_t p    = 0;
-            std::size_t t    = 0;
-            std::size_t star = npos;
-            std::size_t mark = 0;
-            while (t < text.size()) {
-                if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
-                    ++p;
-                    ++t;
-                } else if (p < pattern.size() && pattern[p] == '*') {
-                    star = p++;
-                    mark = t;
-                } else if (star != npos) {
-                    p = star + 1;
-                    t = ++mark;
+        bool glob_match(std::string_view const pattern, std::string_view const text) noexcept try {
+            std::size_t pattern_index = 0;
+            std::size_t text_index    = 0;
+            std::size_t star_index    = npos;
+            std::size_t mark_index    = 0;
+            while (text_index < text.size()) {
+                if (pattern_index < pattern.size() &&
+                    (pattern.at(pattern_index) == '?' || pattern.at(pattern_index) == text.at(text_index)))
+                {
+                    ++pattern_index;
+                    ++text_index;
+                } else if (pattern_index < pattern.size() && pattern.at(pattern_index) == '*') {
+                    star_index = pattern_index++;
+                    mark_index = text_index;
+                } else if (star_index != npos) {
+                    pattern_index = star_index + 1;
+                    text_index    = ++mark_index;
                 } else {
                     return false;
                 }
             }
-            while (p < pattern.size() && pattern[p] == '*') {
-                ++p;
+            while (pattern_index < pattern.size() && pattern.at(pattern_index) == '*') {
+                ++pattern_index;
             }
-            return p == pattern.size();
+            return pattern_index == pattern.size();
+        } catch (...) {
+            return false;
         }
 
         bool has_wildcard(std::string_view value) {
