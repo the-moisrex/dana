@@ -268,7 +268,7 @@ namespace dana::agent {
         return spec;
     }
 
-    std::string program_name(std::string_view program) {
+    std::string program_name(std::string_view const program) {
         auto const slash = program.find_last_of('/');
         return std::string(slash == std::string_view::npos ? program : program.substr(slash + 1));
     }

@@ -49,16 +49,18 @@ namespace dana::policy {
             return false;
         }
 
-        bool has_wildcard(std::string_view value) {
+        bool has_wildcard(std::string_view const value) noexcept {
             return value.find_first_of("*?") != npos;
         }
 
-        bool program_matches(std::string_view rule, std::string_view program) {
+        bool program_matches(std::string_view const rule, std::string_view const program) noexcept try {
             if (rule == "*" || rule == "**") {
                 return true;
             }
             std::string const base = agent::program_name(program);
             return glob_match(rule, program) || glob_match(rule, base);
+        } catch (...) {
+            return false;
         }
 
         // Rule arguments are a prefix of the command's arguments (`allow git status`
