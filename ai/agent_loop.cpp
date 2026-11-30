@@ -120,6 +120,20 @@ namespace dana::ai {
         return out;
     }
 
+    std::string truncate_tool_blocks(std::string_view blocks, std::size_t head_lines, std::size_t max_bytes) {
+        std::string out;
+        std::size_t start = 0;
+        while (start < blocks.size()) {
+            // Every result begins with the `### Tool:` heading at the start of a
+            // line, so the newline before the next heading ends the current block.
+            auto const        next  = blocks.find("\n### Tool: ", start);
+            std::size_t const end   = next == std::string_view::npos ? blocks.size() : next + 1;
+            out                    += truncate_tool_result(blocks.substr(start, end - start), head_lines, max_bytes);
+            start                   = end;
+        }
+        return out;
+    }
+
     agent_loop_result run_agent_loop(std::string initial, agent_loop_options const& options, agent_loop_io const& io) {
         agent_loop_result result;
         std::string       prompt = std::move(initial);
@@ -193,7 +207,7 @@ namespace dana::ai {
 
             text::append_block(result.transcript, *blocks);
             prompt = options.tool_result_prefix +
-                     truncate_tool_result(*blocks, options.tool_head_lines, options.tool_max_bytes);
+                     truncate_tool_blocks(*blocks, options.tool_head_lines, options.tool_max_bytes);
         }
 
         result.exhausted = true;

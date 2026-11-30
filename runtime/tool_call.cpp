@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -610,6 +611,24 @@ namespace dana::tool_call {
             return text;
         }
 
+        // A planner sometimes repeats the same call in one answer (five identical
+        // reads, say). Running it again only repeats the result and burns context,
+        // so keep the first occurrence of each name+input pair.
+        void dedupe(std::vector<call>& calls) {
+            std::unordered_set<std::string> seen;
+            std::vector<call>               unique;
+            unique.reserve(calls.size());
+            for (auto& call : calls) {
+                std::string key  = call.name;
+                key             += '\0';
+                key             += call.input.dump();
+                if (seen.insert(std::move(key)).second) {
+                    unique.push_back(std::move(call));
+                }
+            }
+            calls = std::move(unique);
+        }
+
         std::vector<call> parse_dsml(std::string_view text) {
             std::string const normalized = normalize_dsml(text);
             // Require a wrapper or at least one parameter, so prose that merely shows
@@ -695,12 +714,14 @@ namespace dana::tool_call {
         if (auto parsed = nlohmann::json::parse(repair_json_escapes(text), nullptr, false); !parsed.is_discarded()) {
             append_call(calls, parsed, text);
             if (!calls.empty()) {
+                dedupe(calls);
                 return calls;
             }
         }
 
         // DeepSeek's inline DSML markup (also the Anthropic-style `<invoke>` form).
         if (auto markup = parse_dsml(text); !markup.empty()) {
+            dedupe(markup);
             return markup;
         }
 
@@ -742,6 +763,7 @@ namespace dana::tool_call {
                 at = *end;
             }
         }
+        dedupe(calls);
         return calls;
     }
 

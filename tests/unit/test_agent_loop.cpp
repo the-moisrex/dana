@@ -176,6 +176,21 @@ namespace {
         check_equal(dana::ai::truncate_tool_result(many, 0, 0), many, "no limits means no change");
     }
 
+    void test_truncate_blocks() {
+        std::string blocks = "### Tool: read\n";
+        for (int i = 0; i < 10; ++i) {
+            blocks += "line ";
+            blocks += std::to_string(i);
+            blocks += '\n';
+        }
+        blocks += "### Tool: edit\nok\n";
+
+        auto const out = dana::ai::truncate_tool_blocks(blocks, 3, 0);
+        check(out.find("### Tool: edit\nok\n") != std::string::npos,
+              "a later result survives when an earlier result is truncated");
+        check(out.find("first 3 lines kept") != std::string::npos, "the earlier result is truncated");
+    }
+
     void test_refusal_retry() {
         std::vector<std::string>     prompts;
         dana::ai::agent_loop_options options;
@@ -461,6 +476,7 @@ int main() {
     test_failed_tool_does_not_complete();
     test_plain_answer_is_not_retried();
     test_truncate();
+    test_truncate_blocks();
 
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";

@@ -44,14 +44,14 @@ namespace dana {
             std::string_view rest   = url.substr(gl.size());
             auto const       marker = rest.find("/-/blob/");
             if (marker != std::string_view::npos) {
-                return std::format("https://{}/-/raw/{}", rest.substr(0, marker), rest.substr(marker + 8));
+                return std::format("https://gitlab.com/{}/-/raw/{}", rest.substr(0, marker), rest.substr(marker + 8));
             }
         }
         if (url.starts_with(bb)) {
             std::string_view rest   = url.substr(bb.size());
             auto const       marker = rest.find("/src/");
             if (marker != std::string_view::npos) {
-                return std::format("https://{}/raw/{}", rest.substr(0, marker), rest.substr(marker + 5));
+                return std::format("https://bitbucket.org/{}/raw/{}", rest.substr(0, marker), rest.substr(marker + 5));
             }
         }
         return std::string(url);

@@ -225,6 +225,17 @@ Here is the file:
         check(bare_many[1].input["line"] == 3 && bare_many[2].input["line"] == 9,
               "extract keeps each bare call's own input");
 
+        // A planner can repeat the same call in one answer; the harness runs it
+        // once so the result is not fed back five times.
+        auto const deduped = tool_call::extract(R"(
+{"tool": "read", "file": "a.cpp"}
+{"tool": "read", "file": "a.cpp"}
+{"tool": "read", "file": "b.cpp"}
+)");
+        check(deduped.size() == 2, "extract drops an identical repeated call");
+        check(deduped[0].input["file"] == "a.cpp" && deduped[1].input["file"] == "b.cpp",
+              "extract keeps the first occurrence and the distinct call");
+
         // Plain prose has no calls.
         check(tool_call::extract("just an answer").empty(), "extract ignores prose");
 

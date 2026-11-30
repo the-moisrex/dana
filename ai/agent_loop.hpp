@@ -87,4 +87,9 @@ namespace dana::ai {
     [[nodiscard]] std::string
     truncate_tool_result(std::string_view text, std::size_t head_lines, std::size_t max_bytes);
 
+    // Apply the budget to each `### Tool:` result separately. A batch whose first
+    // result is a big read must not hide the results of the calls after it.
+    [[nodiscard]] std::string
+    truncate_tool_blocks(std::string_view blocks, std::size_t head_lines, std::size_t max_bytes);
+
 } // namespace dana::ai
