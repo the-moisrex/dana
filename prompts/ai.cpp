@@ -559,6 +559,7 @@ namespace {
         std::string                   tools;
         std::string                   provider;
         std::string                   fallback_model;
+        std::string                   verify_command;
         std::vector<std::string_view> forward;
     };
 
@@ -638,6 +639,10 @@ namespace {
             }
             if (auto value = match_value("--tool-preview")) {
                 cli.tool_preview = parse_positive("--tool-preview", *value);
+                continue;
+            }
+            if (auto value = match_value("--verify")) {
+                cli.verify_command = std::string(*value);
                 continue;
             }
             if (auto value = match_value("--tools")) {
@@ -1181,6 +1186,30 @@ namespace {
                 }
                 write_tool_results(v, r, outcome, cli.tool_preview, cli.show_tools, color);
             }
+            // Optionally re-check the tree after an edit batch and feed the result
+            // back in the same turn, so the model does not spend a separate turn
+            // discovering that the change broke something.
+            bool const edited = std::ranges::any_of(outcome.calls, [](tool_call::call const& call) {
+                return call.name == "edit" || call.name == "write";
+            });
+            if (edited && !cli.verify_command.empty()) {
+                try {
+                    std::vector<std::string> verify_args{cli.verify_command};
+                    text::string_views const verify_views(verify_args);
+                    auto const  checked       = run_sub_prompt(v, "cli", verify_views, std::nullopt, nullptr, false);
+                    std::string verify_block  = "### Tool: verify\n";
+                    verify_block             += aliases.hide(checked.out);
+                    if (!verify_block.ends_with('\n')) {
+                        verify_block += '\n';
+                    }
+                    blocks += verify_block;
+                    if (!cli.no_tools) {
+                        write_stderr(v, r, dimmed("  ⚙ verify " + cli.verify_command + "\n", color));
+                    }
+                } catch (std::exception const& failure) {
+                    write_stderr(v, r, dimmed("  ! verify failed: " + std::string(failure.what()) + "\n", color));
+                }
+            }
             write_stderr(v, r, pending_usage);
             pending_usage.clear();
             return blocks;
@@ -1243,7 +1272,7 @@ namespace {
         out << "\n"
             << "Loop options:\n"
             << "  --max-turns N            Assistant turns before giving up (default 25)\n"
-            << "  --max-calls N            Tool calls per turn (default 16)\n"
+            << "  --max-calls N            Tool calls per turn (default 64; 0 = unlimited)\n"
             << "  --tool-head N            Lines kept per tool result (default 400)\n"
             << "  --tool-bytes N           Bytes kept per tool result (default 65536)\n"
             << "  --tools NAME[,NAME...]   Only these tools in the catalog\n"
@@ -1253,6 +1282,8 @@ namespace {
             << "  --show-tools             Show the full tool result, not a preview\n"
             << "  --no-tools               Do not show tool results at all\n"
             << "  --tool-preview N         Lines of each tool result to show (default 12)\n"
+            << "  --verify CMD             After an edit/write batch, run CMD and feed its output\n"
+            << "                           back in the same turn (e.g. a build or clang-tidy)\n"
             << "  --transcript             Final context is the whole loop, not the last answer\n"
             << "  --yes                    Turn policy asks into allows (never a deny)\n"
             << "  --print-prompt           Print the assembled first message and exit\n"

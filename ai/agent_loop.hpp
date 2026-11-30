@@ -22,8 +22,9 @@ namespace dana::ai {
     struct [[nodiscard]] agent_loop_options {
         // Hard stop; a model that never stops calling tools cannot run forever.
         int max_turns                  = 25;
-        // Per-turn call cap (0 = unlimited). Excess calls are dropped with a note.
-        std::size_t max_calls_per_turn = 16;
+        // Per-turn call cap (0 = unlimited). Excess calls are dropped with a note
+        // that names them, so the model resends only those.
+        std::size_t max_calls_per_turn = 64;
         // Per-result truncation, so one big file read cannot poison the context.
         std::size_t tool_head_lines    = 400;
         std::size_t tool_max_bytes     = std::size_t{64} * 1024;

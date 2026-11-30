@@ -28,15 +28,15 @@ namespace dana::ai {
 
         /// How many transcript entries to replay when a conversation is resumed from a
         /// new process (the socket cannot be reattached).
-        constexpr std::size_t kMaxReplay = 20;
-        constexpr std::size_t kErrorTextLimit = 300;
-        constexpr std::size_t kToolArgumentLimit = 400;
-        constexpr std::size_t kInlineLimit = 64UL * 1024UL;
-        constexpr std::int64_t kUploadTimeoutSeconds = 300;
-        constexpr std::size_t kUidMarkerLength = 5;
+        constexpr std::size_t   kMaxReplay            = 20;
+        constexpr std::size_t   kErrorTextLimit       = 300;
+        constexpr std::size_t   kToolArgumentLimit    = 400;
+        constexpr std::size_t   kInlineLimit          = 64UL * 1024UL;
+        constexpr std::int64_t  kUploadTimeoutSeconds = 300;
+        constexpr std::size_t   kUidMarkerLength      = 5;
         constexpr unsigned char kUtf8ContinuationMask = 0xC0U;
-        constexpr unsigned char kUtf8Continuation = 0x80U;
-        constexpr std::int64_t kMaxStreamWaitSeconds = 600;
+        constexpr unsigned char kUtf8Continuation     = 0x80U;
+        constexpr std::int64_t  kMaxStreamWaitSeconds = 600;
 
         /// Whole-turn attempts when the socket drops before any text was emitted.
         constexpr int kTurnRetries = 2;
@@ -77,9 +77,8 @@ namespace dana::ai {
             std::size_t seen  = 0;
             while (index < text.size() && seen < limit) {
                 ++index;
-                while (index < text.size() &&
-                       (static_cast<unsigned char>(text.substr(index, 1).front()) & kUtf8ContinuationMask) ==
-                         kUtf8Continuation)
+                while (index < text.size() && (static_cast<unsigned char>(text.substr(index, 1).front()) &
+                                               kUtf8ContinuationMask) == kUtf8Continuation)
                 {
                     ++index;
                 }
@@ -342,7 +341,7 @@ namespace dana::ai {
 
                 std::string answer;
                 for (int attempt = 0;; ++attempt) {
-                    bool emitted  = false;
+                    bool       emitted  = false;
                     auto const tracking = [&emitted, &sink](stream_event const& event) {
                         emitted = true;
                         sink(event);
@@ -473,8 +472,8 @@ namespace dana::ai {
                   {"role",    "user"},
                 };
                 item["x_grok"] = json{
-                  {"client_message_id", uuid4()},
-                  {"input_chunks", json::array({json{{"text", {{"text", prompt}}}}})},
+                  {"client_message_id",                                           uuid4()},
+                  {     "input_chunks", json::array({json{{"text", {{"text", prompt}}}}})},
                 };
                 json event{
                   {    "type",                    "response.create"},
@@ -531,7 +530,9 @@ namespace dana::ai {
                                 continue;
                             }
                             json const arguments = call.contains("arguments") ? call.at("arguments") : json();
-                            sink(tool_call(tool_name(call), "delta", head_codepoints(argument_text(arguments), kToolArgumentLimit)));
+                            sink(tool_call(tool_name(call),
+                                           "delta",
+                                           head_codepoints(argument_text(arguments), kToolArgumentLimit)));
                         }
                         continue;
                     }
@@ -557,7 +558,9 @@ namespace dana::ai {
                     }
                     if (kind == "response.done") {
                         json const response = object_or(event, "response");
-                        if (response.contains("usage") && response.at("usage").is_object() && !response.at("usage").empty()) {
+                        if (response.contains("usage") && response.at("usage").is_object() &&
+                            !response.at("usage").empty())
+                        {
                             sink(usage(response.at("usage")));
                         }
                         sink(done());
@@ -570,9 +573,9 @@ namespace dana::ai {
             }
 
             grok_provider* const owner_;
-            websocket      socket_;
-            std::string    session_id_;
-            bool           replay_ = false;
+            websocket            socket_;
+            std::string          session_id_;
+            bool                 replay_ = false;
         };
 
         std::unique_ptr<conversation>

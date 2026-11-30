@@ -99,6 +99,7 @@ add_library(dana_lib OBJECT
         runtime/chain_state.cpp
         runtime/chaining.cpp
         runtime/completion.cpp
+        runtime/diagnostics.cpp
         runtime/embed.cpp
         runtime/extract.cpp
         runtime/facts.cpp

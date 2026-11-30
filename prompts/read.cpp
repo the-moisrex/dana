@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <exception>
@@ -22,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -119,6 +121,33 @@ namespace dana {
             return cache;
         }
 
+        // A per-process record of what a file read already returned, so an agent
+        // loop that re-reads an unchanged file gets a one-line note instead of the
+        // whole body again. Tool calls run in-process (`run_sub_prompt`), so this
+        // survives across them. A file whose size/mtime changed is re-read, and
+        // `--force` bypasses the note entirely.
+        struct read_record {
+            std::string version;
+            std::size_t covered_start = 0; // 1-based first line already shown
+            std::size_t covered_end   = 0; // 1-based last line already shown
+        };
+
+        std::unordered_map<std::string, read_record>& read_records() {
+            static std::unordered_map<std::string, read_record> records;
+            return records;
+        }
+
+        [[nodiscard]] std::string file_version(std::filesystem::path const& path) {
+            std::error_code ec;
+            auto const      size = std::filesystem::file_size(path, ec);
+            auto const      time = std::filesystem::last_write_time(path, ec);
+            return std::to_string(size) + ":" + std::to_string(time.time_since_epoch().count());
+        }
+
+        [[nodiscard]] bool has_force_flag(text::string_views args) {
+            return std::ranges::find(args, std::string_view{"--force"}) != args.end();
+        }
+
         // --offset N: the 1-based starting position of the read window.
         [[nodiscard]] std::size_t parse_offset(text::string_views args) {
             std::optional<std::size_t> offset;
@@ -163,7 +192,7 @@ namespace dana {
 
                 if (arg == "--head" || arg == "--offset") {
                     ++i;
-                } else if (is_number_flag(arg) || arg == kNoDedupFlag) {
+                } else if (is_number_flag(arg) || arg == kNoDedupFlag || arg == "--force") {
                     continue;
                 } else if (arg.size() > 1 && arg.front() == '-' && arg != "-") [[unlikely]] {
                     throw usage_error(std::format("read: unknown option: {}\n", arg));
@@ -205,6 +234,7 @@ namespace dana {
         std::string output;
         std::string error;
         auto const  paths = read_positionals(v.args);
+        bool const  force = has_force_flag(v.args);
 
         // Piped stdin is consumed once and shared with subsequent chain segments.
         if (v.in.available() && paths.empty()) {
@@ -341,44 +371,97 @@ namespace dana {
                     continue;
                 }
 
-                std::string line;
-                std::size_t line_no      = 0;
-                std::size_t read_count   = 0;
-                std::size_t actual_start = 0;
-                std::size_t actual_end   = 0;
-                std::string numbered;
-                bool        truncated = false;
-
-                while (std::getline(file, line)) {
-                    ++line_no;
-
-                    if (line_no < offset) {
-                        continue;
+                // Read the whole file once: the total line count is needed for the
+                // delta note and the cache, and the requested window is a slice.
+                std::vector<std::string> lines;
+                {
+                    std::string line;
+                    while (std::getline(file, line)) {
+                        lines.push_back(std::move(line));
                     }
-
-                    if (read_count >= limit) {
-                        truncated = true;
-                        break;
-                    }
-
-                    if (read_count == 0) {
-                        actual_start = line_no;
-                    }
-
-                    actual_end = line_no;
-                    append_numbered_line(numbered, line_no, line);
-                    ++read_count;
                 }
 
-                if (actual_start == 0) [[unlikely]] {
-                    output += std::format("Read file {}, 0 lines\n", path_str);
-                } else {
-                    output += std::format("Read file {}, lines {}-{}\n", path_str, actual_start, actual_end);
+                std::size_t const total     = lines.size();
+                std::size_t const begin0    = offset - 1 < total ? offset - 1 : total;
+                std::size_t       requested = begin0 + limit;
+                if (requested > total) {
+                    requested = total;
+                }
+                std::string const version = file_version(path);
+                std::string const key     = path.string();
 
+                read_record* cached = nullptr;
+                if (opts.dedup && !force) {
+                    auto const it = read_records().find(key);
+                    if (it != read_records().end() && it->second.version == version) {
+                        cached = &it->second;
+                    }
+                }
+
+                std::string header;
+                std::size_t show_start = begin0;    // 0-based first line to emit
+                std::size_t show_end   = requested; // 0-based one past the last line
+                bool        redundant  = false;
+
+                if (cached != nullptr && requested > begin0) {
+                    std::size_t const want_first = begin0 + 1;
+                    if (want_first >= cached->covered_start && requested <= cached->covered_end) {
+                        // The whole window was already shown: say so instead of
+                        // re-sending the body.
+                        redundant = true;
+                        header    = std::format(
+                          "Read file {}, lines {}-{} unchanged since the earlier read "
+                          "(already shown above; pass --force to see it again)\n",
+                          path_str,
+                          cached->covered_start,
+                          cached->covered_end);
+                    } else if (want_first >= cached->covered_start && want_first <= cached->covered_end &&
+                               requested > cached->covered_end)
+                    {
+                        // The window overlaps what was shown and runs past it: emit
+                        // only the tail so the model still sees the new lines.
+                        show_start = cached->covered_end;
+                        header     = std::format(
+                          "Read file {}, lines {}-{} (continuing; lines {}-{} already shown)\n",
+                          path_str,
+                          show_start + 1,
+                          show_end,
+                          cached->covered_start,
+                          cached->covered_end);
+                    }
+                }
+
+                if (total == 0 || begin0 >= total) {
+                    output += std::format("Read file {}, 0 lines\n", path_str);
+                } else if (redundant) {
+                    output += header;
+                } else {
+                    if (header.empty()) {
+                        header = std::format("Read file {}, lines {}-{}\n", path_str, show_start + 1, show_end);
+                    }
+                    std::string numbered;
+                    for (std::size_t index = show_start; index < show_end; ++index) {
+                        append_numbered_line(numbered, index + 1, lines[index]);
+                    }
+                    output += header;
                     output += numbered;
 
-                    if (truncated) {
-                        append_truncation(output, actual_end + 1);
+                    if (show_end < total) {
+                        append_truncation(output, show_end + 1);
+                    }
+
+                    if (opts.dedup && !force) {
+                        read_record&      record     = read_records()[key];
+                        std::size_t const first_line = show_start + 1;
+                        std::size_t const last_line  = show_end;
+                        record.version               = version;
+                        if (record.covered_end == 0) {
+                            record.covered_start = first_line;
+                            record.covered_end   = last_line;
+                        } else {
+                            record.covered_start = std::min(record.covered_start, first_line);
+                            record.covered_end   = std::max(record.covered_end, last_line);
+                        }
                     }
                 }
 
@@ -399,8 +482,11 @@ Read the contents of a file, directory, or HTTP(S) URL, with each text line pref
 
 Directory entries are returned one per line. Use --offset to start at line or entry N and --head to limit how many lines or entries are read (default 2000). Files excluded by `.files.exclude` are skipped, and a relative path is resolved against `.files.scope` first when that step set one.
 
+Re-reading an unchanged file (same size and mtime) prints a one-line note instead of the body again, so an agent loop does not re-send what it already saw; pass --force to get the full body anyway.
+
 Options:
 --offset N        Start reading from line or entry N (1-based, default 1)
+--force           Re-read the full body even if an unchanged note was shown
 )EOF" << file_options_help("the file or directory content");
     }
 
@@ -414,6 +500,7 @@ Options:
         schema::int_flag("offset", "Start reading from line or entry N (1-based, default 1)"),
         schema::int_flag("head", "Keep only the first N lines or entries"),
         schema::bool_flag("num", "Number the lines"),
+        schema::bool_flag("force", "Re-read the full body even if an unchanged note was shown."),
       },
       {
         schema::argument("FILE", "File or directory to read", true, true),

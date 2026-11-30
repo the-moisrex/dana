@@ -77,9 +77,17 @@ namespace dana::tool_exec {
         std::string dropped_note;
         if (opts.max_calls != 0 && out.calls.size() > opts.max_calls) {
             std::size_t const dropped = out.calls.size() - opts.max_calls;
+            // Name the calls that did not run, so the model resends exactly those
+            // instead of guessing or re-deriving the whole batch.
+            std::string names;
+            for (std::size_t i = opts.max_calls; i < out.calls.size(); ++i) {
+                names += "  - ";
+                names += tool_call::describe(out.calls[i]);
+                names += '\n';
+            }
             out.calls.resize(opts.max_calls);
-            dropped_note = "[dropped " + std::to_string(dropped) + " more tool call(s): the per-turn limit is " +
-                           std::to_string(opts.max_calls) + "]\n";
+            dropped_note = "[dropped " + std::to_string(dropped) + " call(s); the per-turn limit is " +
+                           std::to_string(opts.max_calls) + ". Resend only these next turn:\n" + names + "]\n";
         }
 
         policy::engine policy_engine(v.env);

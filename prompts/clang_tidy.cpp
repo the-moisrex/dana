@@ -2,6 +2,7 @@
 #include "../core/git.hpp"
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/diagnostics.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
@@ -9,10 +10,17 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace dana {
@@ -34,20 +42,138 @@ namespace dana {
             }
         }
 
-        // `+config`: also embed the `.clang-tidy` files that apply to the tree.
-        bool has_config_flag(text::string_views args) {
-            return std::ranges::find(args, std::string_view{"+config"}) != args.end();
+        // The `+flags` this prompt understands. Anything else stays a file argument,
+        // so a stray `+something` still reaches clang-tidy the way it always did.
+        struct tidy_mode {
+            bool config     = false; // also embed the `.clang-tidy` files
+            bool headers    = false; // keep included-header diagnostics
+            bool fix        = false; // apply auto-fixes
+            bool fix_errors = false; // --fix-errors (implies fix)
+            bool fix_dry    = false; // report fix-its without writing
+            bool worklist   = false; // numbered per-file worklist
+            bool suppress   = false; // NOLINT placement suggestions
+        };
+
+        bool consume_mode_flag(std::string_view arg, tidy_mode& mode) {
+            if (arg == "+config") {
+                mode.config = true;
+                return true;
+            }
+            if (arg == "+headers") {
+                mode.headers = true;
+                return true;
+            }
+            if (arg == "+fix") {
+                mode.fix = true;
+                return true;
+            }
+            if (arg == "+fix-errors") {
+                mode.fix        = true;
+                mode.fix_errors = true;
+                return true;
+            }
+            if (arg == "+fix-dry") {
+                mode.fix     = true;
+                mode.fix_dry = true;
+                return true;
+            }
+            if (arg == "+worklist") {
+                mode.worklist = true;
+                return true;
+            }
+            if (arg == "+suppress") {
+                mode.suppress = true;
+                return true;
+            }
+            return false;
         }
 
-        std::vector<std::string_view> without_config_flag(text::string_views args) {
+        std::vector<std::string_view> without_mode_flags(text::string_views args, tidy_mode& mode) {
             std::vector<std::string_view> out;
             out.reserve(args.size());
             for (std::string_view const arg : args) {
-                if (arg != "+config") {
+                if (!consume_mode_flag(arg, mode)) {
                     out.push_back(arg);
                 }
             }
             return out;
+        }
+
+        std::string mode_flags_to_string(tidy_mode const& mode) {
+            std::string out;
+            auto const  add = [&](bool on, std::string_view flag) {
+                if (on) {
+                    out += ' ';
+                    out += flag;
+                }
+            };
+            add(mode.config, "+config");
+            add(mode.headers, "+headers");
+            add(mode.fix, "+fix");
+            add(mode.fix_errors, "+fix-errors");
+            add(mode.fix_dry, "+fix-dry");
+            add(mode.worklist, "+worklist");
+            add(mode.suppress, "+suppress");
+            return out;
+        }
+
+        // A per-invocation path under the temp directory for `--export-fixes`.
+        std::filesystem::path temp_fixes_path() {
+            static std::atomic<std::uint64_t> counter{0};
+            auto const                        stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+            auto const                        n     = counter.fetch_add(1);
+            return std::filesystem::temp_directory_path() /
+                   ("dana-clang-tidy-" + std::to_string(stamp) + "-" + std::to_string(n) + ".yaml");
+        }
+
+        // Count the `DiagnosticName:` entries in a clang-tidy `--export-fixes` file.
+        std::size_t count_fix_its(std::filesystem::path const& path) {
+            std::ifstream file(path);
+            if (!file) {
+                return 0;
+            }
+            std::size_t count = 0;
+            std::string line;
+            while (std::getline(file, line)) {
+                if (line.find("DiagnosticName:") != std::string::npos) {
+                    ++count;
+                }
+            }
+            return count;
+        }
+
+        std::string git_diff_for(std::vector<std::string> const& paths) {
+            try {
+                git::diff_request request;
+                request.target                 = git::diff_target::workdir;
+                request.pathspec               = paths;
+                request.include_untracked      = true;
+                request.show_untracked_content = true;
+                return strip_trailing_newlines(git::diff(".", request));
+            } catch (...) {
+                return {};
+            }
+        }
+
+        // The tracked files with working-tree changes, as git names them.
+        std::vector<std::string> git_changed_names() {
+            std::vector<std::string> names;
+            try {
+                auto const  text = git::diff(".", {.target = git::diff_target::workdir, .name_only = true});
+                std::size_t pos  = 0;
+                while (pos < text.size()) {
+                    auto const newline = text.find('\n', pos);
+                    auto const end     = newline == std::string::npos ? text.size() : newline;
+                    if (end > pos) {
+                        names.push_back(text.substr(pos, end - pos));
+                    }
+                    if (newline == std::string::npos) {
+                        break;
+                    }
+                    pos = newline + 1;
+                }
+            } catch (...) {}
+            return names;
         }
 
         // Every `.clang-tidy` file in the repository (tracked or untracked), sorted.
@@ -102,9 +228,9 @@ namespace dana {
         namespace fs    = std::filesystem;
         auto head_lines = head_lines_or_throw(v);
 
-        bool const with_config = has_config_flag(v.args);
-        auto const args        = without_config_flag(v.args);
-        auto const file_args   = positional_args(args);
+        tidy_mode  mode;
+        auto const args      = without_mode_flags(v.args, mode);
+        auto const file_args = positional_args(args);
 
         std::string git_root = git_toplevel();
 
@@ -203,31 +329,88 @@ namespace dana {
             ct_args.push_back(build_dir);
         }
 
-        std::string command_str = "clang-tidy ";
-        for (std::size_t i = 0; i < ct_args.size(); ++i) {
-            if (i != 0U) {
-                command_str += ' ';
-            }
-            command_str += ct_args[i];
+        std::string command_str = "clang-tidy";
+        for (auto const& a : ct_args) {
+            command_str += ' ';
+            command_str += a;
         }
+        command_str += mode_flags_to_string(mode);
         for (auto const& a : display_args) {
             command_str += ' ';
             command_str += a;
         }
 
         // clang-tidy "${CT_ARGS[@]}" "${ARGS[@]}" 2>&1 || true
-        std::vector<std::string> storage = {"bash", "-c", "clang-tidy \"$@\" 2>&1", "clang-tidy"};
-        for (auto const& a : ct_args) {
-            storage.push_back(a);
-        }
-        for (auto const& a : run_args) {
-            storage.push_back(a);
-        }
+        auto run_tidy = [&](std::vector<std::string> const& extra) {
+            std::vector<std::string> storage = {"bash", "-c", "clang-tidy \"$@\" 2>&1", "clang-tidy"};
+            for (auto const& a : extra) {
+                storage.push_back(a);
+            }
+            for (auto const& a : ct_args) {
+                storage.push_back(a);
+            }
+            for (auto const& a : run_args) {
+                storage.push_back(a);
+            }
+            return dana::process::run_command(storage);
+        };
 
-        auto result = dana::process::run_command(storage);
+        // The fix pass is deterministic: apply (or preview) the auto-fixable checks
+        // before the model ever sees the diagnostics, then report only what is left.
+        // `--header-filter=^$` is load-bearing: without it clang-tidy also rewrites
+        // the headers included by the target, and some of its header fixes (e.g.
+        // making a `string_views` constructor `explicit`) break the build.
+        std::string fix_report;
+        std::string run_output;
+        if (mode.fix) {
+            auto const before = mode.fix_dry ? std::vector<std::string>{} : git_changed_names();
+            if (mode.fix_dry) {
+                auto const               fixes = temp_fixes_path();
+                std::vector<std::string> flags{"--header-filter=^$",
+                                               static_cast<std::string>("--export-fixes=") + fixes.string()};
+                auto const               preview = run_tidy(flags);
+                std::size_t const        count   = count_fix_its(fixes);
+                std::error_code          ec;
+                fs::remove(fixes, ec);
+                fix_report = "[dry-run] " + std::to_string(count) +
+                             " fix-it set(s) are available; the files were not modified.\n\n";
+                run_output = std::move(preview.stdout_data);
+            } else {
+                std::vector<std::string> flags{"--header-filter=^$", "--fix"};
+                if (mode.fix_errors) {
+                    flags.emplace_back("--fix-errors");
+                }
+                run_tidy(flags);
+
+                // If anything outside the target set moved, say so instead of
+                // pretending only the target changed.
+                auto const  after = git_changed_names();
+                std::string strays;
+                for (auto const& name : after) {
+                    if (
+                      std::ranges::find(before, name) == before.end() && !diagnostics::matches_targets(name, run_args))
+                    {
+                        strays += "  " + name + "\n";
+                    }
+                }
+                if (!strays.empty()) {
+                    fix_report = "Warning: clang-tidy also modified files outside the target set:\n" + strays + "\n";
+                }
+
+                std::string const diff = git_diff_for(run_args);
+                if (!diff.empty()) {
+                    fix_report += "clang-tidy applied these fixes:\n\n```diff\n" + diff + "\n```\n\n";
+                }
+                // Line numbers moved, so the remainder must come from a fresh,
+                // read-only pass.
+                run_output = run_tidy({}).stdout_data;
+            }
+        } else {
+            run_output = run_tidy({}).stdout_data;
+        }
 
         std::string output;
-        if (with_config) {
+        if (mode.config) {
             auto const configs = find_clang_tidy_configs(git_root);
             if (!configs.empty()) {
                 output += "The following `.clang-tidy` configuration files apply to this tree:\n\n";
@@ -239,38 +422,82 @@ namespace dana {
                 }
             }
         }
-        output                 += '\n';
-        output                 += "Review the following `" + command_str +
-                                  "` output and fix the issues it reports. Warnings in included headers are "
-                                  "context; only the files named in the command are targets.\n";
-        output                 += "\n\n```text\n";
-        // clang-tidy.sh: run_output=$(clang-tidy ...); if --head then
-        // run_output="$(printf "%s" "$run_output" | head -n N)"; then
-        // printf '```text\n%s\n```\n' "$run_output". `head -n 0` prints nothing
-        // (unlike trim_context's sed), and the inner $(...) re-strips trailing
-        // newlines, so a trailing blank line is dropped.
-        std::string run_output  = strip_trailing_newlines(result.stdout_data);
-        if (head_lines) {
-            run_output = head_output(run_output, *head_lines);
+
+        auto const parsed = diagnostics::parse(run_output);
+        auto const kept =
+          mode.headers ? parsed.diagnostics : diagnostics::filter_to_targets(parsed.diagnostics, run_args);
+
+        std::string preamble;
+        if (mode.headers) {
+            preamble = "Review the following `" + command_str +
+                       "` output and fix the issues it reports. Warnings in included headers are context; only the "
+                       "files named in the command are targets.\n";
+        } else {
+            preamble = "Review the following `" + command_str +
+                       "` output and fix the issues it reports. Only diagnostics for the named target file(s) are "
+                       "shown; pass +headers to include every header.\n";
         }
-        output += run_output;
-        output += "\n\n```\n";
+
+        if (mode.fix) {
+            preamble += fix_report;
+        }
+
+        if (!mode.worklist && !mode.suppress) {
+            std::string const summary = diagnostics::summarize(kept);
+            if (!summary.empty()) {
+                preamble += "\nDiagnostics at a glance:\n";
+                preamble += summary;
+            }
+        }
+
+        std::string body;
+        if (mode.worklist) {
+            body = strip_trailing_newlines(diagnostics::to_worklist(kept));
+        } else if (mode.suppress) {
+            body = strip_trailing_newlines(diagnostics::to_suppressions(kept));
+        } else {
+            body = strip_trailing_newlines(diagnostics::to_text(kept));
+        }
+        // `head -n 0` prints nothing (unlike a sed range), and the inner $(...)
+        // re-strips trailing newlines, so a trailing blank line is dropped.
+        if (head_lines) {
+            body = strip_trailing_newlines(head_output(body, *head_lines));
+        }
+
+        output += preamble;
+        output += '\n';
+        if (kept.empty()) {
+            output += "No diagnostics for the target file(s).\n";
+        } else {
+            output += "```text\n";
+            output += body;
+            output += "\n```\n";
+        }
 
         r.out = std::move(output);
     }
 
     static void render_help_clang_tidy(std::ostream& os) {
-        os << R"EOF(Usage: prompt clang-tidy [--head N] [+config] [FILE...]
-       some-command | prompt clang-tidy [--head N] [+config] [FILE...]
+        os << R"EOF(Usage: prompt clang-tidy [--head N] [+flags] [FILE...]
+       some-command | prompt clang-tidy [--head N] [+flags] [FILE...]
 
 Runs `clang-tidy` on the provided files and outputs a prompt to fix the identified issues.
 If no files are provided, the files already mentioned earlier in the chain (for example by
 `.read`) are used; otherwise `fzf -m` is used to choose them interactively.
 
+Only diagnostics for the named target files are shown by default, so warnings from
+included headers do not drown the signal; a per-file/per-check summary is added at the top.
+
 Options:
-  +config    Also embed the `.clang-tidy` configuration files in the context
-  --head N   Keep only the first N lines of the output
-  -h, --help Show this help
+  +config       Also embed the `.clang-tidy` configuration files in the context
+  +headers      Keep diagnostics from included headers too (the old, unfiltered output)
+  +fix          Apply clang-tidy's auto-fixes first, show the diff, then report the remainder
+  +fix-errors   Like +fix, but also apply fixes when compilation errors are present
+  +fix-dry      Report how many fix-it sets are available without writing any file
+  +worklist     Emit a numbered `line:col check` worklist per file instead of raw output
+  +suppress     Emit ready-to-paste `NOLINT`/`NOLINTBEGIN` placements per file
+  --head N      Keep only the first N lines of the reported output
+  -h, --help    Show this help
 )EOF";
     }
 
@@ -281,7 +508,8 @@ Options:
       "Runs `clang-tidy` on the provided files and outputs a prompt to fix the identified "
       "issues. If no files are provided, the files already mentioned earlier in the chain "
       "(for example by `.read`) are used; otherwise `fzf -m` is used to choose them "
-      "interactively.",
+      "interactively. Supports +headers, +fix, +fix-errors, +fix-dry, +worklist and "
+      "+suppress.",
       &execute_clang_tidy,
       &render_help_clang_tidy);
 

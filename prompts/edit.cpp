@@ -472,6 +472,35 @@ namespace dana {
             return matches;
         }
 
+        // The 1-based line number containing byte offset `offset`.
+        [[nodiscard]] std::size_t line_of_offset(std::span<line_span const> lines, std::size_t offset) {
+            std::size_t result = 1;
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                if (lines[i].start > offset) {
+                    break;
+                }
+                result = i + 1;
+            }
+            return result;
+        }
+
+        // 1-based line numbers whose content starts with `prefix`. Used to relocate
+        // a line-mode edit whose snapshot is stale after an earlier edit shifted the
+        // lines.
+        [[nodiscard]] std::vector<std::size_t> prefix_line_matches(std::span<line_span const> lines,
+                                                                   std::string_view           prefix) {
+            std::vector<std::size_t> matches;
+            if (prefix.empty()) {
+                return matches;
+            }
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                if (lines[i].text.starts_with(prefix)) {
+                    matches.push_back(i + 1);
+                }
+            }
+            return matches;
+        }
+
         // ---- Line-ending-preserving replacement ----------------------------------
 
         [[nodiscard]] std::vector<std::optional<std::size_t>> align_lines(
@@ -1035,6 +1064,11 @@ namespace dana {
         bool                       dry_run{};
         bool                       show_diff{};
         bool                       path_set{};
+        // Reported back to the model so line-mode edits in the same batch stay valid.
+        std::optional<std::size_t> applied_line_start;
+        std::optional<std::size_t> applied_line_end;
+        std::optional<std::size_t> first_match_line;
+        std::string                relocation_note;
 
         std::size_t i{};
         while (i < v.args.size()) {
@@ -1197,8 +1231,12 @@ namespace dana {
             if (old_text.empty()) [[unlikely]] {
                 throw usage_error{"oldString must not be empty; provide a non-empty anchor.\n"};
             }
-            if (old_text == new_text) [[unlikely]] {
-                throw usage_error{"oldString and newString are identical; nothing to do.\n"};
+            if (old_text == new_text) {
+                // A no-op is not a failure: reporting it as one makes the loop treat
+                // any later "done" as premature. Say so and succeed.
+                r.out          = "No change: old and new text are identical (" + path + ")\n";
+                r.no_clipboard = true;
+                return;
             }
         }
 
@@ -1212,27 +1250,56 @@ namespace dana {
             // Line mode: replace a 1-based line range without repeating its text.
             // The model read the file with numbered lines, so it can name the lines
             // it wants to change and send only the replacement.
-            auto const lines = split_lines(source);
-            if (*line_number > lines.size()) [[unlikely]] {
-                throw soft_error{
-                  std::format("Line {} is past the end of {} ({} lines).\n", *line_number, path, lines.size())};
+            auto const        lines      = split_lines(source);
+            std::size_t       start_line = *line_number;
+            std::size_t const span       = end_number.value_or(*line_number) - *line_number;
+            bool              relocated  = false;
+
+            // An earlier edit in the same batch shifts the lines, so the model's
+            // snapshot can be stale. `--expect` (or a past-the-end line) lets us
+            // relocate to the line that still carries that prefix instead of
+            // forcing a full re-read.
+            auto const region_starts_with_expect = [&]() {
+                auto const& line = lines.at(start_line - 1);
+                return std::string_view{source}.substr(line.start, line.end - line.start).starts_with(*expect_text);
+            };
+            bool const needs_relocate =
+              start_line > lines.size() || (expect_text.has_value() && !region_starts_with_expect());
+            if (needs_relocate) {
+                if (!expect_text) {
+                    throw soft_error{
+                      std::format("Line {} is past the end of {} ({} lines).\n", start_line, path, lines.size())};
+                }
+                auto const candidates = prefix_line_matches(lines, *expect_text);
+                if (candidates.empty()) {
+                    throw soft_error{"Line " + std::to_string(start_line) + " of " + path +
+                                     " does not start with --expect, and no line does; re-read the file before "
+                                     "editing.\n"};
+                }
+                if (candidates.size() > 1) {
+                    std::string where;
+                    for (std::size_t const candidate : candidates) {
+                        if (!where.empty()) {
+                            where += ", ";
+                        }
+                        where += std::to_string(candidate);
+                    }
+                    throw soft_error{"--expect matches lines " + where + " of " + path +
+                                     "; pass a unique prefix, re-read the file, or use --old.\n"};
+                }
+                start_line = candidates.front();
+                relocated  = true;
             }
-            std::size_t const end_line = end_number.value_or(*line_number);
+
+            std::size_t const end_line = start_line + span;
             if (end_line > lines.size()) [[unlikely]] {
                 throw soft_error{
                   std::format("Line {} is past the end of {} ({} lines).\n", end_line, path, lines.size())};
             }
-            auto const&            first = lines.at(*line_number - 1);
+            auto const&            first = lines.at(start_line - 1);
             auto const&            last  = lines.at(end_line - 1);
             std::string_view const content{source};
             std::string_view const region = content.substr(first.start, last.end - first.start);
-
-            // `--expect` is a cheap guard against editing a stale snapshot: the
-            // region must still start with the short prefix the model saw.
-            if (expect_text && !region.starts_with(*expect_text)) [[unlikely]] {
-                throw soft_error{"Line " + std::to_string(*line_number) + " of " + path +
-                                 " does not start with --expect; re-read the file before editing.\n"};
-            }
 
             auto const  file_ending = line_ending(source, lf_only);
             std::string replacement =
@@ -1243,12 +1310,20 @@ namespace dana {
                 replacement += line_ending(region, file_ending);
             }
 
-            if (replacement == region) [[unlikely]] {
-                throw soft_error{"No changes to apply: the edit leaves " + path + " unchanged.\n"};
+            if (replacement == region) {
+                r.out          = "No change: the edit leaves " + path + " unchanged.\n";
+                r.no_clipboard = true;
+                return;
             }
 
             replaced = std::string{source};
             replaced.replace(first.start, last.end - first.start, replacement);
+
+            applied_line_start = start_line;
+            applied_line_end   = end_line;
+            if (relocated) {
+                relocation_note = std::format("relocated line {} -> {};", *line_number, start_line);
+            }
         } else {
             // --head limits matching to the first N newline-terminated lines.
             std::string_view scan_view{source};
@@ -1288,10 +1363,20 @@ namespace dana {
                 throw soft_error{std::move(message)};
             }
 
+            auto const source_lines = split_lines(source);
+            first_match_line        = line_of_offset(source_lines, matches.front().start);
+
             if (matches.size() > 1 && !replace_all) [[unlikely]] {
-                throw soft_error{"Found " + std::to_string(matches.size()) +
-                                 " matches for oldString, but expected exactly one. "
-                                 "Add more surrounding context, or pass --all to replace every occurrence.\n"};
+                std::string where;
+                for (auto const& match : matches) {
+                    if (!where.empty()) {
+                        where += ", ";
+                    }
+                    where += std::to_string(line_of_offset(source_lines, match.start));
+                }
+                throw soft_error{
+                  "Found " + std::to_string(matches.size()) + " matches at lines " + where + " of " + path +
+                  "; pass --all to replace every occurrence, add surrounding context, or use --line.\n"};
             }
 
             if (endings_only) {
@@ -1309,9 +1394,11 @@ namespace dana {
                 });
             }
 
-            if (replaced == source) [[unlikely]] {
-                throw soft_error{endings_only ? "No changes to apply: " + path + " already has those line endings.\n"
-                                              : "No changes to apply: the edit leaves " + path + " unchanged.\n"};
+            if (replaced == source) {
+                r.out          = endings_only ? "No change: " + path + " already has those line endings.\n"
+                                              : "No change: the edit leaves " + path + " unchanged.\n";
+                r.no_clipboard = true;
+                return;
             }
 
             replacements = matches.size();
@@ -1329,8 +1416,12 @@ namespace dana {
         std::string status  = dry_run ? "[dry-run] " : "";
         status             += "Edited ";
         status             += path;
-        if (line_number) {
-            status += std::format(" (lines {}-{})", *line_number, end_number.value_or(*line_number));
+        if (!relocation_note.empty()) {
+            status += ' ';
+            status += relocation_note;
+        }
+        if (applied_line_start) {
+            status += std::format(" (lines {}-{})", *applied_line_start, *applied_line_end);
         } else {
             status += " (";
             status += std::to_string(replacements);
@@ -1339,7 +1430,12 @@ namespace dana {
                 status += 's';
             }
             status += ')';
+            if (first_match_line) {
+                status += std::format(" at line {}", *first_match_line);
+            }
         }
+        // Report the new total so line-mode edits can keep their numbers valid.
+        status += std::format("; file now {} lines", split_lines(replaced).size());
         status += '\n';
 
         if (show_diff) {
@@ -1364,8 +1460,10 @@ Two ways to name the region:
   --line N [--end M]       Replace lines N..M (1-based, inclusive; M defaults to N)
                            without repeating their content. `read` numbers every
                            line, so use those numbers. --expect <text> optionally
-                           requires the region to still start with <text>, which
-                           catches an edit against a stale snapshot.
+                           requires the region to still start with <text>; if the
+                           snapshot shifted (an earlier edit changed the line
+                           count) the harness relocates to the matching line
+                           automatically instead of failing.
 
 Matching: exact first, then typographic variants (curly quotes, dashes, non-
 breaking spaces), then line-wise trailing-whitespace tolerance. Line endings
