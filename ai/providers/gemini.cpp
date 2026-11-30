@@ -823,8 +823,9 @@ namespace dana::ai {
                 }
 
                 std::string const body = form_body({
-                  {   "at",                                   tokens.at},
-                  {"f.req", json::array({nullptr, inner.dump()}).dump()}
+                  {   "at",                                             tokens.at                           },
+                  {"f.req",
+                   json::array({nullptr, inner.dump(-1, ' ', false, json::error_handler_t::replace)}).dump()}
                 });
 
                 http_request request;

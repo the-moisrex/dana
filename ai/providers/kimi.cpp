@@ -175,7 +175,7 @@ namespace dana::ai {
 
         // One Connect streaming frame around a JSON payload.
         std::string connect_frame(json const& payload) {
-            std::string const data   = payload.dump();
+            std::string const data   = payload.dump(-1, ' ', false, json::error_handler_t::replace);
             auto const        length = static_cast<std::uint32_t>(data.size());
             std::string       frame;
             frame.reserve(5 + data.size());
@@ -419,7 +419,7 @@ namespace dana::ai {
                     http_request      request;
                     request.url             = owner_.origin() + path;
                     request.method          = "POST";
-                    request.json_body       = body.dump();
+                    request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                     request.timeout_seconds = timeout_;
                     request.debug           = debug_;
                     apply_headers(request, values);

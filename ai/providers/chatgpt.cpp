@@ -845,7 +845,7 @@ namespace dana::ai {
                 http_request request;
                 request.url             = url;
                 request.method          = "POST";
-                request.json_body       = body.dump();
+                request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                 request.timeout_seconds = timeout;
                 apply_headers(request, headers);
                 return request_json(request);
@@ -936,7 +936,7 @@ namespace dana::ai {
                                  model_,
                                  conversation_id_,
                                  parent_message_id_)
-                    .dump();
+                    .dump(-1, ' ', false, json::error_handler_t::replace);
                 request.timeout_seconds = timeout_;
                 request.debug           = debug_;
                 apply_headers(request, stream_headers);

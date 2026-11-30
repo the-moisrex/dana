@@ -241,7 +241,7 @@ namespace dana::ai {
                 http_request request;
                 request.url             = owner_.chat_url(base_url_);
                 request.method          = "POST";
-                request.json_body       = body.dump();
+                request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                 request.timeout_seconds = timeout_;
                 request.debug           = debug_;
                 for (auto const& header : owner_.headers(api_key_)) {

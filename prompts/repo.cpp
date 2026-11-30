@@ -137,7 +137,9 @@ namespace dana {
             std::set<std::string_view> files; // file names directly in this directory
         };
 
-        using dir_map = std::map<std::string_view, dir_node>;
+        // Keys own their storage: directory prefixes are built in a local buffer,
+        // so string_view keys would dangle as soon as build_tree returns.
+        using dir_map = std::map<std::string, dir_node>;
 
         // One node per directory, keyed by its root-relative path ("" is the root).
         dir_map build_tree(text::string_views files) {
@@ -146,7 +148,7 @@ namespace dana {
                 std::size_t const slash = path.rfind('/');
                 auto const        dir   = slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
                 auto const        name  = slash == std::string_view::npos ? path : path.substr(slash + 1);
-                tree[dir].files.insert(name);
+                tree[std::string(dir)].files.insert(name);
 
                 std::string prefix;
                 std::size_t start = 0;
@@ -181,8 +183,8 @@ namespace dana {
         // Files under each directory, accumulated bottom-up: the map is sorted, so a
         // child key ("a/b") always follows its parent ("a"), and reverse iteration
         // visits every descendant before its ancestor.
-        std::map<std::string_view, std::size_t> subtree_file_counts(dir_map const& tree) {
-            std::map<std::string_view, std::size_t> counts;
+        std::map<std::string, std::size_t> subtree_file_counts(dir_map const& tree) {
+            std::map<std::string, std::size_t> counts;
             for (auto const& [key, node] : tree) {
                 counts[key] = node.files.size();
             }
@@ -201,7 +203,7 @@ namespace dana {
         }
 
         std::string
-        render_compact(dir_map const& tree, std::map<std::string_view, std::size_t> const& counts, std::size_t limit) {
+        render_compact(dir_map const& tree, std::map<std::string, std::size_t> const& counts, std::size_t limit) {
             std::string out;
             for (auto const& [key, node] : tree) {
                 std::size_t const depth = dir_depth(key);
@@ -240,7 +242,7 @@ namespace dana {
         }
 
         std::string
-        render_dirs(dir_map const& tree, std::map<std::string_view, std::size_t> const& counts, std::size_t limit) {
+        render_dirs(dir_map const& tree, std::map<std::string, std::size_t> const& counts, std::size_t limit) {
             std::string out;
             for (auto const& [key, node] : tree) {
                 if (limit > 0 && dir_depth(key) > limit) {

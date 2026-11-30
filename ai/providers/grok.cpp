@@ -283,7 +283,7 @@ namespace dana::ai {
             http_request request;
             request.url             = info_.origin + std::string(kUploadPath);
             request.method          = "POST";
-            request.json_body       = payload.dump();
+            request.json_body       = payload.dump(-1, ' ', false, json::error_handler_t::replace);
             request.timeout_seconds = kUploadTimeoutSeconds;
             for (auto const& header : rest_headers(match)) {
                 request.headers.push_back(header);
@@ -417,7 +417,7 @@ namespace dana::ai {
             }
 
             void send(json const& payload) {
-                socket_.send_text(payload.dump());
+                socket_.send_text(payload.dump(-1, ' ', false, json::error_handler_t::replace));
             }
 
             std::string create_session() {

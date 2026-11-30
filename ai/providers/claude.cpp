@@ -256,7 +256,7 @@ namespace dana::ai {
               {"uuid",uuid4()                      },
               {"name",
                title_of(prompt)}
-            }.dump();
+            }.dump(-1, ' ', false, json::error_handler_t::replace);
             request.timeout_seconds = 60;
             apply_headers(request, headers);
             json data = request_json(request);
@@ -380,7 +380,7 @@ namespace dana::ai {
                 http_request request;
                 request.url             = owner_.origin() + path;
                 request.method          = "POST";
-                request.json_body       = body.dump();
+                request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                 request.timeout_seconds = timeout_;
                 request.debug           = debug_;
                 apply_headers(request, headers);

@@ -802,7 +802,7 @@ namespace dana::ai {
                 create.url =
                   info_.origin + std::string(kUploadPath) + "?version=" + std::string(kApiVersion) + "&source=default";
                 create.method          = "POST";
-                create.json_body       = body.dump();
+                create.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                 create.timeout_seconds = 120;
                 apply_headers(create, headers);
                 json const data      = request_json(create);
@@ -941,7 +941,7 @@ namespace dana::ai {
                     http_request request;
                     request.url             = owner_.origin() + std::string(kAskPath);
                     request.method          = "POST";
-                    request.json_body       = body.dump();
+                    request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                     request.timeout_seconds = timeout_;
                     request.debug           = debug_;
                     apply_headers(request, headers);

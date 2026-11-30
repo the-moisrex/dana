@@ -578,7 +578,7 @@ namespace dana::ai {
                   {   "data",          data},
                   {"version", kEventVersion}
                 };
-                socket_.send_text(envelope.dump());
+                socket_.send_text(envelope.dump(-1, ' ', false, json::error_handler_t::replace));
                 return rid;
             }
 

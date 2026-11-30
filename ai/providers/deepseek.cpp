@@ -720,7 +720,7 @@ namespace dana::ai {
                 http_request request;
                 request.url             = owner_.origin() + std::string(path);
                 request.method          = "POST";
-                request.json_body       = body.dump();
+                request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                 request.timeout_seconds = timeout_;
                 request.debug           = debug_;
                 apply_headers(request, headers);
