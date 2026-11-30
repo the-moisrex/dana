@@ -26,8 +26,8 @@ namespace dana::ai {
         constexpr std::size_t kMaxInline = 16UL * 1024UL * 1024UL;
 
         std::string env_value(std::string_view name) {
-            std::string key(name);
-            char const* raw = std::getenv(key.c_str());
+            std::string const key(name);
+            char const*       raw = std::getenv(key.c_str());
             return raw == nullptr ? std::string{} : std::string(raw);
         }
 
@@ -40,11 +40,11 @@ namespace dana::ai {
         }
 
         std::string trim(std::string_view value) {
-            std::size_t first = value.find_first_not_of(" \t\r\n");
+            std::size_t const first = value.find_first_not_of(" \t\r\n");
             if (first == std::string_view::npos) {
                 return {};
             }
-            std::size_t last = value.find_last_not_of(" \t\r\n");
+            std::size_t const last = value.find_last_not_of(" \t\r\n");
             return std::string(value.substr(first, last - first + 1));
         }
 
@@ -129,8 +129,11 @@ namespace dana::ai {
 
         class openai_conversation : public conversation {
           public:
-            openai_conversation(provider& owner, session::match match, std::string model, open_options const& options)
-              : conversation(std::move(match), std::move(model), options),
+            openai_conversation(provider&              owner,
+                                session::match         match,
+                                std::string_view const model,
+                                open_options const&    options)
+              : conversation(std::move(match), model, options),
                 owner_(owner),
                 base_url_(owner.base_url(options.base_url)),
                 api_key_(owner.api_key(options.api_key)),
@@ -189,7 +192,7 @@ namespace dana::ai {
                     content.insert(content.begin(),
                                    {
                                      {"type",  "text"},
-                                     {"text", message}
+                                     {"text", message},
                     });
                 } else {
                     content = message;
@@ -203,10 +206,10 @@ namespace dana::ai {
                 if (turns_ == 0 && !system_.empty()) {
                     messages.push_back({
                       {   "role", "system"},
-                      {"content",  system_}
+                      {"content",  system_},
                     });
                 }
-                std::size_t start = history_.size() > kMaxReplay ? history_.size() - kMaxReplay : 0;
+                std::size_t const start = history_.size() > kMaxReplay ? history_.size() - kMaxReplay : 0;
                 for (std::size_t i = start; i < history_.size(); ++i) {
                     auto const& turn = history_[i];
                     if (!turn.is_object()) {
@@ -217,19 +220,19 @@ namespace dana::ai {
                     if ((role == "user" || role == "assistant") && !text.empty()) {
                         messages.push_back({
                           {   "role", role},
-                          {"content", text}
+                          {"content", text},
                         });
                     }
                 }
                 messages.push_back({
                   {   "role",  "user"},
-                  {"content", content}
+                  {"content", content},
                 });
 
                 json body{
                   {   "model",              model_},
                   {  "stream",                true},
-                  {"messages", std::move(messages)}
+                  {"messages", std::move(messages)},
                 };
                 for (auto const& [key, value] : params_.items()) {
                     body[key] = value;
@@ -254,7 +257,7 @@ namespace dana::ai {
                         if (!line.starts_with("data:")) {
                             return;
                         }
-                        std::string payload = trim(line.substr(5));
+                        std::string const payload = trim(line.substr(5));
                         if (payload.empty()) {
                             return;
                         }
@@ -263,7 +266,7 @@ namespace dana::ai {
                         }
                         json data = json::parse(payload, nullptr, false);
                         if (data.is_discarded() || !data.is_object()) {
-                            sink(raw(std::string(line)));
+                            sink(raw(line));
                             return;
                         }
                         if (data.contains("error") && !data["error"].is_null()) {
@@ -307,9 +310,9 @@ namespace dana::ai {
                                         if (!call.is_object() || !call.contains("function")) {
                                             continue;
                                         }
-                                        auto const& function = call["function"];
-                                        std::string name     = function.value("name", "");
-                                        std::string args     = function.value("arguments", "");
+                                        auto const&       function = call["function"];
+                                        std::string const name     = function.value("name", "");
+                                        std::string const args     = function.value("arguments", "");
                                         sink(tool_call(name, "delta", args));
                                     }
                                 }
@@ -450,7 +453,7 @@ namespace dana::ai {
 
     std::vector<std::string> openai_compat::available_models() {
         try {
-            auto                     models = chat_models(base_url({}), 5);
+            auto const               models = chat_models(base_url({}), 5);
             std::vector<std::string> out;
             for (auto const& model : models) {
                 if (lower(model.type).contains("embed")) {
@@ -496,7 +499,7 @@ namespace dana::ai {
         try {
             std::string const base = base_url(options.base_url);
             report["base_url"]     = base;
-            auto models            = chat_models_with_key(base, 2, options.api_key);
+            auto const models      = chat_models_with_key(base, 2, options.api_key);
             report["reachable"]    = true;
             for (auto const& model : models) {
                 report["models"].push_back(model.id);
@@ -516,7 +519,7 @@ namespace dana::ai {
           lowered.contains("invalid model") || lowered.contains("no such model") ||
           lowered.contains("model_not_found") || lowered.contains("unknown model");
         if (model_problem && lowered.contains("model")) {
-            auto        models = chat_models(base, 2);
+            auto const  models = chat_models(base, 2);
             std::string names;
             for (auto const& model : models) {
                 if (!names.empty()) {
