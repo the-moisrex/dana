@@ -1,0 +1,125 @@
+#include "lsp_common.hpp"
+
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <ostream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace dana {
+
+    namespace {
+
+        void execute_lsp_symbols(view const& v, result& r) {
+            auto opt = lsp_prompt::parse_common(v.args);
+
+            std::vector<std::filesystem::path> files;
+            std::optional<std::size_t>         limit;
+            std::string                        query;
+
+            for (std::size_t i = 0; i < opt.rest.size(); ++i) {
+                auto const arg = opt.rest[i];
+                if (arg == "--file" && i + 1 < opt.rest.size()) {
+                    files.emplace_back(std::string(opt.rest[++i]));
+                } else if (arg.starts_with("--file=")) {
+                    files.emplace_back(std::string(arg.substr(7)));
+                } else if (arg == "--limit" && i + 1 < opt.rest.size()) {
+                    try {
+                        limit = std::stoul(std::string(opt.rest[++i]));
+                    } catch (...) {
+                        throw usage_error("lsp.symbols: invalid --limit value\n");
+                    }
+                } else if (query.empty()) {
+                    query = std::string(arg);
+                }
+            }
+
+            auto const hint     = files.empty() ? std::filesystem::path{} : files.front();
+            auto const resolved = lsp_prompt::resolve_server(v, opt, hint);
+
+            std::vector<lsp::symbol_info> symbols;
+            if (!files.empty()) {
+                for (auto const& file : files) {
+                    auto const language = lsp::language_id_for(resolved.server, file.string());
+                    auto const result   = lsp_prompt::run(
+                      v,
+                      opt,
+                      resolved,
+                      "documentSymbols",
+                      json{
+                        {       "path", file.string()},
+                        {"language_id",      language}
+                    });
+                    for (auto& symbol : lsp::collect_symbols(result, file)) {
+                        if (query.empty() || symbol.name.find(query) != std::string::npos) {
+                            symbols.push_back(std::move(symbol));
+                        }
+                    }
+                }
+            } else {
+                auto const result = lsp_prompt::run(
+                  v,
+                  opt,
+                  resolved,
+                  "symbols",
+                  json{
+                    {"query", query}
+                });
+                symbols = lsp::collect_symbols(result);
+            }
+
+            if (limit && symbols.size() > *limit) {
+                symbols.resize(*limit);
+            }
+
+            if (opt.json) {
+                json out = json::array();
+                for (auto const& symbol : symbols) {
+                    out.push_back(lsp_prompt::symbol_to_json(v, symbol));
+                }
+                r.out  = out.dump(2);
+                r.out += '\n';
+                return;
+            }
+
+            for (auto const& symbol : symbols) {
+                r.out += lsp_prompt::format_symbol(v, symbol);
+                r.out += '\n';
+            }
+        }
+
+        void render_help_lsp_symbols(std::ostream& os) {
+            os << R"EOF(Usage: prompt lsp.symbols [QUERY] [--file FILE...] [--limit N] [--json]
+       some-command | prompt lsp.symbols [QUERY] [--file FILE...] [--limit N] [--json]
+
+Searches the language server for symbols. With no --file, it asks the server for
+workspace symbols matching QUERY. With --file, it lists the symbols declared in
+those files and filters them by QUERY.
+
+Options:
+  --file FILE       Restrict the search to a file (repeatable)
+  --limit N         Print at most N symbols
+  --json            Emit JSON instead of `path:line:col: kind name`
+  --server CMD      Use this language server command instead of the registry
+  --lang ID         Pick the server by language id (or extension)
+  --config PATH     Read the LSP configuration from PATH
+  --timeout SEC     Request timeout in seconds (default 30)
+  --no-broker       Run a one-shot server instead of the reusable broker
+  --verbose         Show server log messages on stderr
+  -h, --help        Show this help
+)EOF";
+        }
+
+    } // namespace
+
+    [[maybe_unused]] bool const registered = dana::register_prompt(
+      "lsp.symbols",
+      "Search the language server for symbols, either workspace-wide or inside the "
+      "given files.",
+      &execute_lsp_symbols,
+      &render_help_lsp_symbols);
+
+} // namespace dana

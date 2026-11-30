@@ -26,6 +26,7 @@ location for OpenCode and other agent tools, so no config file is needed.
 | `completion` | `--complete` / `--complete-line`, flag auto-completion, positional callbacks, function/prompt-file candidates. |
 | `tool-calling` | Typed tool schemas, `schema::parse`, `.tools`, `.tools.run`, inline tool markup, the `toolcall` extractor, `.skill.gen`. |
 | `agent-loop` | `.ai.loop` sessions and the `runtime/alias` path-aliasing layer (`.paths.hide`/`.paths.reveal`). |
+| `lsp` | The native LSP client behind `lsp.*` (symbols, definition, references, hover, rename, diagnostics, servers, request), the reusable broker and `.lsp.json` overrides. |
 
 ## Quick start
 

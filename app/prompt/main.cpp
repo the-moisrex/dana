@@ -1,6 +1,7 @@
 #include "core/clipboard.hpp"
 #include "core/environment.hpp"
 #include "core/fs.hpp"
+#include "core/lsp/broker.hpp"
 #include "core/sanitize.hpp"
 #include "core/strings.hpp"
 #include "runtime/chain_state.hpp"
@@ -389,6 +390,13 @@ namespace {
 // format strings are literals and main has no recovery path.
 // NOLINTNEXTLINE(bugprone-exception-escape)
 int main(int argc, char** argv) {
+    // The reusable LSP broker: a hidden mode that owns one language server and
+    // answers `lsp.*` requests over a Unix socket. It must run before the
+    // clipboard, stdin and chain machinery.
+    if (argc > 1 && std::string_view(argv[1]) == "--lsp-broker") {
+        return dana::lsp::run_broker(argc, argv);
+    }
+
     // `--no-prompt-files` turns `*.prompt` inlining off for this invocation. It
     // is a dispatcher flag, not a prompt argument: consume it here (the only
     // place it is honoured) so help, completion, chain parsing and history

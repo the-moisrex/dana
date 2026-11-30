@@ -22,7 +22,7 @@ namespace dana::ai {
         raw,       // an unrecognised line (kept for --debug)
     };
 
-    struct stream_event {
+    struct [[nodiscard]] stream_event {
         event_kind     kind = event_kind::text;
         std::string    text;
         std::string    name;   // tool name

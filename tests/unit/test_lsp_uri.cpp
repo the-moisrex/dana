@@ -1,0 +1,70 @@
+#include "../../core/lsp/uri.hpp"
+
+#include <cstdio>
+#include <filesystem>
+#include <string>
+
+using dana::lsp::path_to_uri;
+using dana::lsp::percent_decode;
+using dana::lsp::percent_encode;
+using dana::lsp::uri_to_path;
+
+namespace {
+
+    int failures = 0;
+
+    void check(bool cond, char const* what) {
+        if (!cond) {
+            std::fprintf(stderr, "FAIL: %s\n", what);
+            ++failures;
+        }
+    }
+
+    void test_percent_round_trip() {
+        std::string const original = "a b#c%d?e";
+        auto const        encoded  = percent_encode(original);
+        check(encoded.find(' ') == std::string::npos, "spaces are encoded");
+        check(percent_decode(encoded) == original, "percent decoding reverses encoding");
+    }
+
+    void test_plain_path_round_trip() {
+        auto const path = std::filesystem::path("/tmp/dana/lsp/test.cpp");
+        auto const uri  = path_to_uri(path);
+        check(uri.starts_with("file:///"), "an absolute path becomes a file URI");
+        auto const back = uri_to_path(uri);
+        check(back.has_value(), "the URI decodes");
+        check(*back == path, "the path survives the round trip");
+    }
+
+    void test_spaces_and_unicode() {
+        auto const path = std::filesystem::path("/tmp/dana/with space/naïve.cpp");
+        auto const uri  = path_to_uri(path);
+        check(uri.find(' ') == std::string::npos, "a space is percent-encoded");
+        auto const back = uri_to_path(uri);
+        check(back.has_value() && *back == path, "a path with spaces and UTF-8 survives");
+    }
+
+    void test_localhost_authority() {
+        auto const back = uri_to_path("file://localhost/tmp/x.cpp");
+        check(back.has_value(), "localhost is accepted");
+        check(*back == std::filesystem::path("/tmp/x.cpp"), "the localhost authority is dropped");
+    }
+
+    void test_non_file_uri() {
+        check(!uri_to_path("https://example.com/x.cpp").has_value(), "a non-file URI is rejected");
+    }
+
+} // namespace
+
+int main() {
+    test_percent_round_trip();
+    test_plain_path_round_trip();
+    test_spaces_and_unicode();
+    test_localhost_authority();
+    test_non_file_uri();
+    if (failures != 0) {
+        std::fprintf(stderr, "%d failure(s)\n", failures);
+        return 1;
+    }
+    return 0;
+}

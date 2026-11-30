@@ -89,6 +89,16 @@ add_library(dana_lib OBJECT
         core/fuzzy.cpp
         core/git.cpp
         core/glob.cpp
+        core/lsp/broker.cpp
+        core/lsp/broker_client.cpp
+        core/lsp/client.cpp
+        core/lsp/config.cpp
+        core/lsp/edit.cpp
+        core/lsp/operations.cpp
+        core/lsp/protocol.cpp
+        core/lsp/session.cpp
+        core/lsp/transport.cpp
+        core/lsp/uri.cpp
         core/process.cpp
         core/sanitize.cpp
         core/strings.cpp
