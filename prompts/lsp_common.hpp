@@ -13,6 +13,8 @@
 #include "../core/lsp/uri.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/errors.hpp"
+#include "../runtime/file_filter.hpp"
+#include "../runtime/file_scope.hpp"
 #include "../runtime/prompt_registry.hpp"
 #include "../runtime/stage.hpp"
 
@@ -141,11 +143,15 @@ namespace dana::lsp_prompt {
         };
 
         if (!opt.no_broker && r.server.shared) {
-            auto conn = lsp::broker_connection::acquire(r.root, r.server, r.config.idle_seconds, opt.verbose, error);
-            if (!conn) {
-                throw soft_error(error + "\n");
-            }
+            // The broker protocol handles one request per connection, so each
+            // step gets its own connection. The broker itself stays alive and
+            // keeps the language server and its open documents.
             for (auto const& [method, params] : steps) {
+                auto conn =
+                  lsp::broker_connection::acquire(r.root, r.server, r.config.idle_seconds, opt.verbose, error);
+                if (!conn) {
+                    throw soft_error(error + "\n");
+                }
                 results.push_back(conn->call(method, normalize(params), error));
                 if (!error.empty()) {
                     throw soft_error(error + "\n");
@@ -218,6 +224,51 @@ namespace dana::lsp_prompt {
         std::optional<std::filesystem::path> root =
           v.env.git_root.empty() ? std::nullopt : std::optional<std::filesystem::path>(v.env.git_root);
         return fs::relative_path(path, root).generic_string();
+    }
+
+    // Resolve a FILE argument through the chain's `.files.scope`, falling back to
+    // the normal resolver. A path that does not exist is returned unchanged.
+    [[nodiscard]] inline std::filesystem::path resolve_file(view const& v, std::filesystem::path const& path) {
+        file_filter const filter = file_filter::from(v.prior, v.env);
+        if (auto const resolved = filter.resolve(v.env, path.string())) {
+            return *resolved;
+        }
+        return path;
+    }
+
+    // The explicit files, or the files the chain already mentioned (for example
+    // `.read a.cpp .lsp.diagnostics`), minus the chain's exclusions. This mirrors
+    // `.clang-tidy`'s selection so the `lsp.*` prompts compose with `.read`.
+    [[nodiscard]] inline std::vector<std::filesystem::path> target_files(
+      view const&                               v,
+      std::vector<std::filesystem::path> const& explicit_files) {
+        file_filter const                  filter = file_filter::from(v.prior, v.env);
+        std::vector<std::filesystem::path> files;
+        if (!explicit_files.empty()) {
+            files.reserve(explicit_files.size());
+            for (auto const& path : explicit_files) {
+                if (auto const resolved = filter.resolve(v.env, path.string())) {
+                    files.push_back(*resolved);
+                } else {
+                    files.push_back(path);
+                }
+            }
+        } else {
+            for (auto const& key : file_scope(v.prior).files()) {
+                files.emplace_back(key);
+            }
+        }
+        std::erase_if(files, [&](std::filesystem::path const& path) {
+            return filter.excluded(path);
+        });
+        return files;
+    }
+
+    // The first file the chain mentioned, if any. Used by the position-based
+    // prompts when no FILE positional was given.
+    [[nodiscard]] inline std::filesystem::path chain_file(view const& v) {
+        auto const files = target_files(v, {});
+        return files.empty() ? std::filesystem::path{} : files.front();
     }
 
     [[nodiscard]] inline std::string format_location(view const& v, lsp::location const& loc) {
@@ -344,7 +395,8 @@ namespace dana::lsp_prompt {
         bool                  has_position = false;
     };
 
-    [[nodiscard]] inline target parse_target(std::vector<std::string_view> const& rest) {
+    [[nodiscard]] inline target parse_target(std::vector<std::string_view> const& rest,
+                                             std::filesystem::path                fallback = {}) {
         target out;
         for (std::size_t i = 0; i < rest.size(); ++i) {
             auto const arg = rest[i];
@@ -373,6 +425,9 @@ namespace dana::lsp_prompt {
                     out.path = std::filesystem::path(std::string(arg));
                 }
             }
+        }
+        if (out.path.empty() && !fallback.empty()) {
+            out.path = std::move(fallback);
         }
         return out;
     }

@@ -52,16 +52,14 @@ namespace dana {
 
             std::filesystem::path path;
             std::string           new_name;
+            auto const            fallback = lsp_prompt::chain_file(v);
 
             if (!symbol.empty()) {
                 if (positionals.empty()) {
                     throw usage_error("lsp.rename: expected NEW_NAME\n");
                 }
                 new_name = std::string(positionals.back());
-            } else {
-                if (positionals.size() < 2) {
-                    throw usage_error("lsp.rename: expected FILE:LINE:COL NEW_NAME\n");
-                }
+            } else if (positionals.size() >= 2) {
                 std::filesystem::path parsed_path;
                 lsp::position         parsed_pos;
                 if (lsp_prompt::split_file_position(positionals.front(), parsed_path, parsed_pos)) {
@@ -72,9 +70,19 @@ namespace dana {
                     path = std::filesystem::path(std::string(positionals.front()));
                 }
                 new_name = std::string(positionals.back());
+            } else if (positionals.size() == 1 && has_position && !fallback.empty()) {
+                // `.read file .lsp.rename --line N --col N NEW_NAME`
+                path     = fallback;
+                new_name = std::string(positionals.front());
+            } else {
+                throw usage_error("lsp.rename: expected FILE:LINE:COL NEW_NAME or --symbol NAME NEW_NAME\n");
             }
 
-            auto const resolved = lsp_prompt::resolve_server(v, opt, path);
+            if (!path.empty()) {
+                path = lsp_prompt::resolve_file(v, path);
+            }
+            auto const hint     = path.empty() ? fallback : path;
+            auto const resolved = lsp_prompt::resolve_server(v, opt, hint);
             if (!symbol.empty()) {
                 auto const target = lsp_prompt::resolve_symbol_target(v, opt, resolved, symbol);
                 path              = target.path;
@@ -156,8 +164,10 @@ namespace dana {
        prompt lsp.rename --symbol NAME NEW_NAME [--dry-run] [--json]
 
 Asks the language server to rename the symbol at the position (or the named
-symbol) and applies the resulting edits by default. `--dry-run` prints a unified
-diff and leaves the files untouched.
+symbol) and applies the resulting edits by default. If FILE is omitted, the
+first file the chain already mentioned (for example by `.read`) is used; pass
+--line/--col for the position. `--dry-run` prints a unified diff and leaves the
+files untouched.
 
 Options:
   --symbol NAME     Resolve the name through `workspace/symbol` first

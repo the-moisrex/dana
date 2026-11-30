@@ -26,13 +26,13 @@ Only suggest renames that materially improve readability or maintainability.
         }
 
         std::string error;
-        auto        sources = collect_file_args(v);
+        auto const  sources = collect_file_args(v);
         for (auto const& file : sources.files) {
             output += std::format("\nFile: {}\n```{}\n", file.filename().string(), infer_lang(file));
             output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
             output += "\n```\n";
         }
-        for (auto arg : sources.missing) {
+        for (auto const arg : sources.missing) {
             error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
         }
 

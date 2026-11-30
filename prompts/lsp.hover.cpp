@@ -25,7 +25,10 @@ namespace dana {
                 }
             }
 
-            auto       target   = lsp_prompt::parse_target(rest);
+            auto target = lsp_prompt::parse_target(rest, lsp_prompt::chain_file(v));
+            if (!target.path.empty()) {
+                target.path = lsp_prompt::resolve_file(v, target.path);
+            }
             auto const hint     = target.path;
             auto const resolved = lsp_prompt::resolve_server(v, opt, hint);
             if (!symbol.empty()) {
@@ -70,7 +73,9 @@ namespace dana {
        prompt lsp.hover --symbol NAME [--json]
 
 Asks the language server for the hover text (type, documentation) of the symbol
-at the position (or the named symbol).
+at the position (or the named symbol). If FILE is omitted, the first file the
+chain already mentioned (for example by `.read`) is used; pass --line/--col for
+the position.
 
 Options:
   --symbol NAME     Resolve the name through `workspace/symbol` first

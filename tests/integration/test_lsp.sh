@@ -70,16 +70,42 @@ out="$("$PROMPT" lsp.request textDocument/hover --file main.cpp --no-broker \
     --params "{\"textDocument\":{\"uri\":\"$uri\"},\"position\":{\"line\":0,\"character\":0}}")"
 echo "$out" | grep -q 'int main()' || fail "raw request: $out"
 
+# The lsp.* prompts compose with `.read` just like `.clang-tidy`.
+out="$("$PROMPT" .read main.cpp .lsp.diagnostics)"
+echo "$out" | grep -q 'a fake warning' || fail "chain diagnostics: $out"
+out="$("$PROMPT" .read main.cpp .lsp.symbols)"
+echo "$out" | grep -q 'function main' || fail "chain symbols: $out"
+out="$("$PROMPT" .read main.cpp .lsp.hover --line 0 --col 0)"
+echo "$out" | grep -q 'int main()' || fail "chain hover: $out"
+out="$("$PROMPT" .read main.cpp .lsp.request textDocument/hover \
+    --params "{\"textDocument\":{\"uri\":\"$uri\"},\"position\":{\"line\":0,\"character\":0}}")"
+echo "$out" | grep -q 'int main()' || fail "chain request: $out"
+
+# An explicit FILE still wins over the chain's files.
+out="$("$PROMPT" .read main.cpp .lsp.symbols --file main.cpp --workspace)"
+echo "$out" | grep -q 'main' || fail "explicit --workspace: $out"
+
+# Chain exclusions apply to the fallback file list.
+if out="$("$PROMPT" .files.exclude main.cpp .read main.cpp .lsp.diagnostics 2>&1)"; then
+    fail "excluded chain file should leave no diagnostics target: $out"
+fi
+
 # Rename applies the edits by default.
 "$PROMPT" lsp.rename main.cpp:1:1 renamed --no-broker >/dev/null
 grep -q 'renamed' main.cpp || fail "rename did not apply the edit"
 
 # Broker reuse: two invocations, one language-server start.
+"$PROMPT" lsp.servers --stop-all >/dev/null 2>&1 || true
 rm -f "$FAKE_LSP_START_LOG"
 "$PROMPT" lsp.symbols --file main.cpp --json >/dev/null
 "$PROMPT" lsp.symbols --file main.cpp --json >/dev/null
 starts="$(wc -l < "$FAKE_LSP_START_LOG")"
 [ "$starts" -eq 1 ] || fail "expected one broker-owned server start, saw $starts"
+
+# Multiple steps reuse the broker but use one connection per request.
+cp main.cpp other.cpp
+out="$("$PROMPT" lsp.diagnostics main.cpp other.cpp)"
+[ "$(printf '%s\n' "$out" | grep -c 'a fake warning')" -eq 2 ] || fail "multi-file broker diagnostics: $out"
 
 # A later invocation from another directory still resolves the relative path
 # against its own cwd, not the broker's.

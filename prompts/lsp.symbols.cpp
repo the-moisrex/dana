@@ -16,32 +16,36 @@ namespace dana {
         void execute_lsp_symbols(view const& v, result& r) {
             auto opt = lsp_prompt::parse_common(v.args);
 
-            std::vector<std::filesystem::path> files;
+            std::vector<std::filesystem::path> explicit_files;
             std::optional<std::size_t>         limit;
             std::string                        query;
+            bool                               workspace = false;
 
             for (std::size_t i = 0; i < opt.rest.size(); ++i) {
                 auto const arg = opt.rest[i];
                 if (arg == "--file" && i + 1 < opt.rest.size()) {
-                    files.emplace_back(std::string(opt.rest[++i]));
+                    explicit_files.emplace_back(std::string(opt.rest[++i]));
                 } else if (arg.starts_with("--file=")) {
-                    files.emplace_back(std::string(arg.substr(7)));
+                    explicit_files.emplace_back(std::string(arg.substr(7)));
                 } else if (arg == "--limit" && i + 1 < opt.rest.size()) {
                     try {
                         limit = std::stoul(std::string(opt.rest[++i]));
                     } catch (...) {
                         throw usage_error("lsp.symbols: invalid --limit value\n");
                     }
+                } else if (arg == "--workspace") {
+                    workspace = true;
                 } else if (query.empty()) {
                     query = std::string(arg);
                 }
             }
 
+            auto const files    = lsp_prompt::target_files(v, explicit_files);
             auto const hint     = files.empty() ? std::filesystem::path{} : files.front();
             auto const resolved = lsp_prompt::resolve_server(v, opt, hint);
 
             std::vector<lsp::symbol_info> symbols;
-            if (!files.empty()) {
+            if (!workspace && !files.empty()) {
                 for (auto const& file : files) {
                     auto const language = lsp::language_id_for(resolved.server, file.string());
                     auto const result   = lsp_prompt::run(
@@ -95,12 +99,14 @@ namespace dana {
             os << R"EOF(Usage: prompt lsp.symbols [QUERY] [--file FILE...] [--limit N] [--json]
        some-command | prompt lsp.symbols [QUERY] [--file FILE...] [--limit N] [--json]
 
-Searches the language server for symbols. With no --file, it asks the server for
-workspace symbols matching QUERY. With --file, it lists the symbols declared in
-those files and filters them by QUERY.
+Searches the language server for symbols. With no --file, it lists the symbols
+declared in the files the chain already mentioned (for example by `.read`); if
+there are none, it asks the server for workspace symbols matching QUERY. With
+--file, it lists the symbols declared in those files and filters them by QUERY.
 
 Options:
   --file FILE       Restrict the search to a file (repeatable)
+  --workspace       Force a workspace-wide search even when the chain has files
   --limit N         Print at most N symbols
   --json            Emit JSON instead of `path:line:col: kind name`
   --server CMD      Use this language server command instead of the registry

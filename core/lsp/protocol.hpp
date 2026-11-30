@@ -22,8 +22,7 @@ namespace dana::lsp {
 
     [[nodiscard]] std::string encode_message(json const& message);
 
-    class [[nodiscard]] message_decoder {
-      public:
+    struct [[nodiscard]] message_decoder {
         void feed(std::string_view data);
 
         // The next complete message, or nullopt when more bytes are needed.

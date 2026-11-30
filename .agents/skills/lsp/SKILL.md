@@ -16,7 +16,7 @@ already exists. There are no new external dependencies: the transport uses
 
 | Prompt | What it does |
 | --- | --- |
-| `lsp.symbols [QUERY] [--file FILE…] [--limit N]` | `workspace/symbol`; with `--file`, `textDocument/documentSymbol` filtered by QUERY. |
+| `lsp.symbols [QUERY] [--file FILE…] [--limit N] [--workspace]` | `workspace/symbol`; with `--file` (or a preceding `.read`), `textDocument/documentSymbol` filtered by QUERY. |
 | `lsp.definition FILE:LINE:COL` / `--symbol NAME` | `textDocument/definition`. |
 | `lsp.references FILE:LINE:COL` / `--symbol NAME` | `textDocument/references`; `--include-declaration`. |
 | `lsp.hover FILE:LINE:COL` / `--symbol NAME` | `textDocument/hover`, rendered from `MarkupContent`/`MarkedString`. |
@@ -28,6 +28,25 @@ already exists. There are no new external dependencies: the transport uses
 Common flags: `--server CMD` (override the registry command), `--lang ID`
 (pick by key or extension), `--config PATH`, `--timeout SEC`, `--no-broker`,
 `--verbose`, `--json`.
+
+### Chain composition
+
+Like `.clang-tidy`, the `lsp.*` prompts fall back to the files the chain already
+mentioned. When no FILE argument is given, they use `file_scope(v.prior).files()`
+and apply `.files.exclude` / `.files.scope`, so these work:
+
+```bash
+prompt .read core/lsp/broker.cpp .lsp.diagnostics
+prompt .read core/lsp/broker.cpp .lsp.symbols
+prompt .read core/lsp/broker.cpp .lsp.hover --line 0 --col 0
+prompt .read core/lsp/broker.cpp .lsp.rename --line 0 --col 0 new_name --dry-run
+prompt .read core/lsp/broker.cpp .lsp.request textDocument/hover --params '…'
+```
+
+Explicit FILE arguments always win over the chain. `lsp.symbols --workspace`
+forces a workspace-wide search even when the chain has files. `lsp.definition`,
+`lsp.references`, `lsp.hover` and `lsp.rename` use the first chain file when
+their FILE positional is omitted; pass `--line`/`--col` for the position.
 
 Positions are `FILE:LINE:COL` with **1-based** line and column, converted to the
 protocol's 0-based form. `--line N` / `--col N` are **raw 0-based LSP values**
@@ -116,8 +135,10 @@ machinery), double-forked so it is reparented to init.
   reuse the same server and only send `didChange` when the file changed.
 
 `lsp.request` and `lsp.diagnostics` use `run_sequence`, which opens every
-requested file and sends the following steps on the **same** client in both
-broker and one-shot mode.
+requested file and sends the following steps on the **same** client in one-shot
+mode. In broker mode each step opens its own connection (the broker protocol is
+one request per connection) but the broker keeps the same language server and
+open documents, so the sequence still shares state.
 
 ## Source map
 

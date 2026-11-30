@@ -17,7 +17,7 @@ namespace dana {
 
             std::string                        method;
             std::optional<json>                params;
-            std::vector<std::filesystem::path> files;
+            std::vector<std::filesystem::path> explicit_files;
 
             for (std::size_t i = 0; i < opt.rest.size(); ++i) {
                 auto const arg = opt.rest[i];
@@ -28,9 +28,9 @@ namespace dana {
                     }
                     params = std::move(parsed);
                 } else if (arg == "--file" && i + 1 < opt.rest.size()) {
-                    files.emplace_back(std::string(opt.rest[++i]));
+                    explicit_files.emplace_back(std::string(opt.rest[++i]));
                 } else if (arg.starts_with("--file=")) {
-                    files.emplace_back(std::string(arg.substr(7)));
+                    explicit_files.emplace_back(std::string(arg.substr(7)));
                 } else if (method.empty()) {
                     method = std::string(arg);
                 }
@@ -40,6 +40,7 @@ namespace dana {
                 throw usage_error("lsp.request: expected an LSP METHOD\n");
             }
 
+            auto const files    = lsp_prompt::target_files(v, explicit_files);
             auto const hint     = files.empty() ? std::filesystem::path{} : files.front();
             auto const resolved = lsp_prompt::resolve_server(v, opt, hint);
 
@@ -71,6 +72,8 @@ namespace dana {
 
 Sends a raw LSP request to the language server and prints the JSON result. Use
 it for methods without a dedicated prompt (signatureHelp, codeAction, ...).
+With no --file, the files the chain already mentioned (for example by `.read`)
+are opened before the request.
 
 Options:
   --params JSON     The request parameters object

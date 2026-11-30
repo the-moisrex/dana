@@ -41,20 +41,21 @@ namespace dana {
         void execute_lsp_diagnostics(view const& v, result& r) {
             auto opt = lsp_prompt::parse_common(v.args);
 
-            std::vector<std::filesystem::path> files;
+            std::vector<std::filesystem::path> explicit_files;
             for (std::size_t i = 0; i < opt.rest.size(); ++i) {
                 auto const arg = opt.rest[i];
                 if (arg == "--file" && i + 1 < opt.rest.size()) {
-                    files.emplace_back(std::string(opt.rest[++i]));
+                    explicit_files.emplace_back(std::string(opt.rest[++i]));
                 } else if (arg.starts_with("--file=")) {
-                    files.emplace_back(std::string(arg.substr(7)));
+                    explicit_files.emplace_back(std::string(arg.substr(7)));
                 } else if (!arg.starts_with("--")) {
-                    files.emplace_back(std::string(arg));
+                    explicit_files.emplace_back(std::string(arg));
                 }
             }
 
+            auto const files = lsp_prompt::target_files(v, explicit_files);
             if (files.empty()) {
-                throw usage_error("lsp.diagnostics: expected at least one FILE\n");
+                throw usage_error("lsp.diagnostics: expected at least one FILE (or a preceding `.read`)\n");
             }
 
             auto const resolved   = lsp_prompt::resolve_server(v, opt, files.front());
@@ -110,8 +111,9 @@ namespace dana {
             os << R"EOF(Usage: prompt lsp.diagnostics FILE... [--json] [--timeout SEC]
 
 Opens the files in the language server and prints the diagnostics it publishes
-(errors, warnings, hints). If the server does not push diagnostics within the
-timeout, the pull model is tried when the server advertises it.
+(errors, warnings, hints). With no FILE, the files the chain already mentioned
+(for example by `.read`) are used. If the server does not push diagnostics
+within the timeout, the pull model is tried when the server advertises it.
 
 Options:
   --json            Emit JSON instead of `path:line:col: severity message`
