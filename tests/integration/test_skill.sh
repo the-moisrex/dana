@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+prompt=$1
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-skill.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+fail() {
+    echo "test_skill: $*" >&2
+    exit 1
+}
+
+export HOME="$tmp/home"
+export XDG_DATA_HOME="$tmp/data"
+export XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$HOME"
+
+repo="$tmp/repo"
+mkdir -p "$repo/.git" "$repo/packages/app"
+
+write_skill() {
+    local dir=$1 name=$2 body=$3
+    mkdir -p "$dir/$name"
+    printf -- '---\nname: %s\ndescription: %s skill\n---\n%s\n' "$name" "$name" "$body" >"$dir/$name/SKILL.md"
+}
+
+write_skill "$repo/.agents/skills" project-skill "PROJECT BODY"
+write_skill "$repo/.claude/skills" claude-skill "CLAUDE BODY"
+write_skill "$repo/.opencode/skills" opencode-skill "OPENCODE BODY"
+write_skill "$repo/packages/app/.agents/skills" nested-skill "NESTED BODY"
+
+cd "$repo"
+
+out=$("$prompt" .skill project-skill </dev/null)
+[[ $out == *"PROJECT BODY"* ]] || fail "project .agents/skills skill was not loaded"
+
+out=$("$prompt" .skill claude-skill </dev/null)
+[[ $out == *"CLAUDE BODY"* ]] || fail "project .claude/skills skill was not loaded"
+
+out=$("$prompt" .skill opencode-skill </dev/null)
+[[ $out == *"OPENCODE BODY"* ]] || fail "project .opencode/skills skill was not loaded"
+
+# A skill beside a nested working directory is found while walking up to the root.
+cd "$repo/packages/app"
+out=$("$prompt" .skill nested-skill </dev/null)
+[[ $out == *"NESTED BODY"* ]] || fail "nested project skill was not loaded"
+
+out=$("$prompt" .skill --complete 'nested-' </dev/null)
+[[ $out == *"nested-skill"* ]] || fail "completion did not include a nested project skill"
+cd "$repo"
+
+out=$("$prompt" .skill list </dev/null)
+[[ $out == *"project-skill"* ]] || fail "list did not include a project skill"
+
+# Completion offers project-local skills too.
+out=$("$prompt" .skill --complete 'project-' </dev/null)
+[[ $out == *"project-skill"* ]] || fail "completion did not include a project skill"
+
+echo "test_skill: ok"

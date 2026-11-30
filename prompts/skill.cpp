@@ -54,6 +54,75 @@ namespace dana {
             return dirs;
         }
 
+        // Project-local skill locations used by the common agent tools. A skill
+        // lives at `<dir>/<name>/SKILL.md`, so these are searched before the
+        // global cache and let a repo override a personal skill.
+        std::vector<std::string> project_skill_dirs(std::filesystem::path const& working_dir,
+                                                    std::filesystem::path const& git_root) {
+            static constexpr std::array<std::string_view, 6> kRelativeDirs = {
+              ".agents/skills",
+              ".claude/skills",
+              ".opencode/skills",
+              ".github/skills",
+              ".cursor/skills",
+              ".codex/skills",
+            };
+
+            if (working_dir.empty()) {
+                return {};
+            }
+
+            // Walk from the working directory up to the repository root (like the
+            // agent tools do), nearest directory first so a nested skill wins.
+            std::vector<std::filesystem::path> ancestors;
+            auto const                         stop         = git_root.empty() ? working_dir : git_root;
+            auto                               dir          = working_dir;
+            bool                               reached_stop = false;
+            while (true) {
+                ancestors.push_back(dir);
+                if (dir == stop) {
+                    reached_stop = true;
+                    break;
+                }
+                auto const parent = dir.parent_path();
+                if (parent.empty() || parent == dir) {
+                    break;
+                }
+                dir = parent;
+            }
+            if (!reached_stop && !git_root.empty()) {
+                // The git root is not an ancestor of the working directory, so
+                // only the working directory itself is relevant.
+                ancestors.resize(1);
+            }
+
+            std::vector<std::string> dirs;
+            for (auto const& ancestor : ancestors) {
+                for (auto const& relative : kRelativeDirs) {
+                    dirs.push_back((ancestor / relative).string());
+                }
+            }
+            return dirs;
+        }
+
+        std::vector<std::string> search_dirs(std::filesystem::path const& working_dir,
+                                             std::filesystem::path const& git_root) {
+            auto       dirs   = project_skill_dirs(working_dir, git_root);
+            auto const global = cache_dirs();
+            dirs.insert(dirs.end(), global.begin(), global.end());
+            return dirs;
+        }
+
+        std::vector<std::string> search_dirs(environment const& env) {
+            return search_dirs(env.working_dir, env.git_root);
+        }
+
+        std::vector<std::string> search_dirs(completion_request const& req) {
+            std::error_code error;
+            auto const      cwd = std::filesystem::current_path(error);
+            return search_dirs(error ? std::filesystem::path{} : cwd, req.git_root);
+        }
+
         // Run a command, capturing stdout. stderr is inherited like a plain `$(...)`
         // capture, or discarded (`2>/dev/null`) when the bash call site redirects it.
         // Returns stdout and the exit code.
@@ -155,8 +224,8 @@ namespace dana {
             return data;
         }
 
-        std::string find_cached_skill(std::string_view name) {
-            for (auto const& dir : cache_dirs()) {
+        std::string find_skill_file(std::string_view name, std::vector<std::string> const& dirs) {
+            for (auto const& dir : dirs) {
                 std::error_code ec;
                 auto            f = std::filesystem::path(dir) / name / "SKILL.md";
                 if (std::filesystem::is_regular_file(f, ec)) {
@@ -166,9 +235,9 @@ namespace dana {
             return {};
         }
 
-        void list_cached_skills(std::string& out) {
+        void list_cached_skills(std::string& out, std::vector<std::string> const& dirs) {
             bool found = false;
-            for (auto const& dir : cache_dirs()) {
+            for (auto const& dir : dirs) {
                 std::error_code ec;
                 if (!std::filesystem::is_directory(dir, ec)) {
                     continue;
@@ -216,9 +285,9 @@ namespace dana {
             }
         }
 
-        std::vector<std::string> cached_skill_names() {
+        std::vector<std::string> skill_names(std::vector<std::string> const& dirs) {
             std::vector<std::string> names;
-            for (auto const& dir : cache_dirs()) {
+            for (auto const& dir : dirs) {
                 std::error_code ec;
                 if (!std::filesystem::is_directory(dir, ec)) {
                     continue;
@@ -331,6 +400,7 @@ namespace dana {
     static void execute_skill(view const& v, result& r) {
         using namespace std::string_literals;
         auto opts = file_options_or_throw(v);
+        auto dirs = search_dirs(v.env);
 
         std::string first = v.args.empty() ? std::string() : std::string(v.args[0]);
 
@@ -360,7 +430,7 @@ namespace dana {
             if (subcommand == "list") {
                 std::string out;
                 out += "Cached skills:\n\n";
-                list_cached_skills(out);
+                list_cached_skills(out, dirs);
                 r.out = std::move(out);
                 return;
             }
@@ -426,7 +496,7 @@ namespace dana {
         }
 
         std::string err;
-        std::string skill_file = find_cached_skill(skill_name);
+        std::string skill_file = find_skill_file(skill_name, dirs);
         if (skill_file.empty()) {
             err            += std::format("Skill '{}' not cached, downloading...\n", skill_name);
             auto const rec  = find_rec(search_skills(skill_name), skill_name);
@@ -486,6 +556,9 @@ namespace dana {
        prompt skill uninstall <name>
 
 Loads a cached skill and outputs its content as an AI prompt.
+Searches project-local skill directories (.agents/skills, .claude/skills,
+.opencode/skills, .github/skills, .cursor/skills, .codex/skills) from the
+working directory up to the repository root, then the global cache.
 If the skill is not cached, it is downloaded automatically.
 Piped stdin and file arguments are embedded as context.
 It also manages skills: list, install, and uninstall (see below).
@@ -517,9 +590,11 @@ Examples:
            {.value = "uninstall", .description = "Remove a cached skill"},
            },
         };
-        std::string_view first = req.prior_args.empty() ? std::string_view{} : req.prior_args.front();
+        auto const dirs  = search_dirs(req);
+        auto const first = req.prior_args.empty() ? std::string_view{} : req.prior_args.front();
         if (first == "install" || first == "uninstall") {
-            for (auto const& name : cached_skill_names()) {
+            // These subcommands only touch the global cache.
+            for (auto const& name : skill_names(cache_dirs())) {
                 if (dana::completion::matches(req.prefix, name)) {
                     dana::completion::write_item(os, name, "cached skill");
                 }
@@ -527,7 +602,7 @@ Examples:
             return;
         }
         dana::completion::write_items(os, req.prefix, kSubcommands);
-        for (auto const& name : cached_skill_names()) {
+        for (auto const& name : skill_names(dirs)) {
             if (dana::completion::matches(req.prefix, name)) {
                 dana::completion::write_item(os, name, "cached skill");
             }
