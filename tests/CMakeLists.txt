@@ -30,6 +30,10 @@ add_test(NAME commit_apply
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_commit_apply.sh
         $<TARGET_FILE:prompt>)
 
+add_test(NAME exec_help
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_exec_help.sh
+        $<TARGET_FILE:prompt>)
+
 # Environment setup for all tests
 get_property(_prompt_tests DIRECTORY PROPERTY TESTS)
 if(_prompt_tests)

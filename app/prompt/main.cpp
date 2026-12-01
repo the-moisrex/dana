@@ -8,6 +8,7 @@
 #include "runtime/chain_state.hpp"
 #include "runtime/chaining.hpp"
 #include "runtime/completion.hpp"
+#include "runtime/finalize.hpp"
 #include "runtime/function.hpp"
 #include "runtime/history.hpp"
 #include "runtime/line_completion.hpp"
@@ -202,13 +203,13 @@ namespace {
     }
 
     bool invocation_wants_help(dana::prompt_invocation const& inv) {
-        // `.exec -- COMMAND ...` owns the rest of argv, so a command's own `-h`
-        // (e.g. `shutdown -h now`) must not turn into this prompt's help request.
+        // `--` ends option parsing for every prompt, so a command's own `-h`
+        // (e.g. `.exec -- shutdown -h now`) is an argument, not a help request.
+        // This is the same universal rule the chain parser uses, so no prompt
+        // name needs special-casing here.
         auto args = dana::text::string_views(inv.args);
-        if (inv.name == "exec") {
-            if (auto const it = std::ranges::find(args, std::string_view{"--"}); it != args.end()) {
-                args = args.first(static_cast<std::size_t>(it - args.begin()));
-            }
+        if (auto const it = std::ranges::find(args, std::string_view{"--"}); it != args.end()) {
+            args = args.first(static_cast<std::size_t>(it - args.begin()));
         }
         return wants_help(args);
     }
@@ -827,46 +828,18 @@ Notes:
         };
     };
 
-    // The post-chain hooks (`.commit +apply` commits here). They run once per
-    // descriptor in argv order, after every segment has finished, on both the
-    // no-sink and sink paths. A hook reports failure by throwing; the dispatcher
-    // prints it and sets the exit code, exactly like a preflight. `code` is only
-    // lowered to the hook's status when nothing has failed yet.
-    std::vector<dana::prompt_descriptor const*> finalized;
-    auto run_finalizers = [&](dana::facts const& known, std::string_view text, bool incomplete, int& code) {
-        for (std::size_t i = 0; i < count; ++i) {
-            auto const* desc = segments[i].desc;
-            if (desc->finalize == nullptr || invocation_wants_help(chain.invocations[i]) ||
-                std::ranges::find(finalized, desc) != finalized.end())
-            {
-                continue;
-            }
-            finalized.push_back(desc);
-            dana::finalize_view const fv{
-              .args       = segments[i].args,
-              .env        = env,
-              .known      = known,
-              .text       = text,
-              .incomplete = incomplete,
-            };
-            try {
-                desc->finalize(fv);
-            } catch (dana::prompt_error const& err) {
-                if (!err.partial_output().empty()) {
-                    std::print(std::cout, "{}", err.partial_output());
-                }
-                std::print(std::cerr, "{}", err.what());
-                if (code == 0) {
-                    code = err.exit_code();
-                }
-            } catch (std::exception const& err) {
-                std::print(std::cerr, "{}\n", err.what());
-                if (code == 0) {
-                    code = 1;
-                }
-            }
+    // The post-chain hooks (`.commit +apply` commits here). Build the target
+    // list once; `runtime/finalize` runs each hook once, in argv order, on both
+    // the no-sink and sink paths.
+    std::vector<dana::finalize_target> finalize_targets;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (segments[i].desc->finalize != nullptr && !invocation_wants_help(chain.invocations[i])) {
+            finalize_targets.push_back(dana::finalize_target{
+              .desc = segments[i].desc,
+              .args = segments[i].args,
+            });
         }
-    };
+    }
 
     // Descriptor preflights run after chain/sink parsing but before any prompt
     // executes. A sink such as `.save` uses this to create and check its
@@ -953,7 +926,11 @@ Notes:
                 final_known.merge(outcome.published, true);
             }
         }
-        run_finalizers(final_known, {}, false, exit_code);
+        if (int const hook_code = dana::run_finalizers(finalize_targets, env, final_known, {}, false);
+            hook_code != 0 && exit_code == 0)
+        {
+            exit_code = hook_code;
+        }
 
         std::string final_output = std::move(accumulator.text);
         if (redacted && !final_output.empty() && !inner_process) {
@@ -1279,7 +1256,11 @@ Notes:
 
     // The post-chain hooks: `.commit +apply` stages and commits the AI answer
     // that a later sink produced. Commit-specific work lives in `commit.cpp`.
-    run_finalizers(state.known, state.text, state.incomplete, exit_code);
+    if (int const hook_code = dana::run_finalizers(finalize_targets, env, state.known, state.text, state.incomplete);
+        hook_code != 0 && exit_code == 0)
+    {
+        exit_code = hook_code;
+    }
 
     auto clip = emitter.clipboard();
     if (!inner_process && !clip.empty()) {

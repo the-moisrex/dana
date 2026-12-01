@@ -115,6 +115,7 @@ add_library(dana_lib OBJECT
         runtime/facts.cpp
         runtime/file_filter.cpp
         runtime/file_scope.cpp
+        runtime/finalize.cpp
         runtime/function.cpp
         runtime/history.cpp
         runtime/line_completion.cpp
