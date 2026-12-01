@@ -277,7 +277,7 @@ namespace {
     std::vector<std::size_t> batch_execution_order(std::span<segment const>                 segs,
                                                    std::span<dana::prompt_invocation const> invs) {
         auto const is_filter = [&](std::size_t k) {
-            return segs[k].desc->filters_files && !invocation_wants_help(invs[k]);
+            return segs.at(k).desc->filters_files && !invocation_wants_help(invs.at(k));
         };
         std::vector<std::size_t> order;
         order.reserve(segs.size());
@@ -340,47 +340,48 @@ namespace {
         // a multi-threaded parent, and forking up front keeps each child
         // single-threaded for the `process::command` calls it makes.
         for (std::size_t i = 0; i < size; ++i) {
-            if (wants_help(segs[i].args)) {
-                outcomes[i] = render_help_result(*segs[i].desc);
+            if (wants_help(segs.at(i).args)) {
+                outcomes.at(i) = render_help_result(*segs.at(i).desc);
                 continue;
             }
 
             std::array<int, 2> fds{};
             if (::pipe2(fds.data(), O_CLOEXEC) != 0) {
-                outcomes[i] = failure_result("prompt: pipe failed: " + std::string(std::strerror(errno)) + "\n");
+                outcomes.at(i) = failure_result("prompt: pipe failed: " + std::string(std::strerror(errno)) + "\n");
                 continue;
             }
             pid_t const pid = ::fork();
             if (pid == 0) {
-                ::close(fds[0]);
+                ::close(fds.at(0));
                 auto outcome = run_prompt(make_view(segs[i]), *segs[i].desc);
                 write_segment(fds[1], outcome);
                 ::close(fds[1]);
                 ::_exit(0);
             }
             if (pid < 0) {
-                ::close(fds[0]);
+                ::close(fds.at(0));
                 ::close(fds[1]);
-                outcomes[i] = failure_result("prompt: fork failed: " + std::string(std::strerror(errno)) + "\n");
+                outcomes.at(i) = failure_result("prompt: fork failed: " + std::string(std::strerror(errno)) + "\n");
                 continue;
             }
             ::close(fds[1]);
-            read_fds[i] = fds[0];
-            children[i] = pid;
+            read_fds.at(i) = fds.at(0);
+            children.at(i) = pid;
         }
 
         auto const blobs = dana::drain_all(read_fds);
         for (std::size_t i = 0; i < size; ++i) {
-            if (children[i] < 0) {
+            if (children.at(i) < 0) {
                 continue;
             }
             int status = 0;
-            ::waitpid(children[i], &status, 0);
-            if (auto decoded = dana::decode_outcome(blobs[i])) {
-                outcomes[i] = std::move(*decoded);
+            ::waitpid(children.at(i), &status, 0);
+            if (auto decoded = dana::decode_outcome(blobs.at(i))) {
+                outcomes.at(i) = std::move(*decoded);
             } else {
-                outcomes[i] = failure_result("prompt " + std::string(segs[i].name) +
-                                             ": parallel child produced no result" + child_status_note(status) + "\n");
+                outcomes.at(i) =
+                  failure_result("prompt " + std::string(segs.at(i).name) + ": parallel child produced no result" +
+                                 child_status_note(status) + "\n");
             }
         }
         return outcomes;
@@ -681,16 +682,16 @@ Notes:
     bool                                        has_sink     = false;
     bool                                        show_context = false;
     for (std::size_t i = 0; i < count; ++i) {
-        auto const& inv  = chain.invocations[i];
+        auto const& inv  = chain.invocations.at(i);
         auto const* desc = dana::find_prompt(inv.name);
         if (desc == nullptr) {
             std::println(std::cerr, "prompt: prompt '{}' not found", inv.name);
             return 3;
         }
-        segments[i].desc = desc;
-        segments[i].name = inv.name;
-        segments[i].args = inv.args;
-        segments[i].body = inv.body;
+        segments.at(i).desc = desc;
+        segments.at(i).name = inv.name;
+        segments.at(i).args = inv.args;
+        segments.at(i).body = inv.body;
 
         if (desc->role != dana::chain_role::sink) {
             continue;
@@ -701,9 +702,9 @@ Notes:
             std::print(std::cerr, "prompt {}: {}", inv.name, parsed.error);
             return 2;
         }
-        show_context     = show_context || parsed.options.show_context;
-        segments[i].args = parsed.rest;
-        sink_args[i]     = std::move(parsed);
+        show_context        = show_context || parsed.options.show_context;
+        segments.at(i).args = parsed.rest;
+        sink_args.at(i)     = std::move(parsed);
     }
 
     auto const plan = dana::plan_chain(chain, dana::get_all_prompts());
@@ -715,8 +716,8 @@ Notes:
     // A sink asking for help is a terminal help request, not an AI call with
     // the help text as context.
     for (std::size_t i = 0; i < count; ++i) {
-        if (segments[i].desc->role == dana::chain_role::sink && invocation_wants_help(chain.invocations[i])) {
-            auto outcome = render_help_result(*segments[i].desc);
+        if (segments.at(i).desc->role == dana::chain_role::sink && invocation_wants_help(chain.invocations.at(i))) {
+            auto outcome = render_help_result(*segments.at(i).desc);
             std::print(std::cout, "{}", outcome.out);
             if (!inner_process && !outcome.out.empty()) {
                 dana::clipboard::copy(outcome.out);
@@ -757,15 +758,15 @@ Notes:
           std::string_view             status,
           bool                         emitted,
           std::string_view             input = {}) {
-          if (!segments[i].desc->record) {
+          if (!segments.at(i).desc->record) {
               return;
           }
-          auto const& inv = chain.invocations[i];
+          auto const& inv = chain.invocations.at(i);
           history.segment(
             dana::stored_segment{
               .index          = i + 1,
               .name           = std::string(inv.name),
-              .role           = segments[i].desc->role == dana::chain_role::sink ? "sink" : "prompt",
+              .role           = segments.at(i).desc->role == dana::chain_role::sink ? "sink" : "prompt",
               .args           = std::vector<std::string>(inv.args.begin(), inv.args.end()),
               .body           = std::vector<std::string>(inv.body.begin(), inv.body.end()),
               .merge          = std::string(merge),
@@ -785,18 +786,18 @@ Notes:
     // arguments at execute time.
     dana::facts declared;
     for (std::size_t i = 0; i < count; ++i) {
-        if (segments[i].desc->declare == nullptr || invocation_wants_help(chain.invocations[i])) {
+        if (segments.at(i).desc->declare == nullptr || invocation_wants_help(chain.invocations.at(i))) {
             continue;
         }
         dana::facts local;
         try {
             dana::declaration declaration{
-              .args     = segments[i].args,
+              .args     = segments.at(i).args,
               .env      = env,
               .prior    = declared,
               .declared = local,
             };
-            segments[i].desc->declare(declaration);
+            segments.at(i).desc->declare(declaration);
         } catch (dana::prompt_error const&) { // NOLINT(bugprone-empty-catch) — best effort
         }
         declared.merge(local, false);
@@ -833,10 +834,10 @@ Notes:
     // the no-sink and sink paths.
     std::vector<dana::finalize_target> finalize_targets;
     for (std::size_t i = 0; i < count; ++i) {
-        if (segments[i].desc->finalize != nullptr && !invocation_wants_help(chain.invocations[i])) {
+        if (segments.at(i).desc->finalize != nullptr && !invocation_wants_help(chain.invocations.at(i))) {
             finalize_targets.push_back(dana::finalize_target{
-              .desc = segments[i].desc,
-              .args = segments[i].args,
+              .desc = segments.at(i).desc,
+              .args = segments.at(i).args,
             });
         }
     }
@@ -845,14 +846,14 @@ Notes:
     // executes. A sink such as `.save` uses this to create and check its
     // destination directory without doing the expensive work first.
     for (std::size_t i = 0; i < count; ++i) {
-        if (segments[i].desc->preflight == nullptr || invocation_wants_help(chain.invocations[i])) {
+        if (segments.at(i).desc->preflight == nullptr || invocation_wants_help(chain.invocations.at(i))) {
             continue;
         }
 
-        auto prior = prior_for_batch();
+        auto const prior = prior_for_batch();
         try {
-            segments[i].desc->preflight(
-              make_view(chain.invocations[i].name, segments[i].args, segments[i].body, prior));
+            segments.at(i).desc->preflight(
+              make_view(chain.invocations.at(i).name, segments.at(i).args, segments.at(i).body, prior));
         } catch (dana::prompt_error const& err) {
             if (!err.partial_output().empty()) {
                 std::print(std::cout, "{}", err.partial_output());
@@ -880,18 +881,18 @@ Notes:
             // steps run first so they apply to the whole batch.
             dana::facts artifacts;
             for (std::size_t const i : batch_execution_order(segments, chain.invocations)) {
-                auto const& inv = chain.invocations[i];
+                auto const& inv = chain.invocations.at(i);
                 if (invocation_wants_help(inv)) {
-                    outcomes[i] = render_help_result(*segments[i].desc);
+                    outcomes.at(i) = render_help_result(*segments.at(i).desc);
                     continue;
                 }
-                auto prior = merge_prior(artifacts);
-                outcomes[i] =
-                  run_prompt(make_view(inv.name, segments[i].args, segments[i].body, prior), *segments[i].desc);
-                if (!outcomes[i].failed) {
-                    artifacts.merge(outcomes[i].published, true);
+                auto prior     = merge_prior(artifacts);
+                outcomes.at(i) = run_prompt(make_view(inv.name, segments.at(i).args, segments.at(i).body, prior),
+                                            *segments.at(i).desc);
+                if (!outcomes.at(i).failed) {
+                    artifacts.merge(outcomes.at(i).published, true);
                 }
-                if (outcomes[i].stdin_consumed) {
+                if (outcomes.at(i).stdin_consumed) {
                     stdin.spend();
                 }
             }
@@ -903,7 +904,7 @@ Notes:
         int                exit_code = 0;
         bool               redacted  = false;
         for (std::size_t i = 0; i < outcomes.size(); ++i) {
-            auto const& outcome = outcomes[i];
+            auto const& outcome = outcomes.at(i);
             redacted            = redacted || outcome.redacted;
             accumulator.add(outcome.out, outcome.no_clipboard);
             record_segment(i, outcome, "append", outcome.failed ? "failed" : "ok", true);
@@ -1008,18 +1009,18 @@ Notes:
                    std::span<dana::prompt_invocation const>(chain.invocations).subspan(run.begin, size)))
             {
                 std::size_t const i   = run.begin + k;
-                auto const&       inv = chain.invocations[i];
+                auto const&       inv = chain.invocations.at(i);
                 if (invocation_wants_help(inv)) {
-                    batch[k] = render_help_result(*segments[i].desc);
+                    batch.at(k) = render_help_result(*segments.at(i).desc);
                     continue;
                 }
                 dana::facts effective = merge_prior(artifacts);
-                auto        in        = batch_view(segments[i], batch_context, effective, {});
-                batch[k]              = run_prompt(in, *segments[i].desc);
-                if (!batch[k].failed) {
-                    artifacts.merge(batch[k].published, true);
+                auto        in        = batch_view(segments.at(i), batch_context, effective, {});
+                batch.at(k)           = run_prompt(in, *segments.at(i).desc);
+                if (!batch.at(k).failed) {
+                    artifacts.merge(batch.at(k).published, true);
                 }
-                if (batch[k].stdin_consumed) {
+                if (batch.at(k).stdin_consumed) {
                     stdin_pending = false;
                     stdin.spend();
                 }
@@ -1029,7 +1030,7 @@ Notes:
         bool const emit_sources = show_context || run_index + 1 == plan.runs.size();
         for (std::size_t k = 0; k < batch.size(); ++k) {
             std::size_t const i       = run.begin + k;
-            auto&             outcome = batch[k];
+            auto&             outcome = batch.at(k);
             report_result(outcome);
             if (!outcome.failed) {
                 state.known.merge(outcome.published, true);
@@ -1056,19 +1057,19 @@ Notes:
         std::string input = state.text;
         // A sink that ignores its input (`.stashed`) leaves a pending pipe for
         // a later sink instead of folding it into the context it replaces.
-        if (stdin_pending && !segments[i].desc->keeps_stdin) {
+        if (stdin_pending && !segments.at(i).desc->keeps_stdin) {
             std::string with_stdin = prepend_block(stdin.text(), input);
             // A silent sink is a passthrough tap: it must not spend the pipe.
             // Keep the stdin in the accumulated context so a later sink still
             // receives it (the sink sees its own --head/legend-trimmed copy).
-            if (!segments[i].desc->stream_output) {
+            if (!segments.at(i).desc->stream_output) {
                 state.text = with_stdin;
             }
             input         = std::move(with_stdin);
             stdin_pending = false;
             stdin.spend();
         }
-        auto const& opts = sink_args[i]->options;
+        auto const& opts = sink_args.at(i)->options;
         if (opts.head_lines) {
             input = std::string(dana::trim_context_lines(input, *opts.head_lines));
         }
@@ -1084,7 +1085,7 @@ Notes:
     auto run_sink = [&](std::size_t i, std::string_view input, bool stream) {
         auto declarations = merge_prior(state.known);
         auto in           = batch_view(
-          segments[i],
+          segments.at(i),
           input,
           declarations,
           dana::stream_config{
@@ -1102,8 +1103,8 @@ Notes:
             .stream_stderr = stream,
           });
         in.chain = &state;
-        in.head  = sink_args[i]->options.head_lines;
-        return run_prompt(in, *segments[i].desc);
+        in.head  = sink_args.at(i)->options.head_lines;
+        return run_prompt(in, *segments.at(i).desc);
     };
 
     auto emit_sink = [&](dana::segment_outcome const& outcome) {
@@ -1118,7 +1119,7 @@ Notes:
     };
 
     auto update_from_sink = [&](std::size_t i, dana::segment_outcome const& outcome, std::string_view& merge) {
-        auto const& opts       = sink_args[i]->options;
+        auto const& opts       = sink_args.at(i)->options;
         bool const  has_output = !dana::text::strip_newlines(outcome.out).empty();
         if (outcome.failed) {
             merge = "abort";
@@ -1191,7 +1192,7 @@ Notes:
     // failed and the chain policy stops it, say which sink did not run — so
     // `.save` (and every other sink) never "does nothing" silently.
     auto note_skipped_sink = [&](std::size_t i, dana::sink_failure policy) {
-        std::string_view name = segments[i].desc->name;
+        std::string_view name = segments.at(i).desc->name;
         if (policy == dana::sink_failure::abort) {
             std::println(std::cerr,
                          "prompt: .{} not run: an earlier prompt failed; pass --on-error continue to run it anyway",
@@ -1206,14 +1207,14 @@ Notes:
     // outcome it would have had (empty, complete, no output).
     dana::segment_outcome const skipped_outcome{};
     for (std::size_t run_index = 0; run_index < plan.runs.size() && !chain_aborted; ++run_index) {
-        auto const& run = plan.runs[run_index];
+        auto const& run = plan.runs.at(run_index);
         if (!run.sink) {
             run_normal_batch(run_index, run);
             continue;
         }
 
         for (std::size_t i = run.begin; i < run.end; ++i) {
-            auto const& opts = sink_args[i]->options;
+            auto const& opts = sink_args.at(i)->options;
             if (state.incomplete) {
                 if (opts.failure == dana::sink_failure::abort) {
                     note_skipped_sink(i, opts.failure);
@@ -1228,7 +1229,7 @@ Notes:
                 }
             }
             std::string const input  = current_input(i);
-            bool const        stream = segments[i].desc->stream_output;
+            bool const        stream = segments.at(i).desc->stream_output;
             if (stream) {
                 emitter.begin_stream();
             }
@@ -1262,7 +1263,7 @@ Notes:
         exit_code = hook_code;
     }
 
-    auto clip = emitter.clipboard();
+    auto const clip = emitter.clipboard();
     if (!inner_process && !clip.empty()) {
         dana::clipboard::copy(clip);
     }
