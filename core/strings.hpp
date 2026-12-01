@@ -71,6 +71,13 @@ namespace dana::text {
     bool ends_with(std::string_view text, std::string_view suffix);
 
 
+    // Recover the payload an AI wrapped in a Markdown fence. When `text` holds a
+    // fenced block (``` or ~~~, any info string), the block body is returned and
+    // surrounding prose is dropped; otherwise the whole text is returned. Used
+    // where a fenced answer is pasted somewhere that must not contain the fence,
+    // such as a commit message.
+    std::string extract_fenced_block(std::string_view text);
+
     // Add: ```text ... ```
     void append_fenced(std::string&               out,
                        std::string_view           payload,

@@ -1240,7 +1240,9 @@ Notes:
     // cannot leak the diff into the commit message).
     if (auto const mode = state.known.get(dana::keys::commit_apply)) {
         auto const answer  = state.known.get(dana::keys::ai_answer);
-        auto const message = answer ? dana::text::strip(*answer) : std::string{};
+        // Models often wrap the message in a Markdown fence; commit the block
+        // body, not the fence.
+        auto const message = answer ? dana::text::extract_fenced_block(*answer) : std::string{};
         if (message.empty()) {
             std::println(std::cerr, "prompt commit: +apply needs an AI answer to use as the commit message\n");
             if (exit_code == 0) {

@@ -76,6 +76,7 @@ Provide:
 1. A concise subject line.
 2. A short body explaining what changed and why.
 Keep it specific and practical, not generic. Only return copyable commit message.
+Do not wrap the message in a code fence or add any other formatting.
 )PROMPT";
         }
 

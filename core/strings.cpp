@@ -200,6 +200,90 @@ namespace dana::text {
         return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
     }
 
+    namespace {
+        // The run of fence characters at the start of `line` (after indentation),
+        // or 0 when the line is not a fence. `rest` is the text after the run.
+        std::size_t fence_run(std::string_view line, char& marker, std::string_view& rest) {
+            while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) {
+                line.remove_prefix(1);
+            }
+            if (line.size() < 3 || (line.front() != '`' && line.front() != '~')) {
+                return 0;
+            }
+            marker          = line.front();
+            std::size_t run = 0;
+            while (run < line.size() && line.substr(run).front() == marker) {
+                ++run;
+            }
+            rest = line.substr(run);
+            return run >= 3 ? run : 0;
+        }
+
+        bool is_blank(std::string_view line) {
+            return std::ranges::all_of(line, [](char byte) {
+                return byte == ' ' || byte == '\t' || byte == '\r';
+            });
+        }
+
+        // Trim every edge whitespace, including newlines: a fenced payload ends
+        // with the newline before the closing fence, which is not message content.
+        std::string trim_whitespace(std::string_view text) {
+            auto const space = [](char byte) {
+                return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n' || byte == '\f' || byte == '\v';
+            };
+            while (!text.empty() && space(text.front())) {
+                text.remove_prefix(1);
+            }
+            while (!text.empty() && space(text.back())) {
+                text.remove_suffix(1);
+            }
+            return std::string(text);
+        }
+    } // namespace
+
+    std::string extract_fenced_block(std::string_view const text) {
+        std::size_t pos = 0;
+        while (pos <= text.size()) {
+            auto const             eol = text.find('\n', pos);
+            std::string_view const line =
+              text.substr(pos, eol == std::string_view::npos ? std::string_view::npos : eol - pos);
+
+            char              marker = 0;
+            std::string_view  rest;
+            std::size_t const run = fence_run(line, marker, rest);
+            if (run != 0) {
+                // A closing line may only hold the same marker run (plus padding).
+                std::size_t const body_start = eol == std::string_view::npos ? text.size() : eol + 1;
+                std::size_t       scan       = body_start;
+                while (scan <= text.size()) {
+                    auto const             close_eol = text.find('\n', scan);
+                    std::string_view const close_line =
+                      text.substr(scan,
+                                  close_eol == std::string_view::npos ? std::string_view::npos : close_eol - scan);
+
+                    char              close_marker = 0;
+                    std::string_view  close_rest;
+                    std::size_t const close_run = fence_run(close_line, close_marker, close_rest);
+                    if (close_run >= run && close_marker == marker && is_blank(close_rest)) {
+                        return trim_whitespace(text.substr(body_start, scan - body_start));
+                    }
+                    if (close_eol == std::string_view::npos) {
+                        break;
+                    }
+                    scan = close_eol + 1;
+                }
+                // Unterminated fence: the rest of the answer is the payload.
+                return trim_whitespace(text.substr(body_start));
+            }
+
+            if (eol == std::string_view::npos) {
+                break;
+            }
+            pos = eol + 1;
+        }
+        return trim_whitespace(text);
+    }
+
     // Generalized helper for appending fenced code/text blocks efficiently
     void append_fenced(std::string&               out,
                        std::string_view           payload,

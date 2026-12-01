@@ -55,11 +55,30 @@ namespace {
         check_eq(out, "alpha\n\nbeta\n", "append_block kept the buffer unchanged");
     }
 
+    void test_extract_fenced_block() {
+        check_eq(text::extract_fenced_block("```text\nfeat: x\n\nbody\n```\n"),
+                 "feat: x\n\nbody",
+                 "extract_fenced_block drops a text fence");
+        check_eq(text::extract_fenced_block("Here you go:\n\n```\nfix: y\n```\n\nDone.\n"),
+                 "fix: y",
+                 "extract_fenced_block drops surrounding prose");
+        check_eq(text::extract_fenced_block("~~~\nchore: z\n~~~"),
+                 "chore: z",
+                 "extract_fenced_block accepts tilde fences");
+        check_eq(text::extract_fenced_block("feat: plain\n\nbody\n"),
+                 "feat: plain\n\nbody",
+                 "extract_fenced_block leaves unfenced text alone");
+        check_eq(text::extract_fenced_block("```text\nfeat: open\n"),
+                 "feat: open",
+                 "extract_fenced_block uses the rest when the fence is unterminated");
+    }
+
 } // namespace
 
 int main() {
     test_strip_newlines();
     test_append_block();
+    test_extract_fenced_block();
     if (failures == 0) {
         std::printf("all string tests passed\n");
         return 0;

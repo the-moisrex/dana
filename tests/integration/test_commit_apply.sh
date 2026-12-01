@@ -32,7 +32,15 @@ for a in "$@"; do
     esac
 done
 cat >/dev/null
-[ -n "$f" ] && printf 'feat: stub commit message\n' >"$f"
+if [ -z "$f" ]; then
+    exit 0
+elif [ "${FENCED:-0}" = 1 ]; then
+    # Some models wrap the message in a Markdown fence; the commit must use the
+    # block body, not the fence.
+    printf '```text\nfeat: fenced message\n\nbody line\n```\n' >"$f"
+else
+    printf 'feat: stub commit message\n' >"$f"
+fi
 exit 0
 STUB
 chmod +x "$tmp/ai.gap-api"
@@ -88,6 +96,15 @@ printf 'three\n' >other.txt
 run .commit +apply --only tracked.txt .ai.gap >/dev/null
 [[ $(git show --pretty= --name-only HEAD) == 'tracked.txt' ]] || fail "--only staged other.txt"
 [[ $(git status --porcelain) == ' M other.txt' ]] || fail "--only left tracked.txt unstaged"
+
+# --- fenced answer is unwrapped -----------------------------------------
+setup
+printf 'two\n' >tracked.txt
+export FENCED=1
+run .commit +apply .ai.gap >/dev/null
+unset FENCED
+[[ $(git log -1 --pretty=%s) == 'feat: fenced message' ]] || fail "fenced answer kept the fence"
+[[ $(git log -1 --pretty=%b) == 'body line' ]] || fail "fenced answer lost the body"
 
 # --- no AI sink ----------------------------------------------------------
 setup
