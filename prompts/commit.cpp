@@ -1,10 +1,12 @@
 #include "../core/git.hpp"
+#include "../core/strings.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/prompt_registry.hpp"
 
 #include <cstddef>
+#include <exception>
 #include <format>
 #include <initializer_list>
 #include <optional>
@@ -194,6 +196,41 @@ Do not wrap the message in a code fence or add any other formatting.
         r.out = std::move(output);
     }
 
+    // The post-chain half of `+apply`: `execute_commit` only published what to
+    // stage, because the message comes from a later AI sink. The dispatcher runs
+    // this once the chain has finished, with the final facts.
+    static void finalize_commit(finalize_view const& v) {
+        auto const mode = v.known.get(keys::commit_apply);
+        if (!mode) {
+            return; // `.commit` without +apply: nothing deferred
+        }
+
+        // Models often wrap the message in a Markdown fence; commit the block
+        // body, not the fence. The message is the AI's plain answer, never the
+        // accumulated context (so --with-context cannot leak the diff into it).
+        auto const answer  = v.known.get(keys::ai_answer);
+        auto const message = answer ? text::extract_fenced_block(*answer) : std::string{};
+        if (message.empty()) {
+            if (!answer) {
+                throw soft_error{"prompt commit: +apply needs an AI sink after .commit to write the message\n"};
+            }
+            throw soft_error{"prompt commit: +apply needs an AI answer to use as the commit message\n"};
+        }
+
+        try {
+            if (*mode != "index") {
+                std::vector<std::string> paths;
+                if (auto const encoded = v.known.get(keys::commit_paths)) {
+                    paths = text::split_lines(*encoded);
+                }
+                git::stage(".", paths, *mode == "all");
+            }
+            git::commit(".", message);
+        } catch (std::exception const& error) {
+            throw soft_error{std::format("prompt commit: {}\n", error.what())};
+        }
+    }
+
     static void render_help_commit(std::ostream& os) {
         os
           << R"EOF(Usage: prompt commit [--head N] [--exclude GLOB]... [--only GLOB]... [--prompt-only] [+apply | +apply-all]
@@ -222,5 +259,7 @@ Options:
       "changes. With +apply it also commits the changes after the AI writes the message.",
       &execute_commit,
       &render_help_commit);
+
+    [[maybe_unused]] bool const finalized = dana::register_finalize("commit", &finalize_commit);
 
 } // namespace dana

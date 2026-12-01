@@ -198,6 +198,20 @@ namespace dana {
         return true;
     }
 
+    bool register_finalize(std::string_view name, finalize_fn finalize) noexcept {
+        for (std::size_t i = 0; i < prompts_count; ++i) {
+            if (prompts_storage[i].name == name) {
+                prompts_storage[i].finalize = finalize;
+                return true;
+            }
+        }
+        std::fprintf(stderr,
+                     "prompt: register_finalize: no prompt named '%.*s'\n",
+                     static_cast<int>(name.size()),
+                     name.data());
+        std::abort();
+    }
+
     bool register_sink(
       std::string_view name,
       std::string_view help_summary,

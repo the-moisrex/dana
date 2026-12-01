@@ -39,6 +39,7 @@ namespace dana {
     using exec_fn      = void (*)(view const&, result&);
     using preflight_fn = void (*)(view const&);
     using declare_fn   = void (*)(declaration&);
+    using finalize_fn  = void (*)(finalize_view const&);
 
     struct [[nodiscard]] prompt_descriptor {
         std::string_view name;
@@ -73,6 +74,11 @@ namespace dana {
         // `.save` can create and check its destination directory without doing the
         // expensive work first. It throws prompt_error on failure.
         preflight_fn preflight       = nullptr;
+        // Optional post-chain hook, attached with `register_finalize`. The
+        // dispatcher runs it once after the whole chain, with the final facts and
+        // text, so a prompt can act on what a later sink produced (`.commit
+        // +apply` commits the AI's answer). It throws `prompt_error` on failure.
+        finalize_fn finalize         = nullptr;
         // Optional cheap pre-pass. It runs in the dispatcher before a batch forks,
         // so parallel siblings can agree on argv-derived identity (one tse.resolve
         // per chain, for example). It must not print or touch the network.
@@ -213,6 +219,12 @@ namespace dana {
       bool                record        = true,
       schema::tool const* input         = nullptr,
       bool                keeps_stdin   = false) noexcept;
+
+    // Attach a post-chain hook to an already-registered prompt. Called from the
+    // same translation unit as the prompt's `register_prompt`, so static-init
+    // order is the declaration order. Aborts on an unknown name: a typo must not
+    // silently disable the hook.
+    bool register_finalize(std::string_view name, finalize_fn finalize) noexcept;
 
     // Captures a prompt's own `render_help_*` output into a string, for prompts
     // that append it to a failure message (cli, man, tse.analyze, tse.intraday)

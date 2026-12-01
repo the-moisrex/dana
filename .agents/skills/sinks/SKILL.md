@@ -46,6 +46,12 @@ become the context later segments see.
   failed; pass --on-error continue …`), so a skipped sink is never silent.
   Fan-out sinks are captured and emitted in argv order (no interleaved live
   streams); chained sinks stream as they run.
+- **Post-chain step:** after the last sink, the dispatcher runs each prompt's
+  optional `finalize` hook (attached with `register_finalize`) once per
+  descriptor in argv order, with the final facts and text. `.commit +apply` uses
+  it to stage and commit the AI's answer, so the dispatcher no longer
+  special-cases commit; the same hook runs on the no-sink path (where the
+  missing AI answer is reported).
 - **Passthrough, clearing and save hints:** a successful sink that emits no
   stdout is a no-op for the chain: it leaves the accumulated context and any
   failure taint unchanged. Register such a silent sink with `stream_output=false`

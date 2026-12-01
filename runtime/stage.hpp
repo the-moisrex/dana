@@ -135,6 +135,19 @@ namespace dana {
         facts&             declared;
     };
 
+    // The post-chain hook: run once after every segment has finished, in argv
+    // order (deduplicated by descriptor). It sees the final artifacts and text,
+    // so a prompt can act on what a later sink produced (`.commit +apply` commits
+    // the AI's answer). It reports failure by throwing `prompt_error`, exactly
+    // like `preflight`; the dispatcher prints it and sets the exit code.
+    struct [[nodiscard]] finalize_view {
+        text::string_views args;
+        environment const& env;
+        facts const&       known;
+        std::string_view   text;
+        bool               incomplete = false;
+    };
+
     // The dispatcher-injected services, as free functions taking the environment.
     [[nodiscard]] std::string                          clipboard_content(environment const& env);
     [[nodiscard]] std::optional<std::string>           clipboard_identifier(environment const& env);

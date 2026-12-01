@@ -827,6 +827,47 @@ Notes:
         };
     };
 
+    // The post-chain hooks (`.commit +apply` commits here). They run once per
+    // descriptor in argv order, after every segment has finished, on both the
+    // no-sink and sink paths. A hook reports failure by throwing; the dispatcher
+    // prints it and sets the exit code, exactly like a preflight. `code` is only
+    // lowered to the hook's status when nothing has failed yet.
+    std::vector<dana::prompt_descriptor const*> finalized;
+    auto run_finalizers = [&](dana::facts const& known, std::string_view text, bool incomplete, int& code) {
+        for (std::size_t i = 0; i < count; ++i) {
+            auto const* desc = segments[i].desc;
+            if (desc->finalize == nullptr || invocation_wants_help(chain.invocations[i]) ||
+                std::ranges::find(finalized, desc) != finalized.end())
+            {
+                continue;
+            }
+            finalized.push_back(desc);
+            dana::finalize_view const fv{
+              .args       = segments[i].args,
+              .env        = env,
+              .known      = known,
+              .text       = text,
+              .incomplete = incomplete,
+            };
+            try {
+                desc->finalize(fv);
+            } catch (dana::prompt_error const& err) {
+                if (!err.partial_output().empty()) {
+                    std::print(std::cout, "{}", err.partial_output());
+                }
+                std::print(std::cerr, "{}", err.what());
+                if (code == 0) {
+                    code = err.exit_code();
+                }
+            } catch (std::exception const& err) {
+                std::print(std::cerr, "{}\n", err.what());
+                if (code == 0) {
+                    code = 1;
+                }
+            }
+        }
+    };
+
     // Descriptor preflights run after chain/sink parsing but before any prompt
     // executes. A sink such as `.save` uses this to create and check its
     // destination directory without doing the expensive work first.
@@ -892,14 +933,6 @@ Notes:
             auto const& outcome = outcomes[i];
             redacted            = redacted || outcome.redacted;
             accumulator.add(outcome.out, outcome.no_clipboard);
-            // `.commit +apply` needs a later AI sink to write the message; in a
-            // chain with no sink there is nothing to commit with.
-            if (outcome.published.get(dana::keys::commit_apply)) {
-                std::println(std::cerr, "prompt commit: +apply needs an AI sink after .commit to write the message\n");
-                if (exit_code == 0) {
-                    exit_code = 1;
-                }
-            }
             record_segment(i, outcome, "append", outcome.failed ? "failed" : "ok", true);
             if (!outcome.err.empty()) {
                 std::print(std::cerr, "{}", outcome.err);
@@ -911,6 +944,16 @@ Notes:
                 exit_code = outcome.exit_code;
             }
         }
+
+        // A no-sink chain still runs the post-chain hooks, with the artifacts the
+        // successful segments published (there is no sink answer or chain text).
+        dana::facts final_known;
+        for (auto const& outcome : outcomes) {
+            if (!outcome.failed) {
+                final_known.merge(outcome.published, true);
+            }
+        }
+        run_finalizers(final_known, {}, false, exit_code);
 
         std::string final_output = std::move(accumulator.text);
         if (redacted && !final_output.empty() && !inner_process) {
@@ -1234,38 +1277,9 @@ Notes:
         }
     }
 
-    // `.commit +apply` defers the commit until the chain has produced a message.
-    // The commit prompt publishes the staging mode and path set; the message is
-    // the AI's plain answer, never the accumulated context (so --with-context
-    // cannot leak the diff into the commit message).
-    if (auto const mode = state.known.get(dana::keys::commit_apply)) {
-        auto const answer  = state.known.get(dana::keys::ai_answer);
-        // Models often wrap the message in a Markdown fence; commit the block
-        // body, not the fence.
-        auto const message = answer ? dana::text::extract_fenced_block(*answer) : std::string{};
-        if (message.empty()) {
-            std::println(std::cerr, "prompt commit: +apply needs an AI answer to use as the commit message\n");
-            if (exit_code == 0) {
-                exit_code = 1;
-            }
-        } else {
-            try {
-                if (*mode != "index") {
-                    std::vector<std::string> paths;
-                    if (auto const encoded = state.known.get(dana::keys::commit_paths)) {
-                        paths = dana::text::split_lines(*encoded);
-                    }
-                    dana::git::stage(".", paths, *mode == "all");
-                }
-                dana::git::commit(".", message);
-            } catch (std::exception const& error) {
-                std::println(std::cerr, "prompt commit: {}\n", error.what());
-                if (exit_code == 0) {
-                    exit_code = 1;
-                }
-            }
-        }
-    }
+    // The post-chain hooks: `.commit +apply` stages and commits the AI answer
+    // that a later sink produced. Commit-specific work lives in `commit.cpp`.
+    run_finalizers(state.known, state.text, state.incomplete, exit_code);
 
     auto clip = emitter.clipboard();
     if (!inner_process && !clip.empty()) {

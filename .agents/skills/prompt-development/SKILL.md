@@ -104,6 +104,14 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
   recorded passes `false, false`.
 - `preflight` runs before the batch forks (cheap validation only); `declare`
   publishes argv-derived facts before the batch (see `chain-contract`).
+- `finalize` is the **post-chain** hook, attached after registration with
+  `register_finalize("name", &fn)` (aborts on an unknown name). The dispatcher
+  runs it once per descriptor in argv order, after every segment has finished,
+  on both the sink and no-sink paths, with the final `finalize_view`
+  (`args`/`env`/`known`/`text`/`incomplete`). It throws `prompt_error` on failure
+  and the dispatcher prints it and sets the exit code, like a preflight. Use it
+  when a prompt must act on what a *later* sink produced — only `.commit`'s
+  `+apply` needs it today, to stage and commit the AI message.
 
 ## Porting an external `bin/` tool into a prompt
 

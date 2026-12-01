@@ -149,6 +149,22 @@ namespace {
               "dotted name resolves to explain, not auto");
     }
 
+    void test_finalize_hooks_registered() {
+        // The post-chain hook is attached after registration. `.commit` owns the
+        // deferred `+apply` commit; ordinary prompts leave the hook null so the
+        // dispatcher's finalize pass is a no-op for them.
+        auto const* commit = find_prompt("commit");
+        check(commit != nullptr, "commit is registered");
+        if (commit != nullptr) {
+            check(commit->finalize != nullptr, "commit has a post-chain finalizer");
+        }
+        auto const* summarize = find_prompt("summarize");
+        check(summarize != nullptr, "summarize is registered");
+        if (summarize != nullptr) {
+            check(summarize->finalize == nullptr, "summarize has no finalizer");
+        }
+    }
+
     void test_tse_identifier_declaration() {
         // `.tse foolad .tse.codal` gives the symbol once: the first declaration
         // publishes it and the sibling borrows it from `prior`, so both orders work
@@ -450,6 +466,7 @@ int main() {
     test_leading_relative_path_is_argument();
     test_tse_identifier_declaration();
     test_all_prompts_registered();
+    test_finalize_hooks_registered();
     test_clipboard_prompts_registered();
     test_ai_sinks_registered();
     test_save_sink_registered();

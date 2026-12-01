@@ -96,11 +96,12 @@ namespace dana {
         clang_tidy,
         clang_tidy_baseline,
 
-        // `.commit +apply`: the staging mode the dispatcher uses after the chain
-        // has produced a message. Values are `index` (commit the existing index
-        // unchanged), `tracked` (stage tracked modifications/deletions first) or
-        // `all` (also stage untracked files). `commit_paths` is the newline-
-        // separated set the diff covered, so only those files are staged.
+        // `.commit +apply`: the staging mode `commit.cpp`'s post-chain finalizer
+        // uses once the chain has produced a message. Values are `index` (commit
+        // the existing index unchanged), `tracked` (stage tracked
+        // modifications/deletions first) or `all` (also stage untracked files).
+        // `commit_paths` is the newline-separated set the diff covered, so only
+        // those files are staged.
         commit_apply,
         commit_paths,
     };
