@@ -13,7 +13,7 @@ namespace dana {
         // The wire name of every key, in the same order as `keys`. Adding a key to the
         // enum without adding its spelling here leaves an empty name, which `decode`
         // rejects instead of silently producing a wrong key.
-        constexpr std::array<std::pair<keys, std::string_view>, 21> key_names{
+        constexpr std::array<std::pair<keys, std::string_view>, 23> key_names{
           {
            {keys::save_stem, "save.stem"},
            {keys::expect, "prompt.expect"},
@@ -35,6 +35,8 @@ namespace dana {
            {keys::project_tests, "project.tests"},
            {keys::clang_tidy, "clang_tidy"},
            {keys::clang_tidy_baseline, "clang_tidy.baseline"},
+           {keys::commit_apply, "commit.apply"},
+           {keys::commit_paths, "commit.paths"},
            }
         };
 

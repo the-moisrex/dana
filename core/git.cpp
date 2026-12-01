@@ -45,6 +45,55 @@ namespace {
         return {};
     }
 
+    // Both sides of a "diff --git a/<old> b/<new>" header, without the a/ or b/
+    // prefixes. A rename needs both paths to be staged; a deletion only has the
+    // old one.
+    std::vector<std::string> paths_from_diff_header(std::string_view line) {
+        constexpr std::string_view prefix = "diff --git ";
+        if (!line.starts_with(prefix)) {
+            return {};
+        }
+
+        std::string_view         rest = line.substr(prefix.size());
+        std::vector<std::string> paths;
+        auto                     add = [&paths](std::string_view token) {
+            token = strip_quotes(token);
+            if (token.size() >= 2 && (token.starts_with("a/") || token.starts_with("b/"))) {
+                token.remove_prefix(2);
+            }
+            if (!token.empty()) {
+                paths.emplace_back(token);
+            }
+        };
+
+        // Quoted form:  diff --git "a/foo bar" "b/foo bar"
+        if (!rest.empty() && rest.front() == '"') {
+            if (auto const close = rest.find('"', 1); close != std::string_view::npos) {
+                add(rest.substr(1, close - 1));
+                auto tail = rest.substr(close + 1);
+                while (!tail.empty() && tail.front() == ' ') {
+                    tail.remove_prefix(1);
+                }
+                if (!tail.empty() && tail.front() == '"') {
+                    if (auto const close2 = tail.find('"', 1); close2 != std::string_view::npos) {
+                        add(tail.substr(1, close2 - 1));
+                    }
+                }
+                return paths;
+            }
+        }
+
+        // Unquoted form: the destination starts at the last " b/".
+        if (auto const sep = rest.rfind(" b/"); sep != std::string_view::npos) {
+            add(rest.substr(0, sep));
+            add(rest.substr(sep + 1));
+        } else if (auto const space = rest.find(' '); space != std::string_view::npos) {
+            add(rest.substr(0, space));
+            add(rest.substr(space + 1));
+        }
+        return paths;
+    }
+
 } // namespace
 
 // Annotate ordinary unified diffs using destination-file line numbers.
@@ -196,6 +245,25 @@ dana::git::filter_diff_by_path(std::string_view diff, text::string_views include
     flush();
 
     return leading + out;
+}
+
+std::vector<std::string> dana::git::diff_paths(std::string_view diff) {
+    std::istringstream       input{std::string(diff)};
+    std::string              line;
+    std::vector<std::string> paths;
+
+    while (std::getline(input, line)) {
+        if (!line.starts_with("diff --git ")) {
+            continue;
+        }
+        for (auto& path : paths_from_diff_header(line)) {
+            paths.push_back(std::move(path));
+        }
+    }
+
+    std::ranges::sort(paths);
+    paths.erase(std::ranges::unique(paths).begin(), paths.end());
+    return paths;
 }
 
 namespace dana::git {
@@ -1112,6 +1180,110 @@ namespace dana::git {
             }
         }
         return false;
+    }
+
+    void stage(std::string_view path, std::vector<std::string> const& paths, bool include_untracked) {
+        if (paths.empty()) {
+            return; // never let libgit2 read an empty pathspec as "everything"
+        }
+
+        auto const repo = open_repository(path);
+
+        git_index* index = nullptr;
+        if (::git_repository_index(&index, repo.get()) < 0) {
+            throw_git_error("could not open the index");
+        }
+
+        strarray_storage const pathspec(paths);
+        int                    result = 0;
+        if (include_untracked) {
+            result = ::git_index_add_all(index, pathspec.get(), GIT_INDEX_ADD_DEFAULT, nullptr, nullptr);
+        }
+        if (result >= 0) {
+            // `update_all` is `git add -u`: it also removes entries whose files
+            // were deleted, which `add_all` leaves alone.
+            result = ::git_index_update_all(index, pathspec.get(), nullptr, nullptr);
+        }
+        if (result >= 0 && ::git_index_write(index) < 0) {
+            result = -1;
+        }
+
+        ::git_index_free(index);
+        if (result < 0) {
+            throw_git_error("could not stage the changes");
+        }
+    }
+
+    void commit(std::string_view path, std::string_view message) {
+        auto const repo = open_repository(path);
+
+        git_index* index = nullptr;
+        if (::git_repository_index(&index, repo.get()) < 0) {
+            throw_git_error("could not open the index");
+        }
+        // The index on disk is authoritative: re-read it so a commit made after
+        // a separate `stage()` call sees the staged entries.
+        if (::git_index_read(index, 1) < 0) {
+            ::git_index_free(index);
+            throw_git_error("could not read the index");
+        }
+
+        git_oid   tree_oid;
+        int const tree_result = ::git_index_write_tree(&tree_oid, index);
+        ::git_index_free(index);
+        if (tree_result < 0) {
+            throw_git_error("could not write the index tree");
+        }
+
+        git_tree* tree = nullptr;
+        if (::git_tree_lookup(&tree, repo.get(), &tree_oid) < 0) {
+            throw_git_error("could not look up the index tree");
+        }
+
+        git_commit*    parent = nullptr;
+        git_reference* head   = nullptr;
+        if (::git_repository_head(&head, repo.get()) == 0) {
+            git_object* object = nullptr;
+            if (::git_reference_peel(&object, head, GIT_OBJECT_COMMIT) == 0) {
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+                parent = reinterpret_cast<git_commit*>(object);
+            }
+            ::git_reference_free(head);
+        }
+
+        git_signature* signature = nullptr;
+        if (::git_signature_default(&signature, repo.get()) < 0) {
+            ::git_tree_free(tree);
+            if (parent != nullptr) {
+                ::git_commit_free(parent);
+            }
+            throw std::runtime_error("could not read the git identity (set user.name and user.email)");
+        }
+
+        std::string const                body(message);
+        std::array<git_commit const*, 1> parents{parent};
+        git_oid                          commit_oid;
+        int const                        result = ::git_commit_create(
+          &commit_oid,
+          repo.get(),
+          "HEAD",
+          signature,
+          signature,
+          nullptr,
+          body.c_str(),
+          tree,
+          parent != nullptr ? 1 : 0,
+          parents.data());
+
+        ::git_signature_free(signature);
+        ::git_tree_free(tree);
+        if (parent != nullptr) {
+            ::git_commit_free(parent);
+        }
+
+        if (result < 0) {
+            throw_git_error("could not create the commit");
+        }
     }
 
 } // namespace dana::git

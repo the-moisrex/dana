@@ -22,6 +22,11 @@ namespace dana::git {
     // Paths are matched both verbatim and by basename, using `detail::glob_match`.
     std::string filter_diff_by_path(std::string_view diff, text::string_views includes, text::string_views excludes);
 
+    // The repository-relative paths a unified diff touches: both sides of a
+    // rename and the old path of a deletion, deduplicated and sorted. Used to
+    // stage exactly the files a diff showed.
+    std::vector<std::string> diff_paths(std::string_view diff);
+
     // Thread-safe process-wide runtime manager for libgit2.
     class [[nodiscard]] runtime final {
       public:
@@ -122,5 +127,17 @@ namespace dana::git {
     // `git grep -E -l <patterns> -- <globs>`: true when any tracked file matches
     // one of the extended regular expressions.  Empty `globs` searches every file.
     bool grep(std::string_view path, text::string_views patterns, std::span<char const* const> globs = {});
+
+    // -------------------------------------------------------------------------
+    // Index mutations (libgit2; no subprocess)
+    // -------------------------------------------------------------------------
+
+    // Stage the given repository-relative paths. Tracked modifications and
+    // deletions are always updated; `include_untracked` also adds new files.
+    // An empty `paths` is a no-op (never "stage everything").
+    void stage(std::string_view path, std::vector<std::string> const& paths, bool include_untracked);
+
+    // Create a commit from the current index with `message`, updating HEAD.
+    void commit(std::string_view path, std::string_view message);
 
 } // namespace dana::git

@@ -22,6 +22,8 @@ namespace dana {
             std::vector<std::string> exclude;
             std::vector<std::string> only;
             bool                     prompt_only = false;
+            bool                     apply       = false;
+            bool                     apply_all   = false;
         };
 
         commit_options parse_commit_options(text::string_views args) {
@@ -50,6 +52,14 @@ namespace dana {
                 }
                 if (a == "--prompt-only") {
                     opts.prompt_only = true;
+                    continue;
+                }
+                if (a == "+apply") {
+                    opts.apply = true;
+                    continue;
+                }
+                if (a == "+apply-all") {
+                    opts.apply_all = true;
                     continue;
                 }
                 // Unknown args are ignored for backward compatibility.
@@ -91,6 +101,9 @@ Keep it specific and practical, not generic. Only return copyable commit message
 
         // Prompt-only: emit just the instructions, skip git/context entirely.
         if (opts.prompt_only) {
+            if (opts.apply || opts.apply_all) {
+                throw soft_error{"prompt commit: --prompt-only cannot be combined with +apply.\n"};
+            }
             std::string output;
             output += "Write a clear, descriptive Git commit message for the current changes.\n";
             output += commit_instructions();
@@ -102,22 +115,66 @@ Keep it specific and practical, not generic. Only return copyable commit message
             throw soft_error{"prompt commit: Error: Not inside a git repository.\n"};
         }
 
+        bool const applying = opts.apply || opts.apply_all;
+
         std::string diff_type = "staged changes";
         std::string diff      = git::diff(".", {.target = git::diff_target::cached});
+        bool const  staged    = !diff.empty();
 
-        if (diff.empty()) {
-            diff_type = "unstaged and untracked changes";
-            diff      = git::diff(
-              ".",
-              {.target = git::diff_target::workdir, .include_untracked = true, .show_untracked_content = true});
+        if (!staged) {
+            git::diff_request request{
+              .target                 = git::diff_target::workdir,
+              .include_untracked      = true,
+              .show_untracked_content = true,
+            };
+            if (applying && !opts.apply_all) {
+                // +apply commits tracked edits/deletions only, so the diff the
+                // model sees must not mention untracked files it will not commit.
+                request.include_untracked      = false;
+                request.show_untracked_content = false;
+                diff_type                      = "unstaged changes";
+            } else {
+                diff_type = "unstaged and untracked changes";
+            }
+            diff = git::diff(".", request);
         }
 
         if (!opts.exclude.empty() || !opts.only.empty()) {
-            diff = git::filter_diff_by_path(diff, opts.only, opts.exclude);
+            auto const before = git::diff_paths(diff);
+            diff              = git::filter_diff_by_path(diff, opts.only, opts.exclude);
+            // The commit step works on the index, so a filtered view cannot
+            // exclude already-staged files from the commit. Refuse rather than
+            // commit files the model never saw.
+            if (applying && staged && git::diff_paths(diff) != before) {
+                throw soft_error{
+                  "prompt commit: +apply cannot combine --only/--exclude (or a chain-wide file filter) "
+                  "with already-staged changes; unstage the other files or commit the index with +apply alone.\n"};
+            }
         }
 
         if (diff.empty()) {
+            if (applying && !staged && !opts.apply_all) {
+                throw soft_error{
+                  "prompt commit: No tracked changes found. Use +apply-all to include untracked files.\n"};
+            }
             throw soft_error{"prompt commit: No changes found in the repository.\n"};
+        }
+
+        // The commit itself happens after the chain has produced a message (see
+        // the dispatcher's post-chain step). Publish what to stage and how.
+        if (applying) {
+            if (staged) {
+                // Explicit staging wins: commit the index exactly as it is.
+                r.published.set(keys::commit_apply, "index");
+            } else {
+                r.published.set(keys::commit_apply, opts.apply_all ? "all" : "tracked");
+                std::string paths;
+                for (auto const& path : git::diff_paths(diff)) {
+                    paths += path;
+                    paths.push_back('\n');
+                }
+                r.published.set(keys::commit_paths, paths);
+            }
         }
 
         auto const trimmed_diff  = trim_context_nl(diff, head_lines);
@@ -137,7 +194,8 @@ Keep it specific and practical, not generic. Only return copyable commit message
     }
 
     static void render_help_commit(std::ostream& os) {
-        os << R"EOF(Usage: prompt commit [--head N] [--exclude GLOB]... [--only GLOB]... [--prompt-only]
+        os
+          << R"EOF(Usage: prompt commit [--head N] [--exclude GLOB]... [--only GLOB]... [--prompt-only] [+apply | +apply-all]
 
 Asks the AI to write a Git commit message based on current changes.
 It prioritizes staged changes (git diff --cached). If no changes are staged,
@@ -148,13 +206,19 @@ Options:
   --exclude GLOB Skip files matching GLOB (repeatable; matched against path and basename)
   --only GLOB    Show only files matching GLOB (repeatable; alias: --file)
   --prompt-only  Emit only the prompt text, without any diff context
+  +apply         After the AI writes the message, commit the changes. Stages tracked
+                 edits/deletions only; if something is already staged, commits that
+                 index unchanged. Untracked files are left alone.
+  +apply-all     Like +apply, but also stages untracked (new) files when nothing is
+                 already staged.
 )EOF";
     }
 
     [[maybe_unused]] bool const registered = dana::register_prompt(
       "commit",
       "Asks the AI to write a Git commit message based on current changes. It prioritizes staged "
-      "changes (git diff --cached). If no changes are staged, it evaluates all unstaged and untracked changes.",
+      "changes (git diff --cached). If no changes are staged, it evaluates all unstaged and untracked "
+      "changes. With +apply it also commits the changes after the AI writes the message.",
       &execute_commit,
       &render_help_commit);
 

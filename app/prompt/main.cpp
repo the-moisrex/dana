@@ -1,6 +1,7 @@
 #include "core/clipboard.hpp"
 #include "core/environment.hpp"
 #include "core/fs.hpp"
+#include "core/git.hpp"
 #include "core/lsp/broker.hpp"
 #include "core/sanitize.hpp"
 #include "core/strings.hpp"
@@ -891,6 +892,14 @@ Notes:
             auto const& outcome = outcomes[i];
             redacted            = redacted || outcome.redacted;
             accumulator.add(outcome.out, outcome.no_clipboard);
+            // `.commit +apply` needs a later AI sink to write the message; in a
+            // chain with no sink there is nothing to commit with.
+            if (outcome.published.get(dana::keys::commit_apply)) {
+                std::println(std::cerr, "prompt commit: +apply needs an AI sink after .commit to write the message\n");
+                if (exit_code == 0) {
+                    exit_code = 1;
+                }
+            }
             record_segment(i, outcome, "append", outcome.failed ? "failed" : "ok", true);
             if (!outcome.err.empty()) {
                 std::print(std::cerr, "{}", outcome.err);
@@ -1221,6 +1230,37 @@ Notes:
             if (abort) {
                 chain_aborted = true;
                 break;
+            }
+        }
+    }
+
+    // `.commit +apply` defers the commit until the chain has produced a message.
+    // The commit prompt publishes the staging mode and path set; the message is
+    // the AI's plain answer, never the accumulated context (so --with-context
+    // cannot leak the diff into the commit message).
+    if (auto const mode = state.known.get(dana::keys::commit_apply)) {
+        auto const answer  = state.known.get(dana::keys::ai_answer);
+        auto const message = answer ? dana::text::strip(*answer) : std::string{};
+        if (message.empty()) {
+            std::println(std::cerr, "prompt commit: +apply needs an AI answer to use as the commit message\n");
+            if (exit_code == 0) {
+                exit_code = 1;
+            }
+        } else {
+            try {
+                if (*mode != "index") {
+                    std::vector<std::string> paths;
+                    if (auto const encoded = state.known.get(dana::keys::commit_paths)) {
+                        paths = dana::text::split_lines(*encoded);
+                    }
+                    dana::git::stage(".", paths, *mode == "all");
+                }
+                dana::git::commit(".", message);
+            } catch (std::exception const& error) {
+                std::println(std::cerr, "prompt commit: {}\n", error.what());
+                if (exit_code == 0) {
+                    exit_code = 1;
+                }
             }
         }
     }
