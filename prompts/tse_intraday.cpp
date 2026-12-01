@@ -267,34 +267,36 @@ Options:
     // (the same split as `tse` / `tse.analyze`). Registration runs at static-init
     // time, which is why `dana_lib` must stay an OBJECT library (no central list
     // — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "tse.intraday",
-      "Fetch per-minute OHLCV bars with `tse.intraday` — rebuilt from the per-trade tape with each bar's VWAP, the "
-      "official daily row, each session's high/low times, opening ranges, value area and largest prints, the daily "
-      "حقیقی/حقوقی breakdown, order-book summaries, market breadth, instrument statistics and today's price limits — "
-      "as "
-      "Markdown, with no analysis instructions attached (append `.tse.intraday.analysis` for the same-day trade "
-      "verdict). Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an "
-      "ISIN "
-      "(e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite `فولاد-IRO1FOLD0001` "
-      "token — all resolved through `tse.resolve`; with no argument the other `.tse*` data prompts in the chain are "
-      "searched, then the clipboard.",
-      &execute_tse_intraday,
-      &render_help_tse_intraday,
-      &tse_data::complete_instrument,
-      chain_role::normal,
-      true,
-      nullptr,
-      &tse_data::declare_identifier);
+    DANA_PROMPT({
+      .name = "tse.intraday",
+      .summary =
+        "Fetch per-minute OHLCV bars with `tse.intraday` — rebuilt from the per-trade tape with each bar's VWAP, the "
+        "official daily row, each session's high/low times, opening ranges, value area and largest prints, the daily "
+        "حقیقی/حقوقی breakdown, order-book summaries, market breadth, instrument statistics and today's price limits — "
+        "as "
+        "Markdown, with no analysis instructions attached (append `.tse.intraday.analysis` for the same-day trade "
+        "verdict). Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an "
+        "ISIN "
+        "(e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite `فولاد-IRO1FOLD0001` "
+        "token — all resolved through `tse.resolve`; with no argument the other `.tse*` data prompts in the chain are "
+        "searched, then the clipboard.",
+      .execute_fn     = &execute_tse_intraday,
+      .render_help_fn = &render_help_tse_intraday,
+      .complete_fn    = &tse_data::complete_instrument,
+      .declare        = &tse_data::declare_identifier,
+    });
 
-    [[maybe_unused]] bool const registered_analysis = dana::register_prompt(
-      "tse.intraday.analysis",
-      "Print the same-day intraday trading instructions for the dataset collected by `tse.intraday` — read the bars, "
-      "VWAP and official row, each session's structure and value area, today's price limits, the context/breadth/index "
-      "lines, the order-book summaries and the estimated flow, then end in exactly one `VERDICT: LONG` or "
-      "`VERDICT: NO-TRADE` with a numeric rial plan. Carries no data and takes no arguments: chain it after the data "
-      "prompt (`prompt .tse.intraday فولاد .tse.intraday.analysis`).",
-      &execute_tse_intraday_analysis,
-      &render_help_tse_intraday_analysis);
+    DANA_PROMPT({
+      .name = "tse.intraday.analysis",
+      .summary =
+        "Print the same-day intraday trading instructions for the dataset collected by `tse.intraday` — read the bars, "
+        "VWAP and official row, each session's structure and value area, today's price limits, the "
+        "context/breadth/index "
+        "lines, the order-book summaries and the estimated flow, then end in exactly one `VERDICT: LONG` or "
+        "`VERDICT: NO-TRADE` with a numeric rial plan. Carries no data and takes no arguments: chain it after the data "
+        "prompt (`prompt .tse.intraday فولاد .tse.intraday.analysis`).",
+      .execute_fn     = &execute_tse_intraday_analysis,
+      .render_help_fn = &render_help_tse_intraday_analysis,
+    });
 
 } // namespace dana

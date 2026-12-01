@@ -45,10 +45,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "refactor",
-      "Refactor this while preserving behavior.",
-      &execute_refactor,
-      &render_help_refactor);
+    DANA_PROMPT({
+      .name           = "refactor",
+      .summary        = "Refactor this while preserving behavior.",
+      .execute_fn     = &execute_refactor,
+      .render_help_fn = &render_help_refactor,
+    });
 
 } // namespace dana

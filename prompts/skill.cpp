@@ -395,6 +395,32 @@ namespace dana {
             return true;
         }
 
+        std::string
+        resolve_or_download_skill(std::string_view skill_name, std::vector<std::string> const& dirs, std::string& err) {
+            std::string skill_file = find_skill_file(skill_name, dirs);
+            if (!skill_file.empty()) {
+                return skill_file;
+            }
+
+            err            += std::format("Skill '{}' not cached, downloading...\n", skill_name);
+            auto const rec  = find_rec(search_skills(skill_name), skill_name);
+            if (rec.is_null()) {
+                err += std::format("error: skill '{}' not found in cache or registries\n", skill_name);
+                err += std::format("Use 'prompt skill list --remote {}' to search registries.\n", skill_name);
+                return {};
+            }
+
+            std::string const downloaded_skill  = rec.value("name", std::string{});
+            err                                += std::format("Downloading {}...\n", downloaded_skill);
+            if (!download_skill(rec, err)) {
+                err += std::format("error: failed to download SKILL.md for '{}'\n", downloaded_skill);
+                return {};
+            }
+
+            return (std::filesystem::path(skills_dir()) / downloaded_skill / "SKILL.md").string();
+        }
+
+
     } // namespace
 
     static void execute_skill(view const& v, result& r) {
@@ -484,37 +510,56 @@ namespace dana {
             }
         }
 
-        // Default mode: prompt skill <name> [FILE...]
-        auto        pos        = positionals();
-        std::string skill_name = pos.empty() ? std::string() : pos[0];
-
-        if (skill_name.empty()) {
+        // Default mode: prompt skill <name...> [FILE...]
+        auto const pos = positionals();
+        if (pos.empty()) {
             throw usage_error{
               "error: skill name required\n"
-              "Usage: prompt skill <name> [FILE...]\n"
+              "Usage: prompt skill <name...> [FILE...]\n"
               "       prompt skill list   # to see cached skills\n"};
         }
 
-        std::string err;
-        std::string skill_file = find_skill_file(skill_name, dirs);
-        if (skill_file.empty()) {
-            err            += std::format("Skill '{}' not cached, downloading...\n", skill_name);
-            auto const rec  = find_rec(search_skills(skill_name), skill_name);
-            if (rec.is_null()) {
-                err += std::format("error: skill '{}' not found in cache or registries\n", skill_name);
-                err += std::format("Use 'prompt skill list --remote {}' to search registries.\n", skill_name);
-                throw soft_error{std::move(err)};
+        std::vector<std::string> skill_names_to_load;
+        std::vector<std::string> files_to_embed;
+
+        for (auto const& arg : pos) {
+            std::error_code             ec;
+            std::filesystem::path const file_p(arg);
+
+            // If it exists as a local file and is not an explicitly cached skill name,
+            // or if it contains a directory separator, treat as file.
+            if (!find_skill_file(arg, dirs).empty()) {
+                skill_names_to_load.push_back(arg);
+            } else if (std::filesystem::is_regular_file(file_p, ec)) {
+                files_to_embed.push_back(arg);
+            } else {
+                // Not an existing regular file; treat as skill name (to resolve/download)
+                skill_names_to_load.push_back(arg);
             }
-            std::string const downloaded_skill  = rec.value("name", std::string{});
-            err                                += std::format("Downloading {}...\n", downloaded_skill);
-            if (!download_skill(rec, err)) {
-                err += std::format("error: failed to download SKILL.md for '{}'\n", downloaded_skill);
-                throw soft_error{std::move(err)};
-            }
-            skill_file = (std::filesystem::path(skills_dir()) / downloaded_skill / "SKILL.md").string();
         }
 
-        std::string out = read_file(std::filesystem::path(skill_file));
+        if (skill_names_to_load.empty()) {
+            throw usage_error{
+              "error: skill name required\n"
+              "Usage: prompt skill <name...> [FILE...]\n"};
+        }
+
+        std::string err;
+        std::string out;
+
+        for (auto const& skill_name : skill_names_to_load) {
+            auto const skill_file = resolve_or_download_skill(skill_name, dirs, err);
+            if (skill_file.empty()) {
+                throw soft_error{std::move(err)};
+            }
+            if (!out.empty() && out.back() != '\n') {
+                out += '\n';
+            }
+            out += read_file(std::filesystem::path(skill_file));
+            if (!out.empty() && out.back() != '\n') {
+                out += '\n';
+            }
+        }
 
         if (v.in.piped()) {
             std::string content(v.in.text());
@@ -528,18 +573,17 @@ namespace dana {
             }
         }
 
-        for (std::size_t i = 1; i < pos.size(); ++i) {
-            std::string_view      file = pos[i];
-            std::error_code       ec;
-            std::filesystem::path fp(file);
-            if (std::filesystem::is_regular_file(fp, ec)) {
-                std::string file_name  = fp.filename().string();
+        for (auto const& file : files_to_embed) {
+            std::error_code             ec;
+            std::filesystem::path const file_p(file);
+            if (std::filesystem::is_regular_file(file_p, ec)) {
+                std::string file_name  = file_p.filename().string();
                 out                   += '\n';
                 out                   += std::format("File: {}\n", file_name);
                 out                   += '\n';
                 out                   += std::format("```{}\n", infer_lang(std::string_view{file_name}));
-                out                   += number_lines(trim_context_nl(read_file(fp), opts.head_lines), opts.numbered);
-                out                   += "```\n";
+                out += number_lines(trim_context_nl(read_file(file_p), opts.head_lines), opts.numbered);
+                out += "```\n";
             } else {
                 err += std::format("Warning: File '{}' not found.\n", file);
             }
@@ -611,13 +655,14 @@ Examples:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "skill",
-      "Loads a cached skill and outputs its content as an AI prompt. If the skill is not cached, it is "
-      "downloaded automatically. Piped stdin and file arguments are embedded as context. It also "
-      "manages skills: list, install, and uninstall (see below).",
-      &execute_skill,
-      &render_help_skill,
-      &complete_skill);
+    DANA_PROMPT({
+      .name       = "skill",
+      .summary    = "Loads a cached skill and outputs its content as an AI prompt. If the skill is not cached, it is "
+                    "downloaded automatically. Piped stdin and file arguments are embedded as context. It also "
+                    "manages skills: list, install, and uninstall (see below).",
+      .execute_fn = &execute_skill,
+      .render_help_fn = &render_help_skill,
+      .complete_fn    = &complete_skill,
+    });
 
 } // namespace dana

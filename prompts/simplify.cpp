@@ -22,10 +22,11 @@ Options:
 )EOF" << dana::file_options_help("the embedded context");
     }
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "simplify",
-      "Simplify code while preserving its existing behavior and public interfaces.",
-      &execute_simplify,
-      &render_help_simplify);
+    DANA_PROMPT({
+      .name           = "simplify",
+      .summary        = "Simplify code while preserving its existing behavior and public interfaces.",
+      .execute_fn     = &execute_simplify,
+      .render_help_fn = &render_help_simplify,
+    });
 
 } // namespace dana

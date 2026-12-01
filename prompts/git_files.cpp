@@ -112,11 +112,13 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_file_prompt(
-      "git.files",
-      "Embeds the given files as Markdown code blocks. File headings are printed relative to the Git "
-      "repository root. If no files are provided, `fzf -m` is used to choose from tracked files.",
-      &execute_git_files,
-      &render_help_git_files);
+    DANA_PROMPT({
+      .name           = "git.files",
+      .summary        = "Embeds the given files as Markdown code blocks. File headings are printed relative to the Git "
+                        "repository root. If no files are provided, `fzf -m` is used to choose from tracked files.",
+      .execute_fn     = &execute_git_files,
+      .render_help_fn = &render_help_git_files,
+      .files          = file_effect::embeds,
+    });
 
 } // namespace dana

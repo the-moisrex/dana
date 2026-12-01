@@ -91,10 +91,11 @@ Options:
 
     } // namespace
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "lsp.request",
-      "Send a raw LSP request to the language server and print the JSON result.",
-      &execute_lsp_request,
-      &render_help_lsp_request);
+    DANA_PROMPT({
+      .name           = "lsp.request",
+      .summary        = "Send a raw LSP request to the language server and print the JSON result.",
+      .execute_fn     = &execute_lsp_request,
+      .render_help_fn = &render_help_lsp_request,
+    });
 
 } // namespace dana

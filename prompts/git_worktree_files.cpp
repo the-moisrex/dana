@@ -189,12 +189,14 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_file_prompt(
-      "git.worktree.files",
-      "Embeds files changed since the upstream branch as Markdown code blocks. By default, compares "
-      "against the upstream tracking branch (or origin/main). Explicit FILE arguments restrict "
-      "embedding to only those changed files.",
-      &execute_git_worktree_files,
-      &render_help_git_worktree_files);
+    DANA_PROMPT({
+      .name           = "git.worktree.files",
+      .summary        = "Embeds files changed since the upstream branch as Markdown code blocks. By default, compares "
+                        "against the upstream tracking branch (or origin/main). Explicit FILE arguments restrict "
+                        "embedding to only those changed files.",
+      .execute_fn     = &execute_git_worktree_files,
+      .render_help_fn = &render_help_git_worktree_files,
+      .files          = file_effect::embeds,
+    });
 
 } // namespace dana

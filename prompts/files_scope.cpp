@@ -102,7 +102,12 @@ Examples:
 
     } // namespace
 
-    [[maybe_unused]] bool const registered_files_scope =
-      dana::register_file_filter("files.scope", kSummary, &execute_files_scope, &render_help_files_scope);
+    DANA_PROMPT({
+      .name           = "files.scope",
+      .summary        = kSummary,
+      .execute_fn     = &execute_files_scope,
+      .render_help_fn = &render_help_files_scope,
+      .files          = file_effect::filters,
+    });
 
 } // namespace dana

@@ -70,7 +70,11 @@ Options:
 )EOF" << file_options_help("the embedded C++ code");
     }
 
-    [[maybe_unused]] bool const registered =
-      dana::register_prompt("cpp.noexcept", kSummary, &execute_cpp_noexcept, &render_help_cpp_noexcept);
+    DANA_PROMPT({
+      .name           = "cpp.noexcept",
+      .summary        = kSummary,
+      .execute_fn     = &execute_cpp_noexcept,
+      .render_help_fn = &render_help_cpp_noexcept,
+    });
 
 } // namespace dana

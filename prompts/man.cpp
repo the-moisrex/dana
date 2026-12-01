@@ -70,11 +70,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "man",
-      "Fetches the manual page for the given command(s) and appends it as a Markdown code "
-      "block. This is essentially a shorthand for `prompt cli man -P cat <page>`.",
-      &execute_man,
-      &render_help_man);
+    DANA_PROMPT({
+      .name           = "man",
+      .summary        = "Fetches the manual page for the given command(s) and appends it as a Markdown code "
+                        "block. This is essentially a shorthand for `prompt cli man -P cat <page>`.",
+      .execute_fn     = &execute_man,
+      .render_help_fn = &render_help_man,
+    });
 
 } // namespace dana

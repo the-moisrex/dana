@@ -91,12 +91,13 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "diagram",
-      "Generates code diagrams (Mermaid, PlantUML, ASCII) from source code or "
-      "descriptions.",
-      &execute_diagram,
-      &render_help_diagram,
-      &complete_diagram);
+    DANA_PROMPT({
+      .name           = "diagram",
+      .summary        = "Generates code diagrams (Mermaid, PlantUML, ASCII) from source code or "
+                        "descriptions.",
+      .execute_fn     = &execute_diagram,
+      .render_help_fn = &render_help_diagram,
+      .complete_fn    = &complete_diagram,
+    });
 
 } // namespace dana

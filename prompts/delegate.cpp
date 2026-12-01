@@ -48,7 +48,7 @@ namespace dana {
                 out += "- `";
                 out += std::string(desc->name);
                 out += "` \xE2\x80\x94 ";
-                out += desc->help_summary.empty() ? std::string("(no help)") : std::string(desc->help_summary);
+                out += desc->summary.empty() ? std::string("(no help)") : std::string(desc->summary);
                 out += '\n';
             }
             return out;
@@ -182,11 +182,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "delegate",
-      "Generates a ready-to-run `prompt` command line that bundles all the context needed to ask "
-      "another AI for help with a coding problem.",
-      &execute_delegate,
-      &render_help_delegate);
+    DANA_PROMPT({
+      .name           = "delegate",
+      .summary        = "Generates a ready-to-run `prompt` command line that bundles all the context needed to ask "
+                        "another AI for help with a coding problem.",
+      .execute_fn     = &execute_delegate,
+      .render_help_fn = &render_help_delegate,
+    });
 
 } // namespace dana

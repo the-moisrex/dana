@@ -68,10 +68,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "table-lookup",
-      "Replace conditional logic with precomputed table lookups.",
-      &execute_table_lookup,
-      &render_help_table_lookup);
+    DANA_PROMPT({
+      .name           = "table-lookup",
+      .summary        = "Replace conditional logic with precomputed table lookups.",
+      .execute_fn     = &execute_table_lookup,
+      .render_help_fn = &render_help_table_lookup,
+    });
 
 } // namespace dana

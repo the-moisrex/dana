@@ -39,7 +39,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered =
-      dana::register_prompt("api", "Review this API design.", &execute_api, &render_help_api);
+    DANA_PROMPT({
+      .name           = "api",
+      .summary        = "Review this API design.",
+      .execute_fn     = &execute_api,
+      .render_help_fn = &render_help_api,
+    });
 
 } // namespace dana

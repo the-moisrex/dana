@@ -28,10 +28,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "cpp.modernize",
-      "Modernize this C++ code to the C++ Core Guidelines and C++26.",
-      &execute_cpp_modernize,
-      &render_help_cpp_modernize);
+    DANA_PROMPT({
+      .name           = "cpp.modernize",
+      .summary        = "Modernize this C++ code to the C++ Core Guidelines and C++26.",
+      .execute_fn     = &execute_cpp_modernize,
+      .render_help_fn = &render_help_cpp_modernize,
+    });
 
 } // namespace dana

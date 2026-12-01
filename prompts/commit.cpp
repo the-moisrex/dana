@@ -252,14 +252,14 @@ Options:
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "commit",
-      "Asks the AI to write a Git commit message based on current changes. It prioritizes staged "
-      "changes (git diff --cached). If no changes are staged, it evaluates all unstaged and untracked "
-      "changes. With +apply it also commits the changes after the AI writes the message.",
-      &execute_commit,
-      &render_help_commit);
-
-    [[maybe_unused]] bool const finalized = dana::register_finalize("commit", &finalize_commit);
+    DANA_PROMPT({
+      .name           = "commit",
+      .summary        = "Asks the AI to write a Git commit message based on current changes. It prioritizes staged "
+                        "changes (git diff --cached). If no changes are staged, it evaluates all unstaged and untracked "
+                        "changes. With +apply it also commits the changes after the AI writes the message.",
+      .execute_fn     = &execute_commit,
+      .render_help_fn = &render_help_commit,
+      .finalize       = &finalize_commit,
+    });
 
 } // namespace dana

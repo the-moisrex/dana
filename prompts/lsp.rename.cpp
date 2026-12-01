@@ -188,11 +188,12 @@ Options:
 
     } // namespace
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "lsp.rename",
-      "Rename a symbol through the language server and apply the edits (or preview "
-      "them with --dry-run).",
-      &execute_lsp_rename,
-      &render_help_lsp_rename);
+    DANA_PROMPT({
+      .name           = "lsp.rename",
+      .summary        = "Rename a symbol through the language server and apply the edits (or preview "
+                        "them with --dry-run).",
+      .execute_fn     = &execute_lsp_rename,
+      .render_help_fn = &render_help_lsp_rename,
+    });
 
 } // namespace dana

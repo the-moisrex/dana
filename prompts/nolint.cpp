@@ -261,35 +261,25 @@ namespace dana {
               "  -h, --help    Show this help\n";
     }
 
-    // NOLINTNEXTLINE(bugprone-throwing-static-initialization) — a file-local constant, built once at startup.
-    schema::tool const k_nolint_tool = schema::make_tool(
-      "nolint",
-      "Silence clang-tidy on a line (or a `line`..`end` range) by adding the proper "
-      "NOLINT comment (per-line, or a block directive for a range), so a diagnostic can be "
-      "suppressed without sending the line text through an `edit` call.",
-      {
-        schema::int_flag("line", "The 1-based line the diagnostic is reported on (required)."),
-        schema::int_flag("end", "Last line of a range; wraps `line`..`end` in a NOLINT block directive."),
-        schema::str_flag("check",
-                         "clang-tidy check name(s) to allow, comma-separated; omit for a bare NOLINT.",
-                         "CHECK"),
-        schema::bool_flag("dry-run", "Report the placement without writing."),
-      },
-      {schema::argument("file", "The file to annotate.", true)});
-
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "nolint",
-      "Add a `// NOLINT(check)` (or NOLINTBEGIN/NOLINTEND range) to a file at a given line, so a "
-      "clang-tidy diagnostic can be suppressed without a full edit.",
-      &execute_nolint,
-      &render_help_nolint,
-      nullptr,
-      dana::chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      true,
-      &k_nolint_tool);
+    // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
+    DANA_PROMPT(
+      {.name           = "nolint",
+       .summary        = "Add a `// NOLINT(check)` (or NOLINTBEGIN/NOLINTEND range) to a file at a given line, so a "
+                         "clang-tidy diagnostic can be suppressed without a full edit.",
+       .tool_summary   = "Silence clang-tidy on a line (or a `line`..`end` range) by adding the proper "
+                         "NOLINT comment (per-line, or a block directive for a range), so a diagnostic can be "
+                         "suppressed without sending the line text through an `edit` call.",
+       .execute_fn     = &execute_nolint,
+       .render_help_fn = &render_help_nolint,
+       .input          = schema::make_input(
+         {
+           schema::int_flag("line", "The 1-based line the diagnostic is reported on (required)."),
+           schema::int_flag("end", "Last line of a range; wraps `line`..`end` in a NOLINT block directive."),
+           schema::str_flag("check",
+                            "clang-tidy check name(s) to allow, comma-separated; omit for a bare NOLINT.",
+                            "CHECK"),
+           schema::bool_flag("dry-run", "Report the placement without writing."),
+         },
+         {schema::argument("file", "The file to annotate.", true)})});
 
 } // namespace dana

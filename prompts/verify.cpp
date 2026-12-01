@@ -218,10 +218,12 @@ Options:
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered = dana::register_file_prompt(
-      "verify",
-      "Verify uncommitted changes in the current Git repository for correctness.",
-      &execute_verify,
-      &render_help_verify);
+    DANA_PROMPT({
+      .name           = "verify",
+      .summary        = "Verify uncommitted changes in the current Git repository for correctness.",
+      .execute_fn     = &execute_verify,
+      .render_help_fn = &render_help_verify,
+      .files          = file_effect::embeds,
+    });
 
 } // namespace dana

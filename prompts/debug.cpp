@@ -88,16 +88,13 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "debug",
-      "General-purpose multi-language debugging prompt. Analyzes error messages, "
-      "stack traces, or suspicious code and identifies the root cause.",
-      &execute_debug,
-      &render_help_debug,
-      nullptr,
-      chain_role::normal,
-      true,
-      nullptr,
-      &declare_debug);
+    DANA_PROMPT({
+      .name           = "debug",
+      .summary        = "General-purpose multi-language debugging prompt. Analyzes error messages, "
+                        "stack traces, or suspicious code and identifies the root cause.",
+      .execute_fn     = &execute_debug,
+      .render_help_fn = &render_help_debug,
+      .declare        = &declare_debug,
+    });
 
 } // namespace dana

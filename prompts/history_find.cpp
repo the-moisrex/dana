@@ -359,17 +359,13 @@ Examples:
         completion::write_values(out, request.prefix, names);
     }
 
-    [[maybe_unused]] bool const registered_history_find = dana::register_prompt(
-      "history.find",
-      "Search recorded prompt runs — segment text and command lines — case-insensitively or by regex.",
-      &execute_history_find_entry,
-      &render_help_history_find,
-      &complete_find,
-      chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name       = "history.find",
+      .summary    = "Search recorded prompt runs — segment text and command lines — case-insensitively or by regex.",
+      .execute_fn = &execute_history_find_entry,
+      .render_help_fn = &render_help_history_find,
+      .complete_fn    = &complete_find,
+      .record         = false,
+    });
 
 } // namespace dana

@@ -113,11 +113,12 @@ See also: `.skill` (load and manage cached skills), `.delegate` (generate a
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered_skill_gen = dana::register_prompt(
-      "skill.gen",
-      "Generate a reusable skill with an AI and save it into the skills directory "
-      "($XDG_DATA_HOME/agents/skills/<name>/SKILL.md).",
-      &execute_skill_gen,
-      &render_help_skill_gen);
+    DANA_PROMPT({
+      .name           = "skill.gen",
+      .summary        = "Generate a reusable skill with an AI and save it into the skills directory "
+                        "($XDG_DATA_HOME/agents/skills/<name>/SKILL.md).",
+      .execute_fn     = &execute_skill_gen,
+      .render_help_fn = &render_help_skill_gen,
+    });
 
 } // namespace dana

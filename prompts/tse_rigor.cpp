@@ -68,14 +68,16 @@ Examples:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "tse.rigor",
-      "A verification checklist that keeps Tehran Stock Exchange (TSE) and general market analysis or backtests "
-      "honest: compute ratios from a table instead of prose, never cite uncomputed averages or levels, avoid "
-      "look-ahead bias, require baseline/median/win-loss/expectancy statistics, separate tested facts from "
-      "discretionary judgment, and give left-tail risk the same prominence as mean returns. Works standalone or "
-      "chained onto a data prompt.",
-      &execute_tse_rigor,
-      &render_help_tse_rigor);
+    DANA_PROMPT({
+      .name = "tse.rigor",
+      .summary =
+        "A verification checklist that keeps Tehran Stock Exchange (TSE) and general market analysis or backtests "
+        "honest: compute ratios from a table instead of prose, never cite uncomputed averages or levels, avoid "
+        "look-ahead bias, require baseline/median/win-loss/expectancy statistics, separate tested facts from "
+        "discretionary judgment, and give left-tail risk the same prominence as mean returns. Works standalone or "
+        "chained onto a data prompt.",
+      .execute_fn     = &execute_tse_rigor,
+      .render_help_fn = &render_help_tse_rigor,
+    });
 
 } // namespace dana

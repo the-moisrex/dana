@@ -71,7 +71,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered =
-      dana::register_prompt("note", "Add a note to the prompt.", &execute_note, &render_help_note);
+    DANA_PROMPT({
+      .name           = "note",
+      .summary        = "Add a note to the prompt.",
+      .execute_fn     = &execute_note,
+      .render_help_fn = &render_help_note,
+    });
 
 } // namespace dana

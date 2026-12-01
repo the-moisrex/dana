@@ -80,15 +80,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "fix",
-      "Find the root problem here and propose the smallest useful fix.",
-      &execute_fix,
-      &render_help_fix,
-      nullptr,
-      chain_role::normal,
-      true,
-      nullptr,
-      &declare_fix);
+    DANA_PROMPT({
+      .name           = "fix",
+      .summary        = "Find the root problem here and propose the smallest useful fix.",
+      .execute_fn     = &execute_fix,
+      .render_help_fn = &render_help_fix,
+      .declare        = &declare_fix,
+    });
 
 } // namespace dana

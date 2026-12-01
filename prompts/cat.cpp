@@ -45,7 +45,11 @@ Options:
 )EOF" << file_options_help("the file", true);
     }
 
-    [[maybe_unused]] bool const registered =
-      dana::register_prompt("cat", "Append one file's contents as plain prompt text.", &execute_cat, &render_help_cat);
+    DANA_PROMPT({
+      .name           = "cat",
+      .summary        = "Append one file's contents as plain prompt text.",
+      .execute_fn     = &execute_cat,
+      .render_help_fn = &render_help_cat,
+    });
 
 } // namespace dana

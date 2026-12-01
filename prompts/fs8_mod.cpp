@@ -150,11 +150,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "fs8.mod",
-      "Builds a prompt for writing a new pipeline mod for the foresight project. Must be run from "
-      "inside the foresight git repo (or a subdirectory of it).",
-      &execute_fs8_mod,
-      &render_help_fs8_mod);
+    DANA_PROMPT({
+      .name           = "fs8.mod",
+      .summary        = "Builds a prompt for writing a new pipeline mod for the foresight project. Must be run from "
+                        "inside the foresight git repo (or a subdirectory of it).",
+      .execute_fn     = &execute_fs8_mod,
+      .render_help_fn = &render_help_fs8_mod,
+    });
 
 } // namespace dana

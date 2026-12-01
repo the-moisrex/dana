@@ -230,17 +230,13 @@ Examples:
         execute_purge(v, r);
     }
 
-    [[maybe_unused]] bool const registered_history_purge = dana::register_prompt(
-      "history.purge",
-      "Delete recorded prompt runs by age, count or total size (with --dry-run).",
-      &execute_history_purge_entry,
-      &render_help_history_purge,
-      &complete_purge,
-      chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name           = "history.purge",
+      .summary        = "Delete recorded prompt runs by age, count or total size (with --dry-run).",
+      .execute_fn     = &execute_history_purge_entry,
+      .render_help_fn = &render_help_history_purge,
+      .complete_fn    = &complete_purge,
+      .record         = false,
+    });
 
 } // namespace dana

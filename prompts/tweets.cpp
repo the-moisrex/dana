@@ -43,11 +43,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "tweets",
-      "Generate tweet ideas from the provided content. Produce a table showing each tweet, why "
-      "it works, and its expected impact. No hashtags or weird emojis.",
-      &execute_tweets,
-      &render_help_tweets);
+    DANA_PROMPT({
+      .name           = "tweets",
+      .summary        = "Generate tweet ideas from the provided content. Produce a table showing each tweet, why "
+                        "it works, and its expected impact. No hashtags or weird emojis.",
+      .execute_fn     = &execute_tweets,
+      .render_help_fn = &render_help_tweets,
+    });
 
 } // namespace dana

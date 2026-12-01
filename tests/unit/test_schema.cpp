@@ -37,9 +37,7 @@ namespace {
     // -- factories and rendering ------------------------------------------------
 
     void test_factories() {
-        schema::tool const tool = schema::make_tool(
-          "demo",
-          "A demo tool.",
+        schema::input const tool = schema::make_input(
           {
             schema::bool_flag("verbose", "Be loud", "v"),
             schema::int_flag("head", "Keep N lines"),
@@ -51,8 +49,7 @@ namespace {
             schema::argument("EXTRA", "More", false, true),
           });
 
-        check(tool.name == "demo", "make_tool keeps the name");
-        check(tool.parameters.size() == 4, "make_tool keeps every parameter");
+        check(tool.parameters.size() == 4, "make_input keeps every parameter");
         check(tool.parameters[0].kind == schema::type::boolean, "bool_flag is boolean");
         check(tool.parameters[0].alias == "v", "bool_flag keeps the alias");
         check(tool.parameters[1].kind == schema::type::integer, "int_flag is integer");
@@ -61,14 +58,14 @@ namespace {
         check(tool.parameters[3].enum_values.size() == 2, "enum_flag keeps its values");
         check(tool.operands.size() == 2 && tool.operands[1].variadic, "argument keeps variadic");
 
-        std::string const markdown = schema::to_markdown(tool);
+        std::string const markdown = schema::to_markdown("demo", "A demo tool.", tool);
         check_contains(markdown, "### demo", "to_markdown has a heading");
         check_contains(markdown, "A demo tool.", "to_markdown has the summary");
         check_contains(markdown, "-v, --verbose", "to_markdown shows an alias");
         check_contains(markdown, "--head N", "to_markdown shows a value placeholder");
         check_contains(markdown, "FILE (required)", "to_markdown marks a required operand");
 
-        std::string const json = schema::to_json(tool);
+        std::string const json = schema::to_json("demo", "A demo tool.", tool);
         check_contains(json, R"("name": "demo")", "to_json has the name");
         check_contains(json, R"("type": "boolean")", "to_json maps the boolean type");
         check_contains(json, R"("type": "integer")", "to_json maps the integer type");
@@ -96,7 +93,7 @@ Options:
   -h, --help          Show this help message
 
 )";
-        schema::tool const     tool = schema::from_help("demo", "A demo.", help);
+        schema::input const    tool = schema::from_help(help);
 
         check(tool.parameters.size() >= 6, "from_help reads every flag");
 
@@ -128,9 +125,7 @@ Options:
     // -- mode flags: the `+name` toggles a prompt exposes to a tool call ---------
 
     void test_mode_flag() {
-        schema::tool const tool = schema::make_tool(
-          "demo",
-          "A demo.",
+        schema::input const tool = schema::make_input(
           {
             schema::mode_flag("fix", "Apply fixes"),
             schema::bool_flag("all", "Everything"),
@@ -139,8 +134,10 @@ Options:
 
         check(tool.parameters[0].flag_prefix == "+", "mode_flag uses the + prefix");
         check(tool.parameters[0].kind == schema::type::boolean, "mode_flag is boolean");
-        check_contains(schema::to_markdown(tool), "+fix", "to_markdown renders +fix");
-        check_contains(schema::to_json(tool), R"("x-flag": "+fix")", "to_json renders the + flag spelling");
+        check_contains(schema::to_markdown("demo", "A demo tool.", tool), "+fix", "to_markdown renders +fix");
+        check_contains(schema::to_json("demo", "A demo tool.", tool),
+                       R"("x-flag": "+fix")",
+                       "to_json renders the + flag spelling");
 
         nlohmann::json const input = {
           { "fix",    true},
@@ -161,13 +158,10 @@ Options:
     // -- completion -------------------------------------------------------------
 
     void test_completion() {
-        schema::tool const tool = schema::make_tool(
-          "test.schema",
-          "A test tool.",
-          {
-            schema::int_flag("head", "Keep N lines"),
-            schema::enum_flag("mode", "M", {"fast", "slow"}),
-          });
+        schema::input const tool = schema::make_input({
+          schema::int_flag("head", "Keep N lines"),
+          schema::enum_flag("mode", "M", {"fast", "slow"}),
+        });
 
         auto complete = [&](std::string_view prefix, std::vector<std::string_view> const& prior) {
             std::ostringstream       out;

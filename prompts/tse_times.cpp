@@ -46,12 +46,14 @@ Examples:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "tse.times",
-      "The pre-open and continuous-trading session times for every Tehran Stock Exchange (TSE) and Iran Fara Bourse "
-      "(IFB) instrument category, plus the Sat–Wed trading week. Reference data for reasoning about trading hours; "
-      "works standalone or chained onto a data prompt.",
-      &execute_tse_times,
-      &render_help_tse_times);
+    DANA_PROMPT({
+      .name = "tse.times",
+      .summary =
+        "The pre-open and continuous-trading session times for every Tehran Stock Exchange (TSE) and Iran Fara Bourse "
+        "(IFB) instrument category, plus the Sat–Wed trading week. Reference data for reasoning about trading hours; "
+        "works standalone or chained onto a data prompt.",
+      .execute_fn     = &execute_tse_times,
+      .render_help_fn = &render_help_tse_times,
+    });
 
 } // namespace dana

@@ -264,11 +264,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "overengineering",
-      "Critique code for over-engineering patterns.",
-      &execute_overengineering,
-      &render_help_overengineering,
-      &complete_overengineering);
+    DANA_PROMPT({
+      .name           = "overengineering",
+      .summary        = "Critique code for over-engineering patterns.",
+      .execute_fn     = &execute_overengineering,
+      .render_help_fn = &render_help_overengineering,
+      .complete_fn    = &complete_overengineering,
+    });
 
 } // namespace dana

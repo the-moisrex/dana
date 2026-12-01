@@ -102,7 +102,7 @@ namespace dana {
 
             std::size_t pos = 0;
             while (pos < body.size()) {
-                auto             const eol  = body.find('\n', pos);
+                auto const       eol  = body.find('\n', pos);
                 std::string_view line = eol == std::string_view::npos ? body.substr(pos) : body.substr(pos, eol - pos);
                 pos                   = eol == std::string_view::npos ? body.size() : eol + 1;
 
@@ -126,7 +126,7 @@ namespace dana {
                     if (pos2 >= line.size()) {
                         break;
                     }
-                    auto             const end2 = line.find_first_of(" \t", pos2);
+                    auto const       end2 = line.find_first_of(" \t", pos2);
                     std::string_view word =
                       line.substr(pos2, end2 == std::string_view::npos ? std::string_view::npos : end2 - pos2);
                     pos2 = end2 == std::string_view::npos ? line.size() : end2;
@@ -155,7 +155,7 @@ namespace dana {
     // A prompt's candidates: the flags derived from its own help plus its optional
     // complete_fn. Shared by `prompt <name> --complete …` and the whole-line mode
     // below, so both answer from exactly the same place. A file prompt
-    // (`emits_files`) also gets fuzzy file candidates at a positional argument.
+    // (`file_effect::embeds`) also gets fuzzy file candidates at a positional argument.
     struct prompt_descriptor; // prompt_registry.hpp — forward-declared so the two
                               // headers never include each other
     void write_prompt_candidates(

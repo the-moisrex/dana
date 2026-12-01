@@ -484,24 +484,6 @@ namespace dana {
         r.out = std::move(output);
     }
 
-    // NOLINTNEXTLINE(bugprone-throwing-static-initialization) — a file-local constant, built once at startup.
-    schema::tool const k_clang_tidy_tool = schema::make_tool(
-      "clang-tidy",
-      "Run clang-tidy on source files and report the diagnostics for those files (included-header "
-      "warnings are dropped unless `headers` is set). `fix` applies clang-tidy's auto-fixes and "
-      "reports what remains; `worklist` and `suppress` change the report shape.",
-      {
-        schema::mode_flag("config", "Also embed the `.clang-tidy` configuration files in the output."),
-        schema::mode_flag("headers", "Keep diagnostics from included headers too."),
-        schema::mode_flag("fix", "Apply clang-tidy's auto-fixes first, show the diff, then report the remainder."),
-        schema::mode_flag("fix-errors", "Like `fix`, but also apply fixes when compilation errors are present."),
-        schema::mode_flag("fix-dry", "Report how many fix-it sets are available without writing any file."),
-        schema::mode_flag("worklist", "Emit a numbered `line:col check` worklist per file."),
-        schema::mode_flag("suppress", "Emit ready-to-paste NOLINT suppressions per file."),
-        schema::int_flag("head", "Keep only the first N lines of the reported output."),
-      },
-      {schema::argument("FILE", "The source file(s) to check.", true, true)});
-
     static void render_help_clang_tidy(std::ostream& os) {
         os << R"EOF(Usage: prompt clang-tidy [--head N] [+flags] [FILE...]
        some-command | prompt clang-tidy [--head N] [+flags] [FILE...]
@@ -528,22 +510,30 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "clang-tidy",
-      "Runs `clang-tidy` on the provided files and outputs a prompt to fix the identified "
-      "issues. If no files are provided, the files already mentioned earlier in the chain "
-      "(for example by `.read`) are used; otherwise `fzf -m` is used to choose them "
-      "interactively. Supports +headers, +fix, +fix-errors, +fix-dry, +worklist and "
-      "+suppress.",
-      &execute_clang_tidy,
-      &render_help_clang_tidy,
-      nullptr,
-      dana::chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      true,
-      &k_clang_tidy_tool);
+    // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
+    DANA_PROMPT(
+      {.name           = "clang-tidy",
+       .summary        = "Runs `clang-tidy` on the provided files and outputs a prompt to fix the identified "
+                         "issues. If no files are provided, the files already mentioned earlier in the chain "
+                         "(for example by `.read`) are used; otherwise `fzf -m` is used to choose them "
+                         "interactively. Supports +headers, +fix, +fix-errors, +fix-dry, +worklist and "
+                         "+suppress.",
+       .tool_summary   = "Run clang-tidy on source files and report the diagnostics for those files (included-header "
+                         "warnings are dropped unless `headers` is set). `fix` applies clang-tidy's auto-fixes and "
+                         "reports what remains; `worklist` and `suppress` change the report shape.",
+       .execute_fn     = &execute_clang_tidy,
+       .render_help_fn = &render_help_clang_tidy,
+       .input          = schema::make_input(
+         {
+           schema::mode_flag("config", "Also embed the `.clang-tidy` configuration files in the output."),
+           schema::mode_flag("headers", "Keep diagnostics from included headers too."),
+           schema::mode_flag("fix", "Apply clang-tidy's auto-fixes first, show the diff, then report the remainder."),
+           schema::mode_flag("fix-errors", "Like `fix`, but also apply fixes when compilation errors are present."),
+           schema::mode_flag("fix-dry", "Report how many fix-it sets are available without writing any file."),
+           schema::mode_flag("worklist", "Emit a numbered `line:col check` worklist per file."),
+           schema::mode_flag("suppress", "Emit ready-to-paste NOLINT suppressions per file."),
+           schema::int_flag("head", "Keep only the first N lines of the reported output."),
+         },
+         {schema::argument("FILE", "The source file(s) to check.", true, true)})});
 
 } // namespace dana

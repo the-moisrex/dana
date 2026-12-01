@@ -901,94 +901,65 @@ Options:
 
     // This file is the prompt: it registers its entry points at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered_history = dana::register_prompt(
-      "history",
-      "Print a recorded prompt run: the answer/text a previous invocation produced, by id, rank or segment.",
-      &execute_history,
-      &render_help_history,
-      &complete_history,
-      dana::chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name    = "history",
+      .summary = "Print a recorded prompt run: the answer/text a previous invocation produced, by id, rank or segment.",
+      .execute_fn     = &execute_history,
+      .render_help_fn = &render_help_history,
+      .complete_fn    = &complete_history,
+      .record         = false,
+    });
 
-    [[maybe_unused]] bool const registered_history_last = dana::register_prompt(
-      "history.last",
-      "Print the newest recorded run from this terminal, to chain into a later invocation.",
-      &execute_history,
-      &render_help_history_last,
-      &complete_history,
-      dana::chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name           = "history.last",
+      .summary        = "Print the newest recorded run from this terminal, to chain into a later invocation.",
+      .execute_fn     = &execute_history,
+      .render_help_fn = &render_help_history_last,
+      .complete_fn    = &complete_history,
+      .record         = false,
+    });
 
-    [[maybe_unused]] bool const registered_last = dana::register_prompt(
-      "last",
-      "Print the newest recorded run from this terminal, to chain into a later invocation.",
-      &execute_history,
-      &render_help_history_last,
-      &complete_history,
-      dana::chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name           = "last",
+      .summary        = "Print the newest recorded run from this terminal, to chain into a later invocation.",
+      .execute_fn     = &execute_history,
+      .render_help_fn = &render_help_history_last,
+      .complete_fn    = &complete_history,
+      .record         = false,
+    });
 
-    [[maybe_unused]] bool const registered_history_list = dana::register_prompt(
-      "history.list",
-      "List recorded prompt runs, newest first: id, start time, exit status, segments, size.",
-      &execute_history_list,
-      &render_help_history_list,
-      &complete_list,
-      dana::chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name           = "history.list",
+      .summary        = "List recorded prompt runs, newest first: id, start time, exit status, segments, size.",
+      .execute_fn     = &execute_history_list,
+      .render_help_fn = &render_help_history_list,
+      .complete_fn    = &complete_list,
+      .record         = false,
+    });
 
-    [[maybe_unused]] bool const registered_history_dir = dana::register_prompt(
-      "history.dir",
-      "Print the directory that holds the recorded prompt runs.",
-      &execute_history_dir,
-      &render_help_history_dir,
-      nullptr,
-      dana::chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name           = "history.dir",
+      .summary        = "Print the directory that holds the recorded prompt runs.",
+      .execute_fn     = &execute_history_dir,
+      .render_help_fn = &render_help_history_dir,
+      .record         = false,
+    });
 
-    [[maybe_unused]] bool const registered_last_ai = dana::register_prompt(
-      "last.ai",
-      "Print the newest AI answer from this terminal, to chain into a later invocation.",
-      &execute_last_ai,
-      &render_help_last_ai,
-      &complete_last_ai,
-      dana::chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name           = "last.ai",
+      .summary        = "Print the newest AI answer from this terminal, to chain into a later invocation.",
+      .execute_fn     = &execute_last_ai,
+      .render_help_fn = &render_help_last_ai,
+      .complete_fn    = &complete_last_ai,
+      .record         = false,
+    });
 
-    [[maybe_unused]] bool const registered_history_ai = dana::register_prompt(
-      "history.ai",
-      "Print the newest AI answer from this terminal, to chain into a later invocation.",
-      &execute_last_ai,
-      &render_help_last_ai,
-      &complete_last_ai,
-      dana::chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name           = "history.ai",
+      .summary        = "Print the newest AI answer from this terminal, to chain into a later invocation.",
+      .execute_fn     = &execute_last_ai,
+      .render_help_fn = &render_help_last_ai,
+      .complete_fn    = &complete_last_ai,
+      .record         = false,
+    });
 } // namespace

@@ -30,11 +30,12 @@ Options:
 )EOF" << file_options_help("the embedded files", true);
     }
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "cli.patch",
-      "Generate a paste-ready CLI script that applies repository changes "
-      "directly instead of applying a patch or git diff.",
-      &execute_cli_patch,
-      &render_help_cli_patch);
+    DANA_PROMPT({
+      .name           = "cli.patch",
+      .summary        = "Generate a paste-ready CLI script that applies repository changes "
+                        "directly instead of applying a patch or git diff.",
+      .execute_fn     = &execute_cli_patch,
+      .render_help_fn = &render_help_cli_patch,
+    });
 
 } // namespace dana

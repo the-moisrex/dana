@@ -21,7 +21,7 @@ namespace dana {
     // emits, and publishes `fact()` — the union, because artifact merging keeps the
     // last writer and a prompt must not drop what an earlier segment recorded.
     //
-    // The dispatcher runs a batch containing an `emits_files` prompt sequentially,
+    // The dispatcher runs a batch containing an `file_effect::embeds` prompt sequentially,
     // so a later file prompt sees the earlier one's `keys::files` artifact.
     struct [[nodiscard]] file_scope {
         explicit file_scope(facts const& prior);

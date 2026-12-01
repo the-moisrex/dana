@@ -46,7 +46,7 @@ consumes the pipe or copies anything.
   identifier lookup to `bin/tse.resolve --complete`; `skill`, `run`, `diagram`,
   `metadata`, `opportunities` and `overengineering` have small callbacks.
 - **File candidates** come from `write_file_candidates` for a prompt registered
-  with `emits_files` (`.read`, `.files`, `.compress`, `.verify`, …): at a
+  with `file_effect::embeds` (`.read`, `.files`, `.compress`, `.verify`, …): at a
   positional argument it lists the repository's files (Git's listing, or a
   native walk outside one) and the directories derived from them, ranked by
   `core/fuzzy` (`rank_path`: exact path, exact basename, substring, then

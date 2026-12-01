@@ -98,8 +98,8 @@ Use these instead of re-open-coding the same loops:
   `require_chain(tokens)`, `require_tool(name, argv)`, `decide`/`decide_tool`,
   `set_yes`, the rule sources, the guarded built-in read-only allowlist (plus
   path-scoped `edit`/`write`) and the `/dev/tty` ask.
-- `schema.hpp`: a prompt's optional typed tool declaration — `tool`, `parameter`,
-  `operand`, the `*_flag`/`multi_flag`/`argument`/`make_tool` factories,
+- `schema.hpp`: a prompt's optional typed tool declaration — `input`, `parameter`,
+  `operand`, the `*_flag`/`multi_flag`/`argument`/`make_input` factories,
   `from_help` (the catalog-only schema from a prompt's own `Options:` block),
   `to_json`/`to_markdown`/`render_options` and `complete` (see the
   `tool-calling` skill). The declaration rides on `prompt_descriptor::input`;
@@ -108,7 +108,7 @@ Use these instead of re-open-coding the same loops:
   `schema::parse` (a model's `input` object → argv), `tool_call::extract`
   (finding `{"tool": …}` blocks in an answer), `to_argv` and `format_result`.
   JSON lives here so prompt translation units do not pay for nlohmann.
-- `sink.hpp` / `sink_types.hpp`: `register_sink` support — `parse_sink_args`,
+- `sink.hpp` / `sink_types.hpp`: sink support — `parse_sink_args`,
   `render_sink_help`, `trim_context_lines`, `write_stdout`, `write_stderr` and
   `run_sink_tool` (see the `sinks` skill).
 - `core/process.hpp`: `process::command` / `run_command(argv, stdin, env,

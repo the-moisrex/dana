@@ -285,10 +285,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "paths",
-      "Extracts file paths from stdin and/or arguments, resolves each, and embeds only Git-tracked files.",
-      &execute_paths,
-      &render_help_paths);
+    DANA_PROMPT({
+      .name    = "paths",
+      .summary = "Extracts file paths from stdin and/or arguments, resolves each, and embeds only Git-tracked files.",
+      .execute_fn     = &execute_paths,
+      .render_help_fn = &render_help_paths,
+    });
 
 } // namespace dana

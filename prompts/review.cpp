@@ -43,10 +43,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "review",
-      "Review this code like a strong practical reviewer.",
-      &execute_review,
-      &render_help_review);
+    DANA_PROMPT({
+      .name           = "review",
+      .summary        = "Review this code like a strong practical reviewer.",
+      .execute_fn     = &execute_review,
+      .render_help_fn = &render_help_review,
+    });
 
 } // namespace dana

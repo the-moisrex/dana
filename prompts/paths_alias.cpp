@@ -95,20 +95,22 @@ Examples:
     } // namespace
 
     // This file registers two silent sinks: `.paths.hide` and `.paths.reveal`.
-    [[maybe_unused]] bool const registered_paths_hide = dana::register_sink(
-      "paths.hide",
-      "Replace real workspace paths in the chain context with a stable placeholder directory.",
-      &execute_paths_hide,
-      &render_help_paths_hide,
-      nullptr,
-      false);
+    DANA_PROMPT({
+      .name           = "paths.hide",
+      .summary        = "Replace real workspace paths in the chain context with a stable placeholder directory.",
+      .execute_fn     = &execute_paths_hide,
+      .render_help_fn = &render_help_paths_hide,
+      .role           = chain_role::sink,
+      .stream_output  = false,
+    });
 
-    [[maybe_unused]] bool const registered_paths_reveal = dana::register_sink(
-      "paths.reveal",
-      "Translate the placeholder workspace paths in the chain context back to real paths.",
-      &execute_paths_reveal,
-      &render_help_paths_reveal,
-      nullptr,
-      false);
+    DANA_PROMPT({
+      .name           = "paths.reveal",
+      .summary        = "Translate the placeholder workspace paths in the chain context back to real paths.",
+      .execute_fn     = &execute_paths_reveal,
+      .render_help_fn = &render_help_paths_reveal,
+      .role           = chain_role::sink,
+      .stream_output  = false,
+    });
 
 } // namespace dana

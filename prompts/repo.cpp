@@ -357,11 +357,12 @@ Arguments:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "repo",
-      "Displays the repository's file structure using only git-tracked files. Useful for giving an AI "
-      "a high-level view of the codebase.",
-      &execute_repo,
-      &render_help_repo);
+    DANA_PROMPT({
+      .name       = "repo",
+      .summary    = "Displays the repository's file structure using only git-tracked files. Useful for giving an AI "
+                    "a high-level view of the codebase.",
+      .execute_fn = &execute_repo,
+      .render_help_fn = &render_help_repo,
+    });
 
 } // namespace dana

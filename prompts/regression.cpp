@@ -87,15 +87,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "regression",
-      "Find regressions likely introduced by these changes.",
-      &execute_regression,
-      &render_help_regression,
-      nullptr,
-      chain_role::normal,
-      true,
-      nullptr,
-      &declare_regression);
+    DANA_PROMPT({
+      .name           = "regression",
+      .summary        = "Find regressions likely introduced by these changes.",
+      .execute_fn     = &execute_regression,
+      .render_help_fn = &render_help_regression,
+      .declare        = &declare_regression,
+    });
 
 } // namespace dana

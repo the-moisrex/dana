@@ -44,7 +44,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered =
-      dana::register_prompt("stupid", "Find the stupid mistakes in this code.", &execute_stupid, &render_help_stupid);
+    DANA_PROMPT({
+      .name           = "stupid",
+      .summary        = "Find the stupid mistakes in this code.",
+      .execute_fn     = &execute_stupid,
+      .render_help_fn = &render_help_stupid,
+    });
 
 } // namespace dana

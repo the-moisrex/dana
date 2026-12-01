@@ -360,10 +360,11 @@ namespace dana {
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "ai-said",
-      "Collect multiple AI chat outputs via the clipboard and combine them into a single prompt.",
-      &execute_ai_said,
-      &render_help_ai_said);
+    DANA_PROMPT({
+      .name           = "ai-said",
+      .summary        = "Collect multiple AI chat outputs via the clipboard and combine them into a single prompt.",
+      .execute_fn     = &execute_ai_said,
+      .render_help_fn = &render_help_ai_said,
+    });
 
 } // namespace dana

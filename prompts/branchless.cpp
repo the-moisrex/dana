@@ -67,10 +67,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "branchless",
-      "Rewrite this C++ code to be branchless.",
-      &execute_branchless,
-      &render_help_branchless);
+    DANA_PROMPT({
+      .name           = "branchless",
+      .summary        = "Rewrite this C++ code to be branchless.",
+      .execute_fn     = &execute_branchless,
+      .render_help_fn = &render_help_branchless,
+    });
 
 } // namespace dana

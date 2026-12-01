@@ -46,16 +46,27 @@ namespace {
         throw soft_error{"test finalize: boom\n"};
     }
 
-    [[maybe_unused]] bool const registered_a =
-      register_prompt("test.finalize.a", "test", &execute_stub, &render_help_stub);
-    [[maybe_unused]] bool const registered_b =
-      register_prompt("test.finalize.b", "test", &execute_stub, &render_help_stub);
-    [[maybe_unused]] bool const registered_fail =
-      register_prompt("test.finalize.fail", "test", &execute_stub, &render_help_stub);
-
-    [[maybe_unused]] bool const attached_a    = register_finalize("test.finalize.a", &finalize_a);
-    [[maybe_unused]] bool const attached_b    = register_finalize("test.finalize.b", &finalize_b);
-    [[maybe_unused]] bool const attached_fail = register_finalize("test.finalize.fail", &finalize_fail);
+    DANA_PROMPT({
+      .name           = "test.finalize.a",
+      .summary        = "test",
+      .execute_fn     = &execute_stub,
+      .render_help_fn = &render_help_stub,
+      .finalize       = &finalize_a,
+    });
+    DANA_PROMPT({
+      .name           = "test.finalize.b",
+      .summary        = "test",
+      .execute_fn     = &execute_stub,
+      .render_help_fn = &render_help_stub,
+      .finalize       = &finalize_b,
+    });
+    DANA_PROMPT({
+      .name           = "test.finalize.fail",
+      .summary        = "test",
+      .execute_fn     = &execute_stub,
+      .render_help_fn = &render_help_stub,
+      .finalize       = &finalize_fail,
+    });
 
     void test_runs_in_order_and_dedups() {
         calls().clear();

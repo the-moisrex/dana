@@ -186,13 +186,16 @@ Examples:
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered = dana::register_sink(
-      "extract",
-      "Take tables, code blocks, sections, commands or labelled values out of the chain context, using the shape the "
-      "AI "
-      "was asked for.",
-      &execute_extract,
-      &render_help_extract,
-      &extract::complete_selector);
+    DANA_PROMPT({
+      .name = "extract",
+      .summary =
+        "Take tables, code blocks, sections, commands or labelled values out of the chain context, using the shape the "
+        "AI "
+        "was asked for.",
+      .execute_fn     = &execute_extract,
+      .render_help_fn = &render_help_extract,
+      .role           = chain_role::sink,
+      .complete_fn    = &extract::complete_selector,
+    });
 
 } // namespace dana

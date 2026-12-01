@@ -9,7 +9,7 @@ namespace dana {
     static void render_help_clear(std::ostream& os);
 
     static void execute_clear(view const& v, result& r) {
-        if (!v.args.empty()) {
+        if (!v.args.empty()) [[unlikely]] {
             throw usage_error{"prompt clear: does not take arguments\n" + help_text(render_help_clear)};
         }
 
@@ -39,12 +39,13 @@ Examples:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_sink(
-      "clear",
-      "Reset the accumulated chain context so later prompts and sinks start a new, independent section.",
-      &execute_clear,
-      &render_help_clear,
-      nullptr,
-      false);
+    DANA_PROMPT({
+      .name       = "clear",
+      .summary    = "Reset the accumulated chain context so later prompts and sinks start a new, independent section.",
+      .execute_fn = &execute_clear,
+      .render_help_fn = &render_help_clear,
+      .role           = chain_role::sink,
+      .stream_output  = false,
+    });
 
 } // namespace dana

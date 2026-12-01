@@ -31,12 +31,12 @@ namespace dana {
             static std::regex const codal_re(
               R"(^https?://(www\.)?codal\.ir/ReportList\.aspx\?([^&]*&)?Symbol=[^&[:space:]]+)");
 
-            auto start = content.find_first_not_of(" \t\r\n");
+            auto const start = content.find_first_not_of(" \t\r\n");
             if (start == std::string_view::npos) {
                 return false;
             }
-            auto end = content.find_last_not_of(" \t\r\n");
-            content  = content.substr(start, end - start + 1);
+            auto const end = content.find_last_not_of(" \t\r\n");
+            content        = content.substr(start, end - start + 1);
 
             if (content.contains('\n')) {
                 return false;
@@ -225,7 +225,7 @@ namespace dana {
             }
         }
 
-        for (std::string_view arg : v.args) {
+        for (auto const arg : v.args) {
             std::string arg_stock;
             if (is_stock_identifier(arg, arg_stock)) {
                 // The identifier is passed along as this prompt's argument.
@@ -238,10 +238,10 @@ namespace dana {
                 target_script = "yt";
                 break;
             }
-            std::filesystem::path p(arg);
+            std::filesystem::path const p(arg);
             if (std::filesystem::exists(p)) {
-                auto ext   = p.extension().string();
-                auto fname = p.filename().string();
+                auto const ext   = p.extension().string();
+                auto const fname = p.filename().string();
                 // These extensions share one identical body; they stay separate
                 // arms only for readability of the extension list.
                 // NOLINTBEGIN(bugprone-branch-clone)
@@ -293,13 +293,13 @@ namespace dana {
         // target is still tse and the buffer came from a pipe (bash pipes
         // the buffer only when stdin was piped; interactively each prompt
         // reads the clipboard itself).
-        bool pass_extra = has_stdin && target_script == "tse" && !extra_args.empty();
+        bool const pass_extra = has_stdin && target_script == "tse" && !extra_args.empty();
 
         // Dispatch in-process when the target prompt is implemented in this
         // binary; avoid re-spawning `prompt` which would recurse. A stock target
         // runs the split pair: `tse` (dataset) followed by `tse.analyze`
         // (data-free instructions).
-        if (dana::find_prompt(target_script) != nullptr) {
+        if (find_prompt(target_script) != nullptr) {
             std::vector<std::string_view> targets{target_script};
             if (want_analysis) {
                 targets.emplace_back("tse.analyze");
@@ -310,7 +310,7 @@ namespace dana {
             bool        first_segment = true;
             bool        no_clipboard  = false;
             for (std::size_t t = 0; t < targets.size(); ++t) {
-                auto const* target = dana::find_prompt(targets[t]);
+                auto const* target = find_prompt(targets[t]);
                 if (target == nullptr) {
                     throw prompt_error{3,
                                        "prompt auto: prompt '" + std::string(targets[t]) + "' not found\n",
@@ -396,14 +396,16 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "auto",
-      "Automatically chooses and executes the most appropriate prompt script based on the input. For "
-      "example, if it detects YouTube URLs, it delegates to the 'yt' prompt. If it detects C++ files, "
-      "it delegates to 'cpp-reviewer'. A bare stock identifier (ISIN, insCode, or "
-      "easytrader/tsetmc/codal URL) delegates to 'tse' + 'tse.analyze'. Defaults to 'summarize' for English and Farsi "
-      "text, or 'english' (translate) for other languages like Arabic.",
-      &execute_auto,
-      &render_help_auto);
+    DANA_PROMPT({
+      .name           = "auto",
+      .summary        = "Automatically chooses and executes the most appropriate prompt script based on the input. For "
+                        "example, if it detects YouTube URLs, it delegates to the 'yt' prompt. If it detects C++ files, "
+                        "it delegates to 'cpp-reviewer'. A bare stock identifier (ISIN, insCode, or "
+                        "easytrader/tsetmc/codal URL) delegates to 'tse' + 'tse.analyze'. Defaults to 'summarize' for English "
+                        "and Farsi "
+                        "text, or 'english' (translate) for other languages like Arabic.",
+      .execute_fn     = &execute_auto,
+      .render_help_fn = &render_help_auto,
+    });
 
 } // namespace dana

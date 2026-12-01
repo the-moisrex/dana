@@ -146,26 +146,29 @@ Examples:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "clipboard",
-      "Read from the clipboard and embed the content as context for the AI.",
-      &execute_clipboard,
-      &render_help_clipboard);
+    DANA_PROMPT({
+      .name           = "clipboard",
+      .summary        = "Read from the clipboard and embed the content as context for the AI.",
+      .execute_fn     = &execute_clipboard,
+      .render_help_fn = &render_help_clipboard,
+    });
 
     // `.c.p` is the short paste alias; it reuses the same executor.
-    [[maybe_unused]] bool const registered_cp = dana::register_prompt(
-      "c.p",
-      "Paste alias for `.clipboard`: read the clipboard and embed the content as context.",
-      &execute_cp,
-      &render_help_cp);
+    DANA_PROMPT({
+      .name           = "c.p",
+      .summary        = "Paste alias for `.clipboard`: read the clipboard and embed the content as context.",
+      .execute_fn     = &execute_cp,
+      .render_help_fn = &render_help_cp,
+    });
 
     // `.c.c` is the copy sink: the chain context goes to the clipboard unchanged.
-    [[maybe_unused]] bool const registered_cc = dana::register_sink(
-      "c.c",
-      "Copy the accumulated chain context to the system clipboard, then pass the context through unchanged.",
-      &execute_cc,
-      &render_help_cc,
-      nullptr,
-      false);
+    DANA_PROMPT({
+      .name    = "c.c",
+      .summary = "Copy the accumulated chain context to the system clipboard, then pass the context through unchanged.",
+      .execute_fn     = &execute_cc,
+      .render_help_fn = &render_help_cc,
+      .role           = chain_role::sink,
+      .stream_output  = false,
+    });
 
 } // namespace dana

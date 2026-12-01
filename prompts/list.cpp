@@ -52,9 +52,9 @@ namespace dana {
                 if (is_tty) {
                     output += std::string(desc->name);
                     output += std::string(18 - std::min<std::size_t>(18, desc->name.size()), ' ');
-                    output += std::format("  {}\n", std::string(desc->help_summary));
+                    output += std::format("  {}\n", std::string(desc->summary));
                 } else {
-                    output += std::string(desc->name) + "\t" + std::string(desc->help_summary) + "\n";
+                    output += std::string(desc->name) + "\t" + std::string(desc->summary) + "\n";
                 }
             }
         }
@@ -80,10 +80,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "list",
-      "List all available prompts with a short description.",
-      &execute_list,
-      &render_help_list);
+    DANA_PROMPT({
+      .name           = "list",
+      .summary        = "List all available prompts with a short description.",
+      .execute_fn     = &execute_list,
+      .render_help_fn = &render_help_list,
+    });
 
 } // namespace dana

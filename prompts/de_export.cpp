@@ -137,11 +137,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "de-export",
-      "Reduce unnecessary exports from C++20 modules and move implementations out "
-      "of headers.",
-      &execute_de_export,
-      &render_help_de_export);
+    DANA_PROMPT({
+      .name           = "de-export",
+      .summary        = "Reduce unnecessary exports from C++20 modules and move implementations out "
+                        "of headers.",
+      .execute_fn     = &execute_de_export,
+      .render_help_fn = &render_help_de_export,
+    });
 
 } // namespace dana

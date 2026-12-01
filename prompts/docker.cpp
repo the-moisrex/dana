@@ -55,11 +55,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "docker",
-      "Docker and container review prompt. Analyzes Dockerfiles, docker-compose files, and "
-      "container configurations for best practices.",
-      &execute_docker,
-      &render_help_docker);
+    DANA_PROMPT({
+      .name           = "docker",
+      .summary        = "Docker and container review prompt. Analyzes Dockerfiles, docker-compose files, and "
+                        "container configurations for best practices.",
+      .execute_fn     = &execute_docker,
+      .render_help_fn = &render_help_docker,
+    });
 
 } // namespace dana

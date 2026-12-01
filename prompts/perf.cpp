@@ -40,7 +40,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered =
-      dana::register_prompt("perf", "Review this for performance issues.", &execute_perf, &render_help_perf);
+    DANA_PROMPT({
+      .name           = "perf",
+      .summary        = "Review this for performance issues.",
+      .execute_fn     = &execute_perf,
+      .render_help_fn = &render_help_perf,
+    });
 
 } // namespace dana

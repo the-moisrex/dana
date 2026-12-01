@@ -62,11 +62,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "benchmark",
-      "Performance benchmarking prompt. Analyzes code and suggests concrete "
-      "benchmarks to measure performance.",
-      &execute_benchmark,
-      &render_help_benchmark);
+    DANA_PROMPT({
+      .name           = "benchmark",
+      .summary        = "Performance benchmarking prompt. Analyzes code and suggests concrete "
+                        "benchmarks to measure performance.",
+      .execute_fn     = &execute_benchmark,
+      .render_help_fn = &render_help_benchmark,
+    });
 
 } // namespace dana

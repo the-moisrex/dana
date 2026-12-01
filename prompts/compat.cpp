@@ -71,7 +71,11 @@ Options:
 )EOF" << file_options_help("the embedded context");
     }
 
-    [[maybe_unused]] bool const registered =
-      dana::register_prompt("compat", help_summary, &execute_compat, &render_help_compat);
+    DANA_PROMPT({
+      .name           = "compat",
+      .summary        = help_summary,
+      .execute_fn     = &execute_compat,
+      .render_help_fn = &render_help_compat,
+    });
 
 } // namespace dana

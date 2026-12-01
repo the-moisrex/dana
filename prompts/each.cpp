@@ -917,16 +917,16 @@ Examples:
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered = dana::register_sink(
-      "each",
-      "Loop a chain body over the rows of a table, code block or section, running each item as a child prompt in "
-      "parallel.",
-      &execute_each,
-      &render_help_each,
-      &extract::complete_selector,
-      true,
-      nullptr,
-      nullptr,
-      true);
+    DANA_PROMPT({
+      .name = "each",
+      .summary =
+        "Loop a chain body over the rows of a table, code block or section, running each item as a child prompt in "
+        "parallel.",
+      .execute_fn     = &execute_each,
+      .render_help_fn = &render_help_each,
+      .role           = chain_role::sink,
+      .complete_fn    = &extract::complete_selector,
+      .takes_body     = true,
+    });
 
 } // namespace dana

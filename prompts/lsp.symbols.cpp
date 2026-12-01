@@ -121,11 +121,12 @@ Options:
 
     } // namespace
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "lsp.symbols",
-      "Search the language server for symbols, either workspace-wide or inside the "
-      "given files.",
-      &execute_lsp_symbols,
-      &render_help_lsp_symbols);
+    DANA_PROMPT({
+      .name           = "lsp.symbols",
+      .summary        = "Search the language server for symbols, either workspace-wide or inside the "
+                        "given files.",
+      .execute_fn     = &execute_lsp_symbols,
+      .render_help_fn = &render_help_lsp_symbols,
+    });
 
 } // namespace dana

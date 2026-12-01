@@ -42,10 +42,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "security",
-      "Review this for security and safety issues.",
-      &execute_security,
-      &render_help_security);
+    DANA_PROMPT({
+      .name           = "security",
+      .summary        = "Review this for security and safety issues.",
+      .execute_fn     = &execute_security,
+      .render_help_fn = &render_help_security,
+    });
 
 } // namespace dana

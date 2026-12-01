@@ -21,7 +21,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered =
-      dana::register_prompt("farsi", "Translate to Farsi.", &execute_farsi, &render_help_farsi);
+    DANA_PROMPT({
+      .name           = "farsi",
+      .summary        = "Translate to Farsi.",
+      .execute_fn     = &execute_farsi,
+      .render_help_fn = &render_help_farsi,
+    });
 
 } // namespace dana

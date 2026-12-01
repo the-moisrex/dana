@@ -51,10 +51,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "compile-time",
-      "Review C++ code for opportunities to reduce compile time.",
-      &execute_compile_time,
-      &render_help_compile_time);
+    DANA_PROMPT({
+      .name           = "compile-time",
+      .summary        = "Review C++ code for opportunities to reduce compile time.",
+      .execute_fn     = &execute_compile_time,
+      .render_help_fn = &render_help_compile_time,
+    });
 
 } // namespace dana

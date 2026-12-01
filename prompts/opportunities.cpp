@@ -417,12 +417,13 @@ namespace dana {
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "opportunities",
-      "Find opportunities in a specific category such as money, tech, cpp, career, or business. Use "
-      "the category `all` for a brief overview of every category.",
-      &execute_opportunities,
-      &render_help_opportunities,
-      &complete_opportunities);
+    DANA_PROMPT({
+      .name           = "opportunities",
+      .summary        = "Find opportunities in a specific category such as money, tech, cpp, career, or business. Use "
+                        "the category `all` for a brief overview of every category.",
+      .execute_fn     = &execute_opportunities,
+      .render_help_fn = &render_help_opportunities,
+      .complete_fn    = &complete_opportunities,
+    });
 
 } // namespace dana

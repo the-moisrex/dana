@@ -39,8 +39,8 @@ mutates chain state, which is what makes forked parallel segments safe.
   chain sequential. A forked segment sees the **declarations** collected before
   the batch (that is what they are for) but never a sibling's `r.published`
   artifacts: those are folded back by the parent once the batch completes, and
-  only later runs read them. A batch containing a file source (`emits_files`)
-  or a file-filter step (`filters_files`) is therefore run **sequentially**, in
+  only later runs read them. A batch containing a file source (`file_effect::embeds`)
+  or a file-filter step (`file_effect::filters`) is therefore run **sequentially**, in
   argv order, with each finished segment's artifacts merged into the next one's
   prior facts, which is what lets a later file prompt skip what an earlier one
   emitted and see the filter an earlier `.files.exclude`/`.files.scope` set.
@@ -74,8 +74,8 @@ has already embedded: a prompt builds a `file_scope` from `v.prior`
 (`runtime/file_scope.hpp`), skips `seen()` files, `mark()`s what it embeds and
 publishes the ordered union as its artifact, so
 `prompt .read.grep X .files.grep X .files X .read X` embeds each file once. A
-prompt opts in by registering with `register_file_prompt` (which sets
-`prompt_descriptor::emits_files`, serializing a batch that contains one) and
+prompt opts in with `.files = file_effect::embeds` (which serializes a batch
+that contains one) and
 `--no-dedup` (`runtime/args.hpp`'s `kNoDedupFlag`, carried in `file_options.dedup`)
 re-emits a file for a continuation read like `.read X --offset 100`. Facts are
 deliberately opt-in: add a key when two prompts genuinely cannot work it out
@@ -86,9 +86,8 @@ The chain-wide file filter rides the same channel: `.files.exclude` publishes
 accumulate) and `.files.scope` publishes `keys::file_root` (`files.root`, an
 absolute directory, last writer wins). Every file prompt builds a
 `file_filter` from `v.prior` (`runtime/file_filter.hpp`) and applies it before
-`file_scope` dedup and emission; a filter step registers with
-`register_file_filter` (which sets `prompt_descriptor::filters_files`, also
-serializing a batch). See the `file-filter` skill.
+`file_scope` dedup and emission; a filter step sets
+`.files = file_effect::filters` (also serializing a batch). See the `file-filter` skill.
 
 The fork wire (`runtime/wire.hpp`) carries a `segment_outcome` — stdout, stderr, the
 separate stderr buffer, the published facts, the output flags and the exit

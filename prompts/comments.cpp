@@ -42,10 +42,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "comments",
-      "Improve the comments and inline documentation here.",
-      &execute_comments,
-      &render_help_comments);
+    DANA_PROMPT({
+      .name           = "comments",
+      .summary        = "Improve the comments and inline documentation here.",
+      .execute_fn     = &execute_comments,
+      .render_help_fn = &render_help_comments,
+    });
 
 } // namespace dana

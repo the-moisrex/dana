@@ -89,12 +89,13 @@ Options:
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "expect",
-      "State the exact response shape the AI should return and publish it for the following "
-      "extraction stage.",
-      &execute_expect,
-      &render_help_expect,
-      &extract::complete_selector);
+    DANA_PROMPT({
+      .name           = "expect",
+      .summary        = "State the exact response shape the AI should return and publish it for the following "
+                        "extraction stage.",
+      .execute_fn     = &execute_expect,
+      .render_help_fn = &render_help_expect,
+      .complete_fn    = &extract::complete_selector,
+    });
 
 } // namespace dana

@@ -49,7 +49,7 @@ namespace dana::schema {
             return lowercase(op.name);
         }
 
-        bool is_known_key(tool const& value, std::string_view key) {
+        bool is_known_key(input const& value, std::string_view key) {
             return std::ranges::any_of(value.parameters,
                                        [&](parameter const& par) {
                                            return par.name == key;
@@ -61,11 +61,11 @@ namespace dana::schema {
 
     } // namespace
 
-    nlohmann::ordered_json to_json_value(tool const& value) {
+    nlohmann::ordered_json to_json_value(std::string_view name, std::string_view summary, input const& value) {
         using nlohmann::ordered_json;
         ordered_json out;
-        out["name"]        = value.name;
-        out["description"] = value.summary;
+        out["name"]        = name;
+        out["description"] = summary;
 
         ordered_json properties = ordered_json::object();
         ordered_json required   = ordered_json::array();
@@ -121,11 +121,11 @@ namespace dana::schema {
         return out;
     }
 
-    std::string to_json(tool const& value) {
-        return to_json_value(value).dump(2);
+    std::string to_json(std::string_view name, std::string_view summary, input const& value) {
+        return to_json_value(name, summary, value).dump(2);
     }
 
-    std::vector<std::string> parse(tool const& value, nlohmann::json const& input) {
+    std::vector<std::string> parse(input const& value, nlohmann::json const& input) {
         if (!input.is_object()) {
             throw usage_error{"tool input must be a JSON object\n"};
         }
@@ -772,7 +772,7 @@ namespace dana::tool_call {
         if (desc == nullptr) {
             throw usage_error{std::format("unknown tool '{}'\n", value.name)};
         }
-        if (desc->input == nullptr) {
+        if (!desc->input) {
             throw usage_error{std::format("'{}' is not a callable tool (it declares no input schema)\n", value.name)};
         }
         return schema::parse(*desc->input, value.input);

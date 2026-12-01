@@ -32,10 +32,11 @@ Options:
 )EOF" << file_options_help("the embedded context");
     }
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "cpp.no-allocations",
-      "Ask the AI to rewrite this code so it performs no heap allocations.",
-      &execute_cpp_no_allocations,
-      &render_help_cpp_no_allocations);
+    DANA_PROMPT({
+      .name           = "cpp.no-allocations",
+      .summary        = "Ask the AI to rewrite this code so it performs no heap allocations.",
+      .execute_fn     = &execute_cpp_no_allocations,
+      .render_help_fn = &render_help_cpp_no_allocations,
+    });
 
 } // namespace dana

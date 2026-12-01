@@ -73,10 +73,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "whatwg-url-specs",
-      "Fetches relevant sections of the WHATWG URL specification and adds them to the prompt context.",
-      &execute_whatwg_url_specs,
-      &render_help_whatwg_url_specs);
+    DANA_PROMPT({
+      .name       = "whatwg-url-specs",
+      .summary    = "Fetches relevant sections of the WHATWG URL specification and adds them to the prompt context.",
+      .execute_fn = &execute_whatwg_url_specs,
+      .render_help_fn = &render_help_whatwg_url_specs,
+    });
 
 } // namespace dana

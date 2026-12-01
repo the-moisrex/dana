@@ -104,10 +104,11 @@ Options:
 
     } // namespace
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "lsp.references",
-      "Ask the language server for every reference to a symbol.",
-      &execute_lsp_references,
-      &render_help_lsp_references);
+    DANA_PROMPT({
+      .name           = "lsp.references",
+      .summary        = "Ask the language server for every reference to a symbol.",
+      .execute_fn     = &execute_lsp_references,
+      .render_help_fn = &render_help_lsp_references,
+    });
 
 } // namespace dana

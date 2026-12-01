@@ -28,10 +28,11 @@ Options:
 )EOF" << file_options_help("the embedded context");
     }
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "cpp.minimal-allocations",
-      "Ask the AI to rewrite this code to use as few heap allocations as possible.",
-      &execute_cpp_minimal_allocations,
-      &render_help_cpp_minimal_allocations);
+    DANA_PROMPT({
+      .name           = "cpp.minimal-allocations",
+      .summary        = "Ask the AI to rewrite this code to use as few heap allocations as possible.",
+      .execute_fn     = &execute_cpp_minimal_allocations,
+      .render_help_fn = &render_help_cpp_minimal_allocations,
+    });
 
 } // namespace dana

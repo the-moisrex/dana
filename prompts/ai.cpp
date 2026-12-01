@@ -2320,315 +2320,407 @@ namespace {
 
 namespace {
 
-    [[maybe_unused]] bool const registered_chat_chatgpt = dana::register_sink(
-      "chat.chatgpt",
-      "Send the accumulated chain context to ChatGPT and use its answer as the next context.",
-      &execute_ai_chatgpt,
-      &render_help_ai_chatgpt,
-      &complete_ai_chatgpt);
+    DANA_PROMPT({
+      .name           = "chat.chatgpt",
+      .summary        = "Send the accumulated chain context to ChatGPT and use its answer as the next context.",
+      .execute_fn     = &execute_ai_chatgpt,
+      .render_help_fn = &render_help_ai_chatgpt,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_chatgpt,
+    });
 
-    [[maybe_unused]] bool const registered_chat_claude = dana::register_sink(
-      "chat.claude",
-      "Send the accumulated chain context to Claude and use its answer as the next context.",
-      &execute_ai_claude,
-      &render_help_ai_claude,
-      &complete_ai_claude);
+    DANA_PROMPT({
+      .name           = "chat.claude",
+      .summary        = "Send the accumulated chain context to Claude and use its answer as the next context.",
+      .execute_fn     = &execute_ai_claude,
+      .render_help_fn = &render_help_ai_claude,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_claude,
+    });
 
-    [[maybe_unused]] bool const registered_chat_dseek = dana::register_sink(
-      "chat.dseek",
-      "Send the accumulated chain context to DeepSeek and use its answer as the next context.",
-      &execute_ai_dseek,
-      &render_help_ai_dseek,
-      &complete_ai_dseek);
+    DANA_PROMPT({
+      .name           = "chat.dseek",
+      .summary        = "Send the accumulated chain context to DeepSeek and use its answer as the next context.",
+      .execute_fn     = &execute_ai_dseek,
+      .render_help_fn = &render_help_ai_dseek,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_dseek,
+    });
 
-    [[maybe_unused]] bool const registered_chat_gap = dana::register_sink(
-      "chat.gap",
-      "Send the accumulated chain context to GapGPT and use its answer as the next context.",
-      &execute_ai_gap,
-      &render_help_ai_gap,
-      &complete_ai_gap);
+    DANA_PROMPT({
+      .name           = "chat.gap",
+      .summary        = "Send the accumulated chain context to GapGPT and use its answer as the next context.",
+      .execute_fn     = &execute_ai_gap,
+      .render_help_fn = &render_help_ai_gap,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_gap,
+    });
 
-    [[maybe_unused]] bool const registered_chat_gemini = dana::register_sink(
-      "chat.gemini",
-      "Send the accumulated chain context to Gemini and use its answer as the next context.",
-      &execute_ai_gemini,
-      &render_help_ai_gemini,
-      &complete_ai_gemini);
+    DANA_PROMPT({
+      .name           = "chat.gemini",
+      .summary        = "Send the accumulated chain context to Gemini and use its answer as the next context.",
+      .execute_fn     = &execute_ai_gemini,
+      .render_help_fn = &render_help_ai_gemini,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_gemini,
+    });
 
-    [[maybe_unused]] bool const registered_chat_grok = dana::register_sink(
-      "chat.grok",
-      "Send the accumulated chain context to Grok and use its answer as the next context.",
-      &execute_ai_grok,
-      &render_help_ai_grok,
-      &complete_ai_grok);
+    DANA_PROMPT({
+      .name           = "chat.grok",
+      .summary        = "Send the accumulated chain context to Grok and use its answer as the next context.",
+      .execute_fn     = &execute_ai_grok,
+      .render_help_fn = &render_help_ai_grok,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_grok,
+    });
 
-    [[maybe_unused]] bool const registered_chat_kimi = dana::register_sink(
-      "chat.kimi",
-      "Send the accumulated chain context to Kimi and use its answer as the next context.",
-      &execute_ai_kimi,
-      &render_help_ai_kimi,
-      &complete_ai_kimi);
+    DANA_PROMPT({
+      .name           = "chat.kimi",
+      .summary        = "Send the accumulated chain context to Kimi and use its answer as the next context.",
+      .execute_fn     = &execute_ai_kimi,
+      .render_help_fn = &render_help_ai_kimi,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_kimi,
+    });
 
-    [[maybe_unused]] bool const registered_chat_perplexity = dana::register_sink(
-      "chat.perplexity",
-      "Send the accumulated chain context to Perplexity and use its answer as the next context.",
-      &execute_ai_perplexity,
-      &render_help_ai_perplexity,
-      &complete_ai_perplexity);
+    DANA_PROMPT({
+      .name           = "chat.perplexity",
+      .summary        = "Send the accumulated chain context to Perplexity and use its answer as the next context.",
+      .execute_fn     = &execute_ai_perplexity,
+      .render_help_fn = &render_help_ai_perplexity,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_perplexity,
+    });
 
-    [[maybe_unused]] bool const registered_ai_chatgpt = dana::register_sink(
-      "ai.chatgpt",
-      "Send the accumulated chain context to the OpenAI API (ChatGPT) and use its answer as the next context.",
-      &execute_ai_chatgpt_api,
-      &render_help_ai_chatgpt_api,
-      &complete_ai_chatgpt_api);
+    DANA_PROMPT({
+      .name = "ai.chatgpt",
+      .summary =
+        "Send the accumulated chain context to the OpenAI API (ChatGPT) and use its answer as the next context.",
+      .execute_fn     = &execute_ai_chatgpt_api,
+      .render_help_fn = &render_help_ai_chatgpt_api,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_chatgpt_api,
+    });
 
-    [[maybe_unused]] bool const registered_ai_claude = dana::register_sink(
-      "ai.claude",
-      "Send the accumulated chain context to the Claude API and use its answer as the next context.",
-      &execute_ai_claude_api,
-      &render_help_ai_claude_api,
-      &complete_ai_claude_api);
+    DANA_PROMPT({
+      .name           = "ai.claude",
+      .summary        = "Send the accumulated chain context to the Claude API and use its answer as the next context.",
+      .execute_fn     = &execute_ai_claude_api,
+      .render_help_fn = &render_help_ai_claude_api,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_claude_api,
+    });
 
-    [[maybe_unused]] bool const registered_ai_dseek = dana::register_sink(
-      "ai.dseek",
-      "Send the accumulated chain context to the DeepSeek API and use its answer as the next context.",
-      &execute_ai_dseek_api,
-      &render_help_ai_dseek_api,
-      &complete_ai_dseek_api);
+    DANA_PROMPT({
+      .name       = "ai.dseek",
+      .summary    = "Send the accumulated chain context to the DeepSeek API and use its answer as the next context.",
+      .execute_fn = &execute_ai_dseek_api,
+      .render_help_fn = &render_help_ai_dseek_api,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_dseek_api,
+    });
 
-    [[maybe_unused]] bool const registered_ai_gap = dana::register_sink(
-      "ai.gap",
-      "Send the accumulated chain context to the GapGPT API and use its answer as the next context.",
-      &execute_ai_gap_api,
-      &render_help_ai_gap_api,
-      &complete_ai_gap_api);
+    DANA_PROMPT({
+      .name           = "ai.gap",
+      .summary        = "Send the accumulated chain context to the GapGPT API and use its answer as the next context.",
+      .execute_fn     = &execute_ai_gap_api,
+      .render_help_fn = &render_help_ai_gap_api,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_gap_api,
+    });
 
-    [[maybe_unused]] bool const registered_ai_gemini = dana::register_sink(
-      "ai.gemini",
-      "Send the accumulated chain context to the Gemini API and use its answer as the next context.",
-      &execute_ai_gemini_api,
-      &render_help_ai_gemini_api,
-      &complete_ai_gemini_api);
+    DANA_PROMPT({
+      .name           = "ai.gemini",
+      .summary        = "Send the accumulated chain context to the Gemini API and use its answer as the next context.",
+      .execute_fn     = &execute_ai_gemini_api,
+      .render_help_fn = &render_help_ai_gemini_api,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_gemini_api,
+    });
 
-    [[maybe_unused]] bool const registered_ai_grok = dana::register_sink(
-      "ai.grok",
-      "Send the accumulated chain context to the xAI API (Grok) and use its answer as the next context.",
-      &execute_ai_grok_api,
-      &render_help_ai_grok_api,
-      &complete_ai_grok_api);
+    DANA_PROMPT({
+      .name       = "ai.grok",
+      .summary    = "Send the accumulated chain context to the xAI API (Grok) and use its answer as the next context.",
+      .execute_fn = &execute_ai_grok_api,
+      .render_help_fn = &render_help_ai_grok_api,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_grok_api,
+    });
 
-    [[maybe_unused]] bool const registered_ai_kimi = dana::register_sink(
-      "ai.kimi",
-      "Send the accumulated chain context to the Moonshot API (Kimi) and use its answer as the next context.",
-      &execute_ai_kimi_api,
-      &render_help_ai_kimi_api,
-      &complete_ai_kimi_api);
+    DANA_PROMPT({
+      .name = "ai.kimi",
+      .summary =
+        "Send the accumulated chain context to the Moonshot API (Kimi) and use its answer as the next context.",
+      .execute_fn     = &execute_ai_kimi_api,
+      .render_help_fn = &render_help_ai_kimi_api,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_kimi_api,
+    });
 
-    [[maybe_unused]] bool const registered_ai_perplexity = dana::register_sink(
-      "ai.perplexity",
-      "Send the accumulated chain context to the Perplexity API and use its answer as the next context.",
-      &execute_ai_perplexity_api,
-      &render_help_ai_perplexity_api,
-      &complete_ai_perplexity_api);
+    DANA_PROMPT({
+      .name       = "ai.perplexity",
+      .summary    = "Send the accumulated chain context to the Perplexity API and use its answer as the next context.",
+      .execute_fn = &execute_ai_perplexity_api,
+      .render_help_fn = &render_help_ai_perplexity_api,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_perplexity_api,
+    });
 
-    [[maybe_unused]] bool const registered_ai_lms = dana::register_sink(
-      "ai.lms",
-      "Send the accumulated chain context to a local LM Studio model and use its answer as the next context.",
-      &execute_ai_lms,
-      &render_help_ai_lms,
-      &complete_ai_lms);
+    DANA_PROMPT({
+      .name = "ai.lms",
+      .summary =
+        "Send the accumulated chain context to a local LM Studio model and use its answer as the next context.",
+      .execute_fn     = &execute_ai_lms,
+      .render_help_fn = &render_help_ai_lms,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_lms,
+    });
 
-    [[maybe_unused]] bool const registered_ai_openai = dana::register_sink(
-      "ai.openai",
-      "Send the accumulated chain context to the OpenAI API (or any OpenAI-compatible endpoint) and use its answer as "
-      "the next context.",
-      &execute_ai_openai,
-      &render_help_ai_openai,
-      &complete_ai_openai);
+    DANA_PROMPT({
+      .name    = "ai.openai",
+      .summary = "Send the accumulated chain context to the OpenAI API (or any OpenAI-compatible endpoint) and use its "
+                 "answer as "
+                 "the next context.",
+      .execute_fn     = &execute_ai_openai,
+      .render_help_fn = &render_help_ai_openai,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_openai,
+    });
 
-    [[maybe_unused]] bool const registered_ai_openrouter = dana::register_sink(
-      "ai.openrouter",
-      "Send the accumulated chain context to OpenRouter and use its answer as the next context.",
-      &execute_ai_openrouter,
-      &render_help_ai_openrouter,
-      &complete_ai_openrouter);
+    DANA_PROMPT({
+      .name           = "ai.openrouter",
+      .summary        = "Send the accumulated chain context to OpenRouter and use its answer as the next context.",
+      .execute_fn     = &execute_ai_openrouter,
+      .render_help_fn = &render_help_ai_openrouter,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_openrouter,
+    });
 
-    [[maybe_unused]] bool const registered_ai_debate = dana::register_sink(
-      "ai.debate",
-      "Ask two or more AIs the same question and let them verify each other's answers, round after round.",
-      &execute_ai_debate,
-      &render_help_ai_debate,
-      &complete_ai_debate);
+    DANA_PROMPT({
+      .name    = "ai.debate",
+      .summary = "Ask two or more AIs the same question and let them verify each other's answers, round after round.",
+      .execute_fn     = &execute_ai_debate,
+      .render_help_fn = &render_help_ai_debate,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_debate,
+    });
 
-    [[maybe_unused]] bool const registered_ai_reply = dana::register_sink(
-      "ai.reply",
-      "Reply in the last AI chat from this terminal and use its answer as the next context.",
-      &execute_ai_reply,
-      &render_help_ai_reply,
-      &complete_ai_reply);
+    DANA_PROMPT({
+      .name           = "ai.reply",
+      .summary        = "Reply in the last AI chat from this terminal and use its answer as the next context.",
+      .execute_fn     = &execute_ai_reply,
+      .render_help_fn = &render_help_ai_reply,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_reply,
+    });
 
-    [[maybe_unused]] bool const registered_chat_reply = dana::register_sink(
-      "chat.reply",
-      "Reply in the last browser-chat from this terminal and use its answer as the next context.",
-      &execute_ai_reply,
-      &render_help_ai_reply,
-      &complete_ai_reply);
+    DANA_PROMPT({
+      .name           = "chat.reply",
+      .summary        = "Reply in the last browser-chat from this terminal and use its answer as the next context.",
+      .execute_fn     = &execute_ai_reply,
+      .render_help_fn = &render_help_ai_reply,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_reply,
+    });
 
-    [[maybe_unused]] bool const registered_chat_debate = dana::register_sink(
-      "chat.debate",
-      "Ask two or more browser-chat AIs the same question and let them verify each other's answers.",
-      &execute_ai_debate,
-      &render_help_ai_debate,
-      &complete_ai_debate);
+    DANA_PROMPT({
+      .name           = "chat.debate",
+      .summary        = "Ask two or more browser-chat AIs the same question and let them verify each other's answers.",
+      .execute_fn     = &execute_ai_debate,
+      .render_help_fn = &render_help_ai_debate,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_debate,
+    });
 
     // The agentic loop: `.ai.loop` plus one alias per provider, so the provider is
     // part of the prompt name and the model sees the same tools either way.
-    [[maybe_unused]] bool const registered_ai_loop = dana::register_sink(
-      "ai.loop",
-      "Let the AI read and edit files and run commands, turn after turn, until the task is done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.loop",
+      .summary        = "Let the AI read and edit files and run commands, turn after turn, until the task is done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_chat_loop = dana::register_sink(
-      "chat.loop",
-      "Let a browser-chat AI read and edit files and run commands, turn after turn, until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "chat.loop",
+      .summary        = "Let a browser-chat AI read and edit files and run commands, turn after turn, until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_chat_chatgpt_loop = dana::register_sink(
-      "chat.chatgpt.loop",
-      "Agentic tool loop on ChatGPT: it reads and edits files and runs commands until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "chat.chatgpt.loop",
+      .summary        = "Agentic tool loop on ChatGPT: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_chat_claude_loop = dana::register_sink(
-      "chat.claude.loop",
-      "Agentic tool loop on Claude: it reads and edits files and runs commands until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "chat.claude.loop",
+      .summary        = "Agentic tool loop on Claude: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_chat_dseek_loop = dana::register_sink(
-      "chat.dseek.loop",
-      "Agentic tool loop on DeepSeek: it reads and edits files and runs commands until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "chat.dseek.loop",
+      .summary        = "Agentic tool loop on DeepSeek: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_chat_gap_loop = dana::register_sink(
-      "chat.gap.loop",
-      "Agentic tool loop on GapGPT: it reads and edits files and runs commands until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "chat.gap.loop",
+      .summary        = "Agentic tool loop on GapGPT: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_chat_gemini_loop = dana::register_sink(
-      "chat.gemini.loop",
-      "Agentic tool loop on Gemini: it reads and edits files and runs commands until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "chat.gemini.loop",
+      .summary        = "Agentic tool loop on Gemini: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_chat_grok_loop = dana::register_sink(
-      "chat.grok.loop",
-      "Agentic tool loop on Grok: it reads and edits files and runs commands until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "chat.grok.loop",
+      .summary        = "Agentic tool loop on Grok: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_chat_kimi_loop = dana::register_sink(
-      "chat.kimi.loop",
-      "Agentic tool loop on Kimi: it reads and edits files and runs commands until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "chat.kimi.loop",
+      .summary        = "Agentic tool loop on Kimi: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_chat_perplexity_loop = dana::register_sink(
-      "chat.perplexity.loop",
-      "Agentic tool loop on Perplexity: it reads and edits files and runs commands until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "chat.perplexity.loop",
+      .summary        = "Agentic tool loop on Perplexity: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_chatgpt_loop = dana::register_sink(
-      "ai.chatgpt.loop",
-      "Agentic tool loop on the OpenAI API (ChatGPT): it reads and edits files and runs commands.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.chatgpt.loop",
+      .summary        = "Agentic tool loop on the OpenAI API (ChatGPT): it reads and edits files and runs commands.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_claude_loop = dana::register_sink(
-      "ai.claude.loop",
-      "Agentic tool loop on the Claude API: it reads and edits files and runs commands.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.claude.loop",
+      .summary        = "Agentic tool loop on the Claude API: it reads and edits files and runs commands.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_dseek_loop = dana::register_sink(
-      "ai.dseek.loop",
-      "Agentic tool loop on the DeepSeek API: it reads and edits files and runs commands.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.dseek.loop",
+      .summary        = "Agentic tool loop on the DeepSeek API: it reads and edits files and runs commands.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_gap_loop = dana::register_sink(
-      "ai.gap.loop",
-      "Agentic tool loop on the GapGPT API: it reads and edits files and runs commands.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.gap.loop",
+      .summary        = "Agentic tool loop on the GapGPT API: it reads and edits files and runs commands.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_gemini_loop = dana::register_sink(
-      "ai.gemini.loop",
-      "Agentic tool loop on the Gemini API: it reads and edits files and runs commands.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.gemini.loop",
+      .summary        = "Agentic tool loop on the Gemini API: it reads and edits files and runs commands.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_grok_loop = dana::register_sink(
-      "ai.grok.loop",
-      "Agentic tool loop on the xAI API (Grok): it reads and edits files and runs commands.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.grok.loop",
+      .summary        = "Agentic tool loop on the xAI API (Grok): it reads and edits files and runs commands.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_kimi_loop = dana::register_sink(
-      "ai.kimi.loop",
-      "Agentic tool loop on the Moonshot API (Kimi): it reads and edits files and runs commands.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.kimi.loop",
+      .summary        = "Agentic tool loop on the Moonshot API (Kimi): it reads and edits files and runs commands.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_perplexity_loop = dana::register_sink(
-      "ai.perplexity.loop",
-      "Agentic tool loop on the Perplexity API: it reads and edits files and runs commands.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.perplexity.loop",
+      .summary        = "Agentic tool loop on the Perplexity API: it reads and edits files and runs commands.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_lms_loop = dana::register_sink(
-      "ai.lms.loop",
-      "Agentic tool loop on a local LM Studio model: it reads and edits files and runs commands.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.lms.loop",
+      .summary        = "Agentic tool loop on a local LM Studio model: it reads and edits files and runs commands.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_openai_loop = dana::register_sink(
-      "ai.openai.loop",
-      "Agentic tool loop on the OpenAI API: it reads and edits files and runs commands until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.openai.loop",
+      .summary        = "Agentic tool loop on the OpenAI API: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
-    [[maybe_unused]] bool const registered_ai_openrouter_loop = dana::register_sink(
-      "ai.openrouter.loop",
-      "Agentic tool loop on OpenRouter: it reads and edits files and runs commands until done.",
-      &execute_ai_loop,
-      &render_help_ai_loop,
-      &complete_ai_loop);
+    DANA_PROMPT({
+      .name           = "ai.openrouter.loop",
+      .summary        = "Agentic tool loop on OpenRouter: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
 
 } // namespace

@@ -461,11 +461,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "spp",
-      "Builds a C++ debugging prompt and expands the given symbols through `spp`.",
-      &execute_spp,
-      &render_help_spp,
-      &complete_spp);
+    DANA_PROMPT({
+      .name           = "spp",
+      .summary        = "Builds a C++ debugging prompt and expands the given symbols through `spp`.",
+      .execute_fn     = &execute_spp,
+      .render_help_fn = &render_help_spp,
+      .complete_fn    = &complete_spp,
+    });
 
 } // namespace dana

@@ -128,11 +128,13 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_file_prompt(
-      "ci",
-      "CI/CD pipeline review prompt. Automatically finds and embeds all CI/CD configuration "
-      "files from the repository (GitHub Actions, GitLab CI, Jenkins, Docker, etc.).",
-      &execute_ci,
-      &render_help_ci);
+    DANA_PROMPT({
+      .name           = "ci",
+      .summary        = "CI/CD pipeline review prompt. Automatically finds and embeds all CI/CD configuration "
+                        "files from the repository (GitHub Actions, GitLab CI, Jenkins, Docker, etc.).",
+      .execute_fn     = &execute_ci,
+      .render_help_fn = &render_help_ci,
+      .files          = file_effect::embeds,
+    });
 
 } // namespace dana

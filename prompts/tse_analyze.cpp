@@ -12,7 +12,7 @@ namespace dana {
     // clipboard or embeds a snapshot, so `prompt .tse <symbol> .tse.analyze` adds
     // the dataset exactly once (from `tse`) and then these instructions.
     static void execute_tse_analyze(view const& v, result& r) {
-        if (!v.args.empty()) {
+        if (!v.args.empty()) [[unlikely]] {
             throw usage_error{
               "prompt tse.analyze: takes no arguments — it only prints the analysis "
               "instructions.\nChain it after the data prompt, e.g. "
@@ -124,14 +124,16 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "tse.analyze",
-      "Print the institutional-analyst instructions for the TSETMC dataset collected by `tse` — instrument type, "
-      "market context (including multi-session breadth), adjusted history and derived technicals, the last session's "
-      "order books, حقیقی/حقوقی flows, statistics, fundamentals, fund NAV, optional chained Codal filings and a "
-      "bullish/bearish/neutral scenario plan. Carries no data and takes no arguments: chain it after the data "
-      "prompt (`prompt .tse فولاد .tse.analyze`), adding `.tse.codal` when filings are needed.",
-      &execute_tse_analyze,
-      &render_help_tse_analyze);
+    DANA_PROMPT({
+      .name = "tse.analyze",
+      .summary =
+        "Print the institutional-analyst instructions for the TSETMC dataset collected by `tse` — instrument type, "
+        "market context (including multi-session breadth), adjusted history and derived technicals, the last session's "
+        "order books, حقیقی/حقوقی flows, statistics, fundamentals, fund NAV, optional chained Codal filings and a "
+        "bullish/bearish/neutral scenario plan. Carries no data and takes no arguments: chain it after the data "
+        "prompt (`prompt .tse فولاد .tse.analyze`), adding `.tse.codal` when filings are needed.",
+      .execute_fn     = &execute_tse_analyze,
+      .render_help_fn = &render_help_tse_analyze,
+    });
 
 } // namespace dana

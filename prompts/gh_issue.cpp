@@ -134,12 +134,13 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "gh.issue",
-      "Fetch a GitHub issue and generate a prompt asking the AI to implement it. Uses `gh issue "
-      "view` to retrieve issue details. If `gh` is unavailable, reads issue context from stdin "
-      "or produces a generic implementation prompt.",
-      &execute_gh_issue,
-      &render_help_gh_issue);
+    DANA_PROMPT({
+      .name           = "gh.issue",
+      .summary        = "Fetch a GitHub issue and generate a prompt asking the AI to implement it. Uses `gh issue "
+                        "view` to retrieve issue details. If `gh` is unavailable, reads issue context from stdin "
+                        "or produces a generic implementation prompt.",
+      .execute_fn     = &execute_gh_issue,
+      .render_help_fn = &render_help_gh_issue,
+    });
 
 } // namespace dana

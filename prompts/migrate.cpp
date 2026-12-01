@@ -54,11 +54,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "migrate",
-      "Code migration assistance prompt. Helps migrate code between frameworks, "
-      "APIs, language versions, or patterns.",
-      &execute_migrate,
-      &render_help_migrate);
+    DANA_PROMPT({
+      .name           = "migrate",
+      .summary        = "Code migration assistance prompt. Helps migrate code between frameworks, "
+                        "APIs, language versions, or patterns.",
+      .execute_fn     = &execute_migrate,
+      .render_help_fn = &render_help_migrate,
+    });
 
 } // namespace dana

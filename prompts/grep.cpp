@@ -126,7 +126,7 @@ namespace {
 
     void complete_grep(dana::completion_request const& req, std::ostream& os) {
         auto const* desc = dana::find_prompt("grep");
-        if (desc != nullptr && desc->input != nullptr) {
+        if (desc != nullptr && desc->input.has_value()) {
             dana::schema::complete(*desc->input, req, os);
         }
     }
@@ -134,11 +134,9 @@ namespace {
     constexpr std::string_view kGrepSummary =
       "Search file contents for a pattern with ripgrep (like opencode's grep tool), printing path:line:text.";
 
-    dana::schema::tool grep_schema() {
+    dana::schema::input grep_schema() {
         using namespace dana;
-        return schema::make_tool(
-          "grep",
-          std::string(kGrepSummary),
+        return schema::make_input(
           {
             schema::bool_flag("ignore-case", "Case-insensitive search", "i"),
             schema::multi_flag("include", "Only search files matching this glob (repeatable)", "GLOB"),
@@ -150,10 +148,6 @@ namespace {
             schema::argument("PATH", "File or directory to search (default: the current directory)"),
           });
     }
-
-    // The declaration is a static because the descriptor keeps a pointer to it.
-    // NOLINTNEXTLINE(bugprone-throwing-static-initialization)
-    dana::schema::tool const k_grep_tool = grep_schema();
 
     void execute_grep(view const& inp, dana::result& res) {
         file_filter const filter = file_filter::from(inp.prior, inp.env);
@@ -198,7 +192,7 @@ Examples:
   prompt grep --head 30 'class ' | prompt .extract code
 
 )EOF";
-        os << dana::schema::render_options(k_grep_tool);
+        os << dana::schema::render_options(grep_schema());
     }
 
 } // namespace
@@ -207,16 +201,12 @@ Examples:
 // (no central list — see sdk/prompt_registry.hpp). The summary is a
 // static-storage string_view; `register_prompt` keeps the view, so never pass a
 // temporary std::string here.
-[[maybe_unused]] bool const registered_grep = dana::register_prompt(
-  "grep",
-  kGrepSummary,
-  &execute_grep,
-  &render_help_grep,
-  &complete_grep,
-  dana::chain_role::normal,
-  true,
-  nullptr,
-  nullptr,
-  false,
-  true,
-  &k_grep_tool);
+// NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
+DANA_PROMPT({
+  .name           = "grep",
+  .summary        = kGrepSummary,
+  .execute_fn     = &execute_grep,
+  .render_help_fn = &render_help_grep,
+  .complete_fn    = &complete_grep,
+  .input          = grep_schema(),
+});

@@ -31,10 +31,8 @@ namespace {
 
     // A tool shaped like `.grep`: a boolean, a repeatable value flag, an integer
     // and two operands (one required, one optional).
-    schema::tool grep_like() {
-        return schema::make_tool(
-          "grep",
-          "Search.",
+    schema::input grep_like() {
+        return schema::make_input(
           {
             schema::bool_flag("ignore-case", "Case-insensitive", "i"),
             schema::multi_flag("include", "Only these globs", "GLOB"),
@@ -48,7 +46,7 @@ namespace {
     }
 
     void test_parse() {
-        schema::tool const tool = grep_like();
+        schema::input const tool = grep_like();
 
         auto const argv = schema::parse(
           tool,
@@ -147,9 +145,7 @@ namespace {
     }
 
     void test_parse_shapes() {
-        schema::tool const tool = schema::make_tool(
-          "read",
-          "Read.",
+        schema::input const tool = schema::make_input(
           {
             schema::multi_flag("include", "Globs", "GLOB"),
           },
@@ -170,8 +166,7 @@ namespace {
               "parse accepts an array for a variadic operand");
 
         // A non-variadic operand accepts a one-element array.
-        schema::tool const single =
-          schema::make_tool("glob", "Glob.", {}, {schema::argument("PATTERN", "Pattern", true)});
+        schema::input const single = schema::make_input({}, {schema::argument("PATTERN", "Pattern", true)});
         check(schema::parse(single,
                             nlohmann::json{
                               {"pattern", {"*.cpp"}}

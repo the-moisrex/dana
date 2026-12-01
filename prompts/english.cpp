@@ -23,5 +23,9 @@ Options:
 
 // This file is the prompt: it implements it and registers it at static-init
 // time (no central list — see sdk/prompt_registry.hpp).
-[[maybe_unused]] bool const registered =
-  dana::register_prompt("english", "Translate to English.", &execute_english, &render_help_english);
+DANA_PROMPT({
+  .name           = "english",
+  .summary        = "Translate to English.",
+  .execute_fn     = &execute_english,
+  .render_help_fn = &render_help_english,
+});

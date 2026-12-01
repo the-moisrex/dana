@@ -273,11 +273,13 @@ Examples:
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered = dana::register_sink(
-      "exec",
-      "Run a command or an AI-generated `prompt` chain and continue the chain with its output.",
-      &execute_exec,
-      &render_help_exec,
-      &extract::complete_selector);
+    DANA_PROMPT({
+      .name           = "exec",
+      .summary        = "Run a command or an AI-generated `prompt` chain and continue the chain with its output.",
+      .execute_fn     = &execute_exec,
+      .render_help_fn = &render_help_exec,
+      .role           = chain_role::sink,
+      .complete_fn    = &extract::complete_selector,
+    });
 
 } // namespace dana

@@ -608,52 +608,42 @@ Options:
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered_stash = register_sink(
-      "stash",
-      "Save the whole chain state (context, facts and flags) so a later invocation can continue it with `.stashed`.",
-      &execute_stash,
-      &render_help_stash,
-      &complete_stash_names,
-      false,
-      &preflight_stash);
+    DANA_PROMPT({
+      .name = "stash",
+      .summary =
+        "Save the whole chain state (context, facts and flags) so a later invocation can continue it with `.stashed`.",
+      .execute_fn     = &execute_stash,
+      .render_help_fn = &render_help_stash,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_stash_names,
+      .preflight      = &preflight_stash,
+      .stream_output  = false,
+    });
 
-    [[maybe_unused]] bool const registered_stash_list = register_prompt(
-      "stash.list",
-      "List the saved chain snapshots, newest first.",
-      &execute_stash_list,
-      &render_help_stash_list,
-      nullptr,
-      chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name           = "stash.list",
+      .summary        = "List the saved chain snapshots, newest first.",
+      .execute_fn     = &execute_stash_list,
+      .render_help_fn = &render_help_stash_list,
+      .record         = false,
+    });
 
-    [[maybe_unused]] bool const registered_stash_show = register_prompt(
-      "stash.show",
-      "Print one saved chain snapshot's context.",
-      &execute_stash_show,
-      &render_help_stash_show,
-      &complete_stash_names,
-      chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name           = "stash.show",
+      .summary        = "Print one saved chain snapshot's context.",
+      .execute_fn     = &execute_stash_show,
+      .render_help_fn = &render_help_stash_show,
+      .complete_fn    = &complete_stash_names,
+      .record         = false,
+    });
 
-    [[maybe_unused]] bool const registered_stash_drop = register_prompt(
-      "stash.drop",
-      "Remove a saved chain snapshot.",
-      &execute_stash_drop,
-      &render_help_stash_drop,
-      &complete_stash_names,
-      chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      false);
+    DANA_PROMPT({
+      .name           = "stash.drop",
+      .summary        = "Remove a saved chain snapshot.",
+      .execute_fn     = &execute_stash_drop,
+      .render_help_fn = &render_help_stash_drop,
+      .complete_fn    = &complete_stash_names,
+      .record         = false,
+    });
 
 } // namespace dana

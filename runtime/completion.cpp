@@ -337,7 +337,7 @@ namespace dana {
             desc.complete_fn(completion_request{.prefix = prefix, .prior_args = prior_args, .git_root = git_root}, out);
         }
         // A file prompt's positional argument is a path.
-        if ((desc.emits_files || usage_mentions_file(help)) && !after_flag) {
+        if ((desc.files == file_effect::embeds || usage_mentions_file(help)) && !after_flag) {
             write_file_candidates(out, prefix, git_root, prior_args);
         }
     }
@@ -347,7 +347,7 @@ namespace dana {
         std::vector<name_candidate> all;
         all.reserve(prompts.size() + candidates.size());
         for (auto const& desc : prompts) {
-            all.push_back({.name = std::string(desc.name), .description = std::string(desc.help_summary)});
+            all.push_back({.name = std::string(desc.name), .description = std::string(desc.summary)});
         }
         for (auto const& cand : candidates) {
             all.push_back(cand);

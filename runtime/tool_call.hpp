@@ -1,6 +1,6 @@
 #pragma once
 
-// The tool-call layer: the JSON face of a prompt's `schema::tool` declaration.
+// The tool-call layer: the JSON face of a prompt's `schema::input` declaration.
 //
 // opencode hands a model a tool list and receives structured `tool_calls`. The
 // web providers this dispatcher talks to have no such channel, so the protocol
@@ -30,13 +30,14 @@
 namespace dana::schema {
 
     // The JSON-Schema object `.tools` emits (and `to_json` dumps).
-    [[nodiscard]] nlohmann::ordered_json to_json_value(tool const& value);
+    [[nodiscard]] nlohmann::ordered_json
+    to_json_value(std::string_view name, std::string_view summary, input const& value);
 
     // Turn a model's `input` object into argv tokens for the prompt's own parser.
     // Throws usage_error on an unknown key, a wrong type, a bad enum value or a
     // missing required parameter/operand. This is the execution contract: a flag
     // `.tools` advertises must parse here, and an unadvertised input is rejected.
-    [[nodiscard]] std::vector<std::string> parse(tool const& value, nlohmann::json const& input);
+    [[nodiscard]] std::vector<std::string> parse(input const& value, nlohmann::json const& input);
 
 } // namespace dana::schema
 

@@ -7,13 +7,24 @@ description: How dana sinks work as chain barriers — registration, shared flag
 
 Companion skills: `chain-contract`, `agent-loop`, `tool-calling`, `history`.
 
-A sink is a chain barrier, not an ordinary prompt. Register it with
-`dana::register_sink("<name>", "<summary>", &execute_<name>, &render_help_<name>, nullptr, stream_output)`
-(`stream_output=false` marks a silent sink) and no other switches; contiguous
-sinks chain in argv order, each answer feeding the next. Adding a sink does not
-touch the AI code or the dispatcher: the descriptor role makes `main.cpp` batch
-everything before it, hand the sink the accumulated `v.text`, and let its answer
-become the context later segments see.
+A sink is a chain barrier, not an ordinary prompt. Register it with the same
+`DANA_PROMPT` descriptor, adding `.role = chain_role::sink`:
+
+```cpp
+DANA_PROMPT({
+    .name           = "<name>",
+    .summary        = "<summary>",
+    .execute_fn     = &execute_<name>,
+    .render_help_fn = &render_help_<name>,
+    .role           = chain_role::sink,
+    .stream_output  = false, // silent sink; omit for a streaming one
+});
+```
+
+Contiguous sinks chain in argv order, each answer feeding the next. Adding a
+sink does not touch the AI code or the dispatcher: the descriptor role makes
+`main.cpp` batch everything before it, hand the sink the accumulated `v.text`,
+and let its answer become the context later segments see.
 
 - **Shared flags are dispatcher-owned** (`runtime/sink_types.hpp` + `sink.hpp`):
   `--on-error abort|continue|skip` (default abort), `--with-context`,
@@ -47,8 +58,9 @@ become the context later segments see.
   Fan-out sinks are captured and emitted in argv order (no interleaved live
   streams); chained sinks stream as they run.
 - **Post-chain step:** after the last sink, `runtime/finalize` runs each
-  prompt's optional `finalize` hook (attached with `register_finalize`) once per
-  descriptor in argv order, with the final facts and text. `.commit +apply` uses
+  prompt's optional `finalize` hook (set on the descriptor with
+  `.finalize = &fn`) once per descriptor in argv order, with the final facts and
+  text. `.commit +apply` uses
   it to stage and commit the AI's answer, so the dispatcher no longer
   special-cases commit; the same hook runs on the no-sink path (where the
   missing AI answer is reported).

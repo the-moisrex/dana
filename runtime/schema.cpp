@@ -153,20 +153,15 @@ namespace dana::schema {
         return op;
     }
 
-    tool
-    make_tool(std::string name, std::string summary, std::vector<parameter> parameters, std::vector<operand> operands) {
-        tool value;
-        value.name       = std::move(name);
-        value.summary    = std::move(summary);
+    input make_input(std::vector<parameter> parameters, std::vector<operand> operands) {
+        input value;
         value.parameters = std::move(parameters);
         value.operands   = std::move(operands);
         return value;
     }
 
-    tool from_help(std::string_view name, std::string_view summary, std::string_view help) {
-        tool value;
-        value.name    = std::string(name);
-        value.summary = std::string(summary);
+    input from_help(std::string_view help) {
+        input value;
 
         auto const options = help.find("Options:");
         if (options == std::string_view::npos) {
@@ -271,9 +266,9 @@ namespace dana::schema {
         return value;
     }
 
-    std::string to_markdown(tool const& value) {
-        std::string out  = std::format("### {}\n\n", value.name);
-        out             += value.summary;
+    std::string to_markdown(std::string_view name, std::string_view summary, input const& value) {
+        std::string out  = std::format("### {}\n\n", name);
+        out             += summary;
         out             += '\n';
         if (!value.operands.empty()) {
             out += "\nOperands:\n";
@@ -299,7 +294,7 @@ namespace dana::schema {
         return out;
     }
 
-    std::string render_options(tool const& value, std::string_view extra) {
+    std::string render_options(input const& value, std::string_view extra) {
         std::string out = "Options:\n";
         for (auto const& par : value.parameters) {
             out += std::format("  {:<18} {}\n", flag_label(par, true), par.description);
@@ -313,7 +308,7 @@ namespace dana::schema {
         return out;
     }
 
-    void complete(tool const& value, completion_request const& req, std::ostream& os) {
+    void complete(input const& value, completion_request const& req, std::ostream& os) {
         for (auto const& par : value.parameters) {
             std::string const long_flag = par.flag_prefix + par.name;
             if (!par.enum_values.empty()) {

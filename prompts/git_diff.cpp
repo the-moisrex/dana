@@ -148,11 +148,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "git.diff",
-      "Shows Git diffs for the specified files. If no files are provided, shows all unstaged changes "
-      "and untracked files.",
-      &execute_git_diff,
-      &render_help_git_diff);
+    DANA_PROMPT({
+      .name           = "git.diff",
+      .summary        = "Shows Git diffs for the specified files. If no files are provided, shows all unstaged changes "
+                        "and untracked files.",
+      .execute_fn     = &execute_git_diff,
+      .render_help_fn = &render_help_git_diff,
+    });
 
 } // namespace dana

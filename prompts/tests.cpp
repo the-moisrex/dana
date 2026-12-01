@@ -45,10 +45,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "tests",
-      "Review this code and identify the highest-value missing tests.",
-      &execute_tests,
-      &render_help_tests);
+    DANA_PROMPT({
+      .name           = "tests",
+      .summary        = "Review this code and identify the highest-value missing tests.",
+      .execute_fn     = &execute_tests,
+      .render_help_fn = &render_help_tests,
+    });
 
 } // namespace dana

@@ -98,10 +98,11 @@ Options:
 
     } // namespace
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "lsp.definition",
-      "Ask the language server where a symbol is defined.",
-      &execute_lsp_definition,
-      &render_help_lsp_definition);
+    DANA_PROMPT({
+      .name           = "lsp.definition",
+      .summary        = "Ask the language server where a symbol is defined.",
+      .execute_fn     = &execute_lsp_definition,
+      .render_help_fn = &render_help_lsp_definition,
+    });
 
 } // namespace dana

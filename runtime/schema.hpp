@@ -4,11 +4,12 @@
 //
 // opencode describes each tool's input with an annotated `Schema.Struct` and
 // hangs it off the tool registration. The same idea, ported: a prompt declares
-// a `schema::tool` (a name, a summary and typed parameters/operands) and the
-// declaration is stored on its `prompt_descriptor` — there is no second
-// registry. The declaration drives the prompt's `Options:` help block, its
-// completion candidates, the AI-facing JSON Schema `.tools` emits, and the
-// `schema::parse` step that turns a model's JSON tool call into argv.
+// a `schema::input` (typed parameters/operands) and the declaration is stored on
+// its `prompt_descriptor` — there is no second registry. The declaration drives
+// the prompt's `Options:` help block, its completion candidates, the AI-facing
+// JSON Schema `.tools` emits, and the `schema::parse` step that turns a model's
+// JSON tool call into argv. The prompt's name and summary are not repeated here:
+// the descriptor already owns them.
 //
 // `from_help` remains a best-effort fallback for prompts that have not declared
 // one yet. It is catalog-only: it can describe a prompt, but it cannot be the
@@ -60,9 +61,10 @@ namespace dana::schema {
         bool        variadic = false;
     };
 
-    struct [[nodiscard]] tool {
-        std::string            name;
-        std::string            summary;
+    // The typed input of a prompt that is also a callable tool. It carries only
+    // the parameters and operands; the tool's name and description come from the
+    // `prompt_descriptor` it is attached to.
+    struct [[nodiscard]] input {
         std::vector<parameter> parameters;
         std::vector<operand>   operands;
     };
@@ -81,24 +83,25 @@ namespace dana::schema {
     parameter
     multi_flag(std::string name, std::string description, std::string placeholder = "VALUE", std::string alias = {});
     operand argument(std::string name, std::string description, bool required = false, bool variadic = false);
-    tool    make_tool(std::string            name,
-                      std::string            summary,
-                      std::vector<parameter> parameters,
-                      std::vector<operand>   operands = {});
+    input   make_input(std::vector<parameter> parameters, std::vector<operand> operands = {});
 
-    // Derive a tool from a prompt's help text: the `Options:` block supplies the
-    // flags (a `N`/`MODE`-style placeholder means the flag takes a value). Used for
-    // prompts that have not declared a schema; catalog-only, never executable.
-    tool from_help(std::string_view name, std::string_view summary, std::string_view help);
+    // Derive an input declaration from a prompt's help text: the `Options:` block
+    // supplies the flags (a `N`/`MODE`-style placeholder means the flag takes a
+    // value). Used for prompts that have not declared a schema; catalog-only,
+    // never executable.
+    input from_help(std::string_view help);
 
     // Renderers. `to_json` is implemented in `sdk/tool_call.cpp` (the JSON-aware
     // translation unit), so this header stays free of nlohmann.
-    [[nodiscard]] std::string to_json(tool const& value);     // pretty JSON Schema
-    [[nodiscard]] std::string to_markdown(tool const& value); // an AI-facing description
-    [[nodiscard]] std::string render_options(tool const& value, std::string_view extra = {});
+    [[nodiscard]] std::string to_json(std::string_view name, std::string_view summary, input const& value); // pretty
+                                                                                                            // JSON
+                                                                                                            // Schema
+    [[nodiscard]] std::string
+    to_markdown(std::string_view name, std::string_view summary, input const& value); // an AI-facing description
+    [[nodiscard]] std::string render_options(input const& value, std::string_view extra = {});
 
     // Completion from the schema: the flags and, after a value flag, its enum
     // values. A prompt's own `complete_fn` still adds positional candidates.
-    void complete(tool const& value, completion_request const& req, std::ostream& os);
+    void complete(input const& value, completion_request const& req, std::ostream& os);
 
 } // namespace dana::schema

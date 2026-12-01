@@ -40,12 +40,13 @@ Asks the AI to add or improve docstrings for functions, classes, and methods in 
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "docstring",
-      "Asks the AI to add or improve docstrings for functions, classes, and methods in "
-      "the code in the prompt. This prompt carries no data and takes no arguments: chain "
-      "it after a file prompt, e.g. `prompt .files a.cpp .docstring`.",
-      &execute_docstring,
-      &render_help_docstring);
+    DANA_PROMPT({
+      .name           = "docstring",
+      .summary        = "Asks the AI to add or improve docstrings for functions, classes, and methods in "
+                        "the code in the prompt. This prompt carries no data and takes no arguments: chain "
+                        "it after a file prompt, e.g. `prompt .files a.cpp .docstring`.",
+      .execute_fn     = &execute_docstring,
+      .render_help_fn = &render_help_docstring,
+    });
 
 } // namespace dana

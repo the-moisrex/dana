@@ -523,27 +523,30 @@ Examples:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_sink(
-      "save",
-      "Save the accumulated chain context to a file, then pass the context through unchanged to later sinks.",
-      &execute_save,
-      &render_help_save,
-      nullptr,
-      false,
-      &preflight_save,
-      &declare_save);
+    DANA_PROMPT({
+      .name = "save",
+      .summary =
+        "Save the accumulated chain context to a file, then pass the context through unchanged to later sinks.",
+      .execute_fn     = &execute_save,
+      .render_help_fn = &render_help_save,
+      .role           = chain_role::sink,
+      .preflight      = &preflight_save,
+      .declare        = &declare_save,
+      .stream_output  = false,
+    });
 
     // `.flush` shares this file because it is the same write path plus the
     // context reset declared through result::clear.
-    [[maybe_unused]] bool const registered_flush = dana::register_sink(
-      "flush",
-      "Save the accumulated chain context to a file, then clear it so later prompts and sinks start a new, "
-      "independent section.",
-      &execute_flush,
-      &render_help_flush,
-      nullptr,
-      false,
-      &preflight_flush,
-      &declare_save);
+    DANA_PROMPT({
+      .name    = "flush",
+      .summary = "Save the accumulated chain context to a file, then clear it so later prompts and sinks start a new, "
+                 "independent section.",
+      .execute_fn     = &execute_flush,
+      .render_help_fn = &render_help_flush,
+      .role           = chain_role::sink,
+      .preflight      = &preflight_flush,
+      .declare        = &declare_save,
+      .stream_output  = false,
+    });
 
 } // namespace dana

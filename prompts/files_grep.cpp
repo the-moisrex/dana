@@ -212,9 +212,19 @@ namespace dana {
         render_matching_help(os, "read.grep", kReadGrepSummary, true);
     }
 
-    [[maybe_unused]] bool const registered_files_grep =
-      register_file_prompt("files.grep", kFilesGrepSummary, &execute_files_grep, &render_help_files_grep);
-    [[maybe_unused]] bool const registered_read_grep =
-      register_file_prompt("read.grep", kReadGrepSummary, &execute_read_grep, &render_help_read_grep);
+    DANA_PROMPT({
+      .name           = "files.grep",
+      .summary        = kFilesGrepSummary,
+      .execute_fn     = &execute_files_grep,
+      .render_help_fn = &render_help_files_grep,
+      .files          = file_effect::embeds,
+    });
+    DANA_PROMPT({
+      .name           = "read.grep",
+      .summary        = kReadGrepSummary,
+      .execute_fn     = &execute_read_grep,
+      .render_help_fn = &render_help_read_grep,
+      .files          = file_effect::embeds,
+    });
 
 } // namespace dana

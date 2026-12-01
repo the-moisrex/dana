@@ -132,11 +132,12 @@ If stdin is a single URL, it tries to fetch subtitles/text first.
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "summarize",
-      "Builds a prompt that summarizes stdin. If stdin is a single URL, it tries to "
-      "fetch subtitles/text first.",
-      &execute_summarize,
-      &render_help_summarize);
+    DANA_PROMPT({
+      .name           = "summarize",
+      .summary        = "Builds a prompt that summarizes stdin. If stdin is a single URL, it tries to "
+                        "fetch subtitles/text first.",
+      .execute_fn     = &execute_summarize,
+      .render_help_fn = &render_help_summarize,
+    });
 
 } // namespace dana

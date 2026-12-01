@@ -169,22 +169,22 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "tse.codal",
-      "Fetch the raw Codal.ir dataset for an Iranian بورس instrument — recent announcements, extracted statement "
-      "rows, monthly fund portfolio reports and derived ratios — as Markdown, with no analysis instructions attached. "
-      "Codal is opt-in: chain `.tse.codal` after `tse` (it borrows `tse`'s symbol), then `.tse.analyze` for the "
-      "institutional "
-      "analysis. Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an "
-      "ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite "
-      "`فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data "
-      "prompts in the chain are searched, then the clipboard.",
-      &execute_tse_codal,
-      &render_help_tse_codal,
-      &tse_data::complete_instrument,
-      chain_role::normal,
-      true,
-      nullptr,
-      &tse_data::declare_identifier);
+    DANA_PROMPT({
+      .name = "tse.codal",
+      .summary =
+        "Fetch the raw Codal.ir dataset for an Iranian بورس instrument — recent announcements, extracted statement "
+        "rows, monthly fund portfolio reports and derived ratios — as Markdown, with no analysis instructions "
+        "attached. "
+        "Codal is opt-in: chain `.tse.codal` after `tse` (it borrows `tse`'s symbol), then `.tse.analyze` for the "
+        "institutional "
+        "analysis. Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an "
+        "ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite "
+        "`فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data "
+        "prompts in the chain are searched, then the clipboard.",
+      .execute_fn     = &execute_tse_codal,
+      .render_help_fn = &render_help_tse_codal,
+      .complete_fn    = &tse_data::complete_instrument,
+      .declare        = &tse_data::declare_identifier,
+    });
 
 } // namespace dana

@@ -94,10 +94,11 @@ Options:
 
     } // namespace
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "lsp.hover",
-      "Ask the language server for the hover text of a symbol.",
-      &execute_lsp_hover,
-      &render_help_lsp_hover);
+    DANA_PROMPT({
+      .name           = "lsp.hover",
+      .summary        = "Ask the language server for the hover text of a symbol.",
+      .execute_fn     = &execute_lsp_hover,
+      .render_help_fn = &render_help_lsp_hover,
+    });
 
 } // namespace dana

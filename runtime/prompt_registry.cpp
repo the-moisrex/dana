@@ -155,90 +155,27 @@ namespace dana {
         return names;
     }
 
-    bool register_prompt(
-      std::string_view name,
-      std::string_view help_summary,
-      exec_fn          execute_fn,
-      void (*render_help_fn)(std::ostream&),
-      completion_fn       complete_fn,
-      chain_role          role,
-      bool                stream_output,
-      preflight_fn        preflight,
-      declare_fn          declare,
-      bool                takes_body,
-      bool                record,
-      schema::tool const* input,
-      bool                keeps_stdin,
-      bool                emits_files,
-      bool                filters_files) noexcept {
+    bool register_prompt(prompt_descriptor desc) noexcept {
+        if (desc.name.empty() || desc.execute_fn == nullptr) {
+            std::fputs("prompt: register_prompt: a prompt needs a name and an executor\n", stderr);
+            std::abort();
+        }
+        if (desc.role == chain_role::sink && desc.files != file_effect::none) {
+            std::fprintf(stderr,
+                         "prompt: '%.*s': a sink cannot publish file facts\n",
+                         static_cast<int>(desc.name.size()),
+                         desc.name.data());
+            std::abort();
+        }
         if (prompts_count >= prompts_storage.size()) {
             // Static-init registration cannot report an error to anyone: aborts with
             // a message a developer can act on.
             std::fputs("prompt: prompt registry is full; raise prompt_registry_capacity\n", stderr);
             std::abort();
         }
-        prompts_storage.at(prompts_count++) = prompt_descriptor{
-          .name           = name,
-          .help_summary   = help_summary,
-          .execute_fn     = execute_fn,
-          .render_help_fn = render_help_fn,
-          .complete_fn    = complete_fn,
-          .role           = role,
-          .stream_output  = stream_output,
-          .keeps_stdin    = keeps_stdin,
-          .emits_files    = emits_files,
-          .filters_files  = filters_files,
-          .preflight      = preflight,
-          .declare        = declare,
-          .takes_body     = takes_body,
-          .record         = record,
-          .input          = input,
-          .category       = category_for(name),
-        };
+        desc.category                       = category_for(desc.name);
+        prompts_storage.at(prompts_count++) = std::move(desc);
         return true;
-    }
-
-    bool register_finalize(std::string_view name, finalize_fn finalize) noexcept {
-        for (std::size_t i = 0; i < prompts_count; ++i) {
-            if (prompts_storage[i].name == name) {
-                prompts_storage[i].finalize = finalize;
-                return true;
-            }
-        }
-        std::fprintf(stderr,
-                     "prompt: register_finalize: no prompt named '%.*s'\n",
-                     static_cast<int>(name.size()),
-                     name.data());
-        std::abort();
-    }
-
-    bool register_sink(
-      std::string_view name,
-      std::string_view help_summary,
-      exec_fn          execute_fn,
-      void (*render_help_fn)(std::ostream&),
-      completion_fn       complete_fn,
-      bool                stream_output,
-      preflight_fn        preflight,
-      declare_fn          declare,
-      bool                takes_body,
-      bool                record,
-      schema::tool const* input,
-      bool                keeps_stdin) noexcept {
-        return register_prompt(
-          name,
-          help_summary,
-          execute_fn,
-          render_help_fn,
-          complete_fn,
-          chain_role::sink,
-          stream_output,
-          preflight,
-          declare,
-          takes_body,
-          record,
-          input,
-          keeps_stdin);
     }
 
 } // namespace dana

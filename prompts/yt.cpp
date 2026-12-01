@@ -171,10 +171,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "yt",
-      "Builds an article-writing prompt from stdin, fetching YouTube subtitles when stdin is a URL.",
-      &execute_yt,
-      &render_help_yt);
+    DANA_PROMPT({
+      .name           = "yt",
+      .summary        = "Builds an article-writing prompt from stdin, fetching YouTube subtitles when stdin is a URL.",
+      .execute_fn     = &execute_yt,
+      .render_help_fn = &render_help_yt,
+    });
 
 } // namespace dana

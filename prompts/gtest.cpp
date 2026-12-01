@@ -48,10 +48,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "gtest",
-      "Ask the AI to write Google Test (gtest) unit tests for the provided code.",
-      &execute_gtest,
-      &render_help_gtest);
+    DANA_PROMPT({
+      .name           = "gtest",
+      .summary        = "Ask the AI to write Google Test (gtest) unit tests for the provided code.",
+      .execute_fn     = &execute_gtest,
+      .render_help_fn = &render_help_gtest,
+    });
 
 } // namespace dana

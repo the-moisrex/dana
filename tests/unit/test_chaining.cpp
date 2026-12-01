@@ -123,7 +123,7 @@ namespace {
 
         auto const* summarize = find_prompt("summarize");
         if (summarize != nullptr) {
-            check(!summarize->help_summary.empty(), "summarize has a help summary");
+            check(!summarize->summary.empty(), "summarize has a help summary");
             check(summarize->execute_fn != nullptr, "summarize has an executor");
         }
 
@@ -138,7 +138,7 @@ namespace {
             std::string exec_msg    = "prompt has an executor: " + std::string(desc.name);
             std::string summary_msg = "prompt has a summary: " + std::string(desc.name);
             check(desc.execute_fn != nullptr, exec_msg.c_str());
-            check(!desc.help_summary.empty(), summary_msg.c_str());
+            check(!desc.summary.empty(), summary_msg.c_str());
         }
 
         // Dotted names resolve through the chain parser directly.

@@ -147,10 +147,11 @@ Options:
 
     } // namespace
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "lsp.servers",
-      "List the configured language servers and stop their reusable brokers.",
-      &execute_lsp_servers,
-      &render_help_lsp_servers);
+    DANA_PROMPT({
+      .name           = "lsp.servers",
+      .summary        = "List the configured language servers and stop their reusable brokers.",
+      .execute_fn     = &execute_lsp_servers,
+      .render_help_fn = &render_help_lsp_servers,
+    });
 
 } // namespace dana

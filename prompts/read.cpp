@@ -495,32 +495,25 @@ Options:
     }
 
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
-    // NOLINTNEXTLINE(bugprone-throwing-static-initialization)
-    schema::tool const k_read_tool = schema::make_tool(
-      "read",
-      "Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line "
-      "number.",
-      {
-        schema::int_flag("offset", "Start reading from line or entry N (1-based, default 1)"),
-        schema::int_flag("head", "Keep only the first N lines or entries"),
-        schema::bool_flag("num", "Number the lines"),
-        schema::bool_flag("force", "Re-read the full body even if an unchanged note was shown."),
-      },
-      {
-        schema::argument("FILE", "File or directory to read", true, true),
-      });
 
-    [[maybe_unused]] bool const registered = dana::register_file_prompt(
-      "read",
-      "Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line "
-      "number.",
-      &execute_read,
-      &render_help_read,
-      nullptr,
-      nullptr,
-      nullptr,
-      false,
-      true,
-      &k_read_tool);
+    // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
+    DANA_PROMPT(
+      {.name = "read",
+       .summary =
+         "Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line "
+         "number.",
+       .execute_fn     = &execute_read,
+       .render_help_fn = &render_help_read,
+       .files          = file_effect::embeds,
+       .input          = schema::make_input(
+         {
+           schema::int_flag("offset", "Start reading from line or entry N (1-based, default 1)"),
+           schema::int_flag("head", "Keep only the first N lines or entries"),
+           schema::bool_flag("num", "Number the lines"),
+           schema::bool_flag("force", "Re-read the full body even if an unchanged note was shown."),
+         },
+         {
+           schema::argument("FILE", "File or directory to read", true, true),
+         })});
 
 } // namespace dana

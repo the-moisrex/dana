@@ -35,8 +35,7 @@ prompts call it directly rather than shelling out.
 
 ## Bodies and the parser
 
-`.each` registers with `takes_body=true`
-(`register_sink(..., takes_body=true)`), so `parse_chain` keeps the raw body
+`.each` registers with `.takes_body = true`, so `parse_chain` keeps the raw body
 tokens as `prompt_invocation::body` (a `string_view` span in `view::body`) and
 the dispatcher's flag/help parser never sees them. The body starts at the first
 dot token; everything before it is `.each`'s own flags and selector. Bodies

@@ -10,10 +10,10 @@ Companion skills: `chain-contract`, `runtime-helpers`, `prompt-development`.
 Two silent chain steps narrow what every file prompt in the same batch sees;
 they emit nothing (their report goes to stderr), so they never alter the context
 or the clipboard. `prompts/files_exclude.cpp` and `files_scope.cpp` register
-with `register_file_filter` (sets `prompt_descriptor::filters_files`, serializing
-a batch so a later `.files`/`.read` in it sees the fact). Filter steps are
+with `.files = file_effect::filters` (serializing a batch so a later
+`.files`/`.read` in it sees the fact). Filter steps are
 **batch-global, not positional**: `main.cpp`'s `batch_execution_order` runs every
-`filters_files` segment before the rest of its sink-delimited run, so a filter
+`file_effect::filters` segment before the rest of its sink-delimited run, so a filter
 written after a file prompt still applies to it (the prompt emits nothing, so the
 reorder leaves the output untouched). Two consequences: `.files.exclude` steps
 accumulate (union), and `.files.scope` steps collapse to the last one in the

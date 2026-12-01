@@ -158,28 +158,22 @@ Examples:
         render_sink_help(os);
     }
 
-    // NOLINTNEXTLINE(bugprone-throwing-static-initialization) — a file-local constant, built once at startup.
-    schema::tool const k_write_tool = schema::make_tool(
-      "write",
-      "Write text to a file, creating parent directories and overwriting an existing file.",
-      {
-        schema::str_flag("content", "The exact text to write (byte for byte).", "TEXT"),
-      },
-      {schema::argument("file", "The file to write.", true)});
-
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_sink(
-      "write",
-      "Write the accumulated chain context (or --content) to FILE, overwriting it if it exists.",
-      &execute_write,
-      &render_help_write,
-      nullptr,
-      false,
-      &preflight_write,
-      nullptr,
-      false,
-      true,
-      &k_write_tool);
+    // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
+    DANA_PROMPT(
+      {.name           = "write",
+       .summary        = "Write the accumulated chain context (or --content) to FILE, overwriting it if it exists.",
+       .tool_summary   = "Write text to a file, creating parent directories and overwriting an existing file.",
+       .execute_fn     = &execute_write,
+       .render_help_fn = &render_help_write,
+       .role           = chain_role::sink,
+       .preflight      = &preflight_write,
+       .stream_output  = false,
+       .input          = schema::make_input(
+         {
+           schema::str_flag("content", "The exact text to write (byte for byte).", "TEXT"),
+         },
+         {schema::argument("file", "The file to write.", true)})});
 
 } // namespace dana

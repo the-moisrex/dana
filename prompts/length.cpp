@@ -625,11 +625,12 @@ Examples:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "length",
-      "Set the answer length (or shape) the AI should target, roughly or exactly.",
-      &execute_length,
-      &render_help_length,
-      &complete_length);
+    DANA_PROMPT({
+      .name           = "length",
+      .summary        = "Set the answer length (or shape) the AI should target, roughly or exactly.",
+      .execute_fn     = &execute_length,
+      .render_help_fn = &render_help_length,
+      .complete_fn    = &complete_length,
+    });
 
 } // namespace dana

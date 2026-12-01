@@ -10,10 +10,11 @@ Companion skills: `agentic-chains`, `agent-loop`, `completion`, `runtime-helpers
 A prompt can describe itself as a typed *tool* — the shape an agent reads before
 composing a chain — and, when it does, it is also **callable**: a model's JSON
 tool call is parsed into that prompt's argv and run. There is one registry, not
-two: the declaration is `prompt_descriptor::input` (`schema::tool const*`), set
-by the trailing defaulted argument of `register_prompt`/`register_sink`.
+two: the declaration is `prompt_descriptor::input` (`std::optional<schema::input>`),
+set with `.input = schema::make_input({...}, {...})` on the same `DANA_PROMPT`
+descriptor that registers the prompt.
 
-- **One declaration.** A `tool` is a name, a one-line summary, typed
+- **One declaration.** A `schema::input` is typed
   `parameter`s (name, description, `type` boolean/string/integer, `takes_value`,
   `repeatable`, a value placeholder, optional `enum_values`, an optional short
   `alias`, and a `flag_prefix` — `--` by default, `+` for a mode toggle) and
@@ -21,23 +22,21 @@ by the trailing defaulted argument of `register_prompt`/`register_sink`.
   `bool_flag`, `str_flag`, `int_flag`, `enum_flag`, `multi_flag`, `mode_flag`
   (a `+name` toggle, e.g. clang-tidy's `+fix`), `argument`
   `(name, description, required, variadic)` and
-  `make_tool(name, summary, parameters, operands)` — which set the fields
-  explicitly and so keep aggregate/designated-initialization warnings quiet.
-  Declare it as a file-local `schema::tool const k_<name>_tool = …;` (a
-  `bugprone-throwing-static-initialization` NOLINT on the definition) and pass
-  `&k_<name>_tool` as the last argument of the prompt's own `register_prompt`:
-  `register_prompt(..., takes_body, record, &k_<name>_tool)`. The descriptor
-  keeps the pointer, so the declaration must outlive registration (a namespace-
-  or file-local static does).
+  `make_input(parameters, operands)` — which set the fields explicitly. The
+  tool's name and description are the descriptor's `.name` and `.tool_summary`
+  (falling back to `.summary`), so the schema never repeats them. Write it
+  inline as `.input = schema::make_input({...}, {...})`; the registration
+  variable needs the `bugprone-throwing-static-initialization` /
+  `cert-err58-cpp` NOLINT because building the vectors can allocate.
 - **A schema is optional — but only a declared one is executable.** A prompt
-  with no declaration is described by `from_help(name, summary, help)`, a
+  with no declaration is described by `from_help(help)`, a
   best-effort parse of its own `Options:` block (the flag spellings left of the
   two-space column, `-i,` as the short alias, a trailing `N`/`MODE`/`<file>` as
   the value placeholder and the integer/string basis). That fallback is
   **catalog-only**: `.tools` uses it so every prompt is described, but
   `schema::parse` is never run against it, so a guessed flag can never become
   an execution contract.
-- **The execution contract.** `schema::parse(tool, json)` (`runtime/tool_call.cpp`,
+- **The execution contract.** `schema::parse(input, json)` (`runtime/tool_call.cpp`,
   declared in `runtime/tool_call.hpp` so `schema.hpp` stays JSON-free) turns an
   `input` object into argv: flags first (a `true` boolean emits its flag, a
   `false` one is omitted, a repeatable flag takes an array, an enum value is

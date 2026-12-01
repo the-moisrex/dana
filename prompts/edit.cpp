@@ -1487,39 +1487,29 @@ Options:
 )EOF" << file_options_help("the scan region (--head limits how many lines are searched)");
     }
 
-    // NOLINTNEXTLINE(bugprone-throwing-static-initialization) — a file-local constant, built once at startup.
-    schema::tool const k_edit_tool = schema::make_tool(
-      "edit",
-      "Replace text in a file: exact `old` text, or a 1-based `line`/`end` range, with `new`. "
-      "Line mode avoids repeating the old content; `expect` guards a stale snapshot.",
-      {
-        schema::str_flag("old", "The exact text to find (must not be empty).", "TEXT"),
-        schema::int_flag("line", "Replace this 1-based line instead of matching text."),
-        schema::int_flag("end", "Last line of the `line` range (default: `line`)."),
-        schema::str_flag("expect", "With `line`: require the region to start with this text.", "TEXT"),
-        schema::str_flag("new", "The replacement text; empty deletes the region.", "TEXT"),
-        schema::str_flag("old-file", "Read the old text from this file instead of `old`.", "PATH"),
-        schema::str_flag("new-file", "Read the replacement text from this file instead of `new`.", "PATH"),
-        schema::bool_flag("all", "Replace every occurrence, not just a unique one."),
-        schema::bool_flag("diff", "Also print a unified diff of the change."),
-        schema::bool_flag("dry-run", "Scan and report, but do not write the file."),
-        schema::int_flag("head", "Only search the first N lines."),
-      },
-      {schema::argument("path", "The file to edit.", true)});
-
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "edit",
-      "Replace text in a file: --old/--new, or --line/--end with --new to avoid repeating "
-      "the old text; --all for every occurrence, --diff to show the change.",
-      &execute_edit,
-      &render_help_edit,
-      nullptr,
-      dana::chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      true,
-      &k_edit_tool);
+    // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
+    DANA_PROMPT(
+      {.name           = "edit",
+       .summary        = "Replace text in a file: --old/--new, or --line/--end with --new to avoid repeating "
+                         "the old text; --all for every occurrence, --diff to show the change.",
+       .tool_summary   = "Replace text in a file: exact `old` text, or a 1-based `line`/`end` range, with `new`. "
+                         "Line mode avoids repeating the old content; `expect` guards a stale snapshot.",
+       .execute_fn     = &execute_edit,
+       .render_help_fn = &render_help_edit,
+       .input          = schema::make_input(
+         {
+           schema::str_flag("old", "The exact text to find (must not be empty).", "TEXT"),
+           schema::int_flag("line", "Replace this 1-based line instead of matching text."),
+           schema::int_flag("end", "Last line of the `line` range (default: `line`)."),
+           schema::str_flag("expect", "With `line`: require the region to start with this text.", "TEXT"),
+           schema::str_flag("new", "The replacement text; empty deletes the region.", "TEXT"),
+           schema::str_flag("old-file", "Read the old text from this file instead of `old`.", "PATH"),
+           schema::str_flag("new-file", "Read the replacement text from this file instead of `new`.", "PATH"),
+           schema::bool_flag("all", "Replace every occurrence, not just a unique one."),
+           schema::bool_flag("diff", "Also print a unified diff of the change."),
+           schema::bool_flag("dry-run", "Scan and report, but do not write the file."),
+           schema::int_flag("head", "Only search the first N lines."),
+         },
+         {schema::argument("path", "The file to edit.", true)})});
 
 } // namespace dana

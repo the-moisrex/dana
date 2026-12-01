@@ -74,11 +74,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "readme",
-      "Generates or improves a README.md for the provided code or project description. If code "
-      "files are provided, analyzes them to generate accurate documentation.",
-      &execute_readme,
-      &render_help_readme);
+    DANA_PROMPT({
+      .name           = "readme",
+      .summary        = "Generates or improves a README.md for the provided code or project description. If code "
+                        "files are provided, analyzes them to generate accurate documentation.",
+      .execute_fn     = &execute_readme,
+      .render_help_fn = &render_help_readme,
+    });
 
 } // namespace dana

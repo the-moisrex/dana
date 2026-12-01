@@ -129,10 +129,11 @@ Options:
 
     } // namespace
 
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "lsp.diagnostics",
-      "Print the diagnostics the language server reports for the given files.",
-      &execute_lsp_diagnostics,
-      &render_help_lsp_diagnostics);
+    DANA_PROMPT({
+      .name           = "lsp.diagnostics",
+      .summary        = "Print the diagnostics the language server reports for the given files.",
+      .execute_fn     = &execute_lsp_diagnostics,
+      .render_help_fn = &render_help_lsp_diagnostics,
+    });
 
 } // namespace dana

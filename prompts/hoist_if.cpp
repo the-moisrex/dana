@@ -46,10 +46,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "hoist-if",
-      "Hoist invariant if statements out of loops for performance.",
-      &execute_hoist_if,
-      &render_help_hoist_if);
+    DANA_PROMPT({
+      .name           = "hoist-if",
+      .summary        = "Hoist invariant if statements out of loops for performance.",
+      .execute_fn     = &execute_hoist_if,
+      .render_help_fn = &render_help_hoist_if,
+    });
 
 } // namespace dana

@@ -223,18 +223,15 @@ store.
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered_stashed = register_sink(
-      "stashed",
-      "Restore a saved chain snapshot (context, facts and flags) so this invocation continues it.",
-      &execute_stashed,
-      &render_help_stashed,
-      &complete_stash_names,
-      false,
-      nullptr,
-      nullptr,
-      false,
-      true,
-      nullptr,
-      true);
+    DANA_PROMPT({
+      .name           = "stashed",
+      .summary        = "Restore a saved chain snapshot (context, facts and flags) so this invocation continues it.",
+      .execute_fn     = &execute_stashed,
+      .render_help_fn = &render_help_stashed,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_stash_names,
+      .stream_output  = false,
+      .keeps_stdin    = true,
+    });
 
 } // namespace dana

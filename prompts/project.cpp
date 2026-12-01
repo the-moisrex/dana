@@ -86,10 +86,11 @@ Options:
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered_project = dana::register_prompt(
-      "project",
-      "Detects the project shape and publishes the `project.*` facts.",
-      &execute_project,
-      &render_help_project);
+    DANA_PROMPT({
+      .name           = "project",
+      .summary        = "Detects the project shape and publishes the `project.*` facts.",
+      .execute_fn     = &execute_project,
+      .render_help_fn = &render_help_project,
+    });
 
 } // namespace dana

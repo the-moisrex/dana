@@ -112,17 +112,15 @@ namespace dana {
 
         void complete_glob(completion_request const& req, std::ostream& os) {
             auto const* desc = find_prompt("glob");
-            if (desc != nullptr && desc->input != nullptr) {
+            if (desc != nullptr && desc->input.has_value()) {
                 schema::complete(*desc->input, req, os);
             }
         }
 
         constexpr std::string_view kGlobSummary = "List the files matching a glob pattern, sorted by path.";
 
-        schema::tool glob_schema() {
-            return schema::make_tool(
-              "glob",
-              std::string(kGlobSummary),
+        schema::input glob_schema() {
+            return schema::make_input(
               {
                 schema::str_flag("path",
                                  "Directory to search in (default: the git root, then the current directory)",
@@ -133,12 +131,6 @@ namespace dana {
                 schema::argument("PATTERN", "Glob pattern to match, e.g. '**/*.cpp' (default: every file)"),
               });
         }
-
-        // The declaration is a static because the descriptor keeps a pointer to it; the
-        // registry itself never drops a tool (it aborts on overflow), so the allocation
-        // is fine here.
-        // NOLINTNEXTLINE(bugprone-throwing-static-initialization)
-        schema::tool const k_glob_tool = glob_schema();
 
     } // namespace
 
@@ -181,25 +173,21 @@ Examples:
   prompt glob --head 50
 
 )EOF";
-        os << schema::render_options(k_glob_tool);
+        os << schema::render_options(glob_schema());
     }
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp). The summary is a
     // static-storage string_view; `register_prompt` keeps the view, so never pass a
     // temporary std::string here.
-    [[maybe_unused]] bool const registered_glob = dana::register_prompt(
-      "glob",
-      kGlobSummary,
-      &execute_glob,
-      &render_help_glob,
-      &complete_glob,
-      chain_role::normal,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      true,
-      &k_glob_tool);
+    // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
+    DANA_PROMPT({
+      .name           = "glob",
+      .summary        = kGlobSummary,
+      .execute_fn     = &execute_glob,
+      .render_help_fn = &render_help_glob,
+      .complete_fn    = &complete_glob,
+      .input          = glob_schema(),
+    });
 
 } // namespace dana

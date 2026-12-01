@@ -68,50 +68,71 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
 
 - **One file = one prompt.** A prompt is `prompts/<name>.cpp` implementing
   `static void execute_<name>(dana::view const& v, dana::result& r)` and
-  `static void render_help_<name>(std::ostream&)`, ending with
-  `[[maybe_unused]] bool const registered = dana::register_prompt("<name>", "<summary>", &execute_<name>, &render_help_<name>);`.
-  CMake globs `prompts/*.cpp`, so no other file changes; registration runs at
-  static-init time, which is why `dana_lib` must stay an OBJECT library.
+  `static void render_help_<name>(std::ostream&)`, ending with one registration:
+
+  ```cpp
+  DANA_PROMPT({
+      .name           = "<name>",
+      .summary        = "<summary>",
+      .execute_fn     = &execute_<name>,
+      .render_help_fn = &render_help_<name>,
+  });
+  ```
+
+  `DANA_PROMPT` expands to an anonymous-namespace `bool const` whose initializer
+  calls `dana::register_prompt(prompt_descriptor)`, so there is no variable to
+  name and no `[[maybe_unused]]` to remember. CMake globs `prompts/*.cpp`, so no
+  other file changes; registration runs at static-init time, which is why
+  `dana_lib` must stay an OBJECT library.
   The registry is a fixed array of `prompt_registry_capacity` (250) slots; a
   build that registers more aborts at startup (`register_prompt` prints and
   calls `std::abort`) rather than silently dropping a prompt, and
   `test_chaining` asserts the catalog fits.
   A data prompt and its data-free lens may share one file when they belong
   together (`tse_intraday.cpp` registers `tse.intraday` and
-  `tse.intraday.analysis`); give each its own `bool const` registration
-  variable.
+  `tse.intraday.analysis`); call `DANA_PROMPT` once per prompt.
 - `<summary>` is the first help paragraph verbatim; it is what `prompt list`
   prints. The help's first line must be `Usage: prompt <name>`.
+- `.tool_summary` is optional. Set it when the model-facing description should
+  differ from the catalog summary (`.write` says "Write text to a file…" to a
+  model, but its `prompt list` summary talks about the accumulated chain
+  context). It defaults to `.summary`.
 - The name is passed explicitly because dotted/dashed names (`git.diff`,
   `tse.find`, `clang-tidy`) cannot be derived from the identifier.
-- A **sink** uses `dana::register_sink(...)` instead (see the `sinks` skill). It
-  needs only its executor, help renderer and stream flag; the dispatcher owns
-  the shared flags and the barrier ordering.
-- A prompt that **embeds file content** registers with `register_file_prompt`
-  (sets `emits_files`), and one that **changes the chain-wide file filter**
-  (`.files.exclude`, `.files.scope`) with `register_file_filter` (sets
-  `filters_files`); both serialize a batch so a later segment sees their facts.
-- `register_prompt` takes its optional hooks in order: `completion_fn`,
-  `chain_role`, `stream_output`, `preflight`, `declare`, `takes_body`, `record`,
-  `input` (the `schema::tool`), `keeps_stdin`, `emits_files`, `filters_files`.
-  `register_sink` takes `completion_fn`, `stream_output`, `preflight`,
-  `declare`, `takes_body`, `record`, `input`, `keeps_stdin`.
-  `register_file_prompt`/`register_file_filter` are the narrow wrappers that set
-  `emits_files`/`filters_files`.
-- `record` (default `true`) opts a prompt out of the history store; the
+- A **sink** sets `.role = chain_role::sink` (see the `sinks` skill). It needs
+  only its executor, help renderer and stream flag; the dispatcher owns the
+  shared flags and the barrier ordering.
+- A prompt that **embeds file content** sets `.files = file_effect::embeds`, and
+  one that **changes the chain-wide file filter** (`.files.exclude`,
+  `.files.scope`) sets `.files = file_effect::filters`; both serialize a batch so
+  a later segment sees their facts. The enum makes the old illegal
+  `emits_files`+`filters_files` pair unrepresentable.
+- Every field beyond `.name`/`.summary`/`.execute_fn`/`.render_help_fn` has a
+  default, so only the non-defaults are written: `.complete_fn`, `.preflight`,
+  `.declare`, `.finalize`, `.stream_output = false`, `.keeps_stdin = true`,
+  `.takes_body = true`, `.record = false`, `.files`, and `.input`.
+  Designated initializers must follow the declaration order in
+  `runtime/prompt_registry.hpp`; the struct is ordered so the common fields come
+  first.
+- `.record` (default `true`) opts a prompt out of the history store; the
   `.history*` family sets it to `false`, since browsing the store must not append
-  to it. `takes_body` sits just before it, so a non-body prompt that must not be
-  recorded passes `false, false`.
-- `preflight` runs before the batch forks (cheap validation only); `declare`
+  to it.
+- `.preflight` runs before the batch forks (cheap validation only); `.declare`
   publishes argv-derived facts before the batch (see `chain-contract`).
-- `finalize` is the **post-chain** hook, attached after registration with
-  `register_finalize("name", &fn)` (aborts on an unknown name). `runtime/finalize`
-  runs it once per descriptor in argv order, after every segment has finished,
-  on both the sink and no-sink paths, with the final `finalize_view`
+- `.finalize` is the **post-chain** hook, set on the same descriptor
+  (`.finalize = &finalize_commit`). `runtime/finalize` runs it once per
+  descriptor in argv order, after every segment has finished, on both the sink
+  and no-sink paths, with the final `finalize_view`
   (`args`/`env`/`known`/`text`/`incomplete`). It throws `prompt_error` on failure
   and the runner prints it and returns the exit code, like a preflight. Use it
   when a prompt must act on what a *later* sink produced — only `.commit`'s
   `+apply` needs it today, to stage and commit the AI message.
+- `.input` is the prompt's typed tool declaration (`schema::input`, built with
+  `schema::make_input({...}, {...})`). A prompt that sets it is a *callable
+  tool*: `.tools --for chat` advertises it and `.tools.run` can execute a model's
+  JSON call against it. The descriptor's name and `tool_summary` are the tool's
+  identity; the schema carries only parameters and operands.
+
 - `--` ends option parsing for **every** prompt: `invocation_wants_help` stops
   scanning there, so `.exec -- shutdown -h now` passes `-h` to the command
   instead of rendering help. Do not add a per-prompt exception for this.

@@ -102,7 +102,12 @@ Examples:
 
     } // namespace
 
-    [[maybe_unused]] bool const registered_files_exclude =
-      dana::register_file_filter("files.exclude", kSummary, &execute_files_exclude, &render_help_files_exclude);
+    DANA_PROMPT({
+      .name           = "files.exclude",
+      .summary        = kSummary,
+      .execute_fn     = &execute_files_exclude,
+      .render_help_fn = &render_help_files_exclude,
+      .files          = file_effect::filters,
+    });
 
 } // namespace dana

@@ -50,10 +50,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "optimize-prompt",
-      "Ask the AI to analyze and improve an input prompt.",
-      &execute_optimize_prompt,
-      &render_help_optimize_prompt);
+    DANA_PROMPT({
+      .name           = "optimize-prompt",
+      .summary        = "Ask the AI to analyze and improve an input prompt.",
+      .execute_fn     = &execute_optimize_prompt,
+      .render_help_fn = &render_help_optimize_prompt,
+    });
 
 } // namespace dana

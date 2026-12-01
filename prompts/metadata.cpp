@@ -69,12 +69,13 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "metadata",
-      "Analyze the provided inputs and generate structured metadata representing "
-      "them.",
-      &execute_metadata,
-      &render_help_metadata,
-      &complete_metadata);
+    DANA_PROMPT({
+      .name           = "metadata",
+      .summary        = "Analyze the provided inputs and generate structured metadata representing "
+                        "them.",
+      .execute_fn     = &execute_metadata,
+      .render_help_fn = &render_help_metadata,
+      .complete_fn    = &complete_metadata,
+    });
 
 } // namespace dana

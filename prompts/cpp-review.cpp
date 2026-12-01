@@ -55,10 +55,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "cpp.review",
-      "Builds a prompt for reviewing C++ code from stdin or embedded files.",
-      &execute_cpp_reviewer,
-      &render_help_cpp_reviewer);
+    DANA_PROMPT({
+      .name           = "cpp.review",
+      .summary        = "Builds a prompt for reviewing C++ code from stdin or embedded files.",
+      .execute_fn     = &execute_cpp_reviewer,
+      .render_help_fn = &render_help_cpp_reviewer,
+    });
 
 } // namespace dana

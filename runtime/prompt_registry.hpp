@@ -7,6 +7,7 @@
 #include "stage.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <ostream>
 #include <span>
 #include <string>
@@ -41,61 +42,57 @@ namespace dana {
     using declare_fn   = void (*)(declaration&);
     using finalize_fn  = void (*)(finalize_view const&);
 
+    // What a prompt does to the chain-wide file selection. `embeds` is a prompt
+    // that embeds file content; `filters` is one that publishes a new selection
+    // filter (`.files.exclude`, `.files.scope`). Both serialize a batch so a later
+    // segment sees the fact. They are mutually exclusive, so one enum replaces the
+    // pair of bools.
+    enum struct [[nodiscard]] file_effect : std::uint8_t {
+        none,
+        embeds,
+        filters,
+    };
+
     struct [[nodiscard]] prompt_descriptor {
+        // Identity & documentation. `summary` is what `prompt list` and the help
+        // header show; `tool_summary` is the model-facing description `.tools`
+        // advertises and defaults to `summary` when empty.
         std::string_view name;
-        std::string_view help_summary;
-        exec_fn          execute_fn;
-        void (*render_help_fn)(std::ostream&);
-        // Optional positional/value completion (`--complete`), in addition to the
-        // flags the dispatcher derives from render_help_fn. nullptr = flags only.
-        completion_fn complete_fn;
-        // Sinks run at a barrier and receive the chain text accumulated before
-        // them. Their common flags live in sdk/sink.hpp; the dispatcher owns them.
-        chain_role role              = chain_role::normal;
-        // A silent/passthrough sink (`.save`) never writes stdout and does not
-        // spend the stdin pipe: the dispatcher must not open a streamed-output
-        // separator for it and must keep piped stdin in the accumulated context.
-        bool stream_output           = true;
-        // A sink that ignores the incoming context (`.stashed`) must not spend a
-        // pending stdin pipe: the dispatcher leaves it for a later sink instead of
-        // folding it into the context this sink is about to replace.
-        bool keeps_stdin             = false;
-        // True for a prompt that embeds file content. The dispatcher runs a batch
-        // containing one sequentially, so a later file prompt sees the earlier
-        // `keys::files` artifact and skips what was already emitted (see
-        // sdk/file_scope.hpp).
-        bool emits_files             = false;
-        // True for a prompt that changes the chain-wide file selection filter
-        // (`.files.exclude`, `.files.scope`). A batch containing one runs in argv
-        // order too, so the later file prompts in the same batch see the fact.
-        bool filters_files           = false;
-        // Optional validation/early-setup hook. The dispatcher runs it after chain
-        // and sink parsing but before any prompt executes, so a sink such as
-        // `.save` can create and check its destination directory without doing the
-        // expensive work first. It throws prompt_error on failure.
-        preflight_fn preflight       = nullptr;
-        // Optional post-chain hook, attached with `register_finalize`. The
-        // dispatcher runs it once after the whole chain, with the final facts and
-        // text, so a prompt can act on what a later sink produced (`.commit
-        // +apply` commits the AI's answer). It throws `prompt_error` on failure.
-        finalize_fn finalize         = nullptr;
-        // Optional cheap pre-pass. It runs in the dispatcher before a batch forks,
-        // so parallel siblings can agree on argv-derived identity (one tse.resolve
-        // per chain, for example). It must not print or touch the network.
-        declare_fn declare           = nullptr;
-        // True for a block opener (`.each`): its invocation owns the raw tokens up
-        // to the matching `.end`, which `parse_chain` stores in body instead of
-        // parsing them at this level.
-        bool takes_body              = false;
-        // False for the `.history*` family: browsing the store must not append to
-        // it, or `prompt .history` would make itself the newest run.
-        bool record                  = true;
+        std::string_view summary;
+        std::string_view tool_summary{};
+
+        // Core callbacks. Every segment, sinks included, has the same signature: a
+        // sink is a role in the descriptor, not a different function type.
+        exec_fn execute_fn                    = nullptr;
+        void (*render_help_fn)(std::ostream&) = nullptr;
+
+        chain_role role = chain_role::normal;
+
+        // Optional hooks. `complete_fn` adds positional/value completion on top of
+        // the flags the dispatcher derives from the schema. `preflight` runs after
+        // chain parsing but before any prompt executes. `declare` runs before a
+        // batch forks. `finalize` runs once after the whole chain.
+        completion_fn complete_fn = nullptr;
+        preflight_fn  preflight   = nullptr;
+        declare_fn    declare     = nullptr;
+        finalize_fn   finalize    = nullptr;
+
+        // Behavior flags. `stream_output` false is a silent/passthrough sink.
+        // `keeps_stdin` leaves a pending stdin pipe for a later sink. `takes_body`
+        // is a block opener (`.each`). `record` false opts out of the history store.
+        bool        stream_output = true;
+        bool        keeps_stdin   = false;
+        bool        takes_body    = false;
+        bool        record        = true;
+        file_effect files         = file_effect::none;
+
         // The prompt's optional typed input declaration. A prompt that declares one
         // is a *callable tool*: `.tools --for chat` advertises it and `.tools.run`
-        // can execute a model's JSON call against it. nullptr means catalog-only
-        // (`from_help` describes it, but it cannot be called).
-        schema::tool const* input    = nullptr;
-        prompt_category     category = prompt_category::other;
+        // can execute a model's JSON call against it. Empty means catalog-only.
+        std::optional<schema::input> input{};
+
+        // Derived from the name at registration time; never set by a prompt.
+        prompt_category category = prompt_category::other;
     };
 
     std::span<prompt_descriptor const> get_all_prompts();
@@ -113,118 +110,22 @@ namespace dana {
     inline constexpr std::size_t prompt_registry_capacity = 250;
 
     // Every prompt registers itself: each prompts/<name>.cpp ends with one
-    // call like
-    //
-    //     [[maybe_unused]] bool const registered = dana::register_prompt(
-    //         "api", "Review this API design.", &execute_api, &render_help_api);
-    //
-    // which runs at static-init time, before main. Nothing centralises the list,
-    // so adding a prompt means editing exactly one file. A registration only fails
-    // when the catalog outgrows prompt_registry_capacity, and it aborts rather than
-    // returning false, so a silently missing prompt is impossible.
-    bool register_prompt(
-      std::string_view name,
-      std::string_view help_summary,
-      exec_fn          execute_fn,
-      void (*render_help_fn)(std::ostream&),
-      completion_fn       complete_fn   = nullptr,
-      chain_role          role          = chain_role::normal,
-      bool                stream_output = true,
-      preflight_fn        preflight     = nullptr,
-      declare_fn          declare       = nullptr,
-      bool                takes_body    = false,
-      bool                record        = true,
-      schema::tool const* input         = nullptr,
-      bool                keeps_stdin   = false,
-      bool                emits_files   = false,
-      bool                filters_files = false) noexcept;
+    // `DANA_PROMPT({ .name = ..., ... });` call, which runs at static-init time,
+    // before main. Nothing centralises the list, so adding a prompt means editing
+    // exactly one file. A registration only fails when the catalog outgrows
+    // prompt_registry_capacity, and it aborts rather than returning false, so a
+    // silently missing prompt is impossible.
+    bool register_prompt(prompt_descriptor desc) noexcept;
 
-    // Register an ordinary prompt that embeds file content, so the dispatcher runs
-    // a batch containing it sequentially and later file prompts can skip what it
-    // already emitted (`keys::files`).
-    inline bool register_file_prompt(
-      std::string_view name,
-      std::string_view help_summary,
-      exec_fn          execute_fn,
-      void (*render_help_fn)(std::ostream&),
-      completion_fn       complete_fn = nullptr,
-      preflight_fn        preflight   = nullptr,
-      declare_fn          declare     = nullptr,
-      bool                takes_body  = false,
-      bool                record      = true,
-      schema::tool const* input       = nullptr) noexcept {
-        return register_prompt(
-          name,
-          help_summary,
-          execute_fn,
-          render_help_fn,
-          complete_fn,
-          chain_role::normal,
-          true,
-          preflight,
-          declare,
-          takes_body,
-          record,
-          input,
-          false,
-          true);
+#define DANA_CAT_I(a, b) a##b
+#define DANA_CAT(a, b)   DANA_CAT_I(a, b)
+// `__LINE__` keeps the variable unique per call site without the `__COUNTER__`
+// extension (clang warns about it under `-pedantic`). One prompt per line, which
+// is what every registration does.
+#define DANA_PROMPT(...)                                                                                  \
+    namespace {                                                                                           \
+        [[maybe_unused]] bool const DANA_CAT(dana_reg_, __LINE__) = ::dana::register_prompt(__VA_ARGS__); \
     }
-
-    // Register a prompt that publishes the chain-wide file selection filter
-    // (`.files.exclude`, `.files.scope`). Like a file prompt it serializes a batch,
-    // so a `.files`/`.read` after it in the same batch sees the new fact.
-    inline bool register_file_filter(
-      std::string_view name,
-      std::string_view help_summary,
-      exec_fn const    execute_fn,
-      void (*render_help_fn)(std::ostream&),
-      completion_fn       complete_fn = nullptr,
-      preflight_fn        preflight   = nullptr,
-      declare_fn          declare     = nullptr,
-      bool                takes_body  = false,
-      bool                record      = true,
-      schema::tool const* input       = nullptr) noexcept {
-        return register_prompt(
-          name,
-          help_summary,
-          execute_fn,
-          render_help_fn,
-          complete_fn,
-          chain_role::normal,
-          true,
-          preflight,
-          declare,
-          takes_body,
-          record,
-          input,
-          false,
-          false,
-          true);
-    }
-
-    // Register a sink: the same registry entry with role=sink. Sink flags
-    // (--on-error/--with-context/--show-context/--head) are handled by the
-    // dispatcher through runtime/sink.hpp, so adding a sink only needs its own
-    // executor, help renderer, and stream flag.
-    bool register_sink(
-      std::string_view name,
-      std::string_view help_summary,
-      exec_fn          execute_fn,
-      void (*render_help_fn)(std::ostream&),
-      completion_fn       complete_fn   = nullptr,
-      bool                stream_output = true,
-      preflight_fn        preflight     = nullptr,
-      declare_fn          declare       = nullptr,
-      bool                takes_body    = false,
-      bool                record        = true,
-      schema::tool const* input         = nullptr,
-      bool                keeps_stdin   = false) noexcept;
-
-    // Attach a post-chain hook to an already-registered prompt. Called from the
-    // same translation unit as the prompt's `register_prompt`, so static-init
-    // order is the declaration order. Aborts on an unknown name: a typo must not
-    // silently disable the hook.
-    bool register_finalize(std::string_view name, finalize_fn finalize) noexcept;
 
     // Captures a prompt's own `render_help_*` output into a string, for prompts
     // that append it to a failure message (cli, man, tse.analyze, tse.intraday)

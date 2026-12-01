@@ -154,11 +154,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "cmake",
-      "Gathers all CMakeLists.txt and *.cmake files in the current project to provide full "
-      "context on the CMake build setup.",
-      &execute_cmake,
-      &render_help_cmake);
+    DANA_PROMPT({
+      .name           = "cmake",
+      .summary        = "Gathers all CMakeLists.txt and *.cmake files in the current project to provide full "
+                        "context on the CMake build setup.",
+      .execute_fn     = &execute_cmake,
+      .render_help_fn = &render_help_cmake,
+    });
 
 } // namespace dana

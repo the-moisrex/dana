@@ -152,16 +152,12 @@ See also: `.tools` (the catalog), `.exec` (run an argv command), `.extract`.
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered = dana::register_sink(
-      "tools.run",
-      "Run the tool calls in the chain context (from an AI answer) and continue with their results.",
-      &execute_tools_run,
-      &render_help_tools_run,
-      nullptr,
-      true,
-      nullptr,
-      nullptr,
-      false,
-      true);
+    DANA_PROMPT({
+      .name           = "tools.run",
+      .summary        = "Run the tool calls in the chain context (from an AI answer) and continue with their results.",
+      .execute_fn     = &execute_tools_run,
+      .render_help_fn = &render_help_tools_run,
+      .role           = chain_role::sink,
+    });
 
 } // namespace dana

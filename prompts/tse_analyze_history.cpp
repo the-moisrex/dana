@@ -119,14 +119,16 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered_analyze_history = dana::register_prompt(
-      "tse.analyze.history",
-      "Print the historical base-rate instructions for the TSETMC dataset collected by `tse` — established "
-      "uptrends, mid-trend corrections and sideways consolidations, every qualifying episode enumerated "
-      "structurally, identical per-episode metrics from adjusted closes and daily حقیقی/حقوقی flow, the current "
-      "episode compared against them, and an evidence-based accumulation verdict with raw price triggers. Carries "
-      "no data and takes no arguments: chain it after the data prompt (`prompt .tse فولاد .tse.analyze.history`).",
-      &execute_tse_analyze_history,
-      &render_help_tse_analyze_history);
+    DANA_PROMPT({
+      .name = "tse.analyze.history",
+      .summary =
+        "Print the historical base-rate instructions for the TSETMC dataset collected by `tse` — established "
+        "uptrends, mid-trend corrections and sideways consolidations, every qualifying episode enumerated "
+        "structurally, identical per-episode metrics from adjusted closes and daily حقیقی/حقوقی flow, the current "
+        "episode compared against them, and an evidence-based accumulation verdict with raw price triggers. Carries "
+        "no data and takes no arguments: chain it after the data prompt (`prompt .tse فولاد .tse.analyze.history`).",
+      .execute_fn     = &execute_tse_analyze_history,
+      .render_help_fn = &render_help_tse_analyze_history,
+    });
 
 } // namespace dana

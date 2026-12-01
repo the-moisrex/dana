@@ -217,23 +217,26 @@ namespace dana {
 
         // The tool schema for one registered prompt: its declared schema when it has
         // one, otherwise a best-effort one derived from its own help text.
-        schema::tool tool_for(prompt_descriptor const& desc) {
-            if (desc.input != nullptr) {
+        schema::input input_for(prompt_descriptor const& desc) {
+            if (desc.input) {
                 return *desc.input;
             }
             std::string help;
             if (desc.render_help_fn != nullptr) {
                 help = help_text(desc.render_help_fn);
             }
-            return schema::from_help(desc.name, desc.help_summary, help);
+            return schema::from_help(help);
+        }
+
+        // The model-facing description: the tool-specific summary when a prompt
+        // declares one, otherwise its catalog summary.
+        std::string_view tool_description(prompt_descriptor const& desc) {
+            return desc.tool_summary.empty() ? desc.summary : desc.tool_summary;
         }
 
         nlohmann::ordered_json tool_object(prompt_descriptor const& desc) {
-            nlohmann::ordered_json obj;
-            obj["name"]        = desc.name;
-            obj["description"] = desc.help_summary;
-            obj["category"]    = to_string(desc.category);
-            obj["input"]       = schema::to_json_value(tool_for(desc))["input"];
+            nlohmann::ordered_json obj = schema::to_json_value(desc.name, tool_description(desc), input_for(desc));
+            obj["category"]            = to_string(desc.category);
             return obj;
         }
 
@@ -289,7 +292,7 @@ without a tool block.
             }
             // The chat face only advertises callable tools: a prompt without an
             // input schema cannot be executed from a JSON call.
-            if (opts.who == audience::chat && desc.input == nullptr) {
+            if (opts.who == audience::chat && !desc.input) {
                 continue;
             }
             prompts.push_back(&desc);
@@ -321,12 +324,12 @@ without a tool block.
                 out += " [";
                 out += to_string(desc->category);
                 out += "] ";
-                out += desc->help_summary;
+                out += desc->summary;
                 out += '\n';
             }
         } else {
             for (auto const* desc : prompts) {
-                out += schema::to_markdown(tool_for(*desc));
+                out += schema::to_markdown(desc->name, tool_description(*desc), input_for(*desc));
                 out += '\n';
             }
         }
@@ -372,10 +375,11 @@ See also: `.list` (short descriptions), `.list-prompts` (full help),
 )EOF";
     }
 
-    [[maybe_unused]] bool const registered_tools = dana::register_prompt(
-      "tools",
-      "Describe the prompt catalog as tool schemas (markdown, JSON Schema or names).",
-      &execute_tools,
-      &render_help_tools);
+    DANA_PROMPT({
+      .name           = "tools",
+      .summary        = "Describe the prompt catalog as tool schemas (markdown, JSON Schema or names).",
+      .execute_fn     = &execute_tools,
+      .render_help_fn = &render_help_tools,
+    });
 
 } // namespace dana

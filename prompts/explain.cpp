@@ -39,7 +39,11 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered =
-      dana::register_prompt("explain", "Explain this clearly and concretely.", &execute_explain, &render_help_explain);
+    DANA_PROMPT({
+      .name           = "explain",
+      .summary        = "Explain this clearly and concretely.",
+      .execute_fn     = &execute_explain,
+      .render_help_fn = &render_help_explain,
+    });
 
 } // namespace dana

@@ -62,13 +62,21 @@ The dispatcher in `prompts/` implements one file per prompt; match the style, st
 
 Requirements for the generated prompt:
 - Implement `static void execute_<name>(dana::view const& v, dana::result& r)` and `static void render_help_<name>(std::ostream&)`, then register the prompt at the end of the file:
-    [[maybe_unused]] bool const registered = dana::register_prompt("<name>", "<summary>", &execute_<name>, &render_help_<name>);
+    DANA_PROMPT({
+        .name = "<name>",
+        .summary = "<summary>",
+        .execute_fn = &execute_<name>,
+        .render_help_fn = &render_help_<name>,
+    });
   CMake globs prompts/*.cpp, so the file registers itself and no other file changes.
 - "<summary>" is the first paragraph of render_help_<name>'s help (verbatim), and it is what `prompt list` prints; it must read as a complete standalone summary.
 - The prompt is invoked as `prompt <name> ...`, so the help's Usage line must say `Usage: prompt <name>`.
 - The `view` is read-only: `v.args`, `v.in.text()`, `v.env.git_root`/`v.env.exe_path`, `v.text` (the chain context when this prompt is a sink) and `v.prior` (facts earlier segments declared or published). Never mutate chain state.
 - Write the result onto the `result`: r.out for stdout (sanitised, piped onward and copied to the clipboard), r.err for stderr (the exit status stays 0). Set r.no_clipboard = true to opt this output out of the clipboard.
-- A prompt that reads stdin spends the shared pipe: call `v.in.spend()` after reading `v.in.text()`, so a later prompt in the chain sees it already consumed. File prompts share a chain-wide record (`keys::files`, `sdk/file_scope.hpp`): a prompt that embeds file content constructs a `file_scope` from `v.prior`, skips `scope.seen(file)` files, `scope.mark(file)`s the ones it emits and publishes `scope.fact()`; register it with `dana::register_file_prompt(...)` so the dispatcher runs a batch containing it in argv order. `--no-dedup` (parsed by `file_options`) bypasses the skip for a continuation read.
+DANA_PROMPT({
+    .name = ...,
+    .files = file_effect::embeds,
+});` so the dispatcher runs a batch containing it in argv order. `--no-dedup` (parsed by `file_options`) bypasses the skip for a continuation read.
 - To tell later segments something, publish facts on the result: `r.published.set(key, value)`, with the key spelled as a `dana::keys::` constant when one exists. Sibling prompts that must agree before they fork (like the `tse` family's instrument) also register a cheap `declare_fn` that publishes argv-derived facts; see `facts.hpp`/`stage.hpp` below.
 - Report failures by throwing usage_error (exit 2) or soft_error (exit 1) with a message ending in a newline; never call std::exit and never return a non-zero status directly. A segment may run in parallel with unrelated siblings in a forked child: it must not assume it is alone or that it runs first.
 - Accept `--head N`, the value-less `--num`/`--numbered` and `--no-dedup` with file_options_or_throw(v); pass the returned file_options to the embedding helpers (embed_file_block, or number_lines + trim_context_nl + infer_lang) so --num prefixes each embedded line with its line number; split the file arguments with collect_file_args(v) (or positional_args(v) when each token needs custom handling) and embed stdin with embed_stdin(v.in.text(), opts.head_lines) when v.in.piped().
@@ -126,11 +134,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "new",
-      "Builds a prompt that asks an AI to write a new native (C++) prompt "
-      "for the `prompts/` dispatcher following its conventions.",
-      &execute_new,
-      &render_help_new);
+    DANA_PROMPT({
+      .name           = "new",
+      .summary        = "Builds a prompt that asks an AI to write a new native (C++) prompt "
+                        "for the `prompts/` dispatcher following its conventions.",
+      .execute_fn     = &execute_new,
+      .render_help_fn = &render_help_new,
+    });
 
 } // namespace

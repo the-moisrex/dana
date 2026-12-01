@@ -77,7 +77,7 @@ namespace {
         std::string text;
         std::string clipboard;
 
-        void add(std::string_view output, bool no_clipboard) {
+        void add(std::string_view output, bool const no_clipboard) {
             dana::text::append_block(text, output);
             if (no_clipboard) {
                 return;
@@ -247,7 +247,7 @@ namespace {
 
     std::filesystem::path current_directory() {
         std::error_code ec;
-        auto            const path = std::filesystem::current_path(ec);
+        auto const      path = std::filesystem::current_path(ec);
         return ec ? std::filesystem::path{} : path;
     }
 
@@ -266,7 +266,7 @@ namespace {
     // a later file prompt reads. Other batches keep the parallel path.
     bool any_sequential(std::span<segment const> segs) {
         return std::ranges::any_of(segs, [](segment const& seg) {
-            return seg.desc->emits_files || seg.desc->filters_files;
+            return seg.desc->files != dana::file_effect::none;
         });
     }
 
@@ -277,7 +277,7 @@ namespace {
     std::vector<std::size_t> batch_execution_order(std::span<segment const>                 segs,
                                                    std::span<dana::prompt_invocation const> invs) {
         auto const is_filter = [&](std::size_t k) {
-            return segs.at(k).desc->filters_files && !invocation_wants_help(invs.at(k));
+            return segs.at(k).desc->files == dana::file_effect::filters && !invocation_wants_help(invs.at(k));
         };
         std::vector<std::size_t> order;
         order.reserve(segs.size());
@@ -294,7 +294,7 @@ namespace {
         return order;
     }
 
-    void write_segment(int fd, dana::segment_outcome const& outcome) {
+    void write_segment(int const fd, dana::segment_outcome const& outcome) {
         std::string const blob   = dana::encode_outcome(outcome);
         std::size_t       offset = 0;
         while (offset < blob.size()) {
@@ -886,9 +886,9 @@ Notes:
                     outcomes.at(i) = render_help_result(*segments.at(i).desc);
                     continue;
                 }
-                auto const prior     = merge_prior(artifacts);
-                outcomes.at(i) = run_prompt(make_view(inv.name, segments.at(i).args, segments.at(i).body, prior),
-                                            *segments.at(i).desc);
+                auto const prior = merge_prior(artifacts);
+                outcomes.at(i)   = run_prompt(make_view(inv.name, segments.at(i).args, segments.at(i).body, prior),
+                                              *segments.at(i).desc);
                 if (!outcomes.at(i).failed) {
                     artifacts.merge(outcomes.at(i).published, true);
                 }
@@ -1015,8 +1015,8 @@ Notes:
                     continue;
                 }
                 dana::facts const effective = merge_prior(artifacts);
-                auto        const in        = batch_view(segments.at(i), batch_context, effective, {});
-                batch.at(k)           = run_prompt(in, *segments.at(i).desc);
+                auto const        in        = batch_view(segments.at(i), batch_context, effective, {});
+                batch.at(k)                 = run_prompt(in, *segments.at(i).desc);
                 if (!batch.at(k).failed) {
                     artifacts.merge(batch.at(k).published, true);
                 }
@@ -1030,7 +1030,7 @@ Notes:
         bool const emit_sources = show_context || run_index + 1 == plan.runs.size();
         for (std::size_t k = 0; k < batch.size(); ++k) {
             std::size_t const i       = run.begin + k;
-            auto const&             outcome = batch.at(k);
+            auto const&       outcome = batch.at(k);
             report_result(outcome);
             if (!outcome.failed) {
                 state.known.merge(outcome.published, true);
@@ -1084,7 +1084,7 @@ Notes:
 
     auto const run_sink = [&](std::size_t i, std::string_view input, bool stream) {
         auto const declarations = merge_prior(state.known);
-        auto in           = batch_view(
+        auto       in           = batch_view(
           segments.at(i),
           input,
           declarations,

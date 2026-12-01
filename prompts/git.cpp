@@ -108,11 +108,12 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "git",
-      "Git workflow assistance prompt. Helps with branching strategies, merge conflicts, rebasing, "
-      "bisecting, and other git operations.",
-      &execute_git,
-      &render_help_git);
+    DANA_PROMPT({
+      .name           = "git",
+      .summary        = "Git workflow assistance prompt. Helps with branching strategies, merge conflicts, rebasing, "
+                        "bisecting, and other git operations.",
+      .execute_fn     = &execute_git,
+      .render_help_fn = &render_help_git,
+    });
 
 } // namespace dana

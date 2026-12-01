@@ -73,30 +73,30 @@ already contain a Codal block still render it; new ones contain market data only
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
-    [[maybe_unused]] bool const registered = dana::register_prompt(
-      "tse",
-      "Fetch the raw TSETMC dataset for an Iranian بورس instrument — market data, fundamentals (price ranges, "
-      "average volume, fund NAV), technicals (returns, volatility, ATR, moving averages, RSI, drawdown), "
-      "historical corrections (structural mid-trend correction and consolidation episodes with their حقیقی/حقوقی "
-      "flow and measured outcomes), market benchmarks, market context (free-market USD/IRR, Iran CPI inflation and GDP "
-      "growth, whole-market breadth over "
-      "the last sessions) and the last completed session's opening-auction and close order books — as Markdown, with "
-      "no analysis instructions attached. Codal filings are opt-in: chain `.tse.codal` (it borrows this prompt's "
-      "symbol), then `.tse.analyze` for the analytical prompt, or use `.tse.intraday` + "
-      "`.tse.intraday.analysis` for a same-day "
-      "verdict. "
-      "Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an ISIN "
-      "(e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite "
-      "`فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with "
-      "no argument the other `.tse*` data prompts in the chain are searched, then the clipboard. One or more "
-      "`.stock` snapshot files "
-      "are rendered from cache instead, warning when a snapshot is older than 24 hours.",
-      &execute_tse,
-      &render_help_tse,
-      &tse_data::complete_instrument,
-      chain_role::normal,
-      true,
-      nullptr,
-      &tse_data::declare_identifier);
+    DANA_PROMPT({
+      .name = "tse",
+      .summary =
+        "Fetch the raw TSETMC dataset for an Iranian بورس instrument — market data, fundamentals (price ranges, "
+        "average volume, fund NAV), technicals (returns, volatility, ATR, moving averages, RSI, drawdown), "
+        "historical corrections (structural mid-trend correction and consolidation episodes with their حقیقی/حقوقی "
+        "flow and measured outcomes), market benchmarks, market context (free-market USD/IRR, Iran CPI inflation and "
+        "GDP "
+        "growth, whole-market breadth over "
+        "the last sessions) and the last completed session's opening-auction and close order books — as Markdown, with "
+        "no analysis instructions attached. Codal filings are opt-in: chain `.tse.codal` (it borrows this prompt's "
+        "symbol), then `.tse.analyze` for the analytical prompt, or use `.tse.intraday` + "
+        "`.tse.intraday.analysis` for a same-day "
+        "verdict. "
+        "Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an ISIN "
+        "(e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite "
+        "`فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with "
+        "no argument the other `.tse*` data prompts in the chain are searched, then the clipboard. One or more "
+        "`.stock` snapshot files "
+        "are rendered from cache instead, warning when a snapshot is older than 24 hours.",
+      .execute_fn     = &execute_tse,
+      .render_help_fn = &render_help_tse,
+      .complete_fn    = &tse_data::complete_instrument,
+      .declare        = &tse_data::declare_identifier,
+    });
 
 } // namespace dana
