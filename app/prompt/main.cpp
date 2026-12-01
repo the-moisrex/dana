@@ -247,7 +247,7 @@ namespace {
 
     std::filesystem::path current_directory() {
         std::error_code ec;
-        auto            path = std::filesystem::current_path(ec);
+        auto            const path = std::filesystem::current_path(ec);
         return ec ? std::filesystem::path{} : path;
     }
 
@@ -353,7 +353,7 @@ namespace {
             pid_t const pid = ::fork();
             if (pid == 0) {
                 ::close(fds.at(0));
-                auto outcome = run_prompt(make_view(segs[i]), *segs[i].desc);
+                auto const outcome = run_prompt(make_view(segs[i]), *segs[i].desc);
                 write_segment(fds[1], outcome);
                 ::close(fds[1]);
                 ::_exit(0);
@@ -415,7 +415,7 @@ int main(int argc, char** argv) {
 
     // Handle --help and --version early (only as first argument)
     if (argc > 1) {
-        std::string_view arg(argv[1]);
+        std::string_view const arg(argv[1]);
         if (arg == "--help" || arg == "-h") {
             // The dispatcher's usage text: it ships a fixed prompt set and
             // never scans for prompt files.
@@ -517,7 +517,7 @@ Notes:
     // Both take their candidates from the same place: the prompt's own help for
     // its flags and its optional complete_fn for everything else.
     {
-        auto arg = [&](int i) {
+        auto const arg = [&](int i) {
             return std::string_view(argv[static_cast<std::size_t>(i)]);
         };
 
@@ -808,7 +808,7 @@ Notes:
         prior.merge(declared, false);
         return prior;
     };
-    auto prior_for_batch = [&] {
+    auto const prior_for_batch = [&] {
         return merge_prior({});
     };
 
@@ -886,7 +886,7 @@ Notes:
                     outcomes.at(i) = render_help_result(*segments.at(i).desc);
                     continue;
                 }
-                auto prior     = merge_prior(artifacts);
+                auto const prior     = merge_prior(artifacts);
                 outcomes.at(i) = run_prompt(make_view(inv.name, segments.at(i).args, segments.at(i).body, prior),
                                             *segments.at(i).desc);
                 if (!outcomes.at(i).failed) {
@@ -981,7 +981,7 @@ Notes:
           };
       };
 
-    auto run_normal_batch = [&](std::size_t run_index, dana::chain_run const& run) {
+    auto const run_normal_batch = [&](std::size_t run_index, dana::chain_run const& run) {
         std::string batch_context = state.text;
         if (state.redacted && !batch_context.empty() && !inner_process) {
             batch_context = prepend_block(dana::sanitize::kRedactionLegend, batch_context);
@@ -1014,8 +1014,8 @@ Notes:
                     batch.at(k) = render_help_result(*segments.at(i).desc);
                     continue;
                 }
-                dana::facts effective = merge_prior(artifacts);
-                auto        in        = batch_view(segments.at(i), batch_context, effective, {});
+                dana::facts const effective = merge_prior(artifacts);
+                auto        const in        = batch_view(segments.at(i), batch_context, effective, {});
                 batch.at(k)           = run_prompt(in, *segments.at(i).desc);
                 if (!batch.at(k).failed) {
                     artifacts.merge(batch.at(k).published, true);
@@ -1030,7 +1030,7 @@ Notes:
         bool const emit_sources = show_context || run_index + 1 == plan.runs.size();
         for (std::size_t k = 0; k < batch.size(); ++k) {
             std::size_t const i       = run.begin + k;
-            auto&             outcome = batch.at(k);
+            auto const&             outcome = batch.at(k);
             report_result(outcome);
             if (!outcome.failed) {
                 state.known.merge(outcome.published, true);
@@ -1053,7 +1053,7 @@ Notes:
         }
     };
 
-    auto current_input = [&](std::size_t i) {
+    auto const current_input = [&](std::size_t i) {
         std::string input = state.text;
         // A sink that ignores its input (`.stashed`) leaves a pending pipe for
         // a later sink instead of folding it into the context it replaces.
@@ -1082,8 +1082,8 @@ Notes:
         return input;
     };
 
-    auto run_sink = [&](std::size_t i, std::string_view input, bool stream) {
-        auto declarations = merge_prior(state.known);
+    auto const run_sink = [&](std::size_t i, std::string_view input, bool stream) {
+        auto const declarations = merge_prior(state.known);
         auto in           = batch_view(
           segments.at(i),
           input,
@@ -1107,7 +1107,7 @@ Notes:
         return run_prompt(in, *segments.at(i).desc);
     };
 
-    auto emit_sink = [&](dana::segment_outcome const& outcome) {
+    auto const emit_sink = [&](dana::segment_outcome const& outcome) {
         if (outcome.silent) {
             return;
         }
@@ -1118,7 +1118,7 @@ Notes:
         }
     };
 
-    auto update_from_sink = [&](std::size_t i, dana::segment_outcome const& outcome, std::string_view& merge) {
+    auto const update_from_sink = [&](std::size_t i, dana::segment_outcome const& outcome, std::string_view& merge) {
         auto const& opts       = sink_args.at(i)->options;
         bool const  has_output = !dana::text::strip_newlines(outcome.out).empty();
         if (outcome.failed) {
@@ -1191,7 +1191,7 @@ Notes:
     // A sink that is never invoked cannot explain itself: when the source batch
     // failed and the chain policy stops it, say which sink did not run — so
     // `.save` (and every other sink) never "does nothing" silently.
-    auto note_skipped_sink = [&](std::size_t i, dana::sink_failure policy) {
+    auto const note_skipped_sink = [&](std::size_t i, dana::sink_failure policy) {
         std::string_view name = segments.at(i).desc->name;
         if (policy == dana::sink_failure::abort) {
             std::println(std::cerr,
@@ -1233,7 +1233,7 @@ Notes:
             if (stream) {
                 emitter.begin_stream();
             }
-            auto outcome = run_sink(i, input, stream);
+            auto const outcome = run_sink(i, input, stream);
             report_result(outcome);
             emit_sink(outcome);
             if (outcome.failed && exit_code == 0) {

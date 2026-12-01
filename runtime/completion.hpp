@@ -54,7 +54,7 @@ namespace dana {
             os << '\n';
         }
 
-        inline void write_items(std::ostream& os, std::string_view prefix, std::span<item const> items) {
+        inline void write_items(std::ostream& os, std::string_view const prefix, std::span<item const> const items) {
             for (auto const& it : items) {
                 if (matches(prefix, it.value)) {
                     write_item(os, it.value, it.description);
@@ -62,8 +62,8 @@ namespace dana {
             }
         }
 
-        inline void write_values(std::ostream& os, std::string_view prefix, text::string_views values) {
-            for (auto value : values) {
+        inline void write_values(std::ostream& os, std::string_view const prefix, text::string_views values) {
+            for (auto const value : values) {
                 if (matches(prefix, value)) {
                     write_item(os, value, {});
                 }
@@ -94,15 +94,15 @@ namespace dana {
             if (!prefix.empty() && prefix.front() != '-' && prefix.front() != '+') {
                 return;
             }
-            auto options = help.find("Options:");
+            auto const options = help.find("Options:");
             if (options == std::string_view::npos) {
                 return;
             }
-            std::string_view body = help.substr(options);
+            std::string_view const body = help.substr(options);
 
             std::size_t pos = 0;
             while (pos < body.size()) {
-                auto             eol  = body.find('\n', pos);
+                auto             const eol  = body.find('\n', pos);
                 std::string_view line = eol == std::string_view::npos ? body.substr(pos) : body.substr(pos, eol - pos);
                 pos                   = eol == std::string_view::npos ? body.size() : eol + 1;
 
@@ -126,7 +126,7 @@ namespace dana {
                     if (pos2 >= line.size()) {
                         break;
                     }
-                    auto             end2 = line.find_first_of(" \t", pos2);
+                    auto             const end2 = line.find_first_of(" \t", pos2);
                     std::string_view word =
                       line.substr(pos2, end2 == std::string_view::npos ? std::string_view::npos : end2 - pos2);
                     pos2 = end2 == std::string_view::npos ? line.size() : end2;

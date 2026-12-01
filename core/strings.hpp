@@ -225,7 +225,7 @@ namespace dana::text {
             requires std::convertible_to<T*, std::remove_cv_t<T> const*> &&
                      std::convertible_to<T const&, string_view_type> &&
                      std::is_nothrow_constructible_v<string_view_type, T const&>
-        constexpr basic_string_views(std::span<T, Extent> rng) noexcept : basic_string_views(rng.data(), rng.size()) {}
+        constexpr explicit(false) basic_string_views(std::span<T, Extent> rng) noexcept : basic_string_views(rng.data(), rng.size()) {}
 
         // Lvalues only: don't silently retain a pointer into a temporary
         // vector. Precondition: size fits in ptrdiff_t and data addresses size
@@ -237,7 +237,7 @@ namespace dana::text {
                        std::convertible_to<T const&, string_view_type> &&
                        std::is_nothrow_constructible_v<string_view_type, T const&> &&
                        requires(R& rng) { std::size(rng); }
-        constexpr basic_string_views(R& rng)
+        constexpr explicit(false) basic_string_views(R& rng)
           noexcept(noexcept(std::data(rng)) && noexcept(static_cast<index_type>(std::size(rng))))
           : base(std::data(rng)),
             m_size(static_cast<index_type>(std::size(rng))),

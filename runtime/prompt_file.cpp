@@ -188,7 +188,7 @@ namespace dana {
             // `file` rejects a cycle before recursing and refuses depth >=
             // kMaxPromptFileDepth, so the nesting is at most that many frames.
             // NOLINTNEXTLINE(misc-no-recursion)
-            bool sequence(text::string_views tokens, std::size_t depth) {
+            bool sequence(text::string_views tokens, std::size_t const depth) {
                 for (std::size_t i = 0; i < tokens.size(); ++i) {
                     auto const token = tokens[i];
                     if (token == "--") {

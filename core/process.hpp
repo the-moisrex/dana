@@ -43,7 +43,7 @@ namespace dana::process {
     struct [[nodiscard]] command {
         command() = default;
 
-        command(text::string_views const argv) : m_argv(argv.begin(), argv.end()) {}
+        explicit command(text::string_views const argv) : m_argv(argv.begin(), argv.end()) {}
 
         explicit command(std::vector<std::string> argv) : m_argv(std::move(argv)) {}
 

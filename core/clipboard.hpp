@@ -12,7 +12,7 @@ namespace dana::clipboard {
         wayland,
         x11,
         kde,
-        none
+        none,
     };
 
     // The session's primary clipboard family, for diagnostics.
