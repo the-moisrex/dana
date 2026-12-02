@@ -29,49 +29,58 @@ namespace dana {
             bool                     apply_all   = false;
         };
 
-        commit_options parse_commit_options(text::string_views args) {
-            commit_options opts;
-            for (std::size_t i = 0; i < args.size(); ++i) {
-                std::string_view a          = args[i];
-                auto             take_value = [&](std::string_view flag) -> std::optional<std::string_view> {
-                    if (a == flag) {
-                        if (i + 1 >= args.size()) {
-                            throw soft_error{std::format("prompt commit: option '{}' requires a value.\n", flag)};
-                        }
-                        return args[++i];
-                    }
-                    if (a.size() > flag.size() && a.starts_with(flag) && a[flag.size()] == '=') {
-                        return a.substr(flag.size() + 1);
-                    }
-                    return std::nullopt;
-                };
-                if (auto x = take_value("--exclude")) {
-                    opts.exclude.emplace_back(*x);
-                    continue;
-                }
-                if (auto x = take_value("--only")) {
-                    opts.only.emplace_back(*x);
-                    continue;
-                }
-                if (a == "--prompt-only") {
+        [[nodiscard]] commit_options parse_commit_options(text::string_views const& args) {
+            using namespace std::string_view_literals;
+
+            constexpr auto opt_prompt_only = "--prompt-only"sv;
+            constexpr auto opt_apply       = "+apply"sv;
+            constexpr auto opt_apply_all   = "+apply-all"sv;
+            constexpr auto opt_only        = "--only"sv;
+            constexpr auto opt_only_prefix = "--only="sv;
+            constexpr auto opt_exclude     = "--exclude"sv;
+            constexpr auto opt_excl_prefix = "--exclude="sv;
+
+            commit_options    opts{};
+            std::size_t const total_args = args.size();
+
+            for (std::size_t i = 0; i < total_args; ++i) {
+                std::string_view const arg = args[i];
+
+                if (arg == opt_prompt_only) {
                     opts.prompt_only = true;
-                    continue;
-                }
-                if (a == "+apply") {
+                } else if (arg == opt_apply) {
                     opts.apply = true;
-                    continue;
-                }
-                if (a == "+apply-all") {
+                } else if (arg == opt_apply_all) {
                     opts.apply_all = true;
+                } else if (arg.starts_with(opt_only_prefix)) {
+                    std::string_view val = arg;
+                    val.remove_prefix(opt_only_prefix.size());
+                    opts.only.emplace_back(val);
+                } else if (arg == opt_only) {
+                    ++i;
+                    if (i >= total_args) [[unlikely]] {
+                        throw soft_error{"prompt commit: --only requires a path pattern.\n"};
+                    }
+                    opts.only.emplace_back(args[i]);
+                } else if (arg.starts_with(opt_excl_prefix)) {
+                    std::string_view val = arg;
+                    val.remove_prefix(opt_excl_prefix.size());
+                    opts.exclude.emplace_back(val);
+                } else if (arg == opt_exclude) {
+                    ++i;
+                    if (i >= total_args) [[unlikely]] {
+                        throw soft_error{"prompt commit: --exclude requires a path pattern.\n"};
+                    }
+                    opts.exclude.emplace_back(args[i]);
+                } else if (arg.size() > 1 && arg.front() == '-') {
+                    // Preserve backward compatibility with unknown flags.
                     continue;
+                } else {
+                    // A bare path is shorthand for --only.
+                    opts.only.emplace_back(arg);
                 }
-                if (a.size() > 1 && a.front() == '-') {
-                    // Unknown flags are ignored for backward compatibility.
-                    continue;
-                }
-                // A bare path is shorthand for --only.
-                opts.only.emplace_back(a);
             }
+
             return opts;
         }
 
