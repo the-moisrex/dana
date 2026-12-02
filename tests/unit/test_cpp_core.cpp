@@ -1,0 +1,286 @@
+// The C++ Core Guidelines indexer and snippet analyzer, exercised on plain
+// strings and a small fixture document. The `.cpp.core` CLI is covered by the
+// ctest smoke in tests/CMakeLists.txt.
+#include "../../cpp/analysis.hpp"
+#include "../../cpp/guidelines.hpp"
+#include "../../cpp/snippet.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <unistd.h>
+#include <vector>
+
+using namespace dana;
+using namespace dana::cpp_core;
+
+namespace {
+
+    int failures = 0;
+
+    void check(bool cond, char const* what) {
+        if (!cond) {
+            std::fprintf(stderr, "FAIL: %s\n", what);
+            ++failures;
+        }
+    }
+
+    void check_eq(std::string_view got, std::string_view want, char const* what) {
+        if (got != want) {
+            std::fprintf(
+              stderr,
+              "FAIL: %s\n  got:  [%.*s]\n  want: [%.*s]\n",
+              what,
+              static_cast<int>(got.size()),
+              got.data(),
+              static_cast<int>(want.size()),
+              want.data());
+            ++failures;
+        }
+    }
+
+    std::string_view const kDocument = R"EOF(# C++ Core Guidelines
+
+## <a name="philosophy"></a>P: Philosophy
+
+### <a name="ri-pre"></a>I.5: State preconditions (if any)
+
+Reason: Preconditions should be stated.
+
+### <a name="ri-expects"></a>I.6: Prefer `Expects()` for expressing preconditions
+
+Use it.
+
+## <a name="resource"></a>R: Resource management
+
+### <a name="r-alloc"></a>R.11: Avoid calling `new` and `delete` explicitly
+
+Reason: Avoid leaks.
+
+### <a name="r-scoped"></a>R.5: Prefer scoped objects, don't heap-allocate unnecessarily
+
+Reason: Scoped objects are simpler.
+
+### <a name="r-owner"></a>R.20: Use `unique_ptr` or `shared_ptr` to represent ownership
+
+Reason: Ownership.
+
+## <a name="expr"></a>ES: Expressions and statements
+
+### <a name="res-casts"></a>ES.48: Avoid casts
+
+Reason: Casts are dangerous.
+)EOF";
+
+    std::filesystem::path scratch_dir() {
+        auto dir = std::filesystem::temp_directory_path() / ("prompt-cpp-core-test-" + std::to_string(::getpid()));
+        std::filesystem::remove_all(dir);
+        std::filesystem::create_directories(dir);
+        return dir;
+    }
+
+    void write_file(std::filesystem::path const& path, std::string_view text) {
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream out(path, std::ios::binary);
+        out << text;
+    }
+
+    section const* find_key(index const& idx, std::string_view key) {
+        for (auto const& row : idx.rows) {
+            if (row.key == key) {
+                return &row;
+            }
+        }
+        return nullptr;
+    }
+
+    void test_slugify() {
+        check_eq(slugify("State preconditions (if any)"), "state-preconditions-if-any", "slugify: words");
+        check_eq(slugify("I.5"), "i-5", "slugify: rule key");
+        check_eq(slugify("---"), "section", "slugify: empty fallback");
+    }
+
+    void test_parse_and_aliases() {
+        auto const idx = parse(kDocument);
+        check(idx.rows.size() == 10, "parse: every heading is a row");
+
+        auto const* rule = find_key(idx, "I.5");
+        check(rule != nullptr, "parse: I.5 exists");
+        if (rule == nullptr) {
+            return;
+        }
+        check_eq(rule->slug, "i-5", "parse: primary slug");
+        check_eq(rule->anchor, "ri-pre", "parse: anchor");
+        check_eq(rule->title, "I.5: State preconditions (if any)", "parse: title");
+        check(rule->aliases.size() >= 2, "parse: aliases generated");
+        check(std::ranges::find(rule->aliases, std::string_view{"state-preconditions"}) != rule->aliases.end(),
+              "parse: short title alias");
+        check(std::ranges::find(rule->aliases, std::string_view{"ri-pre"}) != rule->aliases.end(),
+              "parse: anchor alias");
+
+        section const* section_row = nullptr;
+        for (auto const& row : idx.rows) {
+            if (row.depth == 2) {
+                section_row = &row;
+                break;
+            }
+        }
+        check(section_row != nullptr, "parse: non-rule heading exists");
+        if (section_row != nullptr) {
+            check(section_row->slug.find('/') != std::string::npos, "parse: non-rule slug is parent-prefixed");
+        }
+    }
+
+    void test_resolve() {
+        auto const idx = parse(kDocument);
+
+        auto const by_slug = resolve(idx, "state-preconditions");
+        check(by_slug.size() == 1 && by_slug.front()->key == "I.5", "resolve: short title slug");
+
+        auto const by_key = resolve(idx, "I.5");
+        check(by_key.size() == 1 && by_key.front()->key == "I.5", "resolve: rule key");
+
+        auto const by_anchor = resolve(idx, "ri-pre");
+        check(by_anchor.size() == 1 && by_anchor.front()->key == "I.5", "resolve: anchor");
+
+        auto const by_title = resolve(idx, "State preconditions");
+        check(!by_title.empty() && by_title.front()->key == "I.5", "resolve: title");
+
+        auto const by_prefix = resolve(idx, "state-pre");
+        check(!by_prefix.empty() && by_prefix.front()->key == "I.5", "resolve: prefix");
+
+        check(resolve(idx, "").empty(), "resolve: empty query");
+    }
+
+    void test_search() {
+        auto const idx   = parse(kDocument);
+        auto const terms = std::vector<std::string_view>{"ownership"};
+        auto const rows  = search(idx, kDocument, terms, 5);
+        check(rows.size() == 1 && rows.front()->key == "R.20", "search: body term");
+
+        auto const none = search(idx, kDocument, std::vector<std::string_view>{"no-such-word"}, 5);
+        check(none.empty(), "search: no match");
+    }
+
+    void test_render_section() {
+        auto const  idx = parse(kDocument);
+        auto const* r   = find_key(idx, "I.5");
+        check(r != nullptr, "render: I.5 exists");
+        if (r == nullptr) {
+            return;
+        }
+        auto const text = render_section(kDocument, *r, false);
+        check(text.starts_with("### <a name=\"ri-pre\"></a>I.5:"), "render: whole subtree starts at heading");
+        check(text.find("Reason: Preconditions should be stated.") != std::string::npos, "render: body included");
+
+        auto const body = render_section(kDocument, *r, true);
+        check(!body.starts_with("###"), "render: body-only excludes the heading");
+    }
+
+    void test_extract_spp_block() {
+        std::string_view const text   = R"EOF(Symbol: f
+File: src/f.cpp:12
+```cpp
+   12: void f() {
+   13:     auto p = new int(3);
+   14:     delete p;
+   15: }
+```
+)EOF";
+        auto const             blocks = extract_cpp_blocks(text);
+        check(blocks.size() == 1, "extract: one cpp fence");
+        if (blocks.empty()) {
+            return;
+        }
+        check_eq(blocks.front().label, "src/f.cpp", "extract: file label");
+        check(blocks.front().first_line == 12, "extract: first line from .spp prefix");
+        check(blocks.front().code.find("   12:") == std::string::npos, "extract: line prefix stripped");
+        check(blocks.front().code.find("new int") != std::string::npos, "extract: code kept");
+    }
+
+    void test_extract_untagged_and_plain() {
+        auto const tagged = extract_cpp_blocks("```\nauto x = 1;\n```\n");
+        check(tagged.size() == 1, "extract: untagged fence fallback");
+        check(tagged.front().first_line == 1, "extract: untagged starts at line 1");
+
+        auto const plain = extract_cpp_blocks("auto y = 2;\n");
+        check(plain.size() == 1, "extract: plain text is one block");
+        check_eq(plain.front().code, "auto y = 2;\n", "extract: plain text preserved");
+    }
+
+    void test_tokenize() {
+        auto const tokens      = tokenize("// new in a comment\nconst char* s = \"delete\";\nauto p = new int(3);\n");
+        bool       saw_new     = false;
+        bool       saw_comment = false;
+        bool       saw_literal = false;
+        for (auto const& token : tokens) {
+            saw_new     = saw_new || token.text == "new";
+            saw_comment = saw_comment || token.text == "//";
+            saw_literal = saw_literal || token.text == "delete";
+        }
+        check(saw_new, "tokenize: code token present");
+        check(!saw_comment, "tokenize: comments skipped");
+        check(!saw_literal, "tokenize: literals skipped");
+    }
+
+    void test_analyze() {
+        auto const idx    = parse(kDocument);
+        auto const blocks = extract_cpp_blocks("```cpp\nvoid f() {\n    auto p = new int(3);\n    delete p;\n}\n```\n");
+        auto const hits   = analyze(idx, blocks);
+
+        bool saw_r11 = false;
+        bool saw_r5  = false;
+        for (auto const& hit : hits) {
+            saw_r11 = saw_r11 || hit.rule->key == "R.11";
+            saw_r5  = saw_r5 || hit.rule->key == "R.5";
+        }
+        check(saw_r11, "analyze: new/delete maps to R.11");
+        check(saw_r5, "analyze: new then delete maps to R.5");
+    }
+
+    void test_cache_roundtrip() {
+        auto const dir    = scratch_dir();
+        auto const source = dir / "Guidelines.md";
+        auto const cache  = dir / "index.cgidx";
+        write_file(source, kDocument);
+
+        auto const first = load_or_build(source, kDocument, cache, false, false);
+        check(std::filesystem::is_regular_file(cache), "cache: file written");
+        check(first.rows.size() == 10, "cache: first build");
+
+        auto const second = load_or_build(source, kDocument, cache, false, false);
+        check(second.rows.size() == first.rows.size(), "cache: loaded row count");
+        check(second.digest == first.digest, "cache: digest preserved");
+        check(find_key(second, "I.5") != nullptr, "cache: aliases recomputed");
+    }
+
+} // namespace
+
+int main() {
+    try {
+        test_slugify();
+        test_parse_and_aliases();
+        test_resolve();
+        test_search();
+        test_render_section();
+        test_extract_spp_block();
+        test_extract_untagged_and_plain();
+        test_tokenize();
+        test_analyze();
+        test_cache_roundtrip();
+    } catch (std::exception const& error) {
+        std::fprintf(stderr, "FAIL: unexpected exception: %s\n", error.what());
+        return 1;
+    }
+
+    if (failures == 0) {
+        std::printf("all cpp.core tests passed\n");
+        return 0;
+    }
+    std::fprintf(stderr, "%d cpp.core test(s) failed\n", failures);
+    return 1;
+}

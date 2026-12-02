@@ -1121,8 +1121,11 @@ Notes:
     };
 
     auto const update_from_sink = [&](std::size_t i, dana::segment_outcome const& outcome, std::string_view& merge) {
-        auto const& opts       = sink_args.at(i)->options;
-        bool const  has_output = !dana::text::strip_newlines(outcome.out).empty();
+        auto const& opts          = sink_args.at(i)->options;
+        bool const  has_output    = !dana::text::strip_newlines(outcome.out).empty();
+        // A context-enrichment sink (`.cpp.core`) appends by default; the shared
+        // --with-context flag still works for every other sink.
+        bool const append_context = opts.with_context || segments.at(i).desc->append_context;
         if (outcome.failed) {
             merge = "abort";
             if (opts.failure == dana::sink_failure::abort) {
@@ -1133,7 +1136,7 @@ Notes:
                 return false;
             }
             if (has_output) {
-                if (opts.with_context) {
+                if (append_context) {
                     merge = "append";
                     append(state, outcome.out, outcome.redacted);
                 } else {
@@ -1176,8 +1179,8 @@ Notes:
             merge = "passthrough";
             return false;
         }
-        merge = opts.with_context ? "append" : "replace";
-        if (opts.with_context) {
+        merge = append_context ? "append" : "replace";
+        if (append_context) {
             append(state, outcome.out, outcome.redacted);
         } else {
             state.text = std::string(dana::text::strip_newlines(outcome.out));

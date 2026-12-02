@@ -44,6 +44,8 @@ file(GLOB_RECURSE COMPRESS_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/c
 file(GLOB_RECURSE AI_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ai/*.cpp")
 # Native ports of the old `~/cmd/bin` helpers used by prompts and the AI engine.
 file(GLOB_RECURSE TOOL_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/*.cpp")
+# The C++ Core Guidelines indexer and snippet analyzer behind `.cpp.core`.
+file(GLOB_RECURSE CPP_CORE_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cpp/*.cpp")
 
 # The `new` prompt embeds the runtime/SDK headers and an example prompt.
 set(PROMPT_ASSETS
@@ -136,6 +138,7 @@ add_library(dana_lib OBJECT
         ${COMPRESS_SRCS}
         ${AI_SRCS}
         ${TOOL_SRCS}
+        ${CPP_CORE_SRCS}
         ${PROMPT_SRCS}
 )
 target_sources(dana_lib PRIVATE ${PROMPT_ASSET_HPP})
@@ -175,6 +178,19 @@ elseif (PROMPT_CURL_LIBRARY AND PROMPT_CURL_INCLUDE_DIR)
     target_link_libraries(dana_lib PUBLIC ${PROMPT_CURL_LIBRARY})
 else()
     message(WARNING "libcurl not found: the native ai.* providers will not build")
+endif()
+
+# libclang gives `.cpp.core` a real C++ token stream (comments and literals are
+# skipped, inactive preprocessor ranges are ignored). It is optional: without the
+# development package the small fallback scanner keeps the prompt working.
+find_path(PROMPT_CLANG_INCLUDE_DIR NAMES clang-c/Index.h)
+find_library(PROMPT_CLANG_LIBRARY NAMES clang libclang)
+if (PROMPT_CLANG_INCLUDE_DIR AND PROMPT_CLANG_LIBRARY)
+    target_include_directories(dana_lib PUBLIC ${PROMPT_CLANG_INCLUDE_DIR})
+    target_link_libraries(dana_lib PUBLIC ${PROMPT_CLANG_LIBRARY})
+    target_compile_definitions(dana_lib PUBLIC PROMPT_HAVE_LIBCLANG=1)
+else()
+    message(STATUS "libclang not found: .cpp.core uses its fallback tokenizer")
 endif()
 
 add_executable(prompt app/prompt/main.cpp)

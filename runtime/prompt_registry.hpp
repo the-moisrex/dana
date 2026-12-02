@@ -89,10 +89,14 @@ namespace dana {
         // Behavior flags. `stream_output` false is a silent/passthrough sink.
         // `keeps_stdin` leaves a pending stdin pipe for a later sink. `takes_body`
         // is a block opener (`.each`). `record` false opts out of the history store.
-        bool            stream_output    = true;
-        bool            keeps_stdin      = false;
-        bool            takes_body       = false;
-        bool            record           = true;
+        bool stream_output               = true;
+        bool keeps_stdin                 = false;
+        bool takes_body                  = false;
+        bool record                      = true;
+        // Sink-only: append this sink's output to the accumulated context instead
+        // of replacing it. A context-enrichment sink (`.cpp.core`) uses this so a
+        // later AI sink sees both the original context and the added material.
+        bool            append_context   = false;
         file_effect     files            = file_effect::none;
         file_completion files_completion = file_completion::all;
 

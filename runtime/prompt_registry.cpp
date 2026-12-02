@@ -68,6 +68,7 @@ namespace dana {
           "tests",
           "refactor",
           "cpp",
+          "cpp.core",
           "cpp-reviewer",
           "run",
           "clang-tidy",
