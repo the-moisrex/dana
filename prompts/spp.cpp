@@ -28,7 +28,7 @@ namespace dana {
 
     namespace {
 
-        struct spp_request {
+        struct [[nodiscard]] spp_request {
             std::vector<std::string> symbols;
             bool                     file                = false;
             bool                     deps                = false;
@@ -43,46 +43,54 @@ namespace dana {
 
         [[nodiscard]] spp_request parse_spp_args(text::string_views args) {
             spp_request request;
+            request.symbols.reserve(args.size());
 
-            for (std::size_t i = 0; i < args.size(); ++i) {
-                std::string_view const arg = args[i];
-
+            std::size_t index = 0;
+            for (auto const arg : args) {
                 if (arg == "--head") {
-                    ++i;
+                    if (++index >= args.size()) [[unlikely]] {
+                        throw usage_error{"spp: --head requires an argument\n"};
+                    }
                     continue;
                 }
                 if (is_number_flag(arg) || arg == kNoDedupFlag) {
                     continue;
                 }
-                if (arg == "+file") {
-                    request.file = true;
-                } else if (arg == "+deps") {
-                    request.deps = true;
-                } else if (arg == "+deps.all") {
-                    request.deps_all = true;
-                } else if (arg == "+deps.outline") {
-                    request.deps_outline = true;
-                } else if (arg == "+deps.all.outline") {
-                    request.deps_all_outline = true;
-                } else if (arg == "+callers") {
-                    request.callers = true;
-                } else if (arg == "+callers.all") {
-                    request.callers_all = true;
-                } else if (arg == "+callers.outline") {
-                    request.callers_outline = true;
-                } else if (arg == "+callers.all.outline") {
-                    request.callers_all_outline = true;
-                } else if (arg.size() > 1 && arg.front() == '+') {
-                    throw usage_error{std::format(
-                      "spp: unknown modifier: {}\n"
-                      "Valid modifiers: +file, +deps, +deps.all, +deps.outline, +deps.all.outline, "
-                      "+callers, +callers.all, +callers.outline, +callers.all.outline\n",
-                      arg)};
-                } else if (arg.size() > 1 && arg.front() == '-' && arg != "-") {
-                    throw usage_error{std::format("spp: unknown option: {}\n", arg)};
-                } else {
-                    request.symbols.emplace_back(arg);
+
+                if (arg.starts_with('+')) {
+                    if (arg == "+file") {
+                        request.file = true;
+                    } else if (arg == "+deps") {
+                        request.deps = true;
+                    } else if (arg == "+deps.all") {
+                        request.deps_all = true;
+                    } else if (arg == "+deps.outline") {
+                        request.deps_outline = true;
+                    } else if (arg == "+deps.all.outline") {
+                        request.deps_all_outline = true;
+                    } else if (arg == "+callers") {
+                        request.callers = true;
+                    } else if (arg == "+callers.all") {
+                        request.callers_all = true;
+                    } else if (arg == "+callers.outline") {
+                        request.callers_outline = true;
+                    } else if (arg == "+callers.all.outline") {
+                        request.callers_all_outline = true;
+                    } else {
+                        throw usage_error{std::format(
+                          "spp: unknown modifier: {}\n"
+                          "Valid modifiers: +file, +deps, +deps.all, +deps.outline, +deps.all.outline, "
+                          "+callers, +callers.all, +callers.outline, +callers.all.outline\n",
+                          arg)};
+                    }
+                    continue;
                 }
+
+                if (arg.size() > 1 && arg.front() == '-' && arg != "-") [[unlikely]] {
+                    throw usage_error{std::format("spp: unknown option: {}\n", arg)};
+                }
+
+                request.symbols.emplace_back(arg);
             }
 
             return request;
@@ -431,9 +439,9 @@ namespace dana {
             }
         }
 
-        output += "Use the symbol context above when analyzing the issue.";
-        r.out   = std::move(output);
-        r.err   = {};
+        // output += "Use the symbol context above when analyzing the issue.";
+        r.out = std::move(output);
+        r.err = {};
     }
 
     static void render_help_spp(std::ostream& os) {
