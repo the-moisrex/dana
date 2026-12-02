@@ -22,12 +22,13 @@
 namespace dana::tools {
 
     namespace {
+        using namespace std::string_view_literals;
 
-        constexpr std::string_view c_extensions[]   = {".c", ".h"};
-        constexpr std::string_view cxx_extensions[] = {".cc", ".cpp", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".ixx"};
-        constexpr std::string_view c_patterns[]     = {"*.c", "*.h"};
-        constexpr std::string_view cxx_patterns[] =
-          {"*.cpp", "*.cxx", "*.ixx", "*.cc", "*.c++", "*.h", "*.hpp", "*.hh", "*.hxx"};
+        constexpr auto c_extensions   = {".c"sv, ".h"sv};
+        constexpr auto cxx_extensions = {".cc"sv, ".cpp"sv, ".cxx"sv, ".c++"sv, ".hpp"sv, ".hh"sv, ".hxx"sv, ".ixx"sv};
+        constexpr auto c_patterns     = {"*.c"sv, "*.h"sv};
+        constexpr auto cxx_patterns =
+          {"*.cpp"sv, "*.cxx"sv, "*.ixx"sv, "*.cc"sv, "*.c++"sv, "*.h"sv, "*.hpp"sv, "*.hh"sv, "*.hxx"sv};
 
         [[nodiscard]] bool is_space(char const c) noexcept {
             return std::isspace(static_cast<unsigned char>(c)) != 0;
@@ -52,20 +53,18 @@ namespace dana::tools {
         }
 
         [[nodiscard]] bool in_list(std::string_view value, auto const& list) noexcept {
-            for (auto const entry : list) {
-                if (value == entry) {
-                    return true;
-                }
-            }
+            return std::ranges::contains(list, value);
+        }
+
+        [[nodiscard]] bool is_header(std::string_view path) noexcept try {
+            auto const ext = lower(std::filesystem::path(path).extension().string());
+            return ext == ".h" || ext == ".hpp" || ext == ".hh" || ext == ".hxx" || ext == ".ixx";
+        } catch (...) {
             return false;
         }
 
-        [[nodiscard]] bool is_header(std::string_view path) noexcept {
-            auto const ext = lower(std::filesystem::path(path).extension().string());
-            return ext == ".h" || ext == ".hpp" || ext == ".hh" || ext == ".hxx" || ext == ".ixx";
-        }
-
-        [[nodiscard]] std::string detect_language(std::string_view path, bool c_as_cxx, bool cxx_as_c) {
+        [[nodiscard]] std::string_view
+        detect_language(std::string_view const path, bool const c_as_cxx, bool const cxx_as_c) {
             auto const ext = lower(std::filesystem::path(path).extension().string());
             if (c_as_cxx && in_list(ext, c_extensions)) {
                 return "c++";
@@ -82,7 +81,7 @@ namespace dana::tools {
             return "c++";
         }
 
-        [[nodiscard]] std::string language_std(std::string_view language) {
+        [[nodiscard]] std::string_view language_std(std::string_view language) {
             return language == "c++" ? "-std=c++26" : "-std=c23";
         }
 
@@ -161,12 +160,12 @@ namespace dana::tools {
                         key.remove_prefix(1);
                     }
                     if (key == "Add" || key == "Remove" || key == "CompileFlags" || key == "Flags") {
-                        std::string const body_storage = strip_chars(trim(trimmed.substr(colon + 1)), "[]");
-                        std::string_view  body         = body_storage;
-                        std::size_t       start        = 0;
+                        std::string const      body_storage = strip_chars(trim(trimmed.substr(colon + 1)), "[]");
+                        std::string_view const body         = body_storage;
+                        std::size_t            start        = 0;
                         while (start <= body.size()) {
-                            auto const       comma = body.find(',', start);
-                            std::string_view token =
+                            auto const comma = body.find(',', start);
+                            auto const token =
                               trim(body.substr(start, comma == std::string_view::npos ? comma : comma - start));
                             if (keep_flag(token)) {
                                 flags.emplace_back(token);
@@ -202,8 +201,11 @@ namespace dana::tools {
             return flags;
         }
 
-        [[nodiscard]] std::vector<std::string>
-        grep_files(std::string_view function, std::string_view language, bool c_as_cxx, bool cxx_as_c) {
+        [[nodiscard]] std::vector<std::string> grep_files(
+          std::string_view const function,
+          std::string_view const language,
+          bool const             c_as_cxx,
+          bool const             cxx_as_c) {
             std::vector<std::string_view> patterns;
             if (language == "c") {
                 patterns.insert(patterns.end(), std::begin(c_patterns), std::end(c_patterns));
@@ -242,7 +244,7 @@ namespace dana::tools {
             return files;
         }
 
-        struct temp_file_guard {
+        struct [[nodiscard]] temp_file_guard {
             std::filesystem::path path;
             temp_file_guard()                                  = default;
             temp_file_guard(temp_file_guard const&)            = delete;
@@ -331,14 +333,12 @@ namespace dana::tools {
           std::string const&              file,
           spp_options const&              options,
           std::vector<std::string> const& flags) {
-            std::error_code ec;
-            if (!std::filesystem::exists(file, ec)) {
+            if (std::error_code ec; !std::filesystem::exists(file, ec) || !ec) [[unlikely]] {
                 return {};
             }
 
-            std::string const language =
-              options.language.value_or(detect_language(file, options.c_as_cxx, options.cxx_as_c));
-            std::string const standard = language_std(language);
+            auto const language = options.language.value_or(detect_language(file, options.c_as_cxx, options.cxx_as_c));
+            auto const standard = language_std(language);
 
             std::optional<temp_file_guard> guard;
             std::string                    target = file;
@@ -351,7 +351,7 @@ namespace dana::tools {
             std::vector<std::string> argv{
               "clang",
               "-x",
-              language,
+              std::string(language),
               "-Xclang",
               "-ast-dump-filter=" + std::string(function),
               "-fsyntax-only",
@@ -361,18 +361,19 @@ namespace dana::tools {
               "-fno-caret-diagnostics",
               "-fno-delayed-template-parsing",
               target,
-              standard};
+              std::string(standard),
+            };
             for (auto const& flag : flags) {
                 bool const is_std     = flag.starts_with("-std=");
                 bool const is_cxx_std = flag.contains("++");
                 if (is_std && ((language == "c" && is_cxx_std) || (language == "c++" && !is_cxx_std))) {
                     continue;
                 }
-                argv.push_back(flag);
+                argv.emplace_back(flag);
             }
             for (auto const& dir : options.include_dirs) {
                 argv.emplace_back("-I");
-                argv.push_back(dir);
+                argv.emplace_back(dir);
             }
 
             auto const result = process::command{argv}.capture_stderr().run();
@@ -383,8 +384,8 @@ namespace dana::tools {
             std::string output;
             std::size_t start = 0;
             while (start <= result.stdout_data.size()) {
-                auto const       nl = result.stdout_data.find('\n', start);
-                std::string_view line =
+                auto const nl = result.stdout_data.find('\n', start);
+                auto const line =
                   std::string_view(result.stdout_data).substr(start, nl == std::string::npos ? nl : nl - start);
                 if (!line.starts_with("Printing ")) {
                     if (!output.empty()) {
@@ -411,7 +412,7 @@ namespace dana::tools {
                 if (!block.empty()) {
                     std::string candidate(block);
                     if (seen.insert(candidate).second) {
-                        blocks.push_back(std::move(candidate));
+                        blocks.emplace_back(std::move(candidate));
                     }
                 }
                 if (sep == std::string_view::npos) {
@@ -471,7 +472,7 @@ namespace dana::tools {
             text.push_back('\n');
             parts.push_back(expansion_part{
               .location = {.path = file, .line = extracted->line},
-              .text     = std::move(text)
+              .text     = std::move(text),
             });
         }
 

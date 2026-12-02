@@ -28,13 +28,13 @@ namespace dana::tools {
     };
 
     struct [[nodiscard]] spp_options {
-        std::vector<std::string>   files;
-        std::vector<std::string>   include_dirs;
-        std::optional<std::string> language; // "c" or "c++"
-        bool                       c_as_cxx = false;
-        bool                       cxx_as_c = false;
-        bool                       verbose  = false;
-        unsigned                   jobs     = 4;
+        std::vector<std::string>        files;
+        std::vector<std::string>        include_dirs;
+        std::optional<std::string_view> language; // "c" or "c++"
+        bool                            c_as_cxx = false;
+        bool                            cxx_as_c = false;
+        bool                            verbose  = false;
+        unsigned                        jobs     = 4;
     };
 
     // Expand a C/C++ symbol into its full declaration/definition source using
