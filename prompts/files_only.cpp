@@ -78,6 +78,10 @@ namespace dana {
             }
         }
 
+        void complete_files_only(completion_request const& req, std::ostream& os) {
+            write_file_candidates(os, req.prefix, req.git_root, req.prior_args);
+        }
+
         void render_help_files_only(std::ostream& os) {
             os << R"EOF(Usage: prompt .files.only [PATTERN...]
        prompt .files.only --clear | --list
@@ -120,6 +124,7 @@ Examples:
       .summary        = kSummary,
       .execute_fn     = &execute_files_only,
       .render_help_fn = &render_help_files_only,
+      .complete_fn    = &complete_files_only,
       .files          = file_effect::filters,
     });
 

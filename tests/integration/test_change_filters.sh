@@ -89,6 +89,14 @@ check "commit completion: sub file" 1 "$(printf '%s\n' "$out" | grep -c 'sub/b[.
 out=$("$prompt" .commit --complete '' --only 2>/dev/null)
 check "commit --only value completion: sub file" 1 "$(printf '%s\n' "$out" | grep -c '^sub/b[.]cpp$')"
 
+# `.files.only` takes file patterns; its argument completes even when the step
+# follows `.verify` on the same chain.
+out=$("$prompt" --complete-line sub .verify .files.only 2>/dev/null)
+check "verify .files.only completion: sub file" 1 "$(printf '%s\n' "$out" | grep -c '^sub/b[.]cpp')"
+
+out=$("$prompt" --complete-line sub .files.only 2>/dev/null)
+check "files.only completion: sub file" 1 "$(printf '%s\n' "$out" | grep -c '^sub/b[.]cpp')"
+
 if [ "$fail" -ne 0 ]; then
     exit 1
 fi
