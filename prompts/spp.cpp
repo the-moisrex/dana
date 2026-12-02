@@ -101,13 +101,25 @@ namespace dana {
         }
 
         void append_numbered_text(std::string& output, std::string_view text, std::size_t start_line) {
-            std::size_t line_no = start_line == 0 ? 1 : start_line;
+            if (text.empty()) {
+                return;
+            }
+
+            // Heuristic reserve: text length + ~8 bytes per line overhead (line numbers, colons, spaces)
+            // Avoids repeated buffer reallocations in output.
+            auto const            newline_count           = static_cast<std::size_t>(std::ranges::count(text, '\n'));
+            constexpr std::size_t estimated_line_overhead = 8;
+            output.reserve(output.size() + text.size() + (newline_count + 1) * estimated_line_overhead);
+
+            std::size_t line_no = (start_line == 0) ? 1 : start_line;
             std::size_t pos     = 0;
+
             while (pos < text.size()) {
-                auto const       nl = text.find('\n', pos);
-                std::string_view line =
-                  text.substr(pos, nl == std::string_view::npos ? std::string_view::npos : nl - pos);
+                auto const nl   = text.find('\n', pos);
+                auto const line = text.substr(pos, nl == std::string_view::npos ? std::string_view::npos : nl - pos);
+
                 append_numbered_line(output, line_no, line);
+
                 ++line_no;
                 if (nl == std::string_view::npos) {
                     break;
