@@ -203,36 +203,58 @@ namespace dana {
         // `head_lines` capping the kept lines. Used for indexed entries, where the
         // exact range is already known and clang would resolve a same-named
         // standard-library symbol instead.
-        [[nodiscard]] std::string slice_lines(
-          std::string const&         content,
-          std::size_t                start,
-          std::size_t                end,
-          std::optional<std::size_t> head_lines) {
-            start = start == 0 ? 1 : start;
-            end   = std::max(start, end == 0 ? start : end);
-            if (head_lines && *head_lines < end - start + 1) {
-                end = start + *head_lines;
+        [[nodiscard]] std::string_view slice_lines(
+          std::string_view                 content,
+          std::size_t                      start,
+          std::size_t                      end,
+          std::optional<std::size_t> const head_lines = std::nullopt) noexcept {
+            if (content.empty() || (head_lines && *head_lines == 0)) {
+                return {};
             }
 
-            std::string out;
-            std::size_t line_no = 0;
-            std::size_t pos     = 0;
-            while (pos <= content.size()) {
-                auto const       nl   = content.find('\n', pos);
-                std::string_view line = std::string_view(content).substr(pos, nl == std::string::npos ? nl : nl - pos);
-                ++line_no;
-                if (line_no >= start && line_no <= end) {
-                    if (!out.empty()) {
-                        out.push_back('\n');
-                    }
-                    out.append(line);
+            start = (start == 0) ? 1 : start;
+            end   = std::max(start, (end == 0) ? start : end);
+
+            if (head_lines) {
+                std::size_t const line_count = end - start + 1;
+                if (*head_lines < line_count) {
+                    end = start + *head_lines - 1;
                 }
-                if (line_no >= end || nl == std::string::npos) {
+            }
+
+            std::size_t current_line = 1;
+            std::size_t pos          = 0;
+
+            while (current_line < start && pos < content.size()) {
+                auto const nl = content.find('\n', pos);
+                if (nl == std::string_view::npos) {
+                    return {};
+                }
+                pos = nl + 1;
+                ++current_line;
+            }
+
+            if (pos >= content.size() && current_line < start) {
+                return {};
+            }
+
+            std::size_t const slice_start = pos;
+
+            while (current_line <= end && pos < content.size()) {
+                auto const nl = content.find('\n', pos);
+                if (nl == std::string_view::npos) {
+                    pos = content.size();
+                    break;
+                }
+                if (current_line == end) {
+                    pos = nl;
                     break;
                 }
                 pos = nl + 1;
+                ++current_line;
             }
-            return out;
+
+            return content.substr(slice_start, pos - slice_start);
         }
 
         void append_indexed_entry(
@@ -244,7 +266,7 @@ namespace dana {
             if (content.empty()) {
                 return;
             }
-            std::string const text = slice_lines(content, entry.line, entry.end_line, head_lines);
+            auto const text = slice_lines(content, entry.line, entry.end_line, head_lines);
             if (text.empty()) {
                 return;
             }
