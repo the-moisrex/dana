@@ -262,18 +262,20 @@ namespace {
 
     // A batch containing a file source or a file-filter step must run in argv
     // order: each file prompt publishes the files it emitted (`keys::files`) and a
-    // later one skips them, and `.files.exclude`/`.files.scope` publish the filter
-    // a later file prompt reads. Other batches keep the parallel path.
+    // later one skips them, and `.files.only`/`.files.exclude`/`.files.scope`
+    // publish the filter a later file prompt reads. Other batches keep the
+    // parallel path.
     bool any_sequential(std::span<segment const> segs) {
         return std::ranges::any_of(segs, [](segment const& seg) {
             return seg.desc->files != dana::file_effect::none;
         });
     }
 
-    // `.files.exclude`/`.files.scope` set chain-wide state, so they run before the
-    // other segments of their batch regardless of argv position: a filter written
-    // after a file prompt still applies to it. Filter steps emit nothing, so the
-    // reorder does not change the output; results stay indexed by argv position.
+    // `.files.only`/`.files.exclude`/`.files.scope` set chain-wide state, so they
+    // run before the other segments of their batch regardless of argv position: a
+    // filter written after a file prompt still applies to it. Filter steps emit
+    // nothing, so the reorder does not change the output; results stay indexed by
+    // argv position.
     std::vector<std::size_t> batch_execution_order(std::span<segment const>                 segs,
                                                    std::span<dana::prompt_invocation const> invs) {
         auto const is_filter = [&](std::size_t k) {

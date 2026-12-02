@@ -83,7 +83,7 @@ namespace dana {
         request.exclude_revision = not_commit;
         if (!files.empty()) {
             for (auto const& f : files) {
-                if (!filter.excluded(v.env.git_root / f)) {
+                if (filter.selected(v.env.git_root / f)) {
                     request.pathspec.push_back(f);
                 }
             }
@@ -92,9 +92,7 @@ namespace dana {
         }
 
         std::string diff_output = strip_trailing_newlines(git::diff(".", request));
-        if (!filter.exclude().empty()) {
-            diff_output = dana::git::filter_diff_by_path(diff_output, {}, filter.exclude());
-        }
+        diff_output             = filter.filter_diff(diff_output);
         if (!diff_output.empty()) {
             std::string output;
             output += std::format("Diffs ({}..HEAD):\n", base_branch);

@@ -6,9 +6,11 @@
 #include "../runtime/stage.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 using dana::file_filter;
@@ -72,7 +74,36 @@ namespace {
         return opts;
     }
 
+    // The engines' positive include globs are only an optimization: AND groups
+    // and path-shaped patterns are enforced here. `--null`/`-Z` records are
+    // `path\0line:text`, so a path with spaces or colons stays intact.
+    std::string filter_grep_output(std::string_view raw, file_filter const& filter) {
+        std::string out;
+        std::size_t begin = 0;
+        while (begin < raw.size()) {
+            auto const nul = raw.find('\0', begin);
+            if (nul == std::string_view::npos) {
+                break;
+            }
+            auto const nl   = raw.find('\n', nul + 1);
+            auto const path = raw.substr(begin, nul - begin);
+            auto const rest = raw.substr(nul + 1, (nl == std::string_view::npos ? raw.size() : nl) - (nul + 1));
+
+            std::error_code ec;
+            auto const      absolute = std::filesystem::absolute(std::string(path), ec);
+            if (!ec && filter.selected(absolute)) {
+                out.append(path);
+                out.push_back(':');
+                out.append(rest);
+                out.push_back('\n');
+            }
+            begin = nl == std::string_view::npos ? raw.size() : nl + 1;
+        }
+        return out;
+    }
+
     std::string run_grep(grep_options const& opts, file_filter const& filter) {
+        bool const filtered = filter.has_patterns();
         if (run_script("command -v rg >/dev/null 2>&1").exit_code == 0) {
             std::vector<std::string> argv{
               "rg",
@@ -84,6 +115,9 @@ namespace {
               "--sort",
               "path",
             };
+            if (filtered) {
+                argv.emplace_back("--null");
+            }
             if (opts.ignore_case) {
                 argv.emplace_back("-i");
             }
@@ -92,6 +126,10 @@ namespace {
                 argv.emplace_back(glob);
             }
             for (auto const& glob : filter.rg_globs()) {
+                argv.emplace_back("-g");
+                argv.emplace_back(glob);
+            }
+            for (auto const& glob : filter.rg_includes()) {
                 argv.emplace_back("-g");
                 argv.emplace_back(glob);
             }
@@ -104,7 +142,7 @@ namespace {
             argv.emplace_back(opts.path);
             auto const res = dana::process::command(argv).discard_stderr().run();
             if (res.exit_code == 0 || res.exit_code == 1) {
-                return res.stdout_data;
+                return filtered ? filter_grep_output(res.stdout_data, filter) : res.stdout_data;
             }
         }
         // Fallback: recursive grep. `-I` skips binaries, `-n` numbers lines. The
@@ -112,16 +150,23 @@ namespace {
         // useful fallback. GNU grep's --exclude/--exclude-dir carry the basename
         // exclusions; a path-shaped one is left to the prompts that can filter.
         std::vector<std::string> argv{"grep", "-rnI"};
+        if (filtered) {
+            argv.emplace_back("-Z");
+        }
         if (opts.ignore_case) {
             argv.emplace_back("-i");
         }
         for (auto const& flag : filter.grep_excludes()) {
             argv.push_back(flag);
         }
+        for (auto const& flag : filter.grep_includes()) {
+            argv.push_back(flag);
+        }
         argv.emplace_back("-e");
         argv.emplace_back(opts.pattern);
         argv.emplace_back(opts.path);
-        return dana::process::command(argv).discard_stderr().run().stdout_data;
+        auto const res = dana::process::command(argv).discard_stderr().run();
+        return filtered ? filter_grep_output(res.stdout_data, filter) : res.stdout_data;
     }
 
     void complete_grep(dana::completion_request const& req, std::ostream& os) {
@@ -184,7 +229,7 @@ Search the contents of files under PATH (default: the current directory) for the
 regular expression PATTERN, printing `path:line:text` per match via ripgrep
 (`rg`) and falling back to `grep -rnI`. Use `--include` to restrict the files
 searched; binary files are skipped. `.files.scope` becomes the default PATH and
-`.files.exclude` patterns are skipped.
+`.files.only` / `.files.exclude` patterns restrict the files searched.
 
 Examples:
   prompt grep 'TODO|FIXME' --include '*.cpp' prompts/src

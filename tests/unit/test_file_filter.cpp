@@ -77,6 +77,17 @@ namespace {
         return file_filter::from(prior, env_for(s));
     }
 
+    file_filter make_included(scratch const& s, std::string_view includes, std::string_view exclusions = {}) {
+        facts prior;
+        if (!includes.empty()) {
+            prior.set(keys::included_files, includes);
+        }
+        if (!exclusions.empty()) {
+            prior.set(keys::excluded_files, exclusions);
+        }
+        return file_filter::from(prior, env_for(s));
+    }
+
     void test_empty(scratch const& s) {
         auto const filter = make(s, "");
         check(filter.empty(), "an empty fact makes an empty filter");
@@ -153,6 +164,73 @@ namespace {
         check_eq(filter.exclude_fact({}), "a\nb\n", "an empty addition keeps the prior patterns");
     }
 
+    void test_includes(scratch const& s) {
+        auto const filter = make_included(s, "src\n");
+        check(filter.has_includes(), "an include group is present");
+        check(filter.included(s.root / "src/a.cpp"), "a directory include matches its subtree");
+        check(filter.included(s.root / "src/sub/c.cpp"), "a directory include matches nested files");
+        check(!filter.included(s.root / "tests/t.cpp"), "a directory include leaves other trees");
+        check(filter.selected(s.root / "src/a.cpp"), "an included file is selected");
+        check(!filter.selected(s.root / "tests/t.cpp"), "an unincluded file is not selected");
+
+        auto const glob = make_included(s, "*.cpp\n");
+        check(glob.included(s.root / "tests/t.cpp"), "a basename glob include matches anywhere");
+        check(!glob.included(s.root / "README.md"), "a basename glob include leaves other names");
+    }
+
+    void test_include_and(scratch const& s) {
+        // Blank line separates AND groups: under src/ AND a *.cpp basename.
+        auto const filter = make_included(s, "src\n\n*.cpp\n");
+        check(filter.included(s.root / "src/a.cpp"), "a file matching every group is included");
+        check(filter.included(s.root / "src/sub/c.cpp"), "nested files match every group too");
+        check(!filter.included(s.root / "tests/t.cpp"), "a file outside one group is excluded");
+        check(!filter.included(s.root / "src/notes.md"), "a file failing one group is excluded");
+    }
+
+    void test_selected(scratch const& s) {
+        auto const filter = make_included(s, "src\n", "sub\n");
+        check(filter.included(s.root / "src/sub/c.cpp"), "the include still matches");
+        check(!filter.selected(s.root / "src/sub/c.cpp"), "an exclusion wins over an inclusion");
+        check(filter.selected(s.root / "src/a.cpp"), "an included, unexcluded file is selected");
+    }
+
+    void test_with_and_fact(scratch const& s) {
+        auto const base = make_included(s, "src\n");
+        auto const more = base.with({"*.cpp"}, {"tests"});
+        check(more.included(s.root / "src/a.cpp"), "with() adds another AND group");
+        check(!more.included(s.root / "src/notes.md"), "the added group narrows the selection");
+        check(more.excluded(s.root / "tests/t.cpp"), "with() merges exclusions");
+
+        check_eq(base.include_fact({"*.cpp"}), "src\n\n*.cpp\n", "include_fact appends a new group");
+        check_eq(base.include_fact({}), "src\n", "an empty addition keeps the prior groups");
+        check_eq(more.without_includes().include_fact({}), "", "without_includes drops every group");
+    }
+
+    void test_include_engine_flags(scratch const& s) {
+        auto const filter  = make_included(s, "src\n\n*.cpp\n");
+        auto const globs   = filter.rg_includes();
+        bool       has_src = false;
+        bool       has_cpp = false;
+        for (auto const& glob : globs) {
+            has_src = has_src || glob == "src/**";
+            has_cpp = has_cpp || glob == "*.cpp";
+        }
+        check(has_src, "a literal include becomes a subtree glob");
+        check(has_cpp, "a wildcard include is passed through");
+
+        auto const flags       = make_included(s, "*.cpp\n").grep_includes();
+        bool       has_include = false;
+        for (auto const& flag : flags) {
+            has_include = has_include || flag == "--include=*.cpp";
+        }
+        check(has_include, "the GNU grep fallback gets --include for a basename");
+
+        // A bare directory name is not expressible as --include, so the whole set
+        // falls back to the in-process filter.
+        check(make_included(s, "src\n").grep_includes().empty(),
+              "a bare directory include suppresses the GNU grep flags");
+    }
+
 } // namespace
 
 int main() {
@@ -165,6 +243,11 @@ int main() {
     test_scope(s);
     test_engine_flags(s);
     test_union(s);
+    test_includes(s);
+    test_include_and(s);
+    test_selected(s);
+    test_with_and_fact(s);
+    test_include_engine_flags(s);
 
     if (failures != 0) {
         std::fprintf(stderr, "%d failure(s)\n", failures);

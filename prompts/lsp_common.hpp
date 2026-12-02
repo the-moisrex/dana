@@ -259,7 +259,7 @@ namespace dana::lsp_prompt {
             }
         }
         std::erase_if(files, [&](std::filesystem::path const& path) {
-            return filter.excluded(path);
+            return !filter.selected(path);
         });
         return files;
     }

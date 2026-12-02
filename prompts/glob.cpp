@@ -86,11 +86,11 @@ namespace dana {
                 out = res.stdout_data;
             }
 
-            if (filter.exclude().empty()) {
+            if (!filter.has_patterns()) {
                 return out;
             }
 
-            // The exclusion patterns are exact, so filter the listing in-process; a
+            // The filter patterns are exact, so filter the listing in-process; a
             // path-shaped pattern is not expressible as an `rg -g` glob reliably.
             std::string kept;
             std::size_t start = 0;
@@ -98,7 +98,7 @@ namespace dana {
                 auto const             end = out.find('\n', start);
                 std::string_view const line =
                   std::string_view(out).substr(start, end == std::string::npos ? end : end - start);
-                if (!line.empty() && !filter.excluded(std::filesystem::path{std::string(line)})) {
+                if (!line.empty() && filter.selected(std::filesystem::path{std::string(line)})) {
                     kept += line;
                     kept += '\n';
                 }
@@ -165,7 +165,7 @@ namespace dana {
 List the files matching PATTERN, sorted by path, using ripgrep (`rg --files -g`)
 and falling back to `find`. With no PATTERN every file is listed. Paths are
 printed as `rg` returns them (relative to DIR). `.files.scope` becomes the
-default DIR and `.files.exclude` patterns are skipped.
+default DIR and `.files.only` / `.files.exclude` patterns restrict the listing.
 
 Examples:
   prompt glob '**/*.cpp'

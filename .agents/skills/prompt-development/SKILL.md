@@ -103,10 +103,10 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
   only its executor, help renderer and stream flag; the dispatcher owns the
   shared flags and the barrier ordering.
 - A prompt that **embeds file content** sets `.files = file_effect::embeds`, and
-  one that **changes the chain-wide file filter** (`.files.exclude`,
-  `.files.scope`) sets `.files = file_effect::filters`; both serialize a batch so
-  a later segment sees their facts. The enum makes the old illegal
-  `emits_files`+`filters_files` pair unrepresentable.
+  one that **changes the chain-wide file filter** (`.files.only`,
+  `.files.exclude`, `.files.scope`) sets `.files = file_effect::filters`; both
+  serialize a batch so a later segment sees their facts. The enum makes the old
+  illegal `emits_files`+`filters_files` pair unrepresentable.
 - Every field beyond `.name`/`.summary`/`.execute_fn`/`.render_help_fn` has a
   default, so only the non-defaults are written: `.complete_fn`, `.preflight`,
   `.declare`, `.finalize`, `.stream_output = false`, `.keeps_stdin = true`,

@@ -83,6 +83,7 @@ relative FILE argument is resolved, and (for the git prompts) an implicit
 pathspec, so `.git-dirty`, `.git.diff`, `.verify` and `.commit` only see files
 below it. The scope is batch-wide, so it applies even when written after the
 file prompts it affects (a sink such as `.ai.*` still ends the batch).
+`.files.only` and `.files.exclude` narrow the files within it.
 
 DIRECTORY is resolved like any file argument (exact path, git root, then a
 fuzzy match). With no DIRECTORY, `fzf -m` opens over the directories. Repeated

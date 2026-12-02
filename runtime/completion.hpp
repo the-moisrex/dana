@@ -84,6 +84,10 @@ namespace dana {
             return true;
         }
 
+        // Completes the value of `--only`/`--exclude`/`--file` with the repository's
+        // changed paths (defined in completion.cpp, where the git helper lives).
+        void write_changed_file_values(completion_request const& req, std::ostream& os);
+
         // Flag completion derived from the prompt's own `render_help_fn` output: the
         // dash- or plus-leading options in the `Options:` block. This covers every
         // prompt without per-file code; a `complete_fn` adds the positional/value
@@ -172,6 +176,14 @@ namespace dana {
     // owns those positions. A file or directory named earlier in `prior_args` is
     // omitted, so `.files a.cpp b<TAB>` does not offer `a.cpp` again.
     void write_file_candidates(
+      std::ostream&                out,
+      std::string_view             prefix,
+      std::filesystem::path const& git_root,
+      text::string_views           prior_args = {});
+
+    // Like `write_file_candidates`, but only the repository's changed paths (staged,
+    // unstaged, untracked). Used by `.verify` and `.commit`.
+    void write_changed_file_candidates(
       std::ostream&                out,
       std::string_view             prefix,
       std::filesystem::path const& git_root,

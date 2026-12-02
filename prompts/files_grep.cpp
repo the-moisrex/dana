@@ -103,8 +103,15 @@ namespace dana {
                     search.emplace_back("--glob");
                     search.push_back(glob);
                 }
+                for (auto const& glob : filter.rg_includes()) {
+                    search.emplace_back("--glob");
+                    search.push_back(glob);
+                }
             } else {
                 for (auto const& flag : filter.grep_excludes()) {
+                    search.push_back(flag);
+                }
+                for (auto const& flag : filter.grep_includes()) {
                     search.push_back(flag);
                 }
             }
@@ -148,9 +155,9 @@ namespace dana {
                 if (ec) {
                     throw soft_error{std::string(v.name) + ": " + ec.message() + "\n"};
                 }
-                // The engine's own exclusion globs cover most patterns; this catches a
-                // path-shaped one and keeps the two engines identical.
-                if (filter.excluded(absolute)) {
+                // The engine's own globs cover most patterns; this catches a
+                // path-shaped one and enforces the AND include groups.
+                if (!filter.selected(absolute)) {
                     continue;
                 }
                 forwarded.push_back(absolute.string());

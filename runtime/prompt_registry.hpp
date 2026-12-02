@@ -44,13 +44,22 @@ namespace dana {
 
     // What a prompt does to the chain-wide file selection. `embeds` is a prompt
     // that embeds file content; `filters` is one that publishes a new selection
-    // filter (`.files.exclude`, `.files.scope`). Both serialize a batch so a later
-    // segment sees the fact. They are mutually exclusive, so one enum replaces the
-    // pair of bools.
+    // filter (`.files.only`, `.files.exclude`, `.files.scope`). Both serialize a
+    // batch so a later segment sees the fact. They are mutually exclusive, so one
+    // enum replaces the pair of bools.
     enum struct [[nodiscard]] file_effect : std::uint8_t {
         none,
         embeds,
         filters,
+    };
+
+    // What a file prompt's positional argument completes to. `all` is the
+    // repository listing; `changed` offers only the paths with staged, unstaged or
+    // untracked changes (`.verify`, `.commit`); `none` suppresses path completion.
+    enum struct [[nodiscard]] file_completion : std::uint8_t {
+        all,
+        changed,
+        none,
     };
 
     struct [[nodiscard]] prompt_descriptor {
@@ -80,11 +89,12 @@ namespace dana {
         // Behavior flags. `stream_output` false is a silent/passthrough sink.
         // `keeps_stdin` leaves a pending stdin pipe for a later sink. `takes_body`
         // is a block opener (`.each`). `record` false opts out of the history store.
-        bool        stream_output = true;
-        bool        keeps_stdin   = false;
-        bool        takes_body    = false;
-        bool        record        = true;
-        file_effect files         = file_effect::none;
+        bool            stream_output    = true;
+        bool            keeps_stdin      = false;
+        bool            takes_body       = false;
+        bool            record           = true;
+        file_effect     files            = file_effect::none;
+        file_completion files_completion = file_completion::all;
 
         // The prompt's optional typed input declaration. A prompt that declares one
         // is a *callable tool*: `.tools --for chat` advertises it and `.tools.run`

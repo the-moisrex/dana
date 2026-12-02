@@ -81,12 +81,14 @@ re-emits a file for a continuation read like `.read X --offset 100`. Facts are
 deliberately opt-in: add a key when two prompts genuinely cannot work it out
 from their own arguments, not as a general channel.
 
-The chain-wide file filter rides the same channel: `.files.exclude` publishes
+The chain-wide file filter rides the same channel: `.files.only` publishes
+`keys::included_files` (`files.included`, blank-line-separated AND groups of
+newline-separated OR patterns), `.files.exclude` publishes
 `keys::excluded_files` (`files.excluded`, newline-separated patterns that
 accumulate) and `.files.scope` publishes `keys::file_root` (`files.root`, an
 absolute directory, last writer wins). Every file prompt builds a
-`file_filter` from `v.prior` (`runtime/file_filter.hpp`) and applies it before
-`file_scope` dedup and emission; a filter step sets
+`file_filter` from `v.prior` (`runtime/file_filter.hpp`) and applies
+`selected()` before `file_scope` dedup and emission; a filter step sets
 `.files = file_effect::filters` (also serializing a batch). See the `file-filter` skill.
 
 The fork wire (`runtime/wire.hpp`) carries a `segment_outcome` — stdout, stderr, the

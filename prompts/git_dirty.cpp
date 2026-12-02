@@ -76,11 +76,25 @@ namespace dana {
         bool                       output_full      = false;
         bool                       output_full_diff = false;
         bool                       dedup            = true;
+        std::vector<std::string>   only;
+        std::vector<std::string>   exclude;
 
         for (std::size_t i = 0; i < v.args.size();) {
             std::string_view a = v.args[i];
             if (a == "--help" || a == "-h") {
                 ++i; // handled by the dispatcher; unreachable in practice
+            } else if (a == "--only") {
+                if (i + 1 >= v.args.size()) {
+                    throw usage_error{"Missing value for --only\n"};
+                }
+                only.emplace_back(v.args[i + 1]);
+                i += 2;
+            } else if (a == "--exclude") {
+                if (i + 1 >= v.args.size()) {
+                    throw usage_error{"Missing value for --exclude\n"};
+                }
+                exclude.emplace_back(v.args[i + 1]);
+                i += 2;
             } else if (a == "--head") {
                 if (i + 1 >= v.args.size()) {
                     throw usage_error{"Missing value for --head\n"};
@@ -135,7 +149,7 @@ namespace dana {
         }
 
         std::filesystem::path git_root = v.env.git_root;
-        file_filter const     filter   = file_filter::from(v.prior, v.env);
+        file_filter const     filter   = file_filter::from(v.prior, v.env).with(only, exclude);
 
         // A scope is an implicit pathspec: the git commands only look below it.
         std::string spec;
@@ -206,12 +220,12 @@ namespace dana {
             }
         }
 
-        // The chain's exclusions drop whole files from every list and block.
+        // The chain's file filter drops whole files from every list and block.
         auto keep = [&](std::string_view filepath) {
-            return !filter.excluded(git_root / std::string(filepath));
+            return filter.selected(git_root / std::string(filepath));
         };
         auto filter_name_status = [&](std::string& list) {
-            if (filter.exclude().empty()) {
+            if (!filter.has_patterns()) {
                 return;
             }
             std::string kept;
@@ -230,7 +244,7 @@ namespace dana {
             list = std::move(kept);
         };
         auto filter_plain = [&](std::string& list) {
-            if (filter.exclude().empty()) {
+            if (!filter.has_patterns()) {
                 return;
             }
             std::string kept;
@@ -248,9 +262,9 @@ namespace dana {
         filter_name_status(staged_files);
         filter_name_status(unstaged_files);
         filter_plain(untracked_files);
-        if (!filter.exclude().empty()) {
-            staged_diff   = dana::git::filter_diff_by_path(staged_diff, {}, filter.exclude());
-            unstaged_diff = dana::git::filter_diff_by_path(unstaged_diff, {}, filter.exclude());
+        if (filter.has_patterns()) {
+            staged_diff   = filter.filter_diff(staged_diff);
+            unstaged_diff = filter.filter_diff(unstaged_diff);
         }
 
         bool has_content = !staged_files.empty() || !unstaged_files.empty() || !untracked_files.empty();
@@ -275,7 +289,7 @@ namespace dana {
             if (!std::filesystem::is_regular_file(full, ec) || ec) {
                 return;
             }
-            if (filter.excluded(full)) {
+            if (!filter.selected(full)) {
                 return;
             }
             if (track && dedup && scope.seen(full)) {
@@ -392,6 +406,12 @@ FILTER OPTIONS (what to show):
   --except               Invert the active filter
                          e.g. --staged --except = everything except staged
                               --all --except    = nothing (no filter)
+
+FILE FILTER OPTIONS (which paths):
+  --only PATTERN         Keep only matching files/directories (repeatable)
+  --exclude PATTERN      Drop matching files/directories (repeatable)
+                         These add to the chain-wide `.files.only` /
+                         `.files.exclude` filters.
 
 OUTPUT OPTIONS (how to show):
   --files, -l            List filenames with status (default)

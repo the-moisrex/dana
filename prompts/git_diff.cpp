@@ -61,15 +61,13 @@ namespace dana {
         if (!files.empty()) {
             std::vector<std::string> pathspec;
             for (auto const& f : files) {
-                if (!filter.excluded(git_root / f)) {
+                if (filter.selected(git_root / f)) {
                     pathspec.push_back(f);
                 }
             }
             std::string diff_output = strip_trailing_newlines(
               git::diff(".", {.target = git::diff_target::workdir, .pathspec = std::move(pathspec)}));
-            if (!filter.exclude().empty()) {
-                diff_output = dana::git::filter_diff_by_path(diff_output, {}, filter.exclude());
-            }
+            diff_output = filter.filter_diff(diff_output);
             if (!diff_output.empty()) {
                 output += "Diffs:\n\n```diff\n";
                 output += trim_context_nl(diff_output, opts.head_lines);
@@ -88,9 +86,7 @@ namespace dana {
               strip_trailing_newlines(git::diff(".", {.target = git::diff_target::workdir, .pathspec = pathspec}));
             std::string untracked = strip_trailing_newlines(join_lines(git::untracked_files(".", pathspec)));
 
-            if (!filter.exclude().empty()) {
-                unstaged_diff = dana::git::filter_diff_by_path(unstaged_diff, {}, filter.exclude());
-            }
+            unstaged_diff = filter.filter_diff(unstaged_diff);
 
             if (!unstaged_diff.empty()) {
                 output += "Unstaged changes:\n\n```diff\n";
@@ -110,7 +106,7 @@ namespace dana {
                     std::error_code             ec;
                     std::filesystem::path const full = std::filesystem::absolute(filepath, ec);
                     if (!filepath.empty() && !ec && std::filesystem::is_regular_file(full, ec) && !ec &&
-                        !filter.excluded(full))
+                        filter.selected(full))
                     {
                         auto const        lang     = infer_lang(std::string_view{filepath.data(), filepath.size()});
                         std::string const content  = read_file(full);

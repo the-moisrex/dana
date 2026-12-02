@@ -353,7 +353,7 @@ namespace dana {
                     append_truncation(output, end + 1);
                 }
             } else if (std::filesystem::is_regular_file(status)) {
-                if (filter.excluded(path)) {
+                if (!filter.selected(path)) {
                     continue;
                 }
                 if (opts.dedup && scope.seen(path)) {
@@ -484,7 +484,7 @@ namespace dana {
         os << file_usage_help("read", "[--offset N] [FILE...]") << R"EOF(
 Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line number. Downloads are cached under the user's cache directory.
 
-Directory entries are returned one per line. Use --offset to start at line or entry N and --head to limit how many lines or entries are read (default 2000). Files excluded by `.files.exclude` are skipped, and a relative path is resolved against `.files.scope` first when that step set one.
+Directory entries are returned one per line. Use --offset to start at line or entry N and --head to limit how many lines or entries are read (default 2000). Files excluded by `.files.exclude` (or outside `.files.only`) are skipped, and a relative path is resolved against `.files.scope` first when that step set one.
 
 Re-reading an unchanged file (same size and mtime) prints a one-line note instead of the body again, so an agent loop does not re-send what it already saw; pass --force to get the full body anyway.
 

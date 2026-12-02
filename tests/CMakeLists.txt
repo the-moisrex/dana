@@ -30,6 +30,14 @@ add_test(NAME commit_apply
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_commit_apply.sh
         $<TARGET_FILE:prompt>)
 
+add_test(NAME file_filter
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_file_filter.sh
+        $<TARGET_FILE:prompt>)
+
+add_test(NAME change_filters
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_change_filters.sh
+        $<TARGET_FILE:prompt>)
+
 add_test(NAME exec_help
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_exec_help.sh
         $<TARGET_FILE:prompt>)

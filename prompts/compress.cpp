@@ -221,7 +221,7 @@ namespace dana {
                 if (!resolved) {
                     throw usage_error{"compress: no such file: " + std::string(arg)};
                 }
-                if (file_filter::from(v.prior, v.env).excluded(*resolved)) {
+                if (!file_filter::from(v.prior, v.env).selected(*resolved)) {
                     continue;
                 }
                 files.push_back(*resolved);
@@ -343,7 +343,7 @@ namespace dana {
                 if (!resolved) {
                     throw usage_error{"compress.delegate: no such file: " + std::string(arg)};
                 }
-                if (file_filter::from(v.prior, v.env).excluded(*resolved)) {
+                if (!file_filter::from(v.prior, v.env).selected(*resolved)) {
                     continue;
                 }
                 files.push_back(*resolved);

@@ -104,7 +104,7 @@ namespace dana {
             if (!fs_std::exists(file) || !fs_std::is_regular_file(file)) {
                 continue;
             }
-            if (filter.excluded(file)) {
+            if (!filter.selected(file)) {
                 continue;
             }
             if (opts.dedup && scope.seen(file)) {
@@ -147,7 +147,7 @@ If a directory is passed, it is recursively traversed for regular files.
 If you're inside a Git repository, file headings are printed relative to the
 repository root.
 If no files are provided, `fzf -m` is used to choose them interactively.
-Files excluded by `.files.exclude` are skipped, and a relative path is resolved
+Files excluded by `.files.exclude` (or outside `.files.only`) are skipped, and a relative path is resolved
 against `.files.scope` first when that step set one.
 
 Options:

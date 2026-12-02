@@ -16,7 +16,7 @@ location for OpenCode and other agent tools, so no config file is needed.
 | `prompt-development` | Chain parsing, build/test/lint, adding or changing a prompt or sink registration, and porting an external `bin/` script to native C++. **Start here.** |
 | `dogfooding` | Use `prompt` itself **before** exploring: gather context with `.read.grep`/`.files`/`.git.diff`, offload judgment to `.ai.*`, and batch a whole chain into one invocation. |
 | `chain-contract` | `dana::view`/`dana::result`, errors, stdin, parallelism, facts and merge rules, output bytes, text rendering. |
-| `file-filter` | `.files.exclude` / `.files.scope` and the shared `file_filter`/`file_scope` helpers. |
+| `file-filter` | `.files.only` / `.files.exclude` / `.files.scope` and the shared `file_filter`/`file_scope` helpers. |
 | `prompt-files-and-functions` | `*.prompt` splicing/tokenizer/resolution and the `.func` chain-template pre-pass. |
 | `sinks` | Sink barriers, shared flags, streaming, passthrough/clear/save hints, stash, path transforms, and the `ai.*` providers with network resilience. |
 | `agentic-chains` | `.expect`, `.extract`, `.exec`, `.each`, body parsing, permissions, and the Markdown extractor engine. |

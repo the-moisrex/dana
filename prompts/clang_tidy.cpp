@@ -271,17 +271,17 @@ namespace dana {
             }
         }
 
-        // The chain-wide exclusions drop a file from both the run and the display.
-        if (!filter.exclude().empty()) {
+        // The chain-wide filter drops a file from both the run and the display.
+        if (filter.has_patterns()) {
             std::erase_if(run_args, [&](std::string_view arg_item) {
-                return filter.excluded(arg_item);
+                return !filter.selected(arg_item);
             });
             std::erase_if(display_args, [&](std::string_view arg_item) {
-                return filter.excluded(arg_item);
+                return !filter.selected(arg_item);
             });
             if (run_args.empty() && display_args.empty()) {
                 r.out.clear();
-                r.err = "No files left after the chain's exclusions.\n";
+                r.err = "No files left after the chain's file filter.\n";
                 return;
             }
         }

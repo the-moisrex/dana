@@ -119,12 +119,14 @@ namespace dana {
 
     } // namespace
 
-    void write_file_candidates(
-      std::ostream&                out,
-      std::string_view             prefix,
-      std::filesystem::path const& git_root,
-      text::string_views           prior_args) {
-        if (prefix.empty() || prefix.front() == '-' || prefix.front() == '+') {
+    static void write_candidates_from(
+      std::ostream&                   out,
+      std::string_view                prefix,
+      std::filesystem::path const&    git_root,
+      text::string_views              prior_args,
+      std::vector<std::string> const& files,
+      bool                            allow_empty_prefix = false) {
+        if (prefix.empty() ? !allow_empty_prefix : (prefix.front() == '-' || prefix.front() == '+')) {
             return;
         }
 
@@ -132,7 +134,7 @@ namespace dana {
         if (query.starts_with("./")) {
             query.erase(0, 2);
         }
-        if (query.empty()) {
+        if (query.empty() && !allow_empty_prefix) {
             return;
         }
 
@@ -149,7 +151,7 @@ namespace dana {
         };
 
         std::vector<listed_file> listed;
-        for (auto const& relative : candidate_files(git_root)) {
+        for (auto const& relative : files) {
             std::filesystem::path const absolute = (base / relative).lexically_normal();
             std::filesystem::path       shown    = error ? absolute : absolute.lexically_relative(cwd);
             if (shown.empty()) {
@@ -312,6 +314,61 @@ namespace dana {
         }
     }
 
+    void write_file_candidates(
+      std::ostream&                out,
+      std::string_view             prefix,
+      std::filesystem::path const& git_root,
+      text::string_views           prior_args) {
+        write_candidates_from(out, prefix, git_root, prior_args, candidate_files(git_root));
+    }
+
+    void write_changed_file_candidates(
+      std::ostream&                out,
+      std::string_view             prefix,
+      std::filesystem::path const& git_root,
+      text::string_views           prior_args) {
+        std::vector<std::string> files;
+        if (!git_root.empty()) {
+            try {
+                files = git::changed_files(git_root.string());
+            } catch (std::bad_alloc const&) {
+                throw;
+            } catch (std::exception const&) {
+                files.clear();
+            }
+        }
+        write_candidates_from(out, prefix, git_root, prior_args, files, true);
+    }
+
+    namespace completion {
+
+        void write_changed_file_values(completion_request const& req, std::ostream& os) {
+            if (req.prior_args.empty()) {
+                return;
+            }
+            auto const flag = req.prior_args.back();
+            if (flag != "--only" && flag != "--exclude" && flag != "--file") {
+                return;
+            }
+            std::vector<std::string> files;
+            if (!req.git_root.empty()) {
+                try {
+                    files = git::changed_files(req.git_root.string());
+                } catch (std::bad_alloc const&) {
+                    throw;
+                } catch (std::exception const&) {
+                    files.clear();
+                }
+            }
+            for (auto const& file : files) {
+                if (matches(req.prefix, file)) {
+                    write_item(os, file);
+                }
+            }
+        }
+
+    } // namespace completion
+
     void write_prompt_candidates(
       prompt_descriptor const&     desc,
       std::string_view             prefix,
@@ -338,7 +395,11 @@ namespace dana {
         }
         // A file prompt's positional argument is a path.
         if ((desc.files == file_effect::embeds || usage_mentions_file(help)) && !after_flag) {
-            write_file_candidates(out, prefix, git_root, prior_args);
+            if (desc.files_completion == file_completion::changed) {
+                write_changed_file_candidates(out, prefix, git_root, prior_args);
+            } else if (desc.files_completion == file_completion::all) {
+                write_file_candidates(out, prefix, git_root, prior_args);
+            }
         }
     }
 

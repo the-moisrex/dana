@@ -159,30 +159,29 @@ std::string dana::git::add_line_numbers_to_diff(std::string_view diff) {
     return result;
 }
 
-// Keep/drop whole-file blocks of a unified diff.
-//   * `includes` non-empty => only blocks whose path matches one of them are kept.
-//   * `excludes`          => blocks whose path matches any of them are dropped.
-// Paths are matched both verbatim and by basename, using `detail::glob_match`.
-std::string
-dana::git::filter_diff_by_path(std::string_view diff, text::string_views includes, text::string_views excludes) {
-    if (includes.empty() && excludes.empty()) {
-        return std::string(diff);
-    }
+namespace {
 
-    auto matches = [](std::string_view path, text::string_views patterns) {
-        if (path.empty()) {
-            return false;
-        }
-        return std::ranges::any_of(patterns, [path](std::string_view pattern) {
-            if (dana::glob::match(pattern, path)) {
+    // True when any path component of `path` equals `name`.
+    bool has_path_component(std::string_view path, std::string_view name) {
+        std::size_t start = 0;
+        while (start <= path.size()) {
+            std::size_t const      end   = path.find('/', start);
+            std::string_view const piece = path.substr(start, end == std::string_view::npos ? end : end - start);
+            if (piece == name) {
                 return true;
             }
-            auto const slash = path.rfind('/');
-            auto const base  = slash == std::string_view::npos ? path : path.substr(slash + 1);
-            return dana::glob::match(pattern, base);
-        });
-    };
+            if (end == std::string_view::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+        return false;
+    }
 
+} // namespace
+
+// Keep/drop whole-file blocks of a unified diff with a caller predicate.
+std::string dana::git::filter_diff(std::string_view diff, std::function<bool(std::string_view)> const& keep) {
     std::istringstream input{std::string(diff)};
     std::string        line;
     std::string        leading;
@@ -196,14 +195,7 @@ dana::git::filter_diff_by_path(std::string_view diff, text::string_views include
         if (!in_block) {
             return;
         }
-        bool keep = true;
-        if (!includes.empty() && !matches(path, includes)) {
-            keep = false;
-        }
-        if (matches(path, excludes)) {
-            keep = false;
-        }
-        if (keep) {
+        if (keep(path)) {
             out += block;
         }
         block.clear();
@@ -245,6 +237,51 @@ dana::git::filter_diff_by_path(std::string_view diff, text::string_views include
     flush();
 
     return leading + out;
+}
+
+// Keep/drop whole-file blocks of a unified diff.
+//   * `includes` non-empty => only blocks whose path matches one of them are kept.
+//   * `excludes`          => blocks whose path matches any of them are dropped.
+// Paths are matched both verbatim and by basename, using `dana::glob::match`. A
+// wildcard-free pattern also names a directory (its whole subtree) and, when it
+// has no `/`, a directory component anywhere in the path.
+std::string
+dana::git::filter_diff_by_path(std::string_view diff, text::string_views includes, text::string_views excludes) {
+    if (includes.empty() && excludes.empty()) {
+        return std::string(diff);
+    }
+
+    auto matches = [](std::string_view path, text::string_views patterns) {
+        if (path.empty()) {
+            return false;
+        }
+        auto const slash = path.rfind('/');
+        auto const base  = slash == std::string_view::npos ? path : path.substr(slash + 1);
+        for (auto raw : patterns) {
+            while (!raw.empty() && raw.back() == '/') {
+                raw.remove_suffix(1);
+            }
+            if (raw.empty()) {
+                continue;
+            }
+            if (dana::glob::match(raw, path) || dana::glob::match(raw, base)) {
+                return true;
+            }
+            if (!dana::glob::has_wildcard(raw)) {
+                if (path == raw || path.starts_with(std::string(raw) + "/")) {
+                    return true;
+                }
+                if (raw.find('/') == std::string_view::npos && has_path_component(path, raw)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    return filter_diff(diff, [&](std::string_view path) {
+        return (includes.empty() || matches(path, includes)) && !matches(path, excludes);
+    });
 }
 
 std::vector<std::string> dana::git::diff_paths(std::string_view diff) {
@@ -736,7 +773,7 @@ namespace dana::git {
         }
 
         std::vector<std::string>
-        collect_status_paths(git_repository* repo, git_status_t wanted, std::vector<std::string> const& pathspec) {
+        collect_status_paths(git_repository* repo, unsigned wanted, std::vector<std::string> const& pathspec) {
             git_status_options options;
             ::git_status_options_init(&options, GIT_STATUS_OPTIONS_VERSION);
             options.show  = GIT_STATUS_SHOW_INDEX_AND_WORKDIR;
@@ -753,17 +790,23 @@ namespace dana::git {
             std::size_t const        count = ::git_status_list_entrycount(list);
             for (std::size_t i = 0; i < count; ++i) {
                 auto const* entry = ::git_status_byindex(list, i);
-                if (entry == nullptr ||
-                    (static_cast<unsigned int>(entry->status) & static_cast<unsigned int>(wanted)) == 0U)
-                {
+                if (entry == nullptr || (static_cast<unsigned int>(entry->status) & wanted) == 0U) {
                     continue;
                 }
-                std::string path;
-                if (entry->index_to_workdir != nullptr && entry->index_to_workdir->new_file.path != nullptr) {
-                    path = entry->index_to_workdir->new_file.path;
-                } else if (entry->head_to_index != nullptr && entry->head_to_index->new_file.path != nullptr) {
-                    path = entry->head_to_index->new_file.path;
+                auto const delta_path = [](git_diff_delta const* delta) -> char const* {
+                    if (delta == nullptr) {
+                        return nullptr;
+                    }
+                    if (delta->new_file.path != nullptr) {
+                        return delta->new_file.path;
+                    }
+                    return delta->old_file.path;
+                };
+                char const* selected = delta_path(entry->index_to_workdir);
+                if (selected == nullptr) {
+                    selected = delta_path(entry->head_to_index);
                 }
+                std::string path = selected != nullptr ? std::string(selected) : std::string{};
                 if (!path.empty() && matches_pathspec(path, pathspec)) {
                     paths.push_back(std::move(path));
                 }
@@ -1028,7 +1071,8 @@ namespace dana::git {
         auto const prefix     = path_prefix(repo.get(), path);
 
         std::vector<std::string> files;
-        for (auto const& file : collect_status_paths(repo.get(), GIT_STATUS_WT_NEW, normalized)) {
+        for (auto const& file : collect_status_paths(repo.get(), static_cast<unsigned>(GIT_STATUS_WT_NEW), normalized))
+        {
             auto relative = under_prefix(file, prefix);
             if (relative && !relative->empty()) {
                 files.push_back(std::move(*relative));
@@ -1041,6 +1085,30 @@ namespace dana::git {
         auto files     = tracked_files(path);
         auto untracked = untracked_files(path);
         files.insert(files.end(), untracked.begin(), untracked.end());
+        std::ranges::sort(files);
+        files.erase(std::ranges::unique(files).begin(), files.end());
+        return files;
+    }
+
+    std::vector<std::string> changed_files(std::string_view path, std::vector<std::string> const& pathspec) {
+        auto const repo       = open_repository(path);
+        auto const normalized = normalize_pathspec(repo.get(), pathspec);
+        auto const prefix     = path_prefix(repo.get(), path);
+
+        constexpr auto wanted =
+          std::to_underlying(GIT_STATUS_INDEX_NEW) | std::to_underlying(GIT_STATUS_INDEX_MODIFIED) |
+          std::to_underlying(GIT_STATUS_INDEX_DELETED) | std::to_underlying(GIT_STATUS_INDEX_RENAMED) |
+          std::to_underlying(GIT_STATUS_INDEX_TYPECHANGE) | std::to_underlying(GIT_STATUS_WT_NEW) |
+          std::to_underlying(GIT_STATUS_WT_MODIFIED) | std::to_underlying(GIT_STATUS_WT_DELETED) |
+          std::to_underlying(GIT_STATUS_WT_RENAMED) | std::to_underlying(GIT_STATUS_WT_TYPECHANGE);
+
+        std::vector<std::string> files;
+        for (auto const& file : collect_status_paths(repo.get(), wanted, normalized)) {
+            auto relative = under_prefix(file, prefix);
+            if (relative && !relative->empty()) {
+                files.push_back(std::move(*relative));
+            }
+        }
         std::ranges::sort(files);
         files.erase(std::ranges::unique(files).begin(), files.end());
         return files;

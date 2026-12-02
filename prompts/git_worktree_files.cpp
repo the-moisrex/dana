@@ -111,9 +111,9 @@ namespace dana {
             changed_files = split_lines(git::diff(".", request));
         }
 
-        if (!filter.exclude().empty()) {
+        if (filter.has_patterns()) {
             std::erase_if(changed_files, [&](std::string_view file) {
-                return filter.excluded(v.env.git_root / file);
+                return !filter.selected(v.env.git_root / file);
             });
         }
 
@@ -145,7 +145,7 @@ namespace dana {
             if (opts.dedup && scope.seen(*resolved)) {
                 continue;
             }
-            if (filter.excluded(*resolved)) {
+            if (!filter.selected(*resolved)) {
                 continue;
             }
 

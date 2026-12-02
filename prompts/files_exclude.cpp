@@ -86,7 +86,7 @@ bare name matches a directory of that name anywhere in the tree.
 
 With no PATTERN, `fzf -m` opens over the candidate files and the picked ones are
 excluded. Repeated invocations accumulate: each publishes the union of the
-previous exclusions and its own.
+previous exclusions and its own. An exclusion wins over `.files.only`.
 
 Options:
   --clear        Drop every exclusion

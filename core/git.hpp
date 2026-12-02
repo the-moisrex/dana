@@ -3,6 +3,7 @@
 #include "strings.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <git2.h>
 #include <memory>
 #include <span>
@@ -16,10 +17,17 @@ namespace dana::git {
     // Combined diffs (multiple prefix columns) are left unchanged.
     std::string add_line_numbers_to_diff(std::string_view diff);
 
+    // Keep/drop whole-file blocks of a unified diff with a caller predicate on the
+    // repository-relative path (the destination path, or the old path for a deletion).
+    // Text before the first `diff ` line is preserved unchanged.
+    std::string filter_diff(std::string_view diff, std::function<bool(std::string_view)> const& keep);
+
     // Keep/drop whole-file blocks of a unified diff.
     //   * `includes` non-empty => only blocks whose path matches one of them are kept.
     //   * `excludes`          => blocks whose path matches any of them are dropped.
     // Paths are matched both verbatim and by basename, using `detail::glob_match`.
+    // A wildcard-free pattern also names a directory (its whole subtree is matched)
+    // and, when it has no `/`, a directory component anywhere in the path.
     std::string filter_diff_by_path(std::string_view diff, text::string_views includes, text::string_views excludes);
 
     // The repository-relative paths a unified diff touches: both sides of a
@@ -114,6 +122,10 @@ namespace dana::git {
 
     // Tracked plus untracked-but-not-ignored files, sorted and unique.
     std::vector<std::string> all_files(std::string_view path);
+
+    // Paths with staged, unstaged, or untracked changes (repo-relative to `path`,
+    // sorted and unique). Deletions keep the deleted path. Used by completion.
+    std::vector<std::string> changed_files(std::string_view path = ".", std::vector<std::string> const& pathspec = {});
 
     // The absolute worktree root (`git rev-parse --show-toplevel`), or "".
     std::string toplevel(std::string_view path = ".");

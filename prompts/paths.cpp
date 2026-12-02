@@ -185,7 +185,7 @@ namespace dana {
             if (!resolved) {
                 continue;
             }
-            if (filter.excluded(*resolved)) {
+            if (!filter.selected(*resolved)) {
                 continue;
             }
             if (::access(resolved->c_str(), R_OK) != 0) {

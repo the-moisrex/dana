@@ -180,6 +180,9 @@ namespace dana {
         // other value flags (`-m`, `--system`, `--api-key`, …) are never files.
         // Only `-f`/`--file` (and the `--file=` form) wants the shell's paths.
         bool ai_wants_files(prompt_descriptor const& desc, std::string_view current, text::string_views args) {
+            if (desc.files_completion == file_completion::changed) {
+                return false; // the prompt's own candidates already list changed files
+            }
             bool const ai = desc.name.starts_with("ai.") || desc.name.starts_with("chat.");
             if (!ai) {
                 return true;

@@ -83,3 +83,27 @@ if [ "$fail" -ne 0 ]; then
     exit 1
 fi
 echo "file_filter: ok"
+
+# `.files.only` restricts every later file prompt to its patterns.
+out=$("$prompt" .files.only src .files . 2>/dev/null)
+check "only dir: File count" 2 "$(printf '%s\n' "$out" | grep -c '^File')"
+check "only dir: kept a.cpp" 1 "$(printf '%s\n' "$out" | grep -c '^File src/a[.]cpp$')"
+
+# Patterns in one invocation are OR-ed; repeated invocations are AND-ed.
+out=$("$prompt" .files.only src .files.only '*.test.cpp' .files . 2>/dev/null)
+check "only AND: File count" 1 "$(printf '%s\n' "$out" | grep -c '^File')"
+check "only AND: kept b.test.cpp" 1 "$(printf '%s\n' "$out" | grep -c '^File src/b[.]test[.]cpp$')"
+
+# An exclusion still wins over an inclusion.
+out=$("$prompt" .files.only src .files.exclude '*.test.cpp' .files . 2>/dev/null)
+check "only + exclude: File count" 1 "$(printf '%s\n' "$out" | grep -c '^File')"
+check "only + exclude: kept a.cpp" 1 "$(printf '%s\n' "$out" | grep -c '^File src/a[.]cpp$')"
+
+# `--clear` drops every include group.
+out=$("$prompt" .files.only src .files.only --clear .files . 2>/dev/null)
+check "only --clear: File count" 4 "$(printf '%s\n' "$out" | grep -c '^File')"
+
+# `--list` prints the effective groups.
+out=$("$prompt" .files.only src .files.only '*.cpp' .files.only --list 2>&1)
+check "only --list: first group" 1 "$(printf '%s\n' "$out" | grep -c '^  src$')"
+check "only --list: second group" 1 "$(printf '%s\n' "$out" | grep -c '^  [*][.]cpp$')"

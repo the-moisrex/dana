@@ -5,6 +5,7 @@
 #include "../runtime/file_filter.hpp"
 #include "../runtime/prompt_registry.hpp"
 
+#include <array>
 #include <cstddef>
 #include <exception>
 #include <format>
@@ -64,7 +65,12 @@ namespace dana {
                     opts.apply_all = true;
                     continue;
                 }
-                // Unknown args are ignored for backward compatibility.
+                if (a.size() > 1 && a.front() == '-') {
+                    // Unknown flags are ignored for backward compatibility.
+                    continue;
+                }
+                // A bare path is shorthand for --only.
+                opts.only.emplace_back(a);
             }
             return opts;
         }
@@ -89,18 +95,22 @@ Do not wrap the message in a code fence or add any other formatting.
         auto const pos_args   = positional_args(v);
         auto       opts       = parse_commit_options(pos_args);
 
-        // The chain-wide filter: exclusions join --exclude, and a scope becomes an
-        // implicit --only prefix.
-        file_filter const filter = file_filter::from(v.prior, v.env);
-        for (auto const& pattern : filter.exclude()) {
-            opts.exclude.emplace_back(pattern);
-        }
-        if (filter.has_root() && !v.env.git_root.empty()) {
-            auto const spec = filter.root().lexically_relative(v.env.git_root).generic_string();
-            if (!spec.empty() && spec != ".") {
-                opts.only.push_back(spec + "/*");
+        // The chain-wide filter: its exclusions and includes join the explicit
+        // ones, and a scope becomes an extra AND group.
+        file_filter const chain = file_filter::from(v.prior, v.env);
+        std::string       scope_spec;
+        if (chain.has_root() && !v.env.git_root.empty()) {
+            scope_spec = chain.root().lexically_relative(v.env.git_root).generic_string();
+            if (scope_spec == ".") {
+                scope_spec.clear();
             }
         }
+        file_filter filter = chain;
+        if (!scope_spec.empty()) {
+            std::array<std::string_view, 1> const scope_patterns{scope_spec};
+            filter = filter.with(scope_patterns, {});
+        }
+        filter = filter.with(opts.only, opts.exclude);
 
         // Prompt-only: emit just the instructions, skip git/context entirely.
         if (opts.prompt_only) {
@@ -142,9 +152,9 @@ Do not wrap the message in a code fence or add any other formatting.
             diff = git::diff(".", request);
         }
 
-        if (!opts.exclude.empty() || !opts.only.empty()) {
+        if (filter.has_patterns()) {
             auto const before = git::diff_paths(diff);
-            diff              = git::filter_diff_by_path(diff, opts.only, opts.exclude);
+            diff              = filter.filter_diff(diff);
             // The commit step works on the index, so a filtered view cannot
             // exclude already-staged files from the commit. Refuse rather than
             // commit files the model never saw.
@@ -233,7 +243,7 @@ Do not wrap the message in a code fence or add any other formatting.
 
     static void render_help_commit(std::ostream& os) {
         os
-          << R"EOF(Usage: prompt commit [--head N] [--exclude GLOB]... [--only GLOB]... [--prompt-only] [+apply | +apply-all]
+          << R"EOF(Usage: prompt commit [--head N] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only] [+apply | +apply-all]
 
 Asks the AI to write a Git commit message based on current changes.
 It prioritizes staged changes (git diff --cached). If no changes are staged,
@@ -243,23 +253,30 @@ Options:
   --head N       Keep only the first N lines of the embedded context
   --exclude GLOB Skip files matching GLOB (repeatable; matched against path and basename)
   --only GLOB    Show only files matching GLOB (repeatable; alias: --file)
+  FILE           Shorthand for --only FILE; a directory selects its subtree
   --prompt-only  Emit only the prompt text, without any diff context
   +apply         After the AI writes the message, commit the changes. Stages tracked
                  edits/deletions only; if something is already staged, commits that
                  index unchanged. Untracked files are left alone.
   +apply-all     Like +apply, but also stages untracked (new) files when nothing is
                  already staged.
+
+The chain-wide `.files.only` / `.files.exclude` / `.files.scope` filters apply
+as well, and shell completion offers only changed files.
 )EOF";
     }
 
     DANA_PROMPT({
-      .name           = "commit",
-      .summary        = "Asks the AI to write a Git commit message based on current changes. It prioritizes staged "
-                        "changes (git diff --cached). If no changes are staged, it evaluates all unstaged and untracked "
-                        "changes. With +apply it also commits the changes after the AI writes the message.",
-      .execute_fn     = &execute_commit,
-      .render_help_fn = &render_help_commit,
-      .finalize       = &finalize_commit,
+      .name             = "commit",
+      .summary          = "Asks the AI to write a Git commit message based on current changes. It prioritizes staged "
+                          "changes (git diff --cached). If no changes are staged, it evaluates all unstaged and untracked "
+                          "changes. With +apply it also commits the changes after the AI writes the message.",
+      .execute_fn       = &execute_commit,
+      .render_help_fn   = &render_help_commit,
+      .complete_fn      = &completion::write_changed_file_values,
+      .finalize         = &finalize_commit,
+      .files            = file_effect::none,
+      .files_completion = file_completion::changed,
     });
 
 } // namespace dana

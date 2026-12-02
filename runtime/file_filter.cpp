@@ -45,6 +45,42 @@ namespace dana {
             return out;
         }
 
+        // Parse `keys::included_files`: groups separated by a blank line, patterns
+        // inside a group separated by a newline.
+        std::vector<std::vector<std::string>> split_groups(std::string_view value) {
+            std::vector<std::vector<std::string>> groups;
+            std::size_t                           start = 0;
+            while (start <= value.size()) {
+                std::size_t const sep   = value.find("\n\n", start);
+                std::size_t const end   = sep == std::string_view::npos ? value.size() : sep;
+                auto              group = split_lines(value.substr(start, end - start));
+                if (!group.empty()) {
+                    groups.push_back(std::move(group));
+                }
+                if (sep == std::string_view::npos) {
+                    break;
+                }
+                start = sep + 2;
+            }
+            return groups;
+        }
+
+        // Serialize groups: each group's patterns newline-separated, groups separated
+        // by one extra blank line.
+        std::string join_groups(std::vector<std::vector<std::string>> const& groups) {
+            std::string out;
+            for (std::size_t i = 0; i < groups.size(); ++i) {
+                if (i != 0) {
+                    out += '\n';
+                }
+                for (auto const& pattern : groups[i]) {
+                    out += pattern;
+                    out += '\n';
+                }
+            }
+            return out;
+        }
+
         // The absolute, lexically normalized form of `path` (never touches the disk).
         fs_std::path absolute_normal(fs_std::path const& path) {
             std::error_code ec;
@@ -147,14 +183,17 @@ namespace dana {
         if (auto const value = prior.get(keys::excluded_files)) {
             filter.exclude_ = split_lines(*value);
         }
+        if (auto const value = prior.get(keys::included_files)) {
+            filter.include_groups_ = split_groups(*value);
+        }
         if (auto const value = prior.get(keys::file_root); value && !value->empty()) {
             filter.root_ = fs_std::path{*value};
         }
         return filter;
     }
 
-    bool file_filter::excluded(fs_std::path const& path) const {
-        if (exclude_.empty()) {
+    bool file_filter::matches(fs_std::path const& path, std::vector<std::string> const& patterns) const {
+        if (patterns.empty()) {
             return false;
         }
 
@@ -171,7 +210,7 @@ namespace dana {
             rel_root = absolute.lexically_relative(root_).generic_string();
         }
 
-        for (auto const& raw : exclude_) {
+        for (auto const& raw : patterns) {
             std::string_view pattern = raw;
             while (!pattern.empty() && pattern.back() == '/') {
                 pattern.remove_suffix(1);
@@ -213,6 +252,53 @@ namespace dana {
         return false;
     }
 
+    bool file_filter::excluded(fs_std::path const& path) const {
+        return matches(path, exclude_);
+    }
+
+    bool file_filter::included(fs_std::path const& path) const {
+        if (include_groups_.empty()) {
+            return true;
+        }
+        for (auto const& group : include_groups_) {
+            if (!matches(path, group)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool file_filter::selected(fs_std::path const& path) const {
+        return included(path) && !excluded(path);
+    }
+
+    file_filter file_filter::with(text::string_views includes, text::string_views excludes) const {
+        file_filter copy = *this;
+
+        std::vector<std::string> group;
+        for (auto const pattern : includes) {
+            if (!pattern.empty() && std::ranges::find(group, pattern) == group.end()) {
+                group.emplace_back(pattern);
+            }
+        }
+        if (!group.empty()) {
+            copy.include_groups_.push_back(std::move(group));
+        }
+
+        for (auto const pattern : excludes) {
+            if (!pattern.empty() && std::ranges::find(copy.exclude_, pattern) == copy.exclude_.end()) {
+                copy.exclude_.emplace_back(pattern);
+            }
+        }
+        return copy;
+    }
+
+    file_filter file_filter::without_includes() const {
+        file_filter copy = *this;
+        copy.include_groups_.clear();
+        return copy;
+    }
+
     std::optional<fs_std::path> file_filter::resolve(environment const& env, std::string_view arg) const {
         if (!root_.empty()) {
             fs_std::path const input{std::string(arg)};
@@ -241,7 +327,7 @@ namespace dana {
                     if (!root_.empty() && !is_under(file.lexically_normal(), root_)) {
                         continue;
                     }
-                    if (excluded(file)) {
+                    if (!selected(file)) {
                         continue;
                     }
                     files.push_back(std::move(file));
@@ -252,7 +338,7 @@ namespace dana {
             std::vector<fs_std::path> walked;
             walk_files(base, walked);
             for (auto& file : walked) {
-                if (excluded(file)) {
+                if (!selected(file)) {
                     continue;
                 }
                 files.push_back(std::move(file));
@@ -318,6 +404,85 @@ namespace dana {
         return flags;
     }
 
+    std::vector<std::string> file_filter::rg_includes() const {
+        // Positive engine globs are only safe when every pattern is expressible
+        // with ripgrep's glob semantics. A path glob such as `src/*` would not
+        // cross `/` the way `glob::match` does, and emitting only some patterns
+        // would drop the files the skipped ones should have allowed, so fall back
+        // to no positive globs (the in-process `selected()` still filters).
+        std::vector<std::string> patterns;
+        for (auto const& group : include_groups_) {
+            for (auto const& raw : group) {
+                std::string pattern = raw;
+                while (!pattern.empty() && pattern.back() == '/') {
+                    pattern.pop_back();
+                }
+                if (pattern.empty() || pattern.front() == '/') {
+                    continue;
+                }
+                if (glob::has_wildcard(pattern) && pattern.find('/') != std::string::npos) {
+                    return {};
+                }
+                patterns.push_back(std::move(pattern));
+            }
+        }
+
+        std::vector<std::string> globs;
+        for (auto const& pattern : patterns) {
+            globs.push_back(pattern);
+            if (!glob::has_wildcard(pattern)) {
+                globs.push_back(pattern + "/**");
+                if (pattern.find('/') == std::string::npos) {
+                    globs.push_back("**/" + pattern);
+                    globs.push_back("**/" + pattern + "/**");
+                }
+            }
+        }
+        std::ranges::sort(globs);
+        globs.erase(std::unique(globs.begin(), globs.end()), globs.end());
+        return globs;
+    }
+
+    std::vector<std::string> file_filter::grep_includes() const {
+        // GNU grep's --include matches basenames only. Emit the flags only when
+        // every pattern is a basename glob or a literal filename; any other
+        // pattern makes the whole set inexpressible (a partial set would exclude
+        // files the skipped patterns should have allowed).
+        std::vector<std::string> patterns;
+        for (auto const& group : include_groups_) {
+            for (auto const& raw : group) {
+                std::string_view pattern = raw;
+                while (!pattern.empty() && pattern.back() == '/') {
+                    pattern.remove_suffix(1);
+                }
+                if (pattern.empty() || pattern.front() == '/' || pattern.find('/') != std::string_view::npos) {
+                    return {};
+                }
+                if (!glob::has_wildcard(pattern) && pattern.find('.') == std::string_view::npos) {
+                    return {}; // could be a bare directory name
+                }
+                patterns.emplace_back(pattern);
+            }
+        }
+
+        std::vector<std::string> flags;
+        for (auto const& pattern : patterns) {
+            flags.push_back("--include=" + pattern);
+        }
+        std::ranges::sort(flags);
+        flags.erase(std::unique(flags.begin(), flags.end()), flags.end());
+        return flags;
+    }
+
+    std::string file_filter::filter_diff(std::string_view diff) const {
+        if (!has_patterns()) {
+            return std::string(diff);
+        }
+        return dana::git::filter_diff(diff, [this](std::string_view path) {
+            return selected(git_root_.empty() ? fs_std::path{std::string(path)} : git_root_ / std::string(path));
+        });
+    }
+
     std::string file_filter::exclude_fact(text::string_views patterns) const {
         std::vector<std::string> merged = exclude_;
         for (auto const& pattern : patterns) {
@@ -329,6 +494,20 @@ namespace dana {
             }
         }
         return join_lines(merged);
+    }
+
+    std::string file_filter::include_fact(text::string_views patterns) const {
+        std::vector<std::vector<std::string>> groups = include_groups_;
+        std::vector<std::string>              group;
+        for (auto const pattern : patterns) {
+            if (!pattern.empty() && std::ranges::find(group, pattern) == group.end()) {
+                group.emplace_back(pattern);
+            }
+        }
+        if (!group.empty()) {
+            groups.push_back(std::move(group));
+        }
+        return join_groups(groups);
     }
 
     std::string display_path(environment const& env, fs_std::path const& path) {

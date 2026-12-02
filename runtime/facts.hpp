@@ -67,10 +67,13 @@ namespace dana {
         files,
 
         // The chain-wide file selection filter: newline-separated exclusion patterns
-        // (paths, basenames, globs, directories) published by `.files.exclude`, and the
-        // absolute search root published by `.files.scope`. Every file prompt reads
-        // them through `sdk/file_filter.hpp`.
+        // (paths, basenames, globs, directories) published by `.files.exclude`, the
+        // inclusion groups published by `.files.only` (blank-line separated groups of
+        // newline-separated patterns; every group must match), and the absolute search
+        // root published by `.files.scope`. Every file prompt reads them through
+        // `sdk/file_filter.hpp`.
         excluded_files,
+        included_files,
         file_root,
 
         // The path-alias mapping `.paths.hide` publishes for the rest of the chain: a

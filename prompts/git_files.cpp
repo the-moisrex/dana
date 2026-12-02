@@ -66,7 +66,7 @@ namespace dana {
             if (!std::filesystem::exists(file) || !std::filesystem::is_regular_file(file)) {
                 continue;
             }
-            if (filter.excluded(file)) {
+            if (!filter.selected(file)) {
                 continue;
             }
             if (opts.dedup && scope.seen(file)) {

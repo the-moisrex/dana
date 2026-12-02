@@ -62,6 +62,28 @@ namespace {
         check_paths("not a diff\n", {}, "non-diff text");
     }
 
+    constexpr std::string_view kTwoDiffs =
+      "diff --git a/sub/a.cpp b/sub/a.cpp\n--- a/sub/a.cpp\n+++ b/sub/a.cpp\n@@ -1 +1 @@\n-a\n+b\n"
+      "diff --git a/top.cpp b/top.cpp\n--- a/top.cpp\n+++ b/top.cpp\n@@ -1 +1 @@\n-c\n+d\n";
+
+    void test_filter_directory() {
+        auto const only = git::filter_diff_by_path(kTwoDiffs, {"sub"}, {});
+        check_paths(only, {"sub/a.cpp"}, "a literal --only directory keeps its subtree");
+
+        auto const without = git::filter_diff_by_path(kTwoDiffs, {}, {"sub"});
+        check_paths(without, {"top.cpp"}, "a literal --exclude directory drops its subtree");
+
+        auto const component = git::filter_diff_by_path(kTwoDiffs, {"sub"}, {});
+        check_paths(component, {"sub/a.cpp"}, "a bare directory name matches a path component");
+    }
+
+    void test_filter_predicate() {
+        auto const kept = git::filter_diff(kTwoDiffs, [](std::string_view path) {
+            return path == "top.cpp";
+        });
+        check_paths(kept, {"top.cpp"}, "filter_diff keeps only the blocks the predicate accepts");
+    }
+
 } // namespace
 
 int main() {
@@ -72,6 +94,8 @@ int main() {
     test_quoted();
     test_dedup();
     test_empty();
+    test_filter_directory();
+    test_filter_predicate();
 
     if (failures != 0) {
         std::fprintf(stderr, "%d test(s) failed\n", failures);
