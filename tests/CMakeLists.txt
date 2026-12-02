@@ -42,6 +42,10 @@ add_test(NAME exec_help
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_exec_help.sh
         $<TARGET_FILE:prompt>)
 
+add_test(NAME yt
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_yt.sh
+        $<TARGET_FILE:prompt>)
+
 # Environment setup for all tests
 get_property(_prompt_tests DIRECTORY PROPERTY TESTS)
 if(_prompt_tests)

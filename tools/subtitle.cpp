@@ -4,9 +4,11 @@
 #include "yt_links.hpp"
 
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -85,7 +87,72 @@ namespace dana::tools {
             return std::nullopt;
         }
 
-        [[nodiscard]] bool
+        [[nodiscard]] std::string_view trim_space(std::string_view text) noexcept {
+            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
+                text.remove_prefix(1);
+            }
+            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
+                text.remove_suffix(1);
+            }
+            return text;
+        }
+
+        // Collapse whitespace to a single line and cap the length so a long
+        // yt-dlp banner stays readable in an error message.
+        [[nodiscard]] std::string one_line(std::string_view text) {
+            constexpr std::size_t max_chars = 400;
+            std::string           out;
+            bool                  pending_space = false;
+            for (char const character : text) {
+                if (std::isspace(static_cast<unsigned char>(character)) != 0) {
+                    pending_space = !out.empty();
+                    continue;
+                }
+                if (pending_space) {
+                    out           += ' ';
+                    pending_space  = false;
+                }
+                out += character;
+            }
+            if (out.size() > max_chars) {
+                out.resize(max_chars);
+                out += "...";
+            }
+            return out;
+        }
+
+        // yt-dlp prints warnings and progress before the line that explains the
+        // failure; prefer the last `ERROR:` line, else the last non-empty line.
+        [[nodiscard]] std::string summarize_stderr(std::string_view text) {
+            constexpr std::string_view error_prefix = "ERROR:";
+            std::string                last_error;
+            std::string                last_line;
+            std::size_t                pos = 0;
+            while (pos <= text.size()) {
+                auto const newline = text.find('\n', pos);
+                auto const line    = trim_space(
+                  text.substr(pos, newline == std::string_view::npos ? std::string_view::npos : newline - pos));
+                if (!line.empty()) {
+                    if (line.starts_with(error_prefix)) {
+                        last_error = one_line(trim_space(line.substr(error_prefix.size())));
+                    } else {
+                        last_line = one_line(line);
+                    }
+                }
+                if (newline == std::string_view::npos) {
+                    break;
+                }
+                pos = newline + 1;
+            }
+            return last_error.empty() ? last_line : last_error;
+        }
+
+        struct [[nodiscard]] yt_dlp_result {
+            int         exit_code = 0;
+            std::string error; // summarized stderr, empty when yt-dlp said nothing
+        };
+
+        [[nodiscard]] yt_dlp_result
         run_yt_dlp(std::vector<std::string> const& base, std::string_view const browser, bool const verbose) {
             std::vector<std::string> argv = base;
             if (!browser.empty()) {
@@ -94,21 +161,54 @@ namespace dana::tools {
             }
             process::command command{argv};
             command.discard_stdout();
-            if (!verbose) {
-                command.discard_stderr();
-            }
+            command.capture_stderr();
             auto const result = command.run();
-            return result.exit_code == 0;
+            if (verbose && !result.stderr_data.empty()) {
+                (void) std::fwrite(result.stderr_data.data(), 1, result.stderr_data.size(), stderr);
+            }
+            return {.exit_code = result.exit_code, .error = summarize_stderr(result.stderr_data)};
         }
 
-        [[nodiscard]] std::optional<std::string>
+        struct [[nodiscard]] transcript_result {
+            std::optional<std::string> text;
+            std::string                error;
+        };
+
+        // youtube_transcript_api prints its explanation on stdout rather than
+        // stderr, so check both when building the failure reason.
+        [[nodiscard]] std::string transcript_failure_reason(std::string_view const out, std::string_view const err) {
+            constexpr std::string_view marker = "This is most likely caused by:";
+            std::string_view           rest   = out;
+            if (auto const pos = out.find(marker); pos != std::string_view::npos) {
+                rest = out.substr(pos + marker.size());
+            } else if (auto const from_err = summarize_stderr(err); !from_err.empty()) {
+                return from_err;
+            }
+
+            std::size_t pos = 0;
+            while (pos <= rest.size()) {
+                auto const newline = rest.find('\n', pos);
+                auto const line    = trim_space(
+                  rest.substr(pos, newline == std::string_view::npos ? std::string_view::npos : newline - pos));
+                if (!line.empty()) {
+                    return one_line(line);
+                }
+                if (newline == std::string_view::npos) {
+                    break;
+                }
+                pos = newline + 1;
+            }
+            return {};
+        }
+
+        [[nodiscard]] transcript_result
         from_transcript_api(std::string_view const url, std::string const& lang, std::string const& format) {
             if (!process::tool_exists("youtube_transcript_api")) {
-                return std::nullopt;
+                return {.text = std::nullopt, .error = "not installed"};
             }
-            auto const id = youtube_id_from_url(url);
-            if (!id) {
-                return std::nullopt;
+            auto const video_id = youtube_id_from_url(url);
+            if (!video_id) {
+                return {.text = std::nullopt, .error = "could not extract a YouTube video id"};
             }
 
             std::string api_format = "srt";
@@ -121,22 +221,33 @@ namespace dana::tools {
             }
 
             std::vector<std::string> const
-                       argv{"youtube_transcript_api", "--languages", lang, "--format", api_format, *id};
+                       argv{"youtube_transcript_api", "--languages", lang, "--format", api_format, *video_id};
             auto const result = process::command{argv}.capture_stderr().run();
-            if (result.exit_code != 0 || result.stdout_data.empty()) {
-                return std::nullopt;
+            if (result.exit_code != 0) {
+                auto reason = transcript_failure_reason(result.stdout_data, result.stderr_data);
+                if (reason.empty()) {
+                    reason = std::format("exited {}", result.exit_code);
+                }
+                return {.text = std::nullopt, .error = std::move(reason)};
+            }
+            if (result.stdout_data.empty()) {
+                return {.text = std::nullopt, .error = "produced no output"};
             }
             if (result.stdout_data.contains("Could not retrieve a transcript") ||
                 result.stdout_data.contains("This is most likely caused by:"))
             {
-                return std::nullopt;
+                auto reason = transcript_failure_reason(result.stdout_data, result.stderr_data);
+                if (reason.empty()) {
+                    reason = "could not retrieve a transcript";
+                }
+                return {.text = std::nullopt, .error = std::move(reason)};
             }
-            return result.stdout_data;
+            return {.text = result.stdout_data, .error = {}};
         }
 
     } // namespace
 
-    std::optional<std::string> fetch_subtitles(std::string_view url, subtitle_options const& options) {
+    subtitle_result fetch_subtitles(std::string_view url, subtitle_options const& options) {
         temp_dir_guard const guard{.path = make_temp_dir()};
 
         std::string const lang     = yt_lang(options.lang);
@@ -158,22 +269,36 @@ namespace dana::tools {
           std::string(url),
         };
 
+        std::vector<std::string>              errors;
         std::array<std::string_view, 3> const browsers{std::string_view{}, "firefox", "vivaldi"};
         for (auto const browser : browsers) {
-            if (!run_yt_dlp(base, browser, options.verbose)) {
-                continue;
-            }
+            auto const attempt = run_yt_dlp(base, browser, options.verbose);
+
+            // yt-dlp exits non-zero when one requested language fails even when
+            // another was downloaded successfully, so a written file wins over
+            // the exit code.
             if (auto const file = find_subtitle(guard.path, options.format)) {
-                if (auto text = read_file(*file)) {
-                    return text;
+                if (auto text = read_file(*file); text && !text->empty()) {
+                    return {.text = std::move(text), .errors = {}};
                 }
             }
+
+            std::string const label =
+              browser.empty() ? "yt-dlp" : std::format("yt-dlp --cookies-from-browser {}", browser);
+            std::string reason = attempt.error;
+            if (reason.empty()) {
+                reason = std::format("no usable {} subtitle file (exit {})", options.format, attempt.exit_code);
+            }
+            errors.push_back(std::format("{}: {}", label, reason));
         }
 
-        if (auto text = from_transcript_api(url, lang, options.format)) {
-            return text;
+        auto transcript = from_transcript_api(url, lang, options.format);
+        if (transcript.text) {
+            return {.text = std::move(transcript.text), .errors = {}};
         }
-        return std::nullopt;
+        errors.push_back(std::format("youtube_transcript_api: {}",
+                                     transcript.error.empty() ? "failed to retrieve a transcript" : transcript.error));
+        return {.text = std::nullopt, .errors = std::move(errors)};
     }
 
 } // namespace dana::tools

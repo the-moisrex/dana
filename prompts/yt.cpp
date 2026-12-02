@@ -9,6 +9,7 @@
 #include <format>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace dana {
 
@@ -74,25 +75,36 @@ namespace dana {
         }
 
         struct fetch_result {
-            bool        ok = false;
-            std::string text;    // srt2text output, trailing newlines dropped
-            std::string failure; // why the pipeline failed, empty on success
+            bool                     ok = false;
+            std::string              text;   // srt2text output, trailing newlines dropped
+            std::vector<std::string> errors; // why each subtitle source failed
         };
+
+        std::string join_errors(std::vector<std::string> const& errors, std::string_view separator) {
+            std::string out;
+            for (auto const& error : errors) {
+                if (!out.empty()) {
+                    out += separator;
+                }
+                out += error;
+            }
+            return out;
+        }
 
         // `yt.links "$url" | xargs subtitle | srt2text`, stopping at the first
         // failing stage and reporting which one it was.
         fetch_result transform_url(std::string_view url) {
             auto const link = tools::extract_link(url);
             if (link.url.empty() || link.failed) {
-                return {.ok = false, .text = {}, .failure = "yt.links exited 1"};
+                return {.ok = false, .text = {}, .errors = {"could not extract a video link from the input"}};
             }
 
             auto const subtitle = tools::fetch_subtitles(link.url);
-            if (!subtitle) {
-                return {.ok = false, .text = {}, .failure = "subtitle exited 1"};
+            if (!subtitle.text) {
+                return {.ok = false, .text = {}, .errors = subtitle.errors};
             }
 
-            return {.ok = true, .text = drop_trailing_newlines(tools::srt_to_text(*subtitle)), .failure = {}};
+            return {.ok = true, .text = drop_trailing_newlines(tools::srt_to_text(*subtitle.text)), .errors = {}};
         }
 
     } // namespace
@@ -121,7 +133,7 @@ namespace dana {
         std::string output;
         std::string trimmed = trim_lines(input);
         if (is_url(trimmed)) {
-            auto fetched = transform_url(trimmed);
+            auto const fetched = transform_url(trimmed);
             if (fetched.ok) {
                 // Ask yt.links a second time for the readable video URL.
                 auto const link = tools::extract_link(trimmed);
@@ -141,13 +153,24 @@ namespace dana {
             // A failed fetch is a failure, not a reason to hand the AI a bare URL:
             // --fallback is the explicit opt-in to the old behaviour.
             if (!fallback) {
+                std::string details;
+                for (auto const& error : fetched.errors) {
+                    details += std::format("  {}\n", error);
+                }
+                if (details.empty()) {
+                    details = "  no subtitles found\n";
+                }
                 throw soft_error{std::format(
-                  "prompt yt: could not fetch subtitles for {} ({})\n"
+                  "prompt yt: could not fetch subtitles for {}\n{}"
                   "  pass --fallback to build the prompt from the URL itself\n",
                   trimmed,
-                  fetched.failure)};
+                  details)};
             }
-            r.err = std::format("prompt yt: {}; falling back to the raw URL\n", fetched.failure);
+            std::string reasons = join_errors(fetched.errors, "; ");
+            if (reasons.empty()) {
+                reasons = "no subtitles found";
+            }
+            r.err = std::format("prompt yt: could not fetch subtitles ({}); falling back to the raw URL\n", reasons);
         }
 
         output +=

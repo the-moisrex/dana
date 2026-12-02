@@ -273,7 +273,7 @@ namespace dana::tools {
         // The 1-based line of `function`'s declaration in `file`. The scanner is the
         // primary source; a plain word search covers macros and anything the
         // heuristic scanner does not classify.
-        [[nodiscard]] std::size_t declaration_line(std::string_view function, std::string const& file) {
+        [[nodiscard]] std::size_t declaration_line(std::string_view const function, std::string const& file) {
             std::string const content = read_text_file(file);
             if (content.empty()) {
                 return 0;
@@ -289,9 +289,8 @@ namespace dana::tools {
             std::size_t line_no = 0;
             std::size_t start   = 0;
             while (start <= content.size()) {
-                auto const       nl = content.find('\n', start);
-                std::string_view line =
-                  std::string_view(content).substr(start, nl == std::string::npos ? nl : nl - start);
+                auto const nl   = content.find('\n', start);
+                auto const line = std::string_view(content).substr(start, nl == std::string::npos ? nl : nl - start);
                 ++line_no;
                 for (std::size_t pos = line.find(function); pos != std::string_view::npos;
                      pos             = line.find(function, pos + 1))
@@ -424,7 +423,7 @@ namespace dana::tools {
 
     } // namespace
 
-    expansion expand_symbol(std::string_view function, spp_options const& options) {
+    expansion expand_symbol(std::string_view const function, spp_options const& options) {
         std::vector<std::string> files = options.files;
         if (files.empty()) {
             // Prefer the indexed declaration files: grepping every mention also

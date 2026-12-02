@@ -81,12 +81,12 @@ namespace dana {
                 return {};
             }
             auto const subtitle = tools::fetch_subtitles(link.url);
-            if (!subtitle) {
+            if (!subtitle.text) {
                 ok = false;
                 return {};
             }
             ok = true;
-            return drop_trailing_newlines(tools::srt_to_text(*subtitle));
+            return drop_trailing_newlines(tools::srt_to_text(*subtitle.text));
         }
 
     } // namespace

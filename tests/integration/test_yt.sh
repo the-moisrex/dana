@@ -1,46 +1,65 @@
 #!/usr/bin/env bash
 # End-to-end `prompt yt`: a failed subtitle fetch fails the prompt by default
 # (exit 1, nothing on stdout) and `--fallback` restores the old behaviour of
-# handing the AI the bare URL.
+# handing the AI the bare URL. A yt-dlp run that writes a subtitle and then
+# exits non-zero (one language failed, another succeeded) must still count.
 set -u
 
 prompt=$1
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-yt.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-# The binary is copied beside the stubs: `bin_tool` checks the executable's own
-# directory first, so no real network fetch (yt.links/subtitle/srt2text) runs.
-cp "$prompt" "$tmp/prompt"
-prompt=$tmp/prompt
+mkdir -p "$tmp/bin"
 
-cat >"$tmp/yt.links" <<'STUB'
-#!/bin/sh
-cat >/dev/null
-echo "https://youtu.be/TESTVIDEO01"
-STUB
-
-cat >"$tmp/subtitle" <<'STUB'
+cat >"$tmp/bin/yt-dlp" <<'STUB'
 #!/bin/sh
 dir=$(dirname "$0")
-if [ -e "$dir/subtitle.fail" ]; then
-    echo "subtitle: could not download" >&2
+out=""
+prev=""
+for a in "$@"; do
+    if [ "$prev" = "-o" ]; then
+        out=$a
+    fi
+    prev=$a
+done
+
+if [ -e "$dir/ytdlp.fail-all" ]; then
+    echo "ERROR: all yt-dlp attempts failed" >&2
     exit 1
 fi
-printf '1\n00:00:00,000 --> 00:00:01,000\nSTUB SUBTITLE TEXT\n'
+
+case " $* " in
+    *" --cookies-from-browser firefox "*)
+        # Write a valid subtitle, then fail on the second requested language.
+        file="${out%.*}.srt"
+        printf '1\n00:00:00,000 --> 00:00:01,000\nSTUB SUBTITLE TEXT\n' >"$file"
+        echo "ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests" >&2
+        exit 1
+        ;;
+    *" --cookies-from-browser "*)
+        echo "ERROR: could not find cookies database" >&2
+        exit 1
+        ;;
+    *)
+        echo "ERROR: [youtube] TESTVIDEO01: Sign in to confirm you're not a bot" >&2
+        exit 1
+        ;;
+esac
 STUB
 
-cat >"$tmp/srt2text" <<'STUB'
+cat >"$tmp/bin/youtube_transcript_api" <<'STUB'
 #!/bin/sh
 dir=$(dirname "$0")
-if [ -e "$dir/srt2text.fail" ]; then
-    echo "srt2text: bad input" >&2
-    exit 1
+if [ -e "$dir/transcript.fail" ]; then
+    printf '\nCould not retrieve a transcript for the video https://www.youtube.com/watch?v=TESTVIDEO01! This is most likely caused by:\n\nYouTube is blocking requests from your IP.\n'
+    exit 0
 fi
-cat >/dev/null
-echo "SUBTITLE TEXT"
+printf '1\n00:00:00,000 --> 00:00:01,000\nTRANSCRIPT TEXT\n'
 STUB
 
-chmod +x "$tmp/yt.links" "$tmp/subtitle" "$tmp/srt2text"
+chmod +x "$tmp/bin/yt-dlp" "$tmp/bin/youtube_transcript_api"
+PATH="$tmp/bin:$PATH"
+export PATH
 
 fail=0
 check() {
@@ -72,46 +91,48 @@ lacks() {
 
 url=https://www.youtube.com/watch?v=TESTVIDEO01
 
-# 1. A working fetch builds the article prompt from the subtitles and the link.
+# 1. A yt-dlp run that writes a subtitle and then exits non-zero (the second
+#    language hit HTTP 429) still succeeds: the written file wins over the exit
+#    code. This is the regression that made a real video fail.
 out=$(printf '%s\n' "$url" | "$prompt" .yt 2>"$tmp/err")
-check "success: exit" 0 "$?"
-contains "success: readable link" "Turn this [youtube video](https://youtu.be/TESTVIDEO01) into an article" "$out"
-contains "success: subtitles" "SUBTITLE TEXT" "$out"
-lacks "success: no raw-URL request" "Turn this into an article" "$out"
-check "success: stderr empty" "" "$(cat "$tmp/err")"
+check "partial success: exit" 0 "$?"
+contains "partial success: readable link" "Turn this [youtube video](https://youtu.be/TESTVIDEO01) into an article" "$out"
+contains "partial success: subtitles" "STUB SUBTITLE TEXT" "$out"
+lacks "partial success: no raw-URL request" "Turn this into an article" "$out"
+check "partial success: stderr empty" "" "$(cat "$tmp/err")"
 
-# 2. A failing subtitle fetch fails the prompt: exit 1, no stdout, a reason and
-#    the --fallback hint on stderr.
-: >"$tmp/subtitle.fail"
+# 2. Every source failing fails the prompt: exit 1, no stdout, the real reasons
+#    and the --fallback hint on stderr.
+: >"$tmp/bin/ytdlp.fail-all"
+: >"$tmp/bin/transcript.fail"
 out=$(printf '%s\n' "$url" | "$prompt" .yt 2>"$tmp/err")
 check "failure: exit" 1 "$?"
 check "failure: no stdout" "" "$out"
-contains "failure: names the stage" "subtitle exited 1" "$(cat "$tmp/err")"
-contains "failure: hint" "--fallback" "$(cat "$tmp/err")"
 contains "failure: names the url" "https://www.youtube.com/watch?v=TESTVIDEO01" "$(cat "$tmp/err")"
+contains "failure: yt-dlp reason" "all yt-dlp attempts failed" "$(cat "$tmp/err")"
+contains "failure: transcript reason" "YouTube is blocking requests from your IP" "$(cat "$tmp/err")"
+contains "failure: hint" "--fallback" "$(cat "$tmp/err")"
 
 # 3. --fallback keeps the pre-change behaviour: the raw URL under the article
-#    request, exit 0, with a warning on stderr.
+#    request, exit 0, with a warning (including the reason) on stderr.
 out=$(printf '%s\n' "$url" | "$prompt" .yt --fallback 2>"$tmp/err")
 check "fallback: exit" 0 "$?"
 contains "fallback: raw-URL request" "Turn this into an article" "$out"
 contains "fallback: the url itself" "https://www.youtube.com/watch?v=TESTVIDEO01" "$out"
-lacks "fallback: no subtitles" "SUBTITLE TEXT" "$out"
+lacks "fallback: no subtitles" "STUB SUBTITLE TEXT" "$out"
 contains "fallback: warning" "falling back to the raw URL" "$(cat "$tmp/err")"
+contains "fallback: warning reason" "all yt-dlp attempts failed" "$(cat "$tmp/err")"
 
-# 4. The other pipeline stages fail the same way.
-rm -f "$tmp/subtitle.fail"
-: >"$tmp/srt2text.fail"
+# 4. When yt-dlp fails completely, youtube_transcript_api is still a source.
+rm -f "$tmp/bin/transcript.fail"
 out=$(printf '%s\n' "$url" | "$prompt" .yt 2>"$tmp/err")
-check "srt2text failure: exit" 1 "$?"
-check "srt2text failure: no stdout" "" "$out"
-contains "srt2text failure: names the stage" "srt2text exited 1" "$(cat "$tmp/err")"
-out=$(printf '%s\n' "$url" | "$prompt" .yt --fallback 2>/dev/null)
-check "srt2text failure + --fallback: exit" 0 "$?"
-lacks "srt2text failure + --fallback: no subtitles" "SUBTITLE TEXT" "$out"
-rm -f "$tmp/srt2text.fail"
+check "transcript fallback: exit" 0 "$?"
+contains "transcript fallback: subtitles" "TRANSCRIPT TEXT" "$out"
+contains "transcript fallback: readable link" "Turn this [youtube video](https://youtu.be/TESTVIDEO01) into an article" "$out"
+check "transcript fallback: stderr empty" "" "$(cat "$tmp/err")"
 
 # 5. Non-URL input is not a failure: it is the article request over the text.
+rm -f "$tmp/bin/ytdlp.fail-all"
 text='Some pasted article body.'
 out=$(printf '%s\n' "$text" | "$prompt" .yt 2>"$tmp/err")
 check "text input: exit" 0 "$?"
