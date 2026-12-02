@@ -160,27 +160,28 @@ namespace dana::schema {
         return value;
     }
 
-    input from_help(std::string_view help) {
-        input value;
+    [[nodiscard]] input from_help(std::string_view const help) {
+        input result_schema;
 
-        auto const options = help.find("Options:");
-        if (options == std::string_view::npos) {
-            return value;
+        auto const options_pos = help.find("Options:");
+        if (options_pos == std::string_view::npos) {
+            return result_schema;
         }
-        std::string_view body = help.substr(options + std::string_view{"Options:"}.size());
 
-        std::size_t pos = 0;
+        std::string_view const body = help.substr(options_pos + std::string_view{"Options:"}.size());
+        std::size_t            pos  = 0;
+
         while (pos < body.size()) {
             auto const       eol  = body.find('\n', pos);
-            std::string_view line = eol == std::string_view::npos ? body.substr(pos) : body.substr(pos, eol - pos);
-            pos                   = eol == std::string_view::npos ? body.size() : eol + 1;
-            line                  = trimmed(line);
+            std::string_view line = (eol == std::string_view::npos) ? body.substr(pos) : body.substr(pos, eol - pos);
+            pos                   = (eol == std::string_view::npos) ? body.size() : eol + 1;
+
+            line = trimmed(line);
             if (line.empty() || (line.front() != '-' && line.front() != '+')) {
-                continue; // blank, notes or a continuation line
+                continue;
             }
 
-            // The flag column ends at the first run of two spaces or a tab; the
-            // rest is the description.
+            // Find the column separator between flag tokens and description
             std::size_t split = std::string_view::npos;
             for (std::size_t i = 0; i < line.size(); ++i) {
                 if (line[i] == '\t' || (line[i] == ' ' && i + 1 < line.size() && line[i + 1] == ' ')) {
@@ -188,15 +189,17 @@ namespace dana::schema {
                     break;
                 }
             }
-            std::string_view const left = split == std::string_view::npos ? line : line.substr(0, split);
+
+            std::string_view const left = (split == std::string_view::npos) ? line : line.substr(0, split);
             std::string_view const desc =
-              split == std::string_view::npos ? std::string_view{} : trimmed(line.substr(split));
+              (split == std::string_view::npos) ? std::string_view{} : trimmed(line.substr(split));
 
             std::vector<std::string> longs;
             std::vector<std::string> plus_flags;
             std::string              short_flag;
             std::string              placeholder;
-            std::size_t              p = 0;
+
+            std::size_t p = 0;
             while (p < left.size()) {
                 while (p < left.size() && (left[p] == ' ' || left[p] == '\t')) {
                     ++p;
@@ -206,8 +209,9 @@ namespace dana::schema {
                 }
                 auto const             end = left.find_first_of(" \t", p);
                 std::string_view const word =
-                  left.substr(p, end == std::string_view::npos ? std::string_view::npos : end - p);
-                p = end == std::string_view::npos ? left.size() : end;
+                  left.substr(p, (end == std::string_view::npos) ? std::string_view::npos : end - p);
+                p = (end == std::string_view::npos) ? left.size() : end;
+
                 if (word.starts_with("--")) {
                     longs.emplace_back(flag_token(word));
                 } else if (word.starts_with('+') && word.size() >= 2) {
@@ -217,53 +221,52 @@ namespace dana::schema {
                     }
                     plus_flags.emplace_back(token);
                 } else if (word.starts_with('-') && word.size() >= 2) {
-                    // A single dash is a short spelling, even with a trailing comma
-                    // (`-i, --ignore-case`).
+                    // A single dash is a short spelling, even with a trailing comma (`-i, --ignore-case`).
                     short_flag = std::string(flag_token(word));
                 } else if (placeholder.empty() && looks_like_placeholder(word)) {
                     placeholder = std::string(word);
                 }
             }
+
             if (longs.empty() && short_flag.empty() && plus_flags.empty()) {
                 continue;
             }
 
             bool const takes_value = !placeholder.empty();
+            auto const kind        = (takes_value && is_integer_name(placeholder)) ? type::integer : type::string;
+
+            // Helper factory lambda to encapsulate parameter creation and avoid duplication
+            auto const create_parameter =
+              [&](std::string name, std::string flag_prefix, std::string alias = {}, bool has_value = false) {
+                  parameter par;
+                  par.name        = std::move(name);
+                  par.description = std::string(desc);
+                  par.flag_prefix = std::move(flag_prefix);
+                  par.alias       = std::move(alias);
+                  par.takes_value = has_value;
+                  if (has_value) {
+                      par.value_placeholder = placeholder;
+                      par.kind              = kind;
+                  }
+                  return par;
+              };
+
             for (auto& plus : plus_flags) {
-                parameter par;
-                par.name        = std::move(plus);
-                par.description = std::string(desc);
-                par.flag_prefix = "+";
-                value.parameters.push_back(std::move(par));
+                result_schema.parameters.push_back(create_parameter(std::move(plus), "+"));
             }
+
             for (std::size_t i = 0; i < longs.size(); ++i) {
-                parameter par;
-                par.name              = longs[i];
-                par.description       = std::string(desc);
-                par.takes_value       = takes_value;
-                par.value_placeholder = placeholder;
-                if (takes_value) {
-                    par.kind = is_integer_name(placeholder) ? type::integer : type::string;
-                }
-                if (i == 0 && !short_flag.empty()) {
-                    par.alias = short_flag;
-                }
-                value.parameters.push_back(std::move(par));
+                std::string alias = (i == 0) ? short_flag : "";
+                result_schema.parameters.push_back(
+                  create_parameter(std::move(longs[i]), "--", std::move(alias), takes_value));
             }
+
             if (longs.empty() && !short_flag.empty()) {
-                parameter par;
-                par.name              = short_flag;
-                par.alias             = short_flag;
-                par.description       = std::string(desc);
-                par.takes_value       = takes_value;
-                par.value_placeholder = placeholder;
-                if (takes_value) {
-                    par.kind = is_integer_name(placeholder) ? type::integer : type::string;
-                }
-                value.parameters.push_back(std::move(par));
+                result_schema.parameters.push_back(create_parameter(short_flag, "--", short_flag, takes_value));
             }
         }
-        return value;
+
+        return result_schema;
     }
 
     std::string to_markdown(std::string_view name, std::string_view summary, input const& value) {
