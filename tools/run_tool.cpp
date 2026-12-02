@@ -25,9 +25,11 @@ namespace dana::tools {
             return std::filesystem::current_path();
         }
 
-        [[nodiscard]] bool has_file(std::filesystem::path const& dir, std::string_view name) {
-            std::error_code ec;
-            return std::filesystem::is_regular_file(dir / std::string(name), ec);
+        [[nodiscard]] bool has_file(std::filesystem::path const& dir, std::string_view const name) try {
+            std::error_code err;
+            return is_regular_file(dir / name, err) && !err;
+        } catch (...) {
+            return false;
         }
 
         [[nodiscard]] std::vector<std::filesystem::path> discover_build_dirs(std::filesystem::path const& root) {
