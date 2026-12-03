@@ -42,12 +42,15 @@ namespace dana {
         using cpp_core::try_load_guidelines;
 
         struct [[nodiscard]] core_flags {
-            bool                       list     = false;
-            bool                       sections = false;
-            bool                       brief    = false;
-            bool                       refresh  = false;
-            bool                       rebuild  = false;
-            bool                       verify   = false;
+            bool                       list       = false;
+            bool                       sections   = false;
+            bool                       brief      = false;
+            bool                       refresh    = false;
+            bool                       rebuild    = false;
+            bool                       verify     = false;
+            bool                       required   = false;
+            bool                       exhaustive = false;
+            bool                       coverage   = false;
             std::optional<std::string> search;
             std::optional<std::string> info;
             std::optional<std::string> suggest_file;
@@ -93,6 +96,12 @@ namespace dana {
                     flags.sections = true;
                 } else if (arg == "--brief") {
                     flags.brief = true;
+                } else if (arg == "--required") {
+                    flags.required = true;
+                } else if (arg == "--exhaustive") {
+                    flags.exhaustive = true;
+                } else if (arg == "--coverage") {
+                    flags.coverage = true;
                 } else if (arg == "--search") {
                     if (i + 1 >= count) {
                         throw usage_error{"cpp.core: --search requires a query\n"};
@@ -196,7 +205,7 @@ namespace dana {
         render_hits(std::string_view document, std::vector<hit> const& hits, bool brief, std::size_t max_sections) {
             auto const count = std::min(max_sections, hits.size());
             if (count == 0) {
-                return "No matching C++ Core Guidelines rules were found.\n";
+                return std::string{};
             }
 
             std::string out = "Related C++ Core Guidelines:\n\n";
@@ -344,10 +353,28 @@ namespace dana {
             r.out = render_sections(idx);
             return;
         }
+        if (flags.coverage) {
+            auto const  specific = cpp_core::specific_rule_keys();
+            std::string out;
+            for (auto const& row : idx.rows) {
+                if (row.key.empty()) {
+                    continue;
+                }
+                auto const kind  = specific.contains(row.key)      ? "specific"
+                                   : cpp_core::title_has_code(row) ? "title"
+                                                                   : "category";
+                out             += std::format("{}: {}\n", row.key, kind);
+            }
+            r.out = std::move(out);
+            return;
+        }
         if (flags.info) {
             auto const rows = resolve(idx, *flags.info);
             if (rows.empty()) {
-                throw soft_error{std::format("cpp.core: no section matches '{}'\n", *flags.info)};
+                if (flags.required) {
+                    throw soft_error{std::format("cpp.core: no section matches '{}'\n", *flags.info)};
+                }
+                return;
             }
             r.out = render_info(*rows.front());
             return;
@@ -356,7 +383,10 @@ namespace dana {
             auto const terms = words(*flags.search);
             auto const rows  = search(idx, source.text, terms, flags.max_sections);
             if (rows.empty()) {
-                throw soft_error{std::format("cpp.core: no section matches '{}'\n", *flags.search)};
+                if (flags.required) {
+                    throw soft_error{std::format("cpp.core: no section matches '{}'\n", *flags.search)};
+                }
+                return;
             }
             r.out = render_resolved(source.text, rows, flags.max_sections, flags.brief);
             return;
@@ -371,7 +401,10 @@ namespace dana {
             }
             auto const rows = resolve(idx, query);
             if (rows.empty()) {
-                throw soft_error{std::format("cpp.core: no section matches '{}'\n", query)};
+                if (flags.required) {
+                    throw soft_error{std::format("cpp.core: no section matches '{}'\n", query)};
+                }
+                return;
             }
             r.out = render_resolved(source.text, rows, flags.max_sections, flags.brief);
             return;
@@ -391,12 +424,19 @@ namespace dana {
         }
 
         if (snippet.empty()) {
-            throw usage_error{std::format("cpp.core: no C++ snippet to analyze\n{}", help_text(render_help_cpp_core))};
+            if (flags.required) {
+                throw usage_error{
+                  std::format("cpp.core: no C++ snippet to analyze\n{}", help_text(render_help_cpp_core))};
+            }
+            return;
         }
 
         auto const blocks = extract_cpp_blocks(snippet);
-        auto const hits   = analyze(idx, blocks);
-        r.out             = render_hits(source.text, hits, flags.brief, flags.max_sections);
+        auto const hits   = analyze(idx, blocks, flags.exhaustive);
+        if (hits.empty() && flags.required) {
+            throw soft_error{"cpp.core: no Core Guidelines rule matched the snippet\n"};
+        }
+        r.out = render_hits(source.text, hits, flags.brief, flags.max_sections);
     }
 
     static void render_help_cpp_core(std::ostream& os) {
@@ -405,9 +445,10 @@ namespace dana {
        prompt cpp.core --sections
        prompt cpp.core --search TERMS
        prompt cpp.core --info QUERY
+       prompt cpp.core --coverage
        prompt cpp.core --suggest [FILE]
        prompt cpp.core --snippet FILE
-       prompt cpp.core <chain context...> .cpp.core
+       prompt <chain context...> .cpp.core
 
 Look up C++ Core Guidelines sections, or analyze a C++ snippet and append the
 related guideline sections to the chain context.
@@ -425,9 +466,12 @@ Options:
   --sections           List the top-level sections
   --search TERMS       Search titles and bodies (all terms must match)
   --info QUERY         Show the slug, key, anchor, aliases, and line range
+  --coverage           Show how each rule is detected (specific/title/category)
   --suggest [FILE]     Analyze FILE (or the chain context) and list related rules
   --snippet FILE       Analyze FILE instead of the chain context
   --brief              Omit the full guideline text from analysis output
+  --required           Fail when a lookup or analysis finds no rule
+  --exhaustive         Also report every rule in a category the snippet exercises
   --max-sections N     Cap the number of sections emitted (default 8)
   +refresh             Re-download the Guidelines, then rebuild the index
   +rebuild             Rebuild the index cache from the current source

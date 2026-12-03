@@ -332,7 +332,7 @@ namespace dana::tools {
           std::string const&              file,
           spp_options const&              options,
           std::vector<std::string> const& flags) {
-            if (std::error_code ec; !std::filesystem::exists(file, ec) || !ec) [[unlikely]] {
+            if (std::error_code ec; !std::filesystem::exists(file, ec) || ec) [[unlikely]] {
                 return {};
             }
 

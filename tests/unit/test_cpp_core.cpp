@@ -10,15 +10,28 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <unistd.h>
 #include <vector>
 
-using namespace dana;
-using namespace dana::cpp_core;
-
 namespace {
+
+    using dana::cpp_core::analyze;
+    using dana::cpp_core::extract_cpp_blocks;
+    using dana::cpp_core::hit;
+    using dana::cpp_core::index;
+    using dana::cpp_core::load_or_build;
+    using dana::cpp_core::parse;
+    using dana::cpp_core::render_section;
+    using dana::cpp_core::resolve;
+    using dana::cpp_core::search;
+    using dana::cpp_core::section;
+    using dana::cpp_core::slugify;
+    using dana::cpp_core::token;
+    using dana::cpp_core::tokenize;
+    using dana::cpp_core::tokenize_fallback;
 
     int failures = 0;
 
@@ -242,6 +255,169 @@ File: src/f.cpp:12
         check(saw_r5, "analyze: new then delete maps to R.5");
     }
 
+    std::string rule_document(std::initializer_list<std::string_view> keys) {
+        std::string document = "# C++ Core Guidelines\n\n";
+        for (auto const key : keys) {
+            document += "### <a name=\"test\"></a>";
+            document += key;
+            document += ": Test rule\n\nReason: test.\n\n";
+        }
+        return document;
+    }
+
+    bool has_rule(std::vector<hit> const& hits, std::string_view key) {
+        return std::ranges::any_of(hits, [&](hit const& value) {
+            return value.rule->key == key;
+        });
+    }
+
+    bool has_reason(std::vector<hit> const& hits, std::string_view key, std::string_view needle) {
+        for (auto const& value : hits) {
+            if (value.rule->key != key) {
+                continue;
+            }
+            for (auto const& item : value.items) {
+                if (item.reason.find(needle) != std::string::npos) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void test_delete_array_correlation() {
+        auto const idx = parse(rule_document({"R.5", "R.11", "ES.60", "ES.61"}));
+
+        auto const matching = analyze(idx, extract_cpp_blocks("```cpp\nauto p = new int[3];\ndelete[] p;\n```\n"));
+        check(has_rule(matching, "R.5"), "delete[]: matching array delete correlates with new[]");
+
+        auto const spaced = analyze(idx, extract_cpp_blocks("```cpp\nauto p = new int[3];\ndelete [] p;\n```\n"));
+        check(has_rule(spaced, "R.5"), "delete []: spaced array delete correlates with new[]");
+
+        auto const mismatched = analyze(idx, extract_cpp_blocks("```cpp\nauto p = new int[3];\ndelete p;\n```\n"));
+        check(has_rule(mismatched, "ES.61"), "delete: scalar delete on new[] is reported");
+    }
+
+    void test_allocation_scopes() {
+        auto const idx = parse(rule_document({"R.5", "R.11", "ES.60", "ES.61"}));
+
+        auto const sibling = analyze(idx, extract_cpp_blocks("```cpp\n{ auto p = new int(1); }\n{ delete p; }\n```\n"));
+        check(!has_reason(sibling, "R.5", "also appears after delete"),
+              "scope: sibling-scope delete does not correlate");
+
+        auto const outer = analyze(idx, extract_cpp_blocks("```cpp\nauto p = new int(1);\n{ delete p; }\n```\n"));
+        check(has_reason(outer, "R.5", "also appears after delete"),
+              "scope: outer allocation correlates with inner delete");
+
+        auto const shadowed =
+          analyze(idx, extract_cpp_blocks("```cpp\nauto p = new int(1);\n{ auto p = new int(2); delete p; }\n```\n"));
+        check(has_reason(shadowed, "R.5", "also appears after delete"),
+              "scope: shadowed allocation correlates with its delete");
+
+        auto const direct = analyze(idx, extract_cpp_blocks("```cpp\nauto p(new int[3]);\ndelete p;\n```\n"));
+        check(has_reason(direct, "ES.61", "other form"),
+              "scope: direct-initialized array allocation correlates with delete");
+    }
+
+    void test_fallback_preprocessor() {
+        auto const tokens  = tokenize_fallback("#if 0\nnew int(1);\n#endif\nint x = 1;\n");
+        bool       saw_new = false;
+        bool       saw_int = false;
+        for (auto const& token : tokens) {
+            saw_new = saw_new || token.text == "new";
+            saw_int = saw_int || token.text == "int";
+        }
+        check(!saw_new, "fallback: #if 0 body is skipped");
+        check(saw_int, "fallback: active code after #endif is kept");
+
+        auto const kept = tokenize_fallback("#if 1\nnew int(1);\n#endif\n");
+        check(std::ranges::any_of(kept,
+                                  [](token const& value) {
+                                      return value.text == "new";
+                                  }),
+              "fallback: #if 1 body is kept");
+    }
+
+    void test_invalid_utf8() {
+        std::string document(kDocument);
+        document.push_back(static_cast<char>(0xFF));
+        bool threw = false;
+        try {
+            (void) parse(document);
+        } catch (std::exception const&) {
+            threw = true;
+        }
+        check(threw, "parse: invalid UTF-8 is rejected");
+    }
+
+    void test_more_rules() {
+        auto const idx = parse(rule_document(
+          {"ES.71",
+           "ES.74",
+           "ES.79",
+           "ES.76",
+           "T.43",
+           "Enum.3",
+           "SF.6",
+           "ES.30",
+           "ES.31",
+           "SL.io.50",
+           "C.90",
+           "SL.con.4",
+           "ES.45",
+           "ES.9",
+           "NL.9"}));
+
+        auto const loop = analyze(idx, extract_cpp_blocks("```cpp\nfor (int i = 0; i < n; ++i) { a[i] = 0; }\n```\n"));
+        check(has_rule(loop, "ES.71"), "rules: index loop maps to ES.71");
+
+        auto const switch_hit = analyze(idx, extract_cpp_blocks("```cpp\nswitch (x) { case 1: break; }\n```\n"));
+        check(has_rule(switch_hit, "ES.79"), "rules: switch without default maps to ES.79");
+
+        auto const misc = analyze(
+          idx,
+          extract_cpp_blocks("```cpp\ntypedef int myint;\nenum E { A };\nusing namespace std;\n"
+                             "#define MAX 10\nstd::cout << std::endl;\nmemcpy(a, b, n);\n"
+                             "int magic = 42;\n```\n"));
+        check(has_rule(misc, "T.43"), "rules: typedef maps to T.43");
+        check(has_rule(misc, "Enum.3"), "rules: plain enum maps to Enum.3");
+        check(has_rule(misc, "SF.6"), "rules: using namespace maps to SF.6");
+        check(has_rule(misc, "ES.30"), "rules: #define maps to ES.30");
+        check(has_rule(misc, "ES.31"), "rules: #define maps to ES.31");
+        check(has_rule(misc, "SL.io.50"), "rules: std::endl maps to SL.io.50");
+        check(has_rule(misc, "C.90"), "rules: memcpy maps to C.90");
+        check(has_rule(misc, "SL.con.4"), "rules: memcpy maps to SL.con.4");
+        check(has_rule(misc, "ES.45"), "rules: magic constant maps to ES.45");
+    }
+
+    void test_title_token_fallback() {
+        std::string_view const document = R"EOF(# C++ Core Guidelines
+
+### <a name="x"></a>SF.10: Avoid dependencies on implicitly `#include`d names
+
+Reason: test.
+
+### <a name="y"></a>NL.99: Prefer `std::string_view` for read-only strings
+
+Reason: test.
+)EOF";
+        auto const             idx      = parse(document);
+
+        auto const includes = analyze(idx, extract_cpp_blocks("```cpp\n#include <vector>\n```\n"));
+        check(has_rule(includes, "SF.10"), "fallback: backticked #include in a title matches");
+
+        auto const constants = analyze(idx, extract_cpp_blocks("```cpp\nstd::string_view s = \"x\";\n```\n"));
+        check(has_rule(constants, "NL.99"), "fallback: backticked std::string_view in a title matches");
+    }
+
+    void test_prose_is_not_code() {
+        check(extract_cpp_blocks("Additional C++ symbol context:\n\nSymbol: slugify\n(no expansion found)\n").empty(),
+              "extract: symbol prose is not treated as code");
+        check(extract_cpp_blocks("بسم الله الرحمن الرحیم\nاین یک یادداشت است.\n").empty(),
+              "extract: a Persian note is not treated as code");
+        check(!extract_cpp_blocks("int x = 1;\n").empty(), "extract: raw C++ without a fence is still analyzed");
+    }
+
     void test_cache_roundtrip() {
         auto const dir    = scratch_dir();
         auto const source = dir / "Guidelines.md";
@@ -271,6 +447,13 @@ int main() {
         test_extract_untagged_and_plain();
         test_tokenize();
         test_analyze();
+        test_delete_array_correlation();
+        test_allocation_scopes();
+        test_fallback_preprocessor();
+        test_invalid_utf8();
+        test_more_rules();
+        test_title_token_fallback();
+        test_prose_is_not_code();
         test_cache_roundtrip();
     } catch (std::exception const& error) {
         std::fprintf(stderr, "FAIL: unexpected exception: %s\n", error.what());

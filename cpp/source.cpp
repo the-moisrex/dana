@@ -3,8 +3,10 @@
 #include "../ai/http.hpp"
 #include "../core/hash.hpp"
 #include "../runtime/errors.hpp"
+#include "io.hpp"
 
 #include <cstdlib>
+#include <exception>
 #include <format>
 #include <fstream>
 #include <sstream>
@@ -32,7 +34,7 @@ namespace dana::cpp_core {
                 return std::nullopt;
             }
 
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream const in(path, std::ios::binary);
             if (!in) {
                 return std::nullopt;
             }
@@ -88,12 +90,12 @@ namespace dana::cpp_core {
                                              ec.message())};
             }
 
-            auto const temp = destination.string() + ".tmp";
+            auto const temp = unique_temp_path(destination);
             {
                 std::ofstream out(temp, std::ios::binary | std::ios::trunc);
                 out.write(body.data(), static_cast<std::streamsize>(body.size()));
                 if (!out) {
-                    throw soft_error{std::format("cpp.core: cannot write the guidelines cache {}\n", temp)};
+                    throw soft_error{std::format("cpp.core: cannot write the guidelines cache {}\n", temp.string())};
                 }
             }
             std::filesystem::rename(temp, destination, ec);
@@ -112,7 +114,7 @@ namespace dana::cpp_core {
     std::filesystem::path cache_dir(environment const& env) {
         (void) env;
         if (auto override_dir = env_value("PROMPT_CPP_CACHE_DIR")) {
-            return std::filesystem::path(*override_dir);
+            return {*override_dir};
         }
         if (auto xdg = env_value("XDG_CACHE_HOME")) {
             return std::filesystem::path(*xdg) / "prompt" / "cpp";

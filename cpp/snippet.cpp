@@ -1,6 +1,7 @@
 #include "snippet.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+
 #ifdef PROMPT_HAVE_LIBCLANG
 #    include <clang-c/Index.h>
 #endif
@@ -20,6 +22,10 @@
 namespace dana::cpp_core {
 
     namespace {
+
+        [[nodiscard]] bool contains_text(std::string_view text, char needle) {
+            return text.contains(needle);
+        }
 
         [[nodiscard]] bool is_space(char const c) {
             return std::isspace(static_cast<unsigned char>(c)) != 0;
@@ -74,7 +80,7 @@ namespace dana::cpp_core {
 
         [[nodiscard]] std::optional<fence_info> parse_fence(std::string_view line) {
             auto const indent = line.find_first_not_of(' ');
-            if (indent == std::string_view::npos || indent > 3) {
+            if (indent > 3) {
                 return std::nullopt;
             }
             line.remove_prefix(indent);
@@ -91,7 +97,7 @@ namespace dana::cpp_core {
                 return std::nullopt;
             }
             auto const info = trim(line.substr(width));
-            if (marker == '`' && info.find('`') != std::string_view::npos) {
+            if (marker == '`' && contains_text(info, '`')) {
                 return std::nullopt;
             }
             return fence_info{.marker = marker, .width = width, .info = info};
@@ -99,7 +105,7 @@ namespace dana::cpp_core {
 
         [[nodiscard]] bool is_closing_fence(std::string_view line, char marker, std::size_t width) {
             auto const indent = line.find_first_not_of(' ');
-            if (indent == std::string_view::npos || indent > 3) {
+            if (indent > 3) {
                 return false;
             }
             line.remove_prefix(indent);
@@ -113,13 +119,13 @@ namespace dana::cpp_core {
         [[nodiscard]] std::string info_lang(std::string_view info) {
             auto const first = info.find_first_of(" \t");
             auto       word  = info.substr(0, first == std::string_view::npos ? info.size() : first);
-            if (word.starts_with("{")) {
+            if (word.starts_with('{')) {
                 word.remove_prefix(1);
             }
-            if (word.ends_with("}")) {
+            if (word.ends_with('}')) {
                 word.remove_suffix(1);
             }
-            if (word.starts_with(".")) {
+            if (word.starts_with('.')) {
                 word.remove_prefix(1);
             }
             return lower_ascii(word);
@@ -147,7 +153,7 @@ namespace dana::cpp_core {
             if (!line.starts_with("File:")) {
                 return {};
             }
-            auto       rest  = trim(line.substr(5));
+            auto const rest  = trim(line.substr(5));
             auto const colon = rest.rfind(':');
             if (colon != std::string_view::npos && all_digits(rest.substr(colon + 1))) {
                 std::size_t number = 0;
@@ -186,8 +192,8 @@ namespace dana::cpp_core {
 
         [[nodiscard]] snippet_block make_block(
           std::vector<std::string_view> const& lines,
-          std::size_t                          begin,
-          std::size_t                          end,
+          std::size_t const                    begin,
+          std::size_t const                    end,
           file_header const&                   header) {
             snippet_block block;
             block.label = header.label;
@@ -197,24 +203,33 @@ namespace dana::cpp_core {
             std::vector<std::string_view> stripped;
             stripped.reserve(end - begin);
 
-            for (std::size_t i = begin; i < end; ++i) {
+            // Define a subrange view for the requested slice of lines
+            auto const selected = std::ranges::subrange(lines.begin() + begin, lines.begin() + end);
+
+            // Replace first index-based loop with a range-for loop (ES.71)
+            for (auto const line : selected) {
                 std::string_view rest;
                 std::size_t      number = 0;
-                if (strip_line_prefix(lines[i], rest, number)) {
+
+                if (strip_line_prefix(line, rest, number)) {
                     if (first_number == 0) {
                         first_number = number;
                     }
                     stripped.push_back(rest);
                 } else {
-                    if (!trim(lines[i]).empty()) {
+                    if (!trim(line).empty()) {
                         all_numbered = false;
                     }
-                    stripped.push_back(lines[i]);
+                    stripped.push_back(line);
                 }
             }
 
             auto const use_stripped = all_numbered && first_number != 0;
-            block.first_line        = use_stripped ? first_number : (header.line == 0 ? 1 : header.line);
+            if (use_stripped) {
+                block.first_line = first_number;
+            } else {
+                block.first_line = header.line == 0 ? 1 : header.line;
+            }
 
             block.code.reserve((end - begin) * 32);
             if (use_stripped) {
@@ -223,16 +238,25 @@ namespace dana::cpp_core {
                     block.code.push_back('\n');
                 }
             } else {
-                for (std::size_t i = begin; i < end; ++i) {
-                    block.code.append(lines[i]);
+                for (auto const line : selected) {
+                    block.code.append(line);
                     block.code.push_back('\n');
                 }
             }
+
             return block;
         }
 
+        [[nodiscard]] bool looks_like_cpp(std::string_view text) {
+            // Chain context is often prose (a symbol header, a note, an AI
+            // answer). Treating all of it as code produces nonsense hits, so the
+            // whole-text fallback only applies when the text has code markers.
+            return text.contains(';') || text.contains('{') || text.contains('}') || text.contains("#include") ||
+                   text.contains("#define") || text.contains("//") || text.contains("/*");
+        }
+
         [[nodiscard]] std::vector<snippet_block> whole_text_block(std::string_view text) {
-            auto lines = split_lines(text);
+            auto const lines = split_lines(text);
             if (lines.empty()) {
                 return {};
             }
@@ -277,33 +301,45 @@ namespace dana::cpp_core {
                 throw std::runtime_error("snippet too large for Clang source locations");
             }
 
-            std::unique_ptr<void, decltype(&clang_disposeIndex)> index(clang_createIndex(0, 0), clang_disposeIndex);
+            std::unique_ptr<void, decltype(&clang_disposeIndex)> const index(
+              clang_createIndex(0, 0),
+              clang_disposeIndex);
             if (!index) {
                 throw std::runtime_error("cannot initialize libclang");
             }
 
-            constexpr char name[] = "cpp-core-snippet.cpp";
-            CXUnsavedFile  input{name, snippet.data(), static_cast<unsigned long>(snippet.size())};
-            char const*    args[] = {"-x", "c++", "-std=c++2c", "-nostdinc", "-nostdinc++"};
+            constexpr char const* name = "cpp-core-snippet.cpp";
+            CXUnsavedFile         input{
+              .Filename = name,
+              .Contents = snippet.data(),
+              .Length   = static_cast<unsigned long>(snippet.size()),
+            };
+            std::array<char const*, 5> const args = {
+              "-x",
+              "c++",
+              "-std=c++2c",
+              "-nostdinc",
+              "-nostdinc++",
+            };
 
             CXTranslationUnit raw    = nullptr;
             auto const        status = clang_parseTranslationUnit2(
               index.get(),
               name,
-              args,
-              5,
+              args.data(),
+              static_cast<unsigned>(args.size()),
               &input,
               1,
               CXTranslationUnit_KeepGoing | CXTranslationUnit_DetailedPreprocessingRecord,
               &raw);
-            std::unique_ptr<CXTranslationUnitImpl, decltype(&clang_disposeTranslationUnit)> unit(
+            std::unique_ptr<CXTranslationUnitImpl, decltype(&clang_disposeTranslationUnit)> const unit(
               raw,
               clang_disposeTranslationUnit);
             if (status != CXError_Success || !unit) {
                 throw std::runtime_error("libclang could not parse the snippet");
             }
 
-            auto file = clang_getFile(unit.get(), name);
+            auto* file = clang_getFile(unit.get(), name);
             if (file == nullptr) {
                 throw std::runtime_error("libclang could not locate the snippet buffer");
             }
@@ -312,15 +348,22 @@ namespace dana::cpp_core {
                              clang_getLocationForOffset(unit.get(), file, static_cast<unsigned>(snippet.size())));
 
             struct token_buffer {
-                CXTranslationUnit unit   = nullptr;
-                CXToken*          tokens = nullptr;
-                unsigned          count  = 0;
+                explicit token_buffer(CXTranslationUnit translation_unit) : unit(translation_unit) {}
+
+                token_buffer(token_buffer const&)            = delete;
+                token_buffer(token_buffer&&)                 = delete;
+                token_buffer& operator=(token_buffer const&) = delete;
+                token_buffer& operator=(token_buffer&&)      = delete;
 
                 ~token_buffer() {
                     if (tokens != nullptr) {
                         clang_disposeTokens(unit, tokens, count);
                     }
                 }
+
+                CXTranslationUnit unit   = nullptr;
+                CXToken*          tokens = nullptr;
+                unsigned          count  = 0;
             } buffer{unit.get()};
 
             clang_tokenize(unit.get(), range, &buffer.tokens, &buffer.count);
@@ -371,17 +414,38 @@ namespace dana::cpp_core {
                 }
 
                 std::string spelling;
-                if (kind != CXToken_Literal) {
+                {
                     struct spelling_holder {
-                        CXString value;
+                        explicit spelling_holder(CXString spelling) : value(spelling) {}
+
+                        spelling_holder(spelling_holder const&)            = delete;
+                        spelling_holder(spelling_holder&&)                 = delete;
+                        spelling_holder& operator=(spelling_holder const&) = delete;
+                        spelling_holder& operator=(spelling_holder&&)      = delete;
 
                         ~spelling_holder() {
                             clang_disposeString(value);
                         }
-                    } holder{clang_getTokenSpelling(unit.get(), buffer.tokens[i])};
+
+                        CXString value;
+                    };
+
+                    spelling_holder const holder{clang_getTokenSpelling(unit.get(), buffer.tokens[i])};
 
                     if (auto const* text = clang_getCString(holder.value)) {
                         spelling = text;
+                    }
+                }
+                if (kind == CXToken_Literal) {
+                    // Keep numeric literals (the magic-constant detector needs
+                    // them) but blank strings and character literals so a token
+                    // pattern cannot accidentally span one.
+                    bool const numeric =
+                      !spelling.empty() &&
+                      ((spelling.front() >= '0' && spelling.front() <= '9') ||
+                       (spelling.front() == '.' && spelling.size() > 1 && spelling[1] >= '0' && spelling[1] <= '9'));
+                    if (!numeric) {
+                        spelling.clear();
                     }
                 }
                 result.push_back({.text = std::move(spelling), .line = line});
@@ -391,14 +455,121 @@ namespace dana::cpp_core {
 
 #endif
 
-        [[nodiscard]] std::vector<token> tokenize_fallback(std::string_view snippet) {
+        [[nodiscard]] std::optional<bool> parse_if_condition(std::string_view argument) {
+            auto const comment = argument.find("//");
+            if (comment != std::string_view::npos) {
+                argument = argument.substr(0, comment);
+            }
+            argument = trim(argument);
+            if (argument.empty()) {
+                return std::nullopt;
+            }
+            if (argument == "true") {
+                return true;
+            }
+            if (argument == "false") {
+                return false;
+            }
+            if (std::ranges::all_of(argument,
+                                    [](char const c) {
+                                        return c >= '0' && c <= '9';
+                                    }))
+            {
+                return argument != "0";
+            }
+            return std::nullopt;
+        }
+
+        // Blank out lines inside an inactive `#if 0` region while keeping the
+        // line count intact, so fallback token line numbers still point at the
+        // original source. Unknown conditions (macros, `defined`, `__cplusplus`)
+        // are treated as active because they cannot be evaluated here.
+        [[nodiscard]] std::string filter_inactive_preprocessor(std::string_view snippet) {
+            struct [[nodiscard]] frame {
+                bool parent_active = true;
+                bool active        = true;
+                bool taken         = true;
+                bool known         = false;
+            };
+
+            std::vector<frame> stack;
+            bool               active = true;
+            std::string        out;
+            out.reserve(snippet.size());
+
+            for (std::size_t pos = 0; pos < snippet.size();) {
+                auto const nl   = snippet.find('\n', pos);
+                auto const end  = nl == std::string_view::npos ? snippet.size() : nl;
+                auto const line = snippet.substr(pos, end - pos);
+
+                auto directive = trim(line);
+                if (!directive.empty() && directive.front() == '#') {
+                    directive.remove_prefix(1);
+                    directive = trim(directive);
+
+                    auto const split = directive.find_first_of(" \t");
+                    auto const word  = directive.substr(0, split);
+                    auto const rest =
+                      split == std::string_view::npos ? std::string_view{} : trim(directive.substr(split));
+
+                    if (word == "if") {
+                        auto const condition = parse_if_condition(rest);
+                        frame      next;
+                        next.parent_active = active;
+                        next.known         = condition.has_value();
+                        next.active        = active && condition.value_or(true);
+                        next.taken         = next.active;
+                        stack.push_back(next);
+                        active = next.active;
+                    } else if (word == "ifdef" || word == "ifndef") {
+                        stack.push_back({.parent_active = active, .active = active, .taken = active, .known = false});
+                        active = stack.back().active;
+                    } else if (word == "elif") {
+                        if (!stack.empty()) {
+                            auto&      top       = stack.back();
+                            auto const condition = parse_if_condition(rest);
+                            if (top.known && condition.has_value()) {
+                                top.active = top.parent_active && !top.taken && *condition;
+                            } else {
+                                top.active = top.parent_active && !top.taken;
+                            }
+                            top.taken = top.taken || top.active;
+                            active    = top.active;
+                        }
+                    } else if (word == "else") {
+                        if (!stack.empty()) {
+                            auto& top  = stack.back();
+                            top.active = top.parent_active && !top.taken;
+                            top.taken  = true;
+                            active     = top.active;
+                        }
+                    } else if ((word == "endif") && (!stack.empty())) {
+                        active = stack.back().parent_active;
+                        stack.pop_back();
+                    }
+                }
+
+                if (active) {
+                    out.append(line);
+                } else {
+                    out.append(line.size(), ' ');
+                }
+                if (nl != std::string_view::npos) {
+                    out.push_back('\n');
+                }
+                pos = nl == std::string_view::npos ? snippet.size() : nl + 1;
+            }
+            return out;
+        }
+
+        [[nodiscard]] std::vector<token> tokenize_fallback_impl(std::string_view snippet) {
             std::vector<token> result;
             std::size_t        line = 1;
 
             for (std::size_t i = 0; i < snippet.size();) {
                 auto const start = i;
                 auto const first = line;
-                auto       take  = [&] {
+                auto const take  = [&] {
                     if (snippet[i] == '\n') {
                         ++line;
                     }
@@ -436,11 +607,13 @@ namespace dana::cpp_core {
 
                 if (is_word(snippet[i])) {
                     bool const numeric = snippet[i] >= '0' && snippet[i] <= '9';
-                    do {
+                    take();
+                    while (i < snippet.size() &&
+                           (is_word(snippet[i]) ||
+                            (numeric && snippet[i] == '\'' && i + 1 < snippet.size() && is_word(snippet[i + 1]))))
+                    {
                         take();
-                    } while (i < snippet.size() &&
-                             (is_word(snippet[i]) ||
-                              (numeric && snippet[i] == '\'' && i + 1 < snippet.size() && is_word(snippet[i + 1]))));
+                    }
 
                     auto const word = snippet.substr(start, i - start);
                     if ((word == "R" || word == "u8R" || word == "LR" || word == "uR" || word == "UR") &&
@@ -487,6 +660,10 @@ namespace dana::cpp_core {
 
     } // namespace
 
+    std::vector<token> tokenize_fallback(std::string_view code) {
+        return tokenize_fallback_impl(filter_inactive_preprocessor(code));
+    }
+
     std::vector<snippet_block> extract_cpp_blocks(std::string_view text) {
         auto lines = split_lines(text);
         if (lines.empty()) {
@@ -517,7 +694,7 @@ namespace dana::cpp_core {
         }
 
         if (blocks.empty()) {
-            return whole_text_block(text);
+            return looks_like_cpp(text) ? whole_text_block(text) : std::vector<snippet_block>{};
         }
 
         std::vector<pending_block> chosen;
@@ -560,9 +737,11 @@ namespace dana::cpp_core {
         } catch (...) {
             // A malformed/unusual snippet must not fail the prompt; the scanner
             // still ignores comments and literals.
+            return tokenize_fallback(code);
         }
-#endif
+#else
         return tokenize_fallback(code);
+#endif
     }
 
 } // namespace dana::cpp_core

@@ -35,4 +35,8 @@ namespace dana::cpp_core {
     // failure in libclang falls back to the scanner.
     [[nodiscard]] std::vector<token> tokenize(std::string_view code);
 
+    // The scanner behind tokenize(), exposed for tests. It skips comments,
+    // literals and inactive `#if 0` ranges, and keeps line numbers stable.
+    [[nodiscard]] std::vector<token> tokenize_fallback(std::string_view code);
+
 } // namespace dana::cpp_core

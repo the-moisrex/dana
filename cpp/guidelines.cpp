@@ -1,5 +1,7 @@
 #include "guidelines.hpp"
 
+#include "io.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -23,6 +25,54 @@ namespace dana::cpp_core {
     namespace {
 
         constexpr std::string_view kMagic = "DANA-CGIDX-1";
+
+        // Reject malformed UTF-8 so a corrupt download cannot be silently
+        // indexed. Overlong encodings, surrogates and code points above
+        // U+10FFFF are invalid, as are truncated sequences.
+        [[nodiscard]] bool valid_utf8(std::string_view text) {
+            std::size_t i = 0;
+            while (i < text.size()) {
+                auto const lead = static_cast<unsigned char>(text[i]);
+                if (lead < 0x80) {
+                    ++i;
+                    continue;
+                }
+
+                std::size_t   length = 0;
+                std::uint32_t point  = 0;
+                if ((lead & 0xE0) == 0xC0) {
+                    length = 2;
+                    point  = lead & 0x1FU;
+                } else if ((lead & 0xF0) == 0xE0) {
+                    length = 3;
+                    point  = lead & 0x0FU;
+                } else if ((lead & 0xF8) == 0xF0) {
+                    length = 4;
+                    point  = lead & 0x07U;
+                } else {
+                    return false;
+                }
+
+                if (i + length > text.size()) {
+                    return false;
+                }
+                for (std::size_t k = 1; k < length; ++k) {
+                    auto const next = static_cast<unsigned char>(text[i + k]);
+                    if ((next & 0xC0) != 0x80) {
+                        return false;
+                    }
+                    point = (point << 6U) | (next & 0x3FU);
+                }
+
+                if ((length == 2 && point < 0x80) || (length == 3 && point < 0x800) ||
+                    (length == 4 && point < 0x1'0000) || point > 0x10'FFFF || (point >= 0xD800 && point <= 0xDFFF))
+                {
+                    return false;
+                }
+                i += length;
+            }
+            return true;
+        }
 
         [[nodiscard]] std::uint64_t fingerprint(std::string_view text) {
             std::uint64_t hash = 14'695'981'039'346'656'037ULL;
@@ -222,7 +272,7 @@ namespace dana::cpp_core {
                 return false;
             }
 
-            auto const temp = path.string() + ".tmp";
+            auto const temp = unique_temp_path(path);
             {
                 std::ofstream out(temp, std::ios::binary | std::ios::trunc);
                 if (!out) {
@@ -308,6 +358,9 @@ namespace dana::cpp_core {
     index parse(std::string_view document) {
         if (document.contains('\0')) {
             throw std::runtime_error("expected UTF-8 Markdown, found NUL");
+        }
+        if (!valid_utf8(document)) {
+            throw std::runtime_error("expected UTF-8 Markdown, found an invalid byte sequence");
         }
 
         index idx;
