@@ -167,11 +167,11 @@ namespace {
             << "running context with the last answer. Sinks may appear anywhere in a chain.\n"
             << "\n"
             << "Providers: chatgpt, claude, grok, deepseek (dseek), gap, kimi, perplexity (pplx),\n"
-            << "gemini (browser sessions) — plus their API variants chatgpt-api, claude-api,\n"
-            << "dseek-api, gap-api, gemini-api, grok-api, kimi-api and perplexity-api, and the\n"
-            << "other API providers lms (lmstudio, a local LM Studio server), openai (oai,\n"
-            << "OPENAI_API_KEY) and openrouter (OPENROUTER_API_KEY) — in the order they\n"
-            << "should speak.\n"
+            << "avalai, gemini (browser sessions) — plus their API variants chatgpt-api,\n"
+            << "claude-api, dseek-api, gap-api, gemini-api, grok-api, kimi-api, perplexity-api\n"
+            << "and avalai-api, and the other API providers lms (lmstudio, a local LM Studio\n"
+            << "server), openai (oai, OPENAI_API_KEY) and openrouter (OPENROUTER_API_KEY) — in\n"
+            << "the order they should speak.\n"
             << "\n";
         render_sink_help(out);
         out << "\n"
@@ -239,9 +239,9 @@ namespace {
         // offer the API catalog as additional candidates (e.g. gap-api's
         // gpt-6-luna), without doing network I/O during shell completion.
         std::string api_provider(provider);
-        if (!provider.ends_with("-api") &&
-            (provider == "chatgpt" || provider == "claude" || provider == "dseek" || provider == "gap" ||
-             provider == "gemini" || provider == "grok" || provider == "kimi" || provider == "perplexity"))
+        if (!provider.ends_with("-api") && (provider == "avalai" || provider == "chatgpt" || provider == "claude" ||
+                                            provider == "dseek" || provider == "gap" || provider == "gemini" ||
+                                            provider == "grok" || provider == "kimi" || provider == "perplexity"))
         {
             api_provider += "-api";
             for (auto const& model : ai::models::completion_list(api_provider)) {
@@ -310,6 +310,10 @@ namespace {
         complete_ai_model(request, out, "perplexity");
     }
 
+    void complete_ai_avalai(dana::completion_request const& request, std::ostream& out) {
+        complete_ai_model(request, out, "avalai");
+    }
+
     void complete_ai_chatgpt_api(dana::completion_request const& request, std::ostream& out) {
         complete_ai_model(request, out, "chatgpt-api");
     }
@@ -342,6 +346,10 @@ namespace {
         complete_ai_model(request, out, "perplexity-api");
     }
 
+    void complete_ai_avalai_api(dana::completion_request const& request, std::ostream& out) {
+        complete_ai_model(request, out, "avalai-api");
+    }
+
     void complete_ai_lms(dana::completion_request const& request, std::ostream& out) {
         complete_ai_model(request, out, "lms");
     }
@@ -356,7 +364,7 @@ namespace {
 
     void complete_ai_debate(dana::completion_request const& request, std::ostream& out) {
         using dana::completion::item;
-        static constexpr std::array<item, 23> kProviders = {
+        static constexpr std::array<item, 25> kProviders = {
           {
            {.value = "chatgpt", .description = "ChatGPT (web)"},
            {.value = "claude", .description = "Claude (web)"},
@@ -368,6 +376,7 @@ namespace {
            {.value = "kimi", .description = "Kimi"},
            {.value = "perplexity", .description = "Perplexity (web)"},
            {.value = "pplx", .description = "Perplexity (web, alias)"},
+           {.value = "avalai", .description = "AvalAI Chat"},
            {.value = "chatgpt-api", .description = "ChatGPT API"},
            {.value = "claude-api", .description = "Claude API"},
            {.value = "dseek-api", .description = "DeepSeek API"},
@@ -376,6 +385,7 @@ namespace {
            {.value = "grok-api", .description = "Grok API"},
            {.value = "kimi-api", .description = "Kimi API"},
            {.value = "perplexity-api", .description = "Perplexity API"},
+           {.value = "avalai-api", .description = "AvalAI API"},
            {.value = "lms", .description = "LM Studio (local)"},
            {.value = "lmstudio", .description = "LM Studio (alias)"},
            {.value = "openai", .description = "OpenAI API"},
@@ -454,10 +464,10 @@ namespace {
         return text;
     }
 
-    constexpr std::array<std::string_view, 19> kReplyProviders{
-      "chatgpt",    "claude",         "dseek",      "gap",       "gemini",     "grok",       "kimi",
-      "perplexity", "chatgpt-api",    "claude-api", "dseek-api", "gap-api",    "gemini-api", "grok-api",
-      "kimi-api",   "perplexity-api", "lms",        "openai",    "openrouter",
+    constexpr std::array<std::string_view, 21> kReplyProviders{
+      "chatgpt",    "claude",   "dseek",          "gap",        "gemini",    "grok",    "kimi",
+      "perplexity", "avalai",   "chatgpt-api",    "claude-api", "dseek-api", "gap-api", "gemini-api",
+      "grok-api",   "kimi-api", "perplexity-api", "avalai-api", "lms",       "openai",  "openrouter",
     };
 
     std::optional<std::string> canonical_provider(std::string_view name) {
@@ -1569,7 +1579,7 @@ namespace {
 
     void complete_ai_loop(dana::completion_request const& request, std::ostream& out) {
         using dana::completion::item;
-        static constexpr std::array<item, 23> kProviders = {
+        static constexpr std::array<item, 25> kProviders = {
           {
            {.value = "chatgpt", .description = "ChatGPT"},
            {.value = "claude", .description = "Claude"},
@@ -1581,6 +1591,7 @@ namespace {
            {.value = "kimi", .description = "Kimi"},
            {.value = "perplexity", .description = "Perplexity (web)"},
            {.value = "pplx", .description = "Perplexity (web, alias)"},
+           {.value = "avalai", .description = "AvalAI Chat"},
            {.value = "chatgpt-api", .description = "ChatGPT API"},
            {.value = "claude-api", .description = "Claude API"},
            {.value = "dseek-api", .description = "DeepSeek API"},
@@ -1589,6 +1600,7 @@ namespace {
            {.value = "grok-api", .description = "Grok API"},
            {.value = "kimi-api", .description = "Kimi API"},
            {.value = "perplexity-api", .description = "Perplexity API"},
+           {.value = "avalai-api", .description = "AvalAI API"},
            {.value = "lms", .description = "LM Studio (local)"},
            {.value = "lmstudio", .description = "LM Studio (alias)"},
            {.value = "openai", .description = "OpenAI API"},
@@ -1896,9 +1908,9 @@ namespace {
         out << "\n"
             << "Reply options:\n"
             << "  PROVIDER, --provider NAME  Use this provider: chatgpt, claude, dseek, gap, gemini, grok,\n"
-            << "                             kimi, perplexity, chatgpt-api, claude-api, dseek-api,\n"
-            << "                             gap-api, gemini-api, grok-api, kimi-api, perplexity-api,\n"
-            << "                             lms, openai, openrouter\n"
+            << "                             kimi, perplexity, avalai, chatgpt-api, claude-api,\n"
+            << "                             dseek-api, gap-api, gemini-api, grok-api, kimi-api,\n"
+            << "                             perplexity-api, avalai-api, lms, openai, openrouter\n"
             << "  --any, --global            Use the globally newest chat instead of this terminal's\n"
             << "  --here                     Require this terminal (the default)\n"
             << "  -h, --help                 Show this help message\n"
@@ -1944,7 +1956,7 @@ namespace {
 
     void complete_ai_reply(dana::completion_request const& request, std::ostream& out) {
         using dana::completion::item;
-        static constexpr std::array<item, 23> kProviders = {
+        static constexpr std::array<item, 25> kProviders = {
           {
            {.value = "chatgpt", .description = "ChatGPT"},
            {.value = "claude", .description = "Claude"},
@@ -1956,6 +1968,7 @@ namespace {
            {.value = "kimi", .description = "Kimi"},
            {.value = "perplexity", .description = "Perplexity (web)"},
            {.value = "pplx", .description = "Perplexity (web, alias)"},
+           {.value = "avalai", .description = "AvalAI Chat"},
            {.value = "chatgpt-api", .description = "ChatGPT API"},
            {.value = "claude-api", .description = "Claude API"},
            {.value = "dseek-api", .description = "DeepSeek API"},
@@ -1964,6 +1977,7 @@ namespace {
            {.value = "grok-api", .description = "Grok API"},
            {.value = "kimi-api", .description = "Kimi API"},
            {.value = "perplexity-api", .description = "Perplexity API"},
+           {.value = "avalai-api", .description = "AvalAI API"},
            {.value = "lms", .description = "LM Studio (local)"},
            {.value = "lmstudio", .description = "LM Studio (alias)"},
            {.value = "openai", .description = "OpenAI API"},
@@ -2042,6 +2056,7 @@ namespace {
     constexpr ai_provider kGrok{.name = "grok", .label = "Grok", .family = "chat"};
     constexpr ai_provider kKimi{.name = "kimi", .label = "Kimi", .family = "chat"};
     constexpr ai_provider kPerplexity{.name = "perplexity", .label = "Perplexity", .family = "chat"};
+    constexpr ai_provider kAvalai{.name = "avalai", .label = "AvalAI Chat", .family = "chat"};
     constexpr ai_provider kChatgptApi{
       .name          = "chatgpt-api",
       .label         = "the OpenAI API (ChatGPT)",
@@ -2130,6 +2145,17 @@ namespace {
       .default_model = "sonar",
       .prompt_name   = "perplexity",
     };
+    constexpr ai_provider kAvalaiApi{
+      .name          = "avalai-api",
+      .label         = "the AvalAI API",
+      .api           = true,
+      .base_url      = "https://api.avalai.ir/v1",
+      .base_url_env  = "AVALAI_BASE_URL",
+      .key_env       = "AVALAI_API_KEY",
+      .model_env     = "AVALAI_MODEL",
+      .default_model = "deepseek-chat",
+      .prompt_name   = "avalai",
+    };
     constexpr ai_provider kLms{
       .name         = "lms",
       .label        = "a local LM Studio server",
@@ -2192,6 +2218,10 @@ namespace {
         execute_ai(v, r, kPerplexity.name);
     }
 
+    void execute_ai_avalai(view const& v, result& r) {
+        execute_ai(v, r, kAvalai.name);
+    }
+
     void execute_ai_chatgpt_api(view const& v, result& r) {
         execute_ai(v, r, kChatgptApi.name);
     }
@@ -2222,6 +2252,10 @@ namespace {
 
     void execute_ai_perplexity_api(view const& v, result& r) {
         execute_ai(v, r, kPerplexityApi.name);
+    }
+
+    void execute_ai_avalai_api(view const& v, result& r) {
+        execute_ai(v, r, kAvalaiApi.name);
     }
 
     void execute_ai_lms(view const& v, result& r) {
@@ -2272,6 +2306,10 @@ namespace {
         render_help_ai(out, kPerplexity);
     }
 
+    void render_help_ai_avalai(std::ostream& out) {
+        render_help_ai(out, kAvalai);
+    }
+
     void render_help_ai_chatgpt_api(std::ostream& out) {
         render_help_ai(out, kChatgptApi);
     }
@@ -2302,6 +2340,10 @@ namespace {
 
     void render_help_ai_perplexity_api(std::ostream& out) {
         render_help_ai(out, kPerplexityApi);
+    }
+
+    void render_help_ai_avalai_api(std::ostream& out) {
+        render_help_ai(out, kAvalaiApi);
     }
 
     void render_help_ai_lms(std::ostream& out) {
@@ -2393,6 +2435,15 @@ namespace {
     });
 
     DANA_PROMPT({
+      .name           = "chat.avalai",
+      .summary        = "Send the accumulated chain context to AvalAI Chat and use its answer as the next context.",
+      .execute_fn     = &execute_ai_avalai,
+      .render_help_fn = &render_help_ai_avalai,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_avalai,
+    });
+
+    DANA_PROMPT({
       .name = "ai.chatgpt",
       .summary =
         "Send the accumulated chain context to the OpenAI API (ChatGPT) and use its answer as the next context.",
@@ -2464,6 +2515,15 @@ namespace {
       .render_help_fn = &render_help_ai_perplexity_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_perplexity_api,
+    });
+
+    DANA_PROMPT({
+      .name           = "ai.avalai",
+      .summary        = "Send the accumulated chain context to the AvalAI API and use its answer as the next context.",
+      .execute_fn     = &execute_ai_avalai_api,
+      .render_help_fn = &render_help_ai_avalai_api,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_avalai_api,
     });
 
     DANA_PROMPT({
@@ -2625,6 +2685,15 @@ namespace {
     });
 
     DANA_PROMPT({
+      .name           = "chat.avalai.loop",
+      .summary        = "Agentic tool loop on AvalAI Chat: it reads and edits files and runs commands until done.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
+
+    DANA_PROMPT({
       .name           = "ai.chatgpt.loop",
       .summary        = "Agentic tool loop on the OpenAI API (ChatGPT): it reads and edits files and runs commands.",
       .execute_fn     = &execute_ai_loop,
@@ -2690,6 +2759,15 @@ namespace {
     DANA_PROMPT({
       .name           = "ai.perplexity.loop",
       .summary        = "Agentic tool loop on the Perplexity API: it reads and edits files and runs commands.",
+      .execute_fn     = &execute_ai_loop,
+      .render_help_fn = &render_help_ai_loop,
+      .role           = chain_role::sink,
+      .complete_fn    = &complete_ai_loop,
+    });
+
+    DANA_PROMPT({
+      .name           = "ai.avalai.loop",
+      .summary        = "Agentic tool loop on the AvalAI API: it reads and edits files and runs commands.",
       .execute_fn     = &execute_ai_loop,
       .render_help_fn = &render_help_ai_loop,
       .role           = chain_role::sink,

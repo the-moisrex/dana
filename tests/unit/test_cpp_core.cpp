@@ -277,7 +277,7 @@ File: src/f.cpp:12
                 continue;
             }
             for (auto const& item : value.items) {
-                if (item.reason.find(needle) != std::string::npos) {
+                if (item.reason.contains(needle)) {
                     return true;
                 }
             }

@@ -112,10 +112,10 @@ and let its answer become the context later segments see.
   `keys::path_alias`; `.paths.reveal` restores the real paths from that fact.
   Every `ai.*`/`chat.*` sink reads the fact to hide what it sends and reveal the
   answer. See the `agent-loop` skill.
-- `ai.*`/`chat.*` (`prompts/ai.cpp`) is the reference family. The eight
+- `ai.*`/`chat.*` (`prompts/ai.cpp`) is the reference family. The nine
   browser-session providers are the `chat.*` sinks (`chat.chatgpt`,
   `chat.claude`, `chat.dseek`, `chat.gap`, `chat.gemini`, `chat.grok`,
-  `chat.kimi`, `chat.perplexity`); the matching `ai.*` sinks (`ai.chatgpt`, …)
+  `chat.kimi`, `chat.perplexity`, `chat.avalai`); the matching `ai.*` sinks (`ai.chatgpt`, …)
   talk to the vendors' OpenAI-compatible HTTP APIs instead. The API variants use
   the `-api` canonical provider names (`gap-api`, `claude-api`, …) so their
   sessions, state files and facts stay distinct from the web ones. One shared

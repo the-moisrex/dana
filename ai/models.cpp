@@ -169,6 +169,83 @@ namespace dana::ai::models {
            },
         };
 
+        // AvalAI Chat. The site's `model` field is the catalogue `name`, not the
+        // `id`; the aliases accept the ids where they differ.
+        constexpr std::array<std::string_view, 56> kAvalaiModels{
+          "gpt4omini",
+          "gpt4o",
+          "gpt-6-astra",
+          "gpt-6.1-sol",
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-sol",
+          "gpt-5.6-terra",
+          "gpt-5.6-luna",
+          "gpt55",
+          "gpt54",
+          "gpt54mini",
+          "gpt54nano",
+          "gpt41",
+          "gpt41mini",
+          "o4mini",
+          "gpt-5.3-codex",
+          "gemma-4-26b-a4b-it",
+          "gemini-2.0-flash",
+          "gemini-2.5-flash-lite",
+          "gemini-3.1-pro-preview",
+          "gemini-2.5-pro",
+          "gemini-2.5-flash",
+          "gemini-3-flash-preview",
+          "gemini-3.5-flash",
+          "gemini-3.6-flash",
+          "gemini-3.8-flash",
+          "gemini-3.7-flash",
+          "gemini-3.5-flash-lite",
+          "gemini-4-argon",
+          "deepseek-chat",
+          "deepseek-v4-pro",
+          "claude-haiku-4-5",
+          "claude-sonnet-4-5",
+          "claude-sonnet-4-6",
+          "claude-sonnet-5-5",
+          "claude-sonnet-5",
+          "claude-opus-5-5",
+          "claude-opus-5",
+          "claude-opus-4-6",
+          "claude-opus-4-7",
+          "claude-opus-4-8",
+          "claude-opus-4-5",
+          "claude-haiku-5-5",
+          "grok-code-fast-1",
+          "grok-4.7",
+          "grok-4.5",
+          "grok-4.3",
+          "grok-4-latest",
+          "kimi-k2.7-code",
+          "kimi-k3",
+          "glm-5.2",
+          "glm-5.3",
+          "glm-5.3-flash",
+          "minimax-m3",
+          "qwen3.8-max",
+        };
+        constexpr std::array<alias, 12> kAvalaiAliases{
+          {
+           {.from = "auto", .to = "deepseek-chat"},
+           {.from = "default", .to = "deepseek-chat"},
+           {.from = "gpt-4o-mini", .to = "gpt4omini"},
+           {.from = "gpt-4o", .to = "gpt4o"},
+           {.from = "gpt-5.5", .to = "gpt55"},
+           {.from = "gpt-5.4", .to = "gpt54"},
+           {.from = "gpt-5.4-mini", .to = "gpt54mini"},
+           {.from = "gpt-5.4-nano", .to = "gpt54nano"},
+           {.from = "gpt-4.1", .to = "gpt41"},
+           {.from = "gpt-4.1-mini", .to = "gpt41mini"},
+           {.from = "o4-mini", .to = "o4mini"},
+           {.from = "deepseek-v4.1-flash", .to = "deepseek-chat"},
+           },
+        };
+
         // The API variants of the web providers speak an OpenAI-compatible API.
         // Their ids are the vendors' own, not the site-side labels above.
         constexpr std::array<std::string_view, 6> kChatgptApiModels{
@@ -347,8 +424,12 @@ namespace dana::ai::models {
 
         // The API providers discover their models from the endpoint (`--list`, the
         // server's `/models`), so their static lists are empty.
-        constexpr std::array<entry, 19> kEntries{
+        constexpr std::array<entry, 21> kEntries{
           {
+           {.provider      = "avalai",
+             .default_model = "deepseek-chat",
+             .models        = kAvalaiModels,
+             .aliases       = kAvalaiAliases},
            {.provider = "chatgpt", .default_model = "auto", .models = kChatgptModels, .aliases = {}},
            {.provider = "claude", .default_model = "auto", .models = kClaudeModels, .aliases = kClaudeAliases},
            {.provider = "dseek", .default_model = "deepseek_reasoner", .models = kDeepseekModels, .aliases = {}},
@@ -389,6 +470,7 @@ namespace dana::ai::models {
              .default_model = "sonar",
              .models        = kPerplexityApiModels,
              .aliases       = kPerplexityApiAliases},
+           {.provider = "avalai-api", .default_model = "deepseek-chat", .models = {}, .aliases = {}},
            {.provider = "lms", .default_model = "", .models = {}, .aliases = {}},
            {.provider = "openai", .default_model = "", .models = {}, .aliases = {}},
            {.provider = "openrouter", .default_model = "openrouter/auto-code", .models = {}, .aliases = {}},

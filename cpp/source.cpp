@@ -28,32 +28,33 @@ namespace dana::cpp_core {
             return std::string(value);
         }
 
-        [[nodiscard]] std::optional<source_file> read_source(std::filesystem::path const& path) {
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(path, ec) || ec) {
+        [[nodiscard]] std::optional<source_file> read_source(std::filesystem::path const& path) noexcept try {
+            if (std::error_code err; !is_regular_file(path, err) || err) [[unlikely]] {
                 return std::nullopt;
             }
 
-            std::ifstream const in(path, std::ios::binary);
-            if (!in) {
+            std::ifstream const inp(path, std::ios::binary);
+            if (!inp) [[unlikely]] {
                 return std::nullopt;
             }
             std::ostringstream buffer;
-            buffer << in.rdbuf();
-            if (!in.good() && !in.eof()) {
+            buffer << inp.rdbuf();
+            if (!inp.good() && !inp.eof()) [[unlikely]] {
                 return std::nullopt;
             }
             std::string text = std::move(buffer).str();
-            if (text.empty()) {
+            if (text.empty()) [[unlikely]] {
                 return std::nullopt;
             }
             return source_file{.path = path, .text = std::move(text)};
+        } catch (...) {
+            return std::nullopt;
         }
 
         [[nodiscard]] std::filesystem::path absolute_path(std::filesystem::path const& path) {
-            std::error_code ec;
-            auto const      absolute = std::filesystem::absolute(path, ec);
-            return ec ? path : absolute;
+            std::error_code err;
+            auto const      absolute = std::filesystem::absolute(path, err);
+            return err ? path : absolute;
         }
 
         [[nodiscard]] source_file download(std::filesystem::path const& destination) {
@@ -148,7 +149,7 @@ namespace dana::cpp_core {
         return read_source(cache_dir(env) / "CppCoreGuidelines.md");
     }
 
-    source_file load_guidelines(environment const& env, bool refresh) {
+    source_file load_guidelines(environment const& env, bool const refresh) {
         if (auto explicit_path = env_value("PROMPT_CPP_GUIDELINES")) {
             if (auto source = read_source(*explicit_path)) {
                 return std::move(*source);

@@ -229,6 +229,17 @@ namespace {
         check(find_provider("gap-api")->info().api, "gap-api is an API provider");
         check(!find_provider("gap-api")->info().needs_session, "gap-api needs no browser session");
         check(find_provider("gap-api")->info().default_base_url == "https://api.gapgpt.ir/v1", "gap-api endpoint");
+
+        check(find_provider("avalai") != nullptr, "registry avalai");
+        check(canonical_provider("chat.avalai") == std::optional<std::string>{"avalai"}, "chat.avalai");
+        check(canonical_provider("ai.avalai") == std::optional<std::string>{"avalai-api"}, "ai.avalai");
+        check(find_provider("avalai")->info().origin == "https://chat.avalai.ir", "avalai origin");
+        check(find_provider("avalai")->info().needs_session, "avalai needs a browser session");
+        check(!find_provider("avalai")->info().api, "avalai is a web provider");
+        check(find_provider("avalai-api") != nullptr, "registry avalai-api");
+        check(find_provider("avalai-api")->info().default_base_url == "https://api.avalai.ir/v1",
+              "avalai-api endpoint");
+        check(!find_provider("avalai-api")->info().needs_session, "avalai-api needs no browser session");
     }
 
     // A one-shot HTTP server: it answers `body` with `status` and closes.

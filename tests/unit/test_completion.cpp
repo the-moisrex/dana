@@ -655,9 +655,19 @@ namespace {
     // completion, so a model added there is immediately offered everywhere.
     void test_ai_model_catalog() {
         using namespace dana::ai;
-        for (
-          char const* provider :
-          {"chatgpt", "claude", "dseek", "gap", "gemini", "grok", "kimi", "perplexity", "lms", "openai", "openrouter"})
+        for (char const* provider :
+             {"chatgpt",
+              "claude",
+              "dseek",
+              "gap",
+              "gemini",
+              "grok",
+              "kimi",
+              "perplexity",
+              "avalai",
+              "lms",
+              "openai",
+              "openrouter"})
         {
             check(models::find(provider) != nullptr, "catalog: every provider has an entry");
         }
@@ -679,6 +689,11 @@ namespace {
 
         check(models::list("gap").size() == 16, "catalog: GapGPT lists every model");
         check(models::list("dseek").size() == 2, "catalog: DeepSeek lists both models");
+        check(models::list("avalai").size() == 56, "catalog: AvalAI lists every text model");
+        check(models::default_model("avalai") == "deepseek-chat", "catalog: AvalAI defaults to deepseek-chat");
+        check(models::resolve_alias("avalai", "gpt-4o") == "gpt4o", "catalog: AvalAI accepts an id alias");
+        check(models::resolve_alias("avalai", "deepseek-v4.1-flash") == "deepseek-chat",
+              "catalog: AvalAI maps the deepseek id to its name");
         check(models::list("nope").empty(), "catalog: an unknown provider lists nothing");
 
         // Aliases map a friendly label to the site's id; an empty target means the
@@ -709,26 +724,11 @@ namespace {
     // Every sink completes its own provider's models after `-m`/`--model` (and as
     // a bare positional operand), and `.ai.debate`/`.ai.reply` reach the same catalog.
     void test_ai_model_completion() {
-        for (char const* name :
-             {"chat.chatgpt",
-              "chat.claude",
-              "chat.dseek",
-              "chat.gap",
-              "chat.gemini",
-              "chat.grok",
-              "chat.kimi",
-              "chat.perplexity",
-              "ai.chatgpt",
-              "ai.claude",
-              "ai.dseek",
-              "ai.gap",
-              "ai.gemini",
-              "ai.grok",
-              "ai.kimi",
-              "ai.perplexity",
-              "ai.lms",
-              "ai.openai",
-              "ai.openrouter"})
+        for (
+          char const* name :
+          {"chat.chatgpt",    "chat.claude", "chat.dseek",    "chat.gap",  "chat.gemini", "chat.grok", "chat.kimi",
+           "chat.perplexity", "chat.avalai", "ai.chatgpt",    "ai.claude", "ai.dseek",    "ai.gap",    "ai.gemini",
+           "ai.grok",         "ai.kimi",     "ai.perplexity", "ai.avalai", "ai.lms",      "ai.openai", "ai.openrouter"})
         {
             auto const* desc = find_prompt(name);
             check(desc != nullptr, "ai completion: the sink is registered");
@@ -756,6 +756,12 @@ namespace {
         std::string dseek = complete("chat.dseek", "", after_model);
         check(has_candidate(dseek, "deepseek_reasoner"), "ai completion: the web DeepSeek offers its models");
         check(has_line(dseek, "deepseek_chat"), "ai completion: the web DeepSeek offers both models");
+
+        std::string avalai = complete("chat.avalai", "", after_model);
+        check(has_candidate(avalai, "deepseek-chat"), "ai completion: the web AvalAI offers its default model");
+        check(avalai.contains("deepseek-chat\tdefault model"), "ai completion: the AvalAI default model is marked");
+        check(has_line(avalai, "claude-sonnet-4-5"), "ai completion: the web AvalAI offers its models");
+        check(has_line(avalai, "gpt4o"), "ai completion: the web AvalAI offers its friendly names");
 
         std::string api_gap = complete("ai.gap", "", after_model);
         check(has_candidate(api_gap, "gapgpt-deepseek-v4.1-flash"),

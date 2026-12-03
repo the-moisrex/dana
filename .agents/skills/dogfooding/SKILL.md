@@ -145,9 +145,10 @@ prompt .note "Now show the minimal patch." .ai.reply --no-thinking
 ```
 
 Browser-chat providers: `.chat.gap`, `.chat.chatgpt`, `.chat.dseek`,
-`.chat.grok`, `.chat.claude`, `.chat.kimi`, `.chat.perplexity`, `.chat.gemini`.
+`.chat.grok`, `.chat.claude`, `.chat.kimi`, `.chat.perplexity`, `.chat.avalai`,
+`.chat.gemini`.
 API providers: `.ai.gap`, `.ai.chatgpt`, `.ai.dseek`, `.ai.grok`, `.ai.claude`,
-`.ai.kimi`, `.ai.perplexity`, `.ai.gemini`, `.ai.lms`, `.ai.openai`,
+`.ai.kimi`, `.ai.perplexity`, `.ai.avalai`, `.ai.gemini`, `.ai.lms`, `.ai.openai`,
 `.ai.openrouter`. `.ai.debate` runs several as a panel, and `.ai.loop` lets a
 model call the repo's tools across turns (see the `agent-loop` skill). Use
 `--print-prompt` to see exactly what would be sent without spending a request.

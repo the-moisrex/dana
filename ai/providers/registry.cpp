@@ -46,8 +46,8 @@ namespace dana::ai {
     namespace {
 
         bool is_web_provider(std::string_view name) {
-            return name == "chatgpt" || name == "claude" || name == "dseek" || name == "gap" || name == "gemini" ||
-                   name == "grok" || name == "kimi" || name == "perplexity";
+            return name == "avalai" || name == "chatgpt" || name == "claude" || name == "dseek" || name == "gap" ||
+                   name == "gemini" || name == "grok" || name == "kimi" || name == "perplexity";
         }
 
         std::string_view provider_alias(std::string_view name) {

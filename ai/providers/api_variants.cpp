@@ -199,6 +199,15 @@ namespace dana::ai {
       "PERPLEXITY_API_KEY",
       "PERPLEXITY_MODEL",
       true));
+
+    [[maybe_unused]] bool const avalai_api_registered = register_provider(std::make_unique<api_variant>(
+      "avalai-api",
+      "the AvalAI API",
+      "https://api.avalai.ir/v1",
+      "AVALAI_BASE_URL",
+      "AVALAI_API_KEY",
+      "AVALAI_MODEL",
+      false));
     // NOLINTEND(bugprone-throwing-static-initialization)
 
 } // namespace dana::ai

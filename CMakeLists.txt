@@ -211,9 +211,9 @@ endif()
 install(TARGETS prompt md.extract ai.cli RUNTIME DESTINATION bin COMPONENT prompt)
 
 set(PROMPT_AI_COMMANDS
-        ai.lms ai.openai ai.openrouter ai.claude ai.kimi ai.perplexity ai.gemini ai.dseek ai.chatgpt ai.grok
+        ai.lms ai.openai ai.openrouter ai.claude ai.kimi ai.perplexity ai.avalai ai.gemini ai.dseek ai.chatgpt ai.grok
         ai.gap ai.debate ai.keys
-        chat.claude chat.kimi chat.perplexity chat.gemini chat.dseek chat.chatgpt chat.grok chat.gap)
+        chat.claude chat.kimi chat.perplexity chat.avalai chat.gemini chat.dseek chat.chatgpt chat.grok chat.gap)
 install(CODE "
     foreach(command IN ITEMS ${PROMPT_AI_COMMANDS})
         execute_process(COMMAND \"${CMAKE_COMMAND}\" -E create_symlink ai.cli
