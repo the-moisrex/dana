@@ -518,23 +518,27 @@ namespace dana::cpp_core {
                         next.parent_active = active;
                         next.known         = condition.has_value();
                         next.active        = active && condition.value_or(true);
-                        next.taken         = next.active;
+                        // An unknown condition may or may not be taken; leaving
+                        // `taken` false keeps a later `#else`/`#elif` active.
+                        next.taken         = next.known && next.active;
                         stack.push_back(next);
                         active = next.active;
                     } else if (word == "ifdef" || word == "ifndef") {
-                        stack.push_back({.parent_active = active, .active = active, .taken = active, .known = false});
+                        stack.push_back({.parent_active = active, .active = active, .taken = false, .known = false});
                         active = stack.back().active;
                     } else if (word == "elif") {
                         if (!stack.empty()) {
                             auto&      top       = stack.back();
                             auto const condition = parse_if_condition(rest);
-                            if (top.known && condition.has_value()) {
+                            if (condition.has_value()) {
                                 top.active = top.parent_active && !top.taken && *condition;
+                                top.taken  = top.taken || top.active;
                             } else {
+                                // Unknown: the branch may be active, but it must
+                                // not mark the chain as definitely taken.
                                 top.active = top.parent_active && !top.taken;
                             }
-                            top.taken = top.taken || top.active;
-                            active    = top.active;
+                            active = top.active;
                         }
                     } else if (word == "else") {
                         if (!stack.empty()) {

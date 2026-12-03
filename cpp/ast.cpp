@@ -97,6 +97,34 @@ namespace dana::cpp_core {
             return {};
         }
 
+        // `clang_Cursor_getVarDeclInitializer` is null when the initializer does
+        // not type-check (for example an undeclared macro), and the VarDecl
+        // extent then stops at the name. Scan the rest of the statement so
+        // `int x = INT_MAX;` is not reported as uninitialized.
+        [[nodiscard]] bool declaration_has_initializer(analysis_context const& ctx, CXCursor cursor) {
+            auto const initializer = clang_Cursor_getVarDeclInitializer(cursor);
+            if (clang_Cursor_isNull(initializer) == 0) {
+                return true;
+            }
+            unsigned end = 0;
+            clang_getSpellingLocation(
+              clang_getRangeEnd(clang_getCursorExtent(cursor)),
+              nullptr,
+              nullptr,
+              nullptr,
+              &end);
+            for (std::size_t i = end; i < ctx.text.size(); ++i) {
+                auto const c = ctx.text[i];
+                if (c == '=' || c == '{' || c == '(') {
+                    return true;
+                }
+                if (c == ';' || c == '}' || c == ',') {
+                    return false;
+                }
+            }
+            return false;
+        }
+
         void add(analysis_context& ctx, std::string_view rule, CXCursor cursor, std::string_view reason, bool direct) {
             auto const line = line_of(cursor);
             if (line == 0) {
@@ -122,6 +150,31 @@ namespace dana::cpp_core {
                 }
             }
             return has_alpha;
+        }
+
+        struct [[nodiscard]] unit_findings {
+            std::vector<finding> findings;
+            bool                 has_declaration = false;
+        };
+
+        // A snippet that is only a statement sequence parses as a set of
+        // translation-unit variables, which would wrongly look like globals.
+        // Track whether the unit has a real top-level declaration; if not, the
+        // wrapped (function-body) parse is the authoritative one.
+        CXChildVisitResult declaration_visitor(CXCursor cursor, CXCursor, CXClientData data) {
+            auto* has_declaration = static_cast<bool*>(data);
+            switch (clang_getCursorKind(cursor)) {
+                case CXCursor_VarDecl:
+                case CXCursor_MacroDefinition:
+                case CXCursor_InclusionDirective:
+                case CXCursor_UsingDirective:
+                case CXCursor_UsingDeclaration:
+                case CXCursor_TypedefDecl:
+                case CXCursor_TypeAliasDecl:
+                case CXCursor_StaticAssert: break;
+                default: *has_declaration = true; break;
+            }
+            return CXChildVisit_Continue;
         }
 
         struct [[nodiscard]] record_state {
@@ -215,9 +268,20 @@ namespace dana::cpp_core {
                     break;
                 }
                 case CXCursor_ForStmt: {
-                    auto const text  = cursor_text(ctx, cursor);
-                    auto const open  = text.find('(');
-                    auto const close = text.rfind(')');
+                    auto const  text  = cursor_text(ctx, cursor);
+                    auto const  open  = text.find('(');
+                    std::size_t close = std::string_view::npos;
+                    if (open != std::string_view::npos) {
+                        int depth = 0;
+                        for (std::size_t k = open; k < text.size(); ++k) {
+                            if (text[k] == '(') {
+                                ++depth;
+                            } else if (text[k] == ')' && --depth == 0) {
+                                close = k;
+                                break;
+                            }
+                        }
+                    }
                     if (open == std::string_view::npos || close == std::string_view::npos || close <= open) {
                         break;
                     }
@@ -298,9 +362,7 @@ namespace dana::cpp_core {
                         }
                     }
 
-                    auto const text = cursor_text(ctx, cursor);
-                    auto const initialized =
-                      contains_text(text, '=') || contains_text(text, '{') || contains_text(text, '(');
+                    bool const initialized = declaration_has_initializer(ctx, cursor);
                     if (!initialized && type.kind != CXType_Record && type.kind != CXType_ConstantArray &&
                         type.kind != CXType_IncompleteArray && type.kind != CXType_VariableArray)
                     {
@@ -570,7 +632,7 @@ namespace dana::cpp_core {
         }
 
         auto const analyze_unit = [](std::string_view unit_code, std::size_t line_offset) {
-            std::vector<finding> result;
+            unit_findings result;
             try {
                 std::unique_ptr<void, decltype(&clang_disposeIndex)> const index(
                   clang_createIndex(0, 0),
@@ -612,12 +674,15 @@ namespace dana::cpp_core {
 
                 analysis_context ctx{.text = unit_code, .file = clang_getFile(unit.get(), name), .findings = {}};
                 clang_visitChildren(clang_getTranslationUnitCursor(unit.get()), &visitor, &ctx);
+                clang_visitChildren(clang_getTranslationUnitCursor(unit.get()),
+                                    &declaration_visitor,
+                                    &result.has_declaration);
                 for (auto& item : ctx.findings) {
                     if (item.line <= line_offset) {
                         continue;
                     }
                     item.line -= line_offset;
-                    result.push_back(std::move(item));
+                    result.findings.push_back(std::move(item));
                 }
             } catch (...) {
                 // A malformed fragment must not fail the prompt.
@@ -627,22 +692,32 @@ namespace dana::cpp_core {
         };
 
         // Top-level declarations parse as-is; a bare statement sequence does not.
-        // Parse both shapes and merge, so a snippet can mix functions, classes,
-        // and a trailing `for`/`switch`/`if` fragment.
-        auto findings = analyze_unit(code, 0);
+        // A statement-only unit would make its variables look like globals, so
+        // the wrapped (function-body) parse is authoritative in that case. When
+        // the unit has real declarations, merge both shapes so a snippet can mix
+        // functions, classes, and a trailing `for`/`switch`/`if` fragment.
+        auto top = analyze_unit(code, 0);
 
         std::string wrapped;
         wrapped.reserve(code.size() + 48);
-        wrapped += "void __cpp_core_snippet() {\n";
-        wrapped += code;
-        wrapped += "\n}\n";
-        for (auto& item : analyze_unit(wrapped, 1)) {
-            auto const duplicate = std::ranges::any_of(findings, [&](finding const& value) {
-                return value.rule == item.rule && value.line == item.line && value.reason == item.reason;
-            });
-            if (!duplicate) {
-                findings.push_back(std::move(item));
+        wrapped               += "void __cpp_core_snippet() {\n";
+        wrapped               += code;
+        wrapped               += "\n}\n";
+        auto wrapped_findings  = analyze_unit(wrapped, 1);
+
+        std::vector<finding> findings;
+        if (top.has_declaration) {
+            findings = std::move(top.findings);
+            for (auto& item : wrapped_findings.findings) {
+                auto const duplicate = std::ranges::any_of(findings, [&](finding const& value) {
+                    return value.rule == item.rule && value.line == item.line && value.reason == item.reason;
+                });
+                if (!duplicate) {
+                    findings.push_back(std::move(item));
+                }
             }
+        } else {
+            findings = std::move(wrapped_findings.findings);
         }
         return findings;
 #else

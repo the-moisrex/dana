@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <cstdlib>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -50,27 +51,79 @@ namespace dana::cpp_core {
         }
 
         [[nodiscard]] bool is_small_constant(std::string_view text) {
-            std::string digits;
+            std::string literal;
+            literal.reserve(text.size());
             for (char const c : text) {
-                if (c >= '0' && c <= '9') {
-                    digits.push_back(c);
-                } else if (c == '\'') {
-                    continue;
-                } else {
-                    break;
+                if (c != '\'') {
+                    literal.push_back(c);
                 }
             }
-            if (digits.empty()) {
+            if (literal.empty()) {
                 return false;
             }
-            unsigned long long value = 0;
-            for (char const c : digits) {
-                value = value * 10ULL + static_cast<unsigned long long>(c - '0');
-                if (value > 2) {
-                    return false;
-                }
+
+            std::size_t start = 0;
+            unsigned    base  = 10;
+            if (literal.size() > 2 && literal[0] == '0' && (literal[1] == 'x' || literal[1] == 'X')) {
+                base  = 16;
+                start = 2;
+            } else if (literal.size() > 2 && literal[0] == '0' && (literal[1] == 'b' || literal[1] == 'B')) {
+                base  = 2;
+                start = 2;
             }
-            return value <= 2;
+
+            auto const digit_value = [](char const c) -> unsigned {
+                if (c >= '0' && c <= '9') {
+                    return static_cast<unsigned>(c - '0');
+                }
+                if (c >= 'a' && c <= 'f') {
+                    return static_cast<unsigned>(c - 'a' + 10);
+                }
+                if (c >= 'A' && c <= 'F') {
+                    return static_cast<unsigned>(c - 'A' + 10);
+                }
+                return 16U;
+            };
+
+            std::size_t end = start;
+            while (end < literal.size() && digit_value(literal[end]) < base) {
+                ++end;
+            }
+            if (end == start && (base != 10 || literal.front() != '.')) {
+                return false;
+            }
+
+            auto const rest              = std::string_view(literal).substr(end);
+            auto const is_integer_suffix = [](std::string_view suffix) {
+                return std::ranges::all_of(suffix, [](char const c) {
+                    return c == 'u' || c == 'U' || c == 'l' || c == 'L' || c == 'z' || c == 'Z';
+                });
+            };
+
+            if (rest.empty() || is_integer_suffix(rest)) {
+                unsigned long long value = 0;
+                for (std::size_t i = start; i < end; ++i) {
+                    value = value * base + digit_value(literal[i]);
+                    if (value > 2) {
+                        return false;
+                    }
+                }
+                return value <= 2;
+            }
+
+            // A `.`, `e`/`E`, or `p`/`P` starts a floating literal. Parse the
+            // whole thing so `2.5`, `1e9`, and `0xFF` are not mistaken for the
+            // small integer at their start.
+            std::string_view number = literal;
+            if (!number.empty() &&
+                (number.back() == 'f' || number.back() == 'F' || number.back() == 'l' || number.back() == 'L'))
+            {
+                number.remove_suffix(1);
+            }
+            std::string const buffer(number);
+            char*             parse_end = nullptr;
+            auto const        value     = std::strtod(buffer.c_str(), &parse_end);
+            return parse_end == buffer.c_str() + buffer.size() && value >= 0.0 && value <= 2.0;
         }
 
         [[nodiscard]] bool is_all_caps_identifier(std::string_view text) {
@@ -109,6 +162,13 @@ namespace dana::cpp_core {
         }
 
         [[nodiscard]] bool pattern_is_broad(pattern const& candidate) {
+#ifndef PROMPT_HAVE_LIBCLANG
+            // Without the AST pass, the one-token `new`/`delete` patterns are
+            // the only R.11 detectors, so they must not be filtered out.
+            if (candidate.rule == "R.11") {
+                return false;
+            }
+#endif
             std::size_t count = 0;
             for (auto const& token : candidate.tokens) {
                 if (token.empty()) {
@@ -304,6 +364,24 @@ namespace dana::cpp_core {
               "wchar_t",
             });
             return std::ranges::find(kTypes, text) != std::end(kTypes);
+        }
+
+        // ES.9/NL.9 are about declaring a non-macro with an ALL_CAPS name. An
+        // ALL_CAPS token in an expression is usually a macro from a header
+        // (`INT_MAX`, `SIZE_MAX`), so only flag declaration contexts.
+        [[nodiscard]] bool is_declaration_context(std::span<token const> tokens, std::size_t index) {
+            if (index == 0) {
+                return false;
+            }
+            auto const previous = std::string_view(tokens[index - 1].text);
+            if (is_type_keyword(previous) || previous == "const" || previous == "constexpr" ||
+                previous == "consteval" || previous == "constinit" || previous == "static" || previous == "inline" ||
+                previous == "extern" || previous == "mutable" || previous == "volatile")
+            {
+                return true;
+            }
+            return (previous == "*" || previous == "&" || previous == "&&") && index >= 2 &&
+                   is_type_keyword(tokens[index - 2].text);
         }
 
         struct [[nodiscard]] allocation {
@@ -530,7 +608,10 @@ namespace dana::cpp_core {
                                 break;
                             }
                         }
-                        scopes.back()[tokens[i - 2].text] = {.array = array, .line = line};
+                        // A `{` initializer already opened a scope; bind to the
+                        // enclosing one so the name survives the closing brace.
+                        auto& target = previous == "{" && scopes.size() > 1 ? scopes[scopes.size() - 2] : scopes.back();
+                        target[tokens[i - 2].text] = {.array = array, .line = line};
                     }
                 }
 
@@ -590,9 +671,9 @@ namespace dana::cpp_core {
                     record("ES.45", false, block.label, line, "Magic constant; use a symbolic constant.", true);
                 }
 
-                if (is_all_caps_identifier(current) && previous != "#" && previous != "define" &&
-                    previous != "include" && previous != "ifdef" && previous != "ifndef" && previous != "defined" &&
-                    current != "NULL" && current != "EOF" && current != "NDEBUG")
+                if (is_all_caps_identifier(current) && is_declaration_context(tokens, i) && previous != "#" &&
+                    previous != "define" && previous != "include" && previous != "ifdef" && previous != "ifndef" &&
+                    previous != "defined" && current != "NULL" && current != "EOF" && current != "NDEBUG")
                 {
                     record("ES.9", false, block.label, line, "ALL_CAPS name is not a macro.", true);
                     record("NL.9", false, block.label, line, "Use ALL_CAPS for macro names only.", true);

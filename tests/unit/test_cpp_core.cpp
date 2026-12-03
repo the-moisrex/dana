@@ -317,6 +317,10 @@ File: src/f.cpp:12
         auto const direct = analyze(idx, extract_cpp_blocks("```cpp\nauto p(new int[3]);\ndelete p;\n```\n"));
         check(has_reason(direct, "ES.61", "other form"),
               "scope: direct-initialized array allocation correlates with delete");
+
+        auto const braced = analyze(idx, extract_cpp_blocks("```cpp\nauto p{new int(1)};\ndelete p;\n```\n"));
+        check(has_reason(braced, "R.5", "also appears after delete"),
+              "scope: braced-init allocation correlates with delete");
     }
 
     void test_fallback_preprocessor() {
@@ -336,6 +340,80 @@ File: src/f.cpp:12
                                       return value.text == "new";
                                   }),
               "fallback: #if 1 body is kept");
+
+        auto const has_token = [](std::vector<token> const& values, std::string_view wanted) {
+            return std::ranges::any_of(values, [&](token const& value) {
+                return value.text == wanted;
+            });
+        };
+
+        auto const unknown_else = tokenize_fallback("#ifdef X\nnew int(1);\n#else\ndelete p;\n#endif\n");
+        check(has_token(unknown_else, "new") && has_token(unknown_else, "delete"),
+              "fallback: unknown #ifdef keeps the #else branch");
+
+        auto const unknown_elif = tokenize_fallback("#ifdef X\nnew int(1);\n#elif 0\ndelete p;\n#endif\n");
+        check(has_token(unknown_elif, "new") && !has_token(unknown_elif, "delete"),
+              "fallback: unknown #ifdef still evaluates a known-false #elif");
+
+        auto const taken_elif = tokenize_fallback("#if 1\nnew int(1);\n#elif X\ndelete p;\n#endif\n");
+        check(has_token(taken_elif, "new") && !has_token(taken_elif, "delete"),
+              "fallback: a taken #if disables an unknown #elif");
+    }
+
+    void test_magic_constants() {
+        auto const idx           = parse(rule_document({"ES.45"}));
+        auto const check_literal = [&](std::string_view literal, bool expected) {
+            std::string code         = "```cpp\nint x = ";
+            code                    += literal;
+            code                    += ";\n```\n";
+            auto const        hits   = analyze(idx, extract_cpp_blocks(code));
+            std::string const label  = "magic: " + std::string(literal);
+            check(has_rule(hits, "ES.45") == expected, label.c_str());
+        };
+
+        check_literal("0", false);
+        check_literal("2", false);
+        check_literal("3", true);
+        check_literal("1.5", false);
+        check_literal("2.5", true);
+        check_literal("1e9", true);
+        check_literal("0xFF", true);
+        check_literal("0x1", false);
+        check_literal("0b1010", true);
+        check_literal("1'000", true);
+    }
+
+    void test_es9_declaration_context() {
+        auto const idx = parse(rule_document({"ES.9", "NL.9"}));
+
+        auto const declaration = analyze(idx, extract_cpp_blocks("```cpp\nconstexpr int MAX = 10;\n```\n"));
+        check(has_rule(declaration, "ES.9"), "ES.9: ALL_CAPS declaration is flagged");
+        check(has_rule(declaration, "NL.9"), "NL.9: ALL_CAPS declaration is flagged");
+
+        auto const macro_use = analyze(idx, extract_cpp_blocks("```cpp\nint x = INT_MAX;\n```\n"));
+        check(!has_rule(macro_use, "ES.9"), "ES.9: ALL_CAPS macro use is not flagged");
+        check(!has_rule(macro_use, "NL.9"), "NL.9: ALL_CAPS macro use is not flagged");
+    }
+
+    void test_for_body_with_call() {
+        auto const idx = parse(rule_document({"ES.71"}));
+        auto const hits =
+          analyze(idx, extract_cpp_blocks("```cpp\nfor (int i = 0; i < n; ++i) { a[i] = f(i); }\n```\n"));
+        check(has_rule(hits, "ES.71"), "ES.71: indexed loop with a call in the body is detected");
+    }
+
+    void test_statement_is_not_global() {
+        auto const idx  = parse(rule_document({"I.2", "R.6"}));
+        auto const hits = analyze(idx, extract_cpp_blocks("```cpp\nint x = 1;\n```\n"));
+        check(!has_rule(hits, "I.2"), "AST: a bare statement is not a global variable");
+        check(!has_rule(hits, "R.6"), "AST: a bare statement is not a global variable");
+    }
+
+    void test_undeclared_initializer() {
+        auto const idx  = parse(rule_document({"ES.20", "ES.22"}));
+        auto const hits = analyze(idx, extract_cpp_blocks("```cpp\nint x = INT_MAX;\n```\n"));
+        check(!has_rule(hits, "ES.20"), "AST: an undeclared initializer still counts as initialized");
+        check(!has_rule(hits, "ES.22"), "AST: an undeclared initializer still counts as initialized");
     }
 
     void test_invalid_utf8() {
@@ -452,6 +530,11 @@ int main() {
         test_fallback_preprocessor();
         test_invalid_utf8();
         test_more_rules();
+        test_magic_constants();
+        test_es9_declaration_context();
+        test_for_body_with_call();
+        test_statement_is_not_global();
+        test_undeclared_initializer();
         test_title_token_fallback();
         test_prose_is_not_code();
         test_cache_roundtrip();
