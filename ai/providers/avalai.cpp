@@ -170,6 +170,34 @@ namespace dana::ai {
             return found.is_object() ? found : json::object();
         }
 
+        // The site sends explicit nulls for fields that do not apply to a frame
+        // (e.g. `content` on a status update), and nlohmann's `.value()` throws
+        // when the stored value is null.  These helpers treat null/wrong-typed
+        // fields as absent instead.
+        std::string string_field(json const& value, std::string_view key, std::string_view fallback = {}) {
+            if (!value.is_object() || !value.contains(key)) {
+                return std::string(fallback);
+            }
+            auto const& found = value.at(std::string(key));
+            return found.is_string() ? found.get<std::string>() : std::string(fallback);
+        }
+
+        bool bool_field(json const& value, std::string_view key, bool fallback = false) {
+            if (!value.is_object() || !value.contains(key)) {
+                return fallback;
+            }
+            auto const& found = value.at(std::string(key));
+            return found.is_boolean() ? found.get<bool>() : fallback;
+        }
+
+        int int_field(json const& value, std::string_view key, int fallback = 0) {
+            if (!value.is_object() || !value.contains(key)) {
+                return fallback;
+            }
+            auto const& found = value.at(std::string(key));
+            return found.is_number_integer() ? found.get<int>() : fallback;
+        }
+
         std::string error_text(json const& frame) {
             json const payload = object_or(frame, "payload");
             if (payload.contains("message")) {
@@ -240,9 +268,9 @@ namespace dana::ai {
             json const  data = request_json(request);
             std::string sesame;
             if (data.is_object()) {
-                sesame = data.value("sesame", "");
+                sesame = string_field(data, "sesame");
                 if (sesame.empty() && data.contains("data") && data.at("data").is_object()) {
-                    sesame = data.at("data").value("sesame", "");
+                    sesame = string_field(data.at("data"), "sesame");
                 }
             }
             if (sesame.empty()) {
@@ -285,15 +313,15 @@ namespace dana::ai {
             if (!ticket.is_object()) {
                 throw std::runtime_error("upload failed: " + head_codepoints(ticket.dump(), kErrorTextLimit));
             }
-            std::string const file_id = ticket.value("file_id", "");
+            std::string const file_id = string_field(ticket, "file_id");
             if (file_id.empty()) {
                 throw std::runtime_error("upload failed: " + head_codepoints(ticket.dump(), kErrorTextLimit));
             }
-            if (!ticket.value("requires_upload", true)) {
+            if (!bool_field(ticket, "requires_upload", true)) {
                 return {.id = file_id, .name = file.name};
             }
 
-            std::string const upload_url = ticket.value("upload_url", "");
+            std::string const upload_url = string_field(ticket, "upload_url");
             if (upload_url.empty()) {
                 throw std::runtime_error("upload failed: the ticket has no upload_url");
             }
@@ -438,6 +466,7 @@ namespace dana::ai {
                 std::string answer;
                 for (int attempt = 0;; ++attempt) {
                     bool       emitted_text = false;
+                    bool       sent         = false;
                     auto const tracking     = [&emitted_text, &sink](stream_event const& event) {
                         if (event.kind == event_kind::text) {
                             emitted_text = true;
@@ -447,11 +476,13 @@ namespace dana::ai {
                     try {
                         ensure_socket();
                         send_turn(prompt, request_options);
+                        sent = true;
                         read(tracking, answer);
                         break;
                     } catch (std::exception const& failure) {
                         close();
-                        if (emitted_text || attempt + 1 >= kTurnRetries || !is_network_failure(failure.what())) {
+                        if (sent || emitted_text || attempt + 1 >= kTurnRetries || !is_network_failure(failure.what()))
+                        {
                             sink(error("AvalAI stream failed: " + std::string(failure.what())));
                             return;
                         }
@@ -565,9 +596,9 @@ namespace dana::ai {
                     // The delivery ack has no `type`: its id is
                     // `<messageId>_<requestedAt>` and it carries a status.
                     if (!frame.contains("type") && frame.contains("status")) {
-                        std::string const ack_id = frame.value("id", "");
+                        std::string const ack_id = string_field(frame, "id");
                         if (pending_message_id_.empty() || ack_id.starts_with(pending_message_id_)) {
-                            if (frame.value("status", "") != "success") {
+                            if (string_field(frame, "status") != "success") {
                                 std::string reason = "message delivery failed";
                                 if (frame.contains("error")) {
                                     auto const& raw_error = frame.at("error");
@@ -579,7 +610,7 @@ namespace dana::ai {
                         }
                     }
 
-                    std::string const type = frame.value("type", "");
+                    std::string const type = string_field(frame, "type");
                     if (type == "ERROR") {
                         sink(error(error_text(frame)));
                         return;
@@ -593,26 +624,26 @@ namespace dana::ai {
                     }
 
                     json const        payload = object_or(frame, "payload");
-                    std::string const action  = payload.value("action", "");
+                    std::string const action  = string_field(payload, "action");
                     json const        item    = object_or(payload, "message");
                     if (!item.is_object() || item.empty()) {
                         continue;
                     }
-                    std::string const conversation_key = item.value("conversation_id", "");
+                    std::string const conversation_key = string_field(item, "conversation_id");
                     if (!conversation_key.empty() && conversation_key != conversation_id_) {
                         continue;
                     }
-                    if (item.value("role", "") != "assistant") {
+                    if (string_field(item, "role") != "assistant") {
                         continue;
                     }
 
-                    std::string const status = item.value("status", "");
+                    std::string const status = string_field(item, "status");
                     if (status == "failed") {
                         sink(error("the model failed to answer"));
                         return;
                     }
 
-                    std::string const reasoning = item.value("reasoning_steps", "");
+                    std::string const reasoning = string_field(item, "reasoning_steps");
                     if (!reasoning.empty()) {
                         std::string const plain = strip_html(reasoning);
                         if (plain.size() > last_reasoning.size() && plain.starts_with(last_reasoning)) {
@@ -621,9 +652,9 @@ namespace dana::ai {
                         last_reasoning = plain;
                     }
 
-                    int const chunk_index = item.value("chunk_index", 0);
+                    int const chunk_index = int_field(item, "chunk_index", 0);
                     if (chunk_index == -1) {
-                        std::string const thinking_message = strip_html(item.value("thinking_message", ""));
+                        std::string const thinking_message = strip_html(string_field(item, "thinking_message"));
                         if (!thinking_message.empty() && thinking_message != last_thinking) {
                             sink(thinking(thinking_message + "\n"));
                             last_thinking = thinking_message;
@@ -631,8 +662,8 @@ namespace dana::ai {
                         continue;
                     }
 
-                    std::string const content = item.value("content", "");
-                    bool const        final   = item.value("is_final", false);
+                    std::string const content = string_field(item, "content");
+                    bool const        final   = bool_field(item, "is_final", false);
                     if (!final) {
                         if (action == "stream" && chunk_index > last_chunk && !content.empty()) {
                             sink(text(content));
