@@ -186,6 +186,15 @@ namespace {
         check(!is_transient("HTTP 401: unauthorized"), "not transient 401");
         check(is_network_failure("Failure when receiving data from the peer (HTTP 200)"),
               "libcurl receive error is a network failure");
+        check(is_network_failure("websocket receive failed: Server returned nothing (no headers, no data)"),
+              "empty websocket reply is a network failure");
+        check(is_network_failure("the AvalAI websocket closed before the answer finished"),
+              "closed websocket is a network failure");
+        check(is_network_failure("the Grok stream stalled"), "stalled stream is a network failure");
+        check(is_network_failure("GapGPT websocket dropped before the message was acknowledged"),
+              "dropped websocket is a network failure");
+        check(is_network_failure("Number of redirects hit maximum amount (HTTP 307)"),
+              "redirect loop is a retryable transport failure");
 
         auto const payloads = sse_payloads({"data: {\"a\":1}", "", ": comment", "event: x", "data:[DONE]"});
         check(payloads.size() == 2, "sse payload count");
@@ -478,6 +487,28 @@ namespace {
             request.retry_max_ms    = 2;
             check_equal(perform(request).body, "ok", "retry-after recovers");
             check(server.connections() == 2, "retry-after made two attempts");
+        }
+        {
+            // retry_forever ignores the bounded attempt count: a chat sink must
+            // survive more than the default three attempts.
+            sequence_server server({
+              {      .status = 503,.body = "busy",.content_type = "text/event-stream",.headers = {},.truncate = false                                                                                                       },
+              {      .status = 503, .body = "busy", .content_type = "text/event-stream", .headers = {},    .truncate = false},
+              {.status       = 200,
+               .body         = "recovered",
+               .content_type = "text/event-stream",
+               .headers      = {},
+               .truncate     = false                                                                                        },
+            });
+            http_request    request;
+            request.url             = server.url() + "/forever";
+            request.timeout_seconds = 5;
+            request.retries         = 1;
+            request.retry_forever   = true;
+            request.retry_base_ms   = 1;
+            request.retry_max_ms    = 2;
+            check_equal(perform(request).body, "recovered", "forever retry recovers");
+            check(server.connections() == 3, "forever retry made three attempts");
         }
         {
             // A 400 is the site rejecting the request: no retry.

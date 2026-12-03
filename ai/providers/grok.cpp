@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace dana::ai {
@@ -28,18 +29,22 @@ namespace dana::ai {
 
         /// How many transcript entries to replay when a conversation is resumed from a
         /// new process (the socket cannot be reattached).
-        constexpr std::size_t   kMaxReplay            = 20;
-        constexpr std::size_t   kErrorTextLimit       = 300;
-        constexpr std::size_t   kToolArgumentLimit    = 400;
-        constexpr std::size_t   kInlineLimit          = 64UL * 1024UL;
-        constexpr std::int64_t  kUploadTimeoutSeconds = 300;
-        constexpr std::size_t   kUidMarkerLength      = 5;
-        constexpr unsigned char kUtf8ContinuationMask = 0xC0U;
-        constexpr unsigned char kUtf8Continuation     = 0x80U;
-        constexpr std::int64_t  kMaxStreamWaitSeconds = 600;
-
-        /// Whole-turn attempts when the socket drops before any text was emitted.
-        constexpr int kTurnRetries = 2;
+        constexpr std::size_t   kMaxReplay                      = 20;
+        constexpr std::size_t   kErrorTextLimit                 = 300;
+        constexpr std::size_t   kToolArgumentLimit              = 400;
+        constexpr std::size_t   kInlineLimit                    = 64UL * 1024UL;
+        constexpr std::int64_t  kUploadTimeoutSeconds           = 300;
+        constexpr std::size_t   kUidMarkerLength                = 5;
+        constexpr unsigned char kUtf8ContinuationMask           = 0xC0U;
+        constexpr unsigned char kUtf8Continuation               = 0x80U;
+        // A healthy answer can be silent for a while; only a dead socket should
+        // end the turn. Ping after this many idle seconds and give up after a few
+        // unanswered pings.
+        constexpr std::int64_t              kIdleTimeoutSeconds = 120;
+        constexpr int                       kIdlePings          = 5;
+        constexpr int                       kPollTimeoutMs      = 1000;
+        constexpr std::chrono::milliseconds kRetryBaseDelay{500};
+        constexpr std::chrono::milliseconds kRetryMaxDelay{30'000};
 
         std::string replace_all(std::string text, std::string_view needle, std::string_view replacement) {
             std::size_t position = 0;
@@ -363,12 +368,18 @@ namespace dana::ai {
                     } catch (std::exception const& failure) {
                         close();
                         // A dropped socket is safe to replay only while nothing reached
-                        // the caller; once a chunk was emitted, a retry would duplicate it.
-                        if (emitted || attempt + 1 >= kTurnRetries || !is_network_failure(failure.what())) {
+                        // the caller; once a chunk was emitted, the CLI continues the
+                        // partial answer instead of replaying the whole turn.
+                        if (emitted || (!is_network_failure(failure.what()) && !is_transient(failure.what()))) {
                             sink(error("Grok stream failed: " + std::string(failure.what())));
                             return;
                         }
                         warn("Grok connection dropped (" + std::string(failure.what()) + "); retrying", "ai");
+                        auto delay = kRetryBaseDelay;
+                        for (int i = 0; i < attempt && delay < kRetryMaxDelay; ++i) {
+                            delay *= 2;
+                        }
+                        std::this_thread::sleep_for(std::min(delay, kRetryMaxDelay));
                     }
                 }
                 ++turns_;
@@ -494,12 +505,25 @@ namespace dana::ai {
             }
 
             void read(event_sink const& sink, std::string& answer) {
-                int const wait = static_cast<int>(std::min<std::int64_t>(timeout_, kMaxStreamWaitSeconds) * 1000);
+                auto last_frame = std::chrono::steady_clock::now();
+                int  idle_pings = 0;
                 for (;;) {
-                    auto message = socket_.receive(wait);
+                    auto message = socket_.receive(kPollTimeoutMs);
                     if (!message) {
-                        throw ws_error("timed out waiting for the Grok stream");
+                        auto const idle = std::chrono::duration_cast<std::chrono::seconds>(
+                                            std::chrono::steady_clock::now() - last_frame)
+                                            .count();
+                        if (idle >= kIdleTimeoutSeconds) {
+                            if (++idle_pings > kIdlePings) {
+                                throw ws_error("the Grok stream stalled");
+                            }
+                            socket_.send_ping();
+                            last_frame = std::chrono::steady_clock::now();
+                        }
+                        continue;
                     }
+                    last_frame = std::chrono::steady_clock::now();
+                    idle_pings = 0;
                     if (message->close) {
                         throw ws_error("the Grok websocket closed before the answer finished");
                     }

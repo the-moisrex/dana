@@ -61,6 +61,7 @@ namespace dana::ai {
             long base_ms   = 500;
             long max_ms    = 8000;
             long budget_ms = 180'000;
+            bool forever   = false;
         };
 
         retry_settings retry_for(http_request const& request) {
@@ -72,6 +73,9 @@ namespace dana::ai {
             settings.max_ms =
               request.retry_max_ms >= 0 ? request.retry_max_ms : env_long("PROMPT_AI_RETRY_MAX_DELAY_MS", 8000);
             settings.budget_ms = env_long("PROMPT_AI_RETRY_BUDGET_MS", 180'000);
+            // The chat sinks opt into unbounded recovery; PROMPT_AI_RETRY_FOREVER=0
+            // restores the bounded budget for debugging.
+            settings.forever   = request.retry_forever && env_long("PROMPT_AI_RETRY_FOREVER", 1) != 0;
             settings.attempts  = std::max(settings.attempts, 1);
             settings.base_ms   = std::max<long>(settings.base_ms, 1);
             settings.max_ms    = std::max(settings.max_ms, settings.base_ms);
@@ -378,7 +382,13 @@ namespace dana::ai {
             if (!impersonating) {
                 curl_easy_setopt(easy, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_2TLS));
             }
-            curl_easy_setopt(easy, CURLOPT_TIMEOUT, request.timeout_seconds > 0 ? request.timeout_seconds : 600L);
+            // A streaming answer can legitimately run for far longer than a normal
+            // request (a long transcript, a slow model). Do not cap the whole
+            // transfer: the low-speed stall window in apply_resilience turns a
+            // dead connection into an error while an active one keeps going.
+            long const total_timeout =
+              state.streaming ? 0L : (request.timeout_seconds > 0 ? request.timeout_seconds : 600L);
+            curl_easy_setopt(easy, CURLOPT_TIMEOUT, total_timeout);
             apply_resilience(easy, request);
             curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, &write_callback);
             curl_easy_setopt(easy, CURLOPT_WRITEDATA, &state);
@@ -470,6 +480,9 @@ namespace dana::ai {
             if (delay < 0) {
                 delay = jittered_delay(settings, attempt);
             }
+            if (settings.forever) {
+                return delay;
+            }
             auto const elapsed =
               std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
             if (settings.budget_ms > 0 && elapsed + delay > settings.budget_ms) {
@@ -479,8 +492,13 @@ namespace dana::ai {
         }
 
         void note_retry(std::string_view reason, int attempt, retry_settings const& settings, long delay) {
+            std::string suffix =
+              settings.forever
+                ? std::string(" (attempt ") + std::to_string(attempt + 2) + ", Ctrl+C to stop)"
+                : std::string(" (attempt ") + std::to_string(attempt + 2) + "/" + std::to_string(settings.attempts) +
+                    ")";
             warn(std::string("network hiccup (") + std::string(reason) + "); retrying in " + std::to_string(delay) +
-                   " ms (attempt " + std::to_string(attempt + 2) + "/" + std::to_string(settings.attempts) + ")",
+                   " ms" + suffix,
                  "ai");
         }
 
@@ -496,7 +514,7 @@ namespace dana::ai {
                 } catch (http_error const& failure) {
                     bool const retryable = state.delivered == 0 &&
                                            (retryable_status(failure.status()) || is_network_failure(failure.what()));
-                    if (!retryable || attempt + 1 >= settings.attempts) {
+                    if (!retryable || (!settings.forever && attempt + 1 >= settings.attempts)) {
                         throw;
                     }
                     long const delay = next_delay(settings, state, attempt, started);
@@ -615,7 +633,7 @@ namespace dana::ai {
             transfer_state state;
             try {
                 auto result = request_raw_once(request, state);
-                if (!retryable_status(result.first) || attempt + 1 >= settings.attempts) {
+                if (!retryable_status(result.first) || (!settings.forever && attempt + 1 >= settings.attempts)) {
                     return result;
                 }
                 long const delay = next_delay(settings, state, attempt, started);
@@ -625,7 +643,7 @@ namespace dana::ai {
                 note_retry("HTTP " + std::to_string(result.first), attempt, settings, delay);
                 std::this_thread::sleep_for(std::chrono::milliseconds(delay));
             } catch (http_error const& failure) {
-                if (!is_network_failure(failure.what()) || attempt + 1 >= settings.attempts) {
+                if (!is_network_failure(failure.what()) || (!settings.forever && attempt + 1 >= settings.attempts)) {
                     throw;
                 }
                 long const delay = next_delay(settings, state, attempt, started);
@@ -661,6 +679,18 @@ namespace dana::ai {
           "partial file",
           "unexpected eof",
           "empty reply",
+          "returned nothing",
+          "no headers, no data",
+          "connection closed",
+          "closed by the peer",
+          "stream ended",
+          "stream stalled",
+          "websocket closed",
+          "websocket dropped",
+          "websocket failed",
+          "socket read failed",
+          "could not open the",
+          "disconnected",
           "recv failure",
           "send failure",
           "receiving data from the peer",
@@ -671,6 +701,8 @@ namespace dana::ai {
           "curl: (18)",
           "curl: (28)",
           "curl: (35)",
+          "curl: (47)",
+          "redirects hit maximum amount",
           "curl: (52)",
           "curl: (55)",
           "curl: (56)",

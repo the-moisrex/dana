@@ -22,6 +22,7 @@
 #include <pwd.h>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -37,6 +38,10 @@ namespace dana::ai {
         constexpr std::size_t minimum_provider_width   = 12U;
         constexpr double      price_per_million_tokens = 1'000'000.0;
         constexpr std::size_t default_password_buffer  = std::size_t{16} * 1024U;
+        // Backoff for a transient stream failure that the provider could not
+        // recover internally.
+        constexpr std::chrono::milliseconds retry_base_delay{500};
+        constexpr std::chrono::milliseconds retry_max_delay{30'000};
 
         struct [[nodiscard]] help_requested final : std::exception {
             using std::exception::exception;
@@ -596,6 +601,58 @@ namespace dana::ai {
         bool        failed          = false;
         bool        used_site_tools = false;
         std::string answer;
+        std::string last_error;
+        // Text a previous attempt already emitted. A continuation may repeat it;
+        // drop the repeated prefix so the sink never sees duplicate output.
+        std::string suppress;
+
+        auto const visible_text = [&suppress](std::string_view chunk) -> std::string_view {
+            if (suppress.empty()) {
+                return chunk;
+            }
+            if (suppress.starts_with(chunk)) {
+                suppress.erase(0, chunk.size());
+                return {};
+            }
+            if (chunk.starts_with(suppress)) {
+                chunk.remove_prefix(suppress.size());
+                suppress.clear();
+                return chunk;
+            }
+            // The continuation diverged from the partial answer. Stop suppressing
+            // rather than lose the new text.
+            suppress.clear();
+            return chunk;
+        };
+
+        // Report an error only after the retry loop gives up, so a transient
+        // failure that recovers does not look like a failed sink.
+        auto const emit_error = [&](std::string_view raw) {
+            stream_event current = dana::ai::error(raw);
+
+            bool const used_file            = attach;
+            bool const prompt_file_disabled = mode && !*mode;
+            bool const has_upload           = info.prompt_file_upload;
+            bool const auto_attach          = auto_size;
+
+            current.text = annotate_error(
+              current.text,
+              info.name,
+              info.label,
+              prompt,
+              used_file,
+              prompt_file_disabled,
+              has_upload,
+              auto_attach,
+              options.prompt_limit);
+
+            if (options.json) {
+                emit_json(out, current, options.json_fields);
+            } else {
+                view.handle(current);
+                view.write_debug(current);
+            }
+        };
 
         auto const handle = [&](stream_event const& event) {
             stream_event current = event;
@@ -605,21 +662,21 @@ namespace dana::ai {
             }
 
             if (current.kind == event_kind::error) {
-                bool const used_file            = attach;
-                bool const prompt_file_disabled = mode && !*mode;
-                bool const has_upload           = info.prompt_file_upload;
-                bool const auto_attach          = auto_size;
+                last_error = current.text;
+                failed     = true;
+                terminal   = true;
+                return;
+            }
 
-                current.text = annotate_error(
-                  current.text,
-                  info.name,
-                  info.label,
-                  prompt,
-                  used_file,
-                  prompt_file_disabled,
-                  has_upload,
-                  auto_attach,
-                  options.prompt_limit);
+            if (current.kind == event_kind::text) {
+                std::string_view const visible = visible_text(current.text);
+                if (visible.empty()) {
+                    return;
+                }
+                current.text = std::string(visible);
+            } else if (current.kind == event_kind::thinking && !suppress.empty()) {
+                // The reasoning was already shown before the interruption.
+                return;
             }
 
             if (options.json) {
@@ -638,18 +695,75 @@ namespace dana::ai {
                 }
             }
 
-            if (current.kind == event_kind::error) {
-                failed   = true;
-                terminal = true;
-            } else if (current.kind == event_kind::done) {
+            if (current.kind == event_kind::done) {
                 terminal = true;
             }
         };
 
-        try {
-            chat.send(message, files, handle);
-        } catch (std::exception const& failure) {
-            handle(dana::ai::error(std::string("error: ") + failure.what()));
+        // A transient transport failure must never end a chat. Retry the turn
+        // forever; after a partial answer, ask the model to continue and suppress
+        // the repeated prefix. Ctrl+C still terminates the process.
+        std::string              current_message = message;
+        std::vector<std::string> current_files   = files;
+
+        for (int attempt = 0;; ++attempt) {
+            failed   = false;
+            terminal = false;
+
+            try {
+                chat.send(current_message, current_files, handle);
+            } catch (std::exception const& failure) {
+                handle(dana::ai::error(std::string("error: ") + failure.what()));
+            }
+
+            if (!failed && !terminal) {
+                // The provider returned without a done/error event. Treat it as a
+                // dropped stream and let the retry loop recover.
+                last_error = "stream ended before the model produced a reply";
+                failed     = true;
+            }
+
+            if (!failed) {
+                // A previous attempt may have reported an error before the retry
+                // succeeded; do not let it fail the finished turn.
+                view.clear_error();
+                break;
+            }
+
+            bool const recoverable =
+              is_network_failure(last_error) || is_transient(last_error) ||
+              last_error.contains("stream ended before the model produced a reply") ||
+              last_error.contains("returned no answer") || last_error.contains("closed before the answer finished");
+            if (!recoverable) {
+                break;
+            }
+
+            auto delay = retry_base_delay;
+            for (int i = 0; i < attempt && delay < retry_max_delay; ++i) {
+                delay *= 2;
+            }
+            delay = std::min(delay, retry_max_delay);
+
+            warn(std::string("connection lost (") + last_error + "); retrying in " + std::to_string(delay.count()) +
+                   " ms (attempt " + std::to_string(attempt + 2) + ", Ctrl+C to stop)",
+                 "ai");
+            std::this_thread::sleep_for(delay);
+
+            if (answer.empty()) {
+                current_message = message;
+                current_files   = files;
+            } else {
+                suppress = answer;
+                current_message =
+                  "Continue the answer below exactly where it stopped. "
+                  "Do not repeat any text that is already present.\n\n" +
+                  answer;
+                current_files.clear();
+            }
+        }
+
+        if (failed) {
+            emit_error(last_error);
         }
 
         if (context) {
@@ -664,18 +778,6 @@ namespace dana::ai {
             if (!finish_error.empty() && !failed) {
                 failed = true;
             }
-        }
-
-        if (!failed && !terminal) {
-            stream_event const problem = dana::ai::error("stream ended before the model produced a reply");
-
-            if (options.json) {
-                emit_json(out, problem, options.json_fields);
-            } else {
-                view.handle(problem);
-            }
-
-            failed = true;
         }
 
         result.status          = failed ? 1 : 0;

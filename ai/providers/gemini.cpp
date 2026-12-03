@@ -834,6 +834,7 @@ namespace dana::ai {
                 request.body            = body;
                 request.content_type    = "application/x-www-form-urlencoded;charset=utf-8";
                 request.timeout_seconds = timeout_;
+                request.retry_forever   = true;
                 request.debug           = debug_;
                 apply_headers(request, headers);
 

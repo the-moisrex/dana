@@ -47,11 +47,15 @@ namespace dana::ai {
         long                                             timeout_seconds = 600;
         // Resilience knobs. A value of 0 (timeouts) or -1 (retries) means "use the
         // environment/default", so a caller can override per request.
-        long        connect_timeout_seconds                              = 0; // default 15
-        long        stall_timeout_seconds                                = 0; // default 300 (1 byte/s low-speed window)
-        int         retries                                              = -1; // default PROMPT_AI_RETRIES or 3
-        long        retry_base_ms = -1; // default PROMPT_AI_RETRY_DELAY_MS or 500
-        long        retry_max_ms  = -1; // default PROMPT_AI_RETRY_MAX_DELAY_MS or 8000
+        long connect_timeout_seconds                                     = 0; // default 15
+        long stall_timeout_seconds                                       = 0; // default 300 (1 byte/s low-speed window)
+        int  retries                                                     = -1; // default PROMPT_AI_RETRIES or 3
+        long retry_base_ms        = -1; // default PROMPT_AI_RETRY_DELAY_MS or 500
+        long retry_max_ms         = -1; // default PROMPT_AI_RETRY_MAX_DELAY_MS or 8000
+        // Keep retrying recoverable transport failures until the request
+        // succeeds or the process is interrupted. Used by the chat sinks so a
+        // dropped VPN link or a flaky edge never ends a conversation.
+        bool        retry_forever = false;
         std::string impersonate   = "firefox";
         bool        debug         = false;
     };

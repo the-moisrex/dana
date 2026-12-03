@@ -50,6 +50,11 @@ namespace dana::ai {
             return error_;
         }
 
+        // Forget an error from a failed attempt that was retried successfully.
+        void clear_error() {
+            error_.clear();
+        }
+
       private:
         void        emit_text(std::string_view chunk);
         void        emit_thinking(std::string_view chunk);

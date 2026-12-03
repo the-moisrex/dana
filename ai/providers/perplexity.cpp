@@ -943,6 +943,7 @@ namespace dana::ai {
                     request.method          = "POST";
                     request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                     request.timeout_seconds = timeout_;
+                    request.retry_forever   = true;
                     request.debug           = debug_;
                     apply_headers(request, headers);
                     sse_decoder decoder;

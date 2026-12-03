@@ -31,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -40,22 +41,28 @@ namespace dana::ai {
 
         using nlohmann::json;
 
-        constexpr std::string_view kWsUrl              = "wss://chat.avalai.ir/ws/v2/chat/";
-        constexpr std::string_view kOrigin             = "https://chat.avalai.ir";
-        constexpr std::string_view kSesame             = "/api/auth/generate-sesame/";
-        constexpr std::string_view kCheckId            = "/api/files/check-id/";
-        constexpr std::size_t      kTitleLength        = 40;
-        constexpr std::size_t      kErrorTextLimit     = 300;
-        constexpr std::size_t      kInlineLimit        = 64UL * 1024UL;
-        constexpr std::int64_t     kMaxStreamWait      = 600;
-        constexpr std::int64_t     kUploadTimeout      = 300;
-        constexpr std::int64_t     kSesameTimeout      = 30;
-        constexpr int              kTurnRetries        = 2;
-        constexpr std::int64_t     kHttpOkMin          = 200;
-        constexpr std::int64_t     kHttpOkMax          = 300;
-        constexpr std::size_t      kMaxEntityLength    = 8;
-        constexpr unsigned         kNibbleMask         = 0xFU;
-        constexpr double           kDefaultTemperature = 0.7;
+        constexpr std::string_view kWsUrl                  = "wss://chat.avalai.ir/ws/v2/chat/";
+        constexpr std::string_view kOrigin                 = "https://chat.avalai.ir";
+        constexpr std::string_view kSesame                 = "/api/auth/generate-sesame/";
+        constexpr std::string_view kCheckId                = "/api/files/check-id/";
+        constexpr std::size_t      kTitleLength            = 40;
+        constexpr std::size_t      kErrorTextLimit         = 300;
+        constexpr std::size_t      kInlineLimit            = 64UL * 1024UL;
+        // A long answer can be silent for a while; only a genuinely dead socket
+        // should end the turn. Ping after this many idle seconds and give up
+        // after a few unanswered pings.
+        constexpr std::int64_t              kIdleTimeout   = 120;
+        constexpr int                       kIdlePings     = 5;
+        constexpr std::int64_t              kUploadTimeout = 300;
+        constexpr std::int64_t              kSesameTimeout = 30;
+        constexpr int                       kPollTimeoutMs = 1000;
+        constexpr std::chrono::milliseconds kRetryBaseDelay{500};
+        constexpr std::chrono::milliseconds kRetryMaxDelay{30'000};
+        constexpr std::int64_t              kHttpOkMin          = 200;
+        constexpr std::int64_t              kHttpOkMax          = 300;
+        constexpr std::size_t               kMaxEntityLength    = 8;
+        constexpr unsigned                  kNibbleMask         = 0xFU;
+        constexpr double                    kDefaultTemperature = 0.7;
 
         constexpr unsigned char kUtf8ContinuationMask = 0xC0U;
         constexpr unsigned char kUtf8Continuation     = 0x80U;
@@ -464,30 +471,61 @@ namespace dana::ai {
                 }
 
                 std::string answer;
+                bool        sent         = false;
+                bool        need_resume  = false;
+                bool        emitted_text = false;
+                bool        acked        = false;
+                auto const  tracking     = [&emitted_text, &sink](stream_event const& event) {
+                    if (event.kind == event_kind::text) {
+                        emitted_text = true;
+                    }
+                    sink(event);
+                };
+
+                // A transient failure must never end the conversation. Reconnect,
+                // refetch the short-lived sesame token, and resume the existing
+                // message instead of sending the prompt again (which would create a
+                // duplicate user message on the site).
                 for (int attempt = 0;; ++attempt) {
-                    bool       emitted_text = false;
-                    bool       sent         = false;
-                    auto const tracking     = [&emitted_text, &sink](stream_event const& event) {
-                        if (event.kind == event_kind::text) {
-                            emitted_text = true;
-                        }
-                        sink(event);
-                    };
                     try {
                         ensure_socket();
-                        send_turn(prompt, request_options);
-                        sent = true;
-                        read(tracking, answer);
-                        break;
+                        if (!sent) {
+                            send_turn(prompt, request_options);
+                            sent        = true;
+                            need_resume = false;
+                        } else if (need_resume) {
+                            request_messages();
+                            need_resume = false;
+                        }
+
+                        if (read(tracking, answer, acked)) {
+                            break;
+                        }
+
+                        // The history fetch did not contain our message yet. If the
+                        // server never acknowledged the create frame and nothing
+                        // was emitted, send it again; otherwise keep waiting for the
+                        // answer so we do not create a duplicate user message.
+                        if (!emitted_text && !acked) {
+                            sent = false;
+                        }
+                        need_resume = true;
                     } catch (std::exception const& failure) {
                         close();
-                        if (sent || emitted_text || attempt + 1 >= kTurnRetries || !is_network_failure(failure.what()))
-                        {
+                        if (!is_network_failure(failure.what()) && !is_transient(failure.what())) {
                             sink(error("AvalAI stream failed: " + std::string(failure.what())));
                             return;
                         }
                         warn("AvalAI connection dropped (" + std::string(failure.what()) + "); retrying", "ai");
+                        need_resume = true;
                     }
+
+                    auto delay = kRetryBaseDelay;
+                    for (int i = 0; i < attempt && delay < kRetryMaxDelay; ++i) {
+                        delay *= 2;
+                    }
+                    delay = std::min(delay, kRetryMaxDelay);
+                    std::this_thread::sleep_for(delay);
                 }
 
                 ++turns_;
@@ -565,24 +603,203 @@ namespace dana::ai {
                 });
             }
 
-            void read(event_sink const& sink, std::string& answer) {
-                auto const  deadline = std::chrono::steady_clock::now() +
-                                       std::chrono::seconds(std::min<std::int64_t>(timeout_, kMaxStreamWait));
+            // After a reconnect the site can replay the conversation. Ask for the
+            // messages we do not have yet; the response carries the assistant
+            // message (and its content so far) for the prompt we already sent.
+            void request_messages() {
+                json const payload{
+                  {     "conversation_id", conversation_id_},
+                  {"existing_message_ids",   json::object()},
+                };
+                send(json{
+                  {   "type", "CONVERSATION_MESSAGES_REQUEST"},
+                  {"payload",                         payload},
+                });
+            }
+
+            [[nodiscard]] std::optional<json> find_assistant_message(json const& payload) const {
+                json messages = json::array();
+                if (payload.contains("conversations") && payload.at("conversations").is_array()) {
+                    for (auto const& entry : payload.at("conversations")) {
+                        if (!entry.is_object()) {
+                            continue;
+                        }
+                        std::string const uuid = string_field(entry, "uuid");
+                        if (!uuid.empty() && uuid != conversation_id_) {
+                            continue;
+                        }
+                        if (entry.contains("messages") && entry.at("messages").is_array()) {
+                            messages = entry.at("messages");
+                            break;
+                        }
+                    }
+                } else if (payload.contains("messages") && payload.at("messages").is_array()) {
+                    messages = payload.at("messages");
+                }
+                if (!messages.is_array()) {
+                    return std::nullopt;
+                }
+
+                std::optional<json> best;
+                bool                seen_pending = pending_message_id_.empty();
+                for (auto const& item : messages) {
+                    if (!item.is_object()) {
+                        continue;
+                    }
+                    std::string const item_id    = string_field(item, "id");
+                    std::string const message_id = string_field(item, "message_id");
+                    if (!pending_message_id_.empty() &&
+                        (item_id == pending_message_id_ || message_id == pending_message_id_))
+                    {
+                        seen_pending = true;
+                        continue;
+                    }
+                    if (string_field(item, "role") != "assistant") {
+                        continue;
+                    }
+                    std::string const parent = string_field(item, "parent_message_id");
+                    bool const        ours   = (!parent.empty() && parent == pending_message_id_) || seen_pending;
+                    if (!ours) {
+                        continue;
+                    }
+                    std::string const status = string_field(item, "status");
+                    bool const        final  = bool_field(item, "is_final", false) || status == "finished";
+                    if (!best || final) {
+                        best = item;
+                    }
+                    if (final) {
+                        break;
+                    }
+                }
+                return best;
+            }
+
+            // Apply one assistant message. `history` means `content` is the full
+            // answer so far (a replay), not a delta. Returns true when the answer
+            // is complete.
+            bool apply_message(
+              json const&       item,
+              bool              history,
+              event_sink const& sink,
+              std::string&      answer,
+              std::string&      last_reasoning,
+              std::string&      last_thinking,
+              int&              last_chunk) {
+                std::string const conversation_key = string_field(item, "conversation_id");
+                if (!conversation_key.empty() && conversation_key != conversation_id_) {
+                    return false;
+                }
+                if (string_field(item, "role") != "assistant") {
+                    return false;
+                }
+
+                std::string const status = string_field(item, "status");
+                if (status == "failed") {
+                    sink(error("the model failed to answer"));
+                    return true;
+                }
+
+                std::string const reasoning = string_field(item, "reasoning_steps");
+                if (!reasoning.empty()) {
+                    std::string const plain = strip_html(reasoning);
+                    if (plain.size() > last_reasoning.size() && plain.starts_with(last_reasoning)) {
+                        sink(thinking(plain.substr(last_reasoning.size())));
+                    }
+                    last_reasoning = plain;
+                }
+
+                int const chunk_index = int_field(item, "chunk_index", 0);
+                if (chunk_index == -1 && !history) {
+                    std::string const thinking_message = strip_html(string_field(item, "thinking_message"));
+                    if (!thinking_message.empty() && thinking_message != last_thinking) {
+                        sink(thinking(thinking_message + "\n"));
+                        last_thinking = thinking_message;
+                    }
+                    return false;
+                }
+
+                std::string const content = string_field(item, "content");
+                bool const        final   = bool_field(item, "is_final", false) || status == "finished";
+
+                // Emit only the part of `content` that is beyond what the caller
+                // already saw. A replay may diverge slightly from the live deltas;
+                // in that case emit from the first difference rather than lose the
+                // rest of the answer.
+                auto const emit_full = [&] {
+                    // A stale history replay can be shorter than what the live
+                    // stream already delivered; never truncate the answer for it.
+                    if (content.size() <= answer.size() && std::string_view(answer).starts_with(content)) {
+                        return;
+                    }
+                    std::size_t common = 0;
+                    while (common < answer.size() && common < content.size() && answer.at(common) == content.at(common))
+                    {
+                        ++common;
+                    }
+                    if (content.size() > common) {
+                        sink(text(content.substr(common)));
+                    }
+                    answer = content;
+                };
+
+                if (history) {
+                    if (chunk_index >= 0) {
+                        last_chunk = std::max(last_chunk, chunk_index);
+                    }
+                    if (!content.empty()) {
+                        emit_full();
+                    }
+                    if (final) {
+                        sink(done());
+                        return true;
+                    }
+                    return false;
+                }
+
+                if (!final) {
+                    if (chunk_index > last_chunk && !content.empty()) {
+                        sink(text(content));
+                        answer     += content;
+                        last_chunk  = chunk_index;
+                    }
+                    return false;
+                }
+
+                if (!content.empty()) {
+                    emit_full();
+                }
+                sink(done());
+                return true;
+            }
+
+            // Returns true when the turn completed, false when a history replay
+            // did not contain our message (the caller decides whether to resend).
+            bool read(event_sink const& sink, std::string& answer, bool& acked) {
                 std::string last_reasoning;
                 std::string last_thinking;
                 int         last_chunk = -2;
 
+                auto last_frame = std::chrono::steady_clock::now();
+                int  idle_pings = 0;
+
                 for (;;) {
-                    auto const left =
-                      std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now())
-                        .count();
-                    if (left <= 0) {
-                        throw ws_error("timed out waiting for the AvalAI stream");
-                    }
-                    auto message = socket_.receive(static_cast<int>(left));
+                    auto message = socket_.receive(kPollTimeoutMs);
                     if (!message) {
+                        auto const idle = std::chrono::duration_cast<std::chrono::seconds>(
+                                            std::chrono::steady_clock::now() - last_frame)
+                                            .count();
+                        if (idle >= kIdleTimeout) {
+                            if (++idle_pings > kIdlePings) {
+                                throw ws_error("the AvalAI stream stalled");
+                            }
+                            socket_.send_ping();
+                            last_frame = std::chrono::steady_clock::now();
+                        }
                         continue;
                     }
+                    last_frame = std::chrono::steady_clock::now();
+                    idle_pings = 0;
+
                     if (message->close) {
                         throw ws_error("the AvalAI websocket closed before the answer finished");
                     }
@@ -606,6 +823,7 @@ namespace dana::ai {
                                 }
                                 throw std::runtime_error(head_codepoints(reason, kErrorTextLimit));
                             }
+                            acked = true;
                             continue;
                         }
                     }
@@ -613,12 +831,39 @@ namespace dana::ai {
                     std::string const type = string_field(frame, "type");
                     if (type == "ERROR") {
                         sink(error(error_text(frame)));
-                        return;
+                        return true;
                     }
                     if (type == "WARNING") {
                         warn(error_text(frame), "ai");
                         continue;
                     }
+
+                    if (type == "CONVERSATION_MESSAGES_RESPONSE" || type == "CONVERSATION_HISTORY_READY") {
+                        json const payload = object_or(frame, "payload");
+                        // A sync frame for another conversation must not make us
+                        // resend the prompt.
+                        if (payload.contains("conversations") && payload.at("conversations").is_array()) {
+                            bool relevant = false;
+                            for (auto const& entry : payload.at("conversations")) {
+                                if (entry.is_object() && string_field(entry, "uuid") == conversation_id_) {
+                                    relevant = true;
+                                    break;
+                                }
+                            }
+                            if (!relevant) {
+                                continue;
+                            }
+                        }
+                        auto const item = find_assistant_message(payload);
+                        if (!item) {
+                            return false;
+                        }
+                        if (apply_message(*item, true, sink, answer, last_reasoning, last_thinking, last_chunk)) {
+                            return true;
+                        }
+                        continue;
+                    }
+
                     if (type != "MESSAGE") {
                         continue;
                     }
@@ -629,61 +874,19 @@ namespace dana::ai {
                     if (!item.is_object() || item.empty()) {
                         continue;
                     }
-                    std::string const conversation_key = string_field(item, "conversation_id");
-                    if (!conversation_key.empty() && conversation_key != conversation_id_) {
-                        continue;
-                    }
-                    if (string_field(item, "role") != "assistant") {
-                        continue;
-                    }
-
-                    std::string const status = string_field(item, "status");
-                    if (status == "failed") {
-                        sink(error("the model failed to answer"));
-                        return;
-                    }
-
-                    std::string const reasoning = string_field(item, "reasoning_steps");
-                    if (!reasoning.empty()) {
-                        std::string const plain = strip_html(reasoning);
-                        if (plain.size() > last_reasoning.size() && plain.starts_with(last_reasoning)) {
-                            sink(thinking(plain.substr(last_reasoning.size())));
-                        }
-                        last_reasoning = plain;
-                    }
-
-                    int const chunk_index = int_field(item, "chunk_index", 0);
-                    if (chunk_index == -1) {
-                        std::string const thinking_message = strip_html(string_field(item, "thinking_message"));
-                        if (!thinking_message.empty() && thinking_message != last_thinking) {
-                            sink(thinking(thinking_message + "\n"));
-                            last_thinking = thinking_message;
+                    if (action != "stream" && !bool_field(item, "is_final", false) &&
+                        string_field(item, "status") != "finished")
+                    {
+                        // A create/update frame may still carry the full content;
+                        // apply it as a replay so a resumed turn catches up.
+                        if (apply_message(item, true, sink, answer, last_reasoning, last_thinking, last_chunk)) {
+                            return true;
                         }
                         continue;
                     }
-
-                    std::string const content = string_field(item, "content");
-                    bool const        final   = bool_field(item, "is_final", false);
-                    if (!final) {
-                        if (action == "stream" && chunk_index > last_chunk && !content.empty()) {
-                            sink(text(content));
-                            answer     += content;
-                            last_chunk  = chunk_index;
-                        }
-                        continue;
+                    if (apply_message(item, false, sink, answer, last_reasoning, last_thinking, last_chunk)) {
+                        return true;
                     }
-
-                    if (answer.empty()) {
-                        if (!content.empty()) {
-                            sink(text(content));
-                            answer = content;
-                        }
-                    } else if (content.size() > answer.size() && content.starts_with(answer)) {
-                        sink(text(content.substr(answer.size())));
-                        answer = content;
-                    }
-                    sink(done());
-                    return;
                 }
             }
 

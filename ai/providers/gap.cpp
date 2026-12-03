@@ -11,6 +11,7 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cstddef>
 #include <map>
 #include <optional>
 #include <random>
@@ -34,12 +35,12 @@ namespace dana::ai {
 
         /// The site's edge (ArvanCloud) intermittently stalls the upgrade, so the
         /// connect plus the first frame are retried and every wait has its own bound.
-        constexpr double                kHeartbeatSeconds  = 12.0;
-        constexpr int                   kRecvTimeoutMs     = 2000;
-        constexpr double                kPollAfterSeconds  = 4.0;
-        constexpr double                kAckTimeoutSeconds = 90.0;
-        constexpr int                   kConnectAttempts   = 3;
-        constexpr std::array<double, 2> kConnectBackoff{0.5, 1.5};
+        constexpr double                    kHeartbeatSeconds  = 12.0;
+        constexpr int                       kRecvTimeoutMs     = 2000;
+        constexpr double                    kPollAfterSeconds  = 4.0;
+        constexpr double                    kAckTimeoutSeconds = 90.0;
+        constexpr std::chrono::milliseconds kRetryBaseDelay{500};
+        constexpr std::chrono::milliseconds kRetryMaxDelay{30'000};
 
         /// Fragment types that carry the model's reasoning rather than the answer.
         constexpr std::array<std::string_view, 4> kThinkingTypes{"reasoning", "agent_turn", "thinking", "thoughts"};
@@ -639,7 +640,10 @@ namespace dana::ai {
 
                 std::optional<std::int64_t> rid;
                 std::string                 failure;
-                for (int index = 0; index < kConnectAttempts; ++index) {
+                // A transient connect failure must not end the chat: keep trying
+                // until the user cancels. Nothing has been delivered yet, so a
+                // retry cannot duplicate output.
+                for (std::size_t index = 0;; ++index) {
                     try {
                         ensure();
                         rid = send_event("new_message", data);
@@ -647,19 +651,21 @@ namespace dana::ai {
                     } catch (std::exception const& connect_failure) {
                         failure = connect_failure.what();
                         close_socket();
-                        note("connect attempt " + std::to_string(index + 1) + "/" + std::to_string(kConnectAttempts) +
-                               " failed: " + failure,
+                        if (!is_network_failure(failure) && !is_transient(failure)) {
+                            sink(error("could not open the GapGPT websocket: " + failure));
+                            return {.ok = false, .reason = "websocket", .answer = {}};
+                        }
+                        auto delay = kRetryBaseDelay;
+                        for (std::size_t i = 0; i < index && delay < kRetryMaxDelay; ++i) {
+                            delay *= 2;
+                        }
+                        delay = std::min(delay, kRetryMaxDelay);
+                        note("connect attempt " + std::to_string(index + 1) + " failed: " + failure + "; retrying in " +
+                               std::to_string(delay.count()) + " ms (Ctrl+C to stop)",
                              debug_,
                              "gap");
-                        if (index + 1 < kConnectAttempts) {
-                            std::this_thread::sleep_for(
-                              std::chrono::milliseconds(static_cast<std::int64_t>(kConnectBackoff[index] * 1000)));
-                        }
+                        std::this_thread::sleep_for(delay);
                     }
-                }
-                if (!rid) {
-                    sink(error("could not open the GapGPT websocket: " + failure));
-                    return {.ok = false, .reason = "websocket", .answer = {}};
                 }
 
                 blocks_.clear();

@@ -244,6 +244,10 @@ namespace dana::ai {
                 request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                 request.timeout_seconds = timeout_;
                 request.debug           = debug_;
+                // A transient network failure must not end the chat. The HTTP
+                // layer retries forever until the first byte reaches the caller;
+                // after that the CLI continues the partial answer.
+                request.retry_forever   = true;
                 for (auto const& header : owner_.headers(api_key_)) {
                     request.headers.push_back(header);
                 }

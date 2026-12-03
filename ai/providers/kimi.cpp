@@ -421,6 +421,7 @@ namespace dana::ai {
                     request.method          = "POST";
                     request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                     request.timeout_seconds = timeout_;
+                    request.retry_forever   = true;
                     request.debug           = debug_;
                     apply_headers(request, values);
                     std::ignore = stream_lines(request, [&](std::string_view line) {
@@ -551,6 +552,7 @@ namespace dana::ai {
                 request.body            = body;
                 request.content_type    = "application/connect+json";
                 request.timeout_seconds = timeout_;
+                request.retry_forever   = true;
                 request.debug           = debug_;
                 apply_headers(request, request_headers);
 

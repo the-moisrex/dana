@@ -160,24 +160,31 @@ and let its answer become the context later segments see.
   `dana::terminal::scope` (`runtime/terminal.cpp`), matched byte-for-byte by
   `state::terminal_scope()`. `.ai.debate` mirrors each participant and sets
   `last` to `debate`, so `.ai.reply <provider>` is required to continue one.
-- **Network resilience.** `ai/http.cpp` owns the retry policy so every
-  provider inherits it: a request is retried on a transient status
-  (408/425/429/500/502/503/504) or a transport failure (DNS, connect, TLS,
-  reset, stalled transfer), with exponential backoff + jitter, an honoured
-  `Retry-After`, and a total retry budget. A **streaming** request may retry
-  only while `transfer_state.delivered == 0` — once a line or chunk reached the
-  caller, replaying it would duplicate output. Connections also set TCP
-  keepalive and a 1-byte/s low-speed window (`apply_resilience`), so a VPN cut
-  or a dead socket becomes a real error instead of a hang; `ws.cpp` sets the
-  same keepalive on the websocket handshake, and Grok's `send` retries the
-  whole turn once when the socket drops before any text was emitted. Knobs:
-  `PROMPT_AI_RETRIES` (3), `PROMPT_AI_RETRY_DELAY_MS` (500),
-  `PROMPT_AI_RETRY_MAX_DELAY_MS` (8000), `PROMPT_AI_RETRY_BUDGET_MS` (180000),
-  `PROMPT_AI_CONNECT_TIMEOUT` (15), `PROMPT_AI_STALL_TIMEOUT` (300),
-  `PROMPT_AI_KEEPIDLE` (30), `PROMPT_AI_KEEPINTVL` (15),
-  `PROMPT_AI_KEEPCNT` (4). `is_network_failure` classifies the transport
-  failures; `is_transient` is the broader gate the providers use for
-  turn-level recovery.
+- **Network resilience.** A chat turn must not fail on a transient problem:
+  every `chat.*` / `ai.*` sink keeps retrying until the user cancels with
+  Ctrl+C. `ai/http.cpp` owns the HTTP retry policy so every provider inherits
+  it: a request is retried on a transient status (408/425/429/500/502/503/504)
+  or a transport failure (DNS, connect, TLS, reset, stalled transfer), with
+  exponential backoff + jitter and an honoured `Retry-After`. Chat streaming
+  requests set `retry_forever`, which ignores the retry budget and keeps going
+  until the first byte reaches the caller. A **streaming** request still only
+  replays while `transfer_state.delivered == 0`; after that the `ai.cli`
+  `run_turn` loop continues the partial answer instead of duplicating output.
+  Connections set TCP keepalive and a 1-byte/s low-speed window
+  (`apply_resilience`), so a VPN cut or a dead socket becomes a real error
+  instead of a hang; `ws.cpp` sets the same keepalive on the websocket
+  handshake. Web providers (`grok`, `avalai`, `gap`) use an idle timeout plus
+  websocket pings instead of a fixed turn deadline, so a long answer is never
+  cut off, and `avalai` resumes an interrupted turn from the conversation
+  history rather than resending the prompt. Knobs: `PROMPT_AI_RETRIES` (3),
+  `PROMPT_AI_RETRY_DELAY_MS` (500), `PROMPT_AI_RETRY_MAX_DELAY_MS` (8000),
+  `PROMPT_AI_RETRY_BUDGET_MS` (180000), `PROMPT_AI_RETRY_FOREVER` (1; set to 0
+  to restore bounded retries for debugging), `PROMPT_AI_CONNECT_TIMEOUT` (15),
+  `PROMPT_AI_STALL_TIMEOUT` (300), `PROMPT_AI_KEEPIDLE` (30),
+  `PROMPT_AI_KEEPINTVL` (15), `PROMPT_AI_KEEPCNT` (4). `is_network_failure`
+  classifies the transport failures; `is_transient` is the broader gate the
+  providers use for turn-level recovery. Non-recoverable errors (auth, 400/404/
+  413/422, missing cookies, unsupported model) still fail immediately.
 
 Tests: `tests/unit/test_sink.cpp` (flag parsing, streaming/tee, timeout), the
 `plan_chain`/`ai.*`/`save` registration and `tse` declaration cases in
