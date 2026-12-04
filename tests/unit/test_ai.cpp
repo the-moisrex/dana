@@ -183,6 +183,9 @@ namespace {
 
         check(is_transient("HTTP 429: too many requests"), "transient 429");
         check(is_transient("curl: (28) timed out"), "transient timeout");
+        check(is_transient("HTTP 403: <!DOCTYPE html><title>Just a moment...</title>"),
+              "cloudflare challenge is transient");
+        check(!is_transient("HTTP 403: forbidden"), "plain 403 is not transient");
         check(!is_transient("HTTP 401: unauthorized"), "not transient 401");
         check(is_network_failure("Failure when receiving data from the peer (HTTP 200)"),
               "libcurl receive error is a network failure");
@@ -509,6 +512,27 @@ namespace {
             request.retry_max_ms    = 2;
             check_equal(perform(request).body, "recovered", "forever retry recovers");
             check(server.connections() == 3, "forever retry made three attempts");
+        }
+        {
+            // A Cloudflare challenge is a transient edge response, not an auth
+            // failure: the same request is retried until it gets through.
+            sequence_server server({
+              {.status       = 403,
+               .body         = "<!DOCTYPE html><title>Just a moment...</title>",
+               .content_type = "text/html",
+               .headers      = {},
+               .truncate     = false                                                                                                                  },
+              {      .status = 200,                           .body = "through", .content_type = "text/event-stream", .headers = {}, .truncate = false},
+            });
+            http_request    request;
+            request.url             = server.url() + "/challenge";
+            request.timeout_seconds = 5;
+            request.retries         = 1;
+            request.retry_forever   = true;
+            request.retry_base_ms   = 1;
+            request.retry_max_ms    = 2;
+            check_equal(perform(request).body, "through", "cloudflare challenge recovers");
+            check(server.connections() == 2, "challenge retry made two attempts");
         }
         {
             // A 400 is the site rejecting the request: no retry.

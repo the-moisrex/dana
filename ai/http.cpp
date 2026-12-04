@@ -115,6 +115,31 @@ namespace dana::ai {
                    status == 504;
         }
 
+        // Cloudflare (and similar edge bot checks) answer with a 403/503 HTML
+        // interstitial instead of the API response. It is a transient challenge,
+        // not an auth failure: retrying the same request is how a browser gets
+        // through, so treat it as retryable.
+        bool is_challenge_body(std::string_view body) {
+            static constexpr auto kMarkers = std::to_array<std::string_view>({
+              "just a moment",
+              "cf-chl",
+              "cloudflare",
+              "attention required",
+              "checking your browser",
+              "enable javascript and cookies",
+              "challenge-platform",
+              "cf-browser-verification",
+            });
+            std::string const     text     = lower(body);
+            return std::ranges::any_of(kMarkers, [&text](std::string_view marker) {
+                return text.contains(marker);
+            });
+        }
+
+        bool is_challenge(long status, std::string_view body) {
+            return (status == 403 || status == 429 || status == 503) && is_challenge_body(body);
+        }
+
         std::string http_error_message(long status, std::string_view body) {
             std::string text(body);
             while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) {
@@ -512,8 +537,10 @@ namespace dana::ai {
                 try {
                     return run_once(request, state);
                 } catch (http_error const& failure) {
-                    bool const retryable = state.delivered == 0 &&
-                                           (retryable_status(failure.status()) || is_network_failure(failure.what()));
+                    bool const retryable =
+                      state.delivered == 0 &&
+                      (retryable_status(failure.status()) || is_network_failure(failure.what()) ||
+                       is_challenge(failure.status(), failure.body()));
                     if (!retryable || (!settings.forever && attempt + 1 >= settings.attempts)) {
                         throw;
                     }
@@ -633,7 +660,9 @@ namespace dana::ai {
             transfer_state state;
             try {
                 auto result = request_raw_once(request, state);
-                if (!retryable_status(result.first) || (!settings.forever && attempt + 1 >= settings.attempts)) {
+                if ((!retryable_status(result.first) && !is_challenge(result.first, result.second)) ||
+                    (!settings.forever && attempt + 1 >= settings.attempts))
+                {
                     return result;
                 }
                 long const delay = next_delay(settings, state, attempt, started);
@@ -727,6 +756,14 @@ namespace dana::ai {
           "service unavailable",
           "bad gateway",
           "gateway timeout",
+          "just a moment",
+          "cf-chl",
+          "cloudflare",
+          "attention required",
+          "checking your browser",
+          "enable javascript and cookies",
+          "challenge-platform",
+          "cf-browser-verification",
         });
         if (is_network_failure(message)) {
             return true;
