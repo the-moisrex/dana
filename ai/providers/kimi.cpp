@@ -88,6 +88,13 @@ namespace dana::ai {
             return message;
         }
 
+        // Kimi rejects an expired access token with a 401 even when its JWT
+        // still looks valid locally, so the token has to be refreshed on demand.
+        bool is_auth_failure(std::string_view message) noexcept {
+            return message.contains("HTTP 401") || message.contains("auth.token.invalid") ||
+                   message.contains("token.expired") || message.contains("unauthorized");
+        }
+
         // Decode a base64url segment (padding optional).
         std::string base64url_decode(std::string_view text) {
             std::string  out;
@@ -226,13 +233,15 @@ namespace dana::ai {
 
             [[nodiscard]] std::vector<std::pair<std::string, std::string>> build_headers(
               session::match const&             match,
-              std::optional<std::string> const& token = std::nullopt) const {
-                auto values = session::build_headers(
+              std::optional<std::string> const& token  = std::nullopt,
+              std::string_view                  origin = {}) const {
+                std::string const base   = origin.empty() ? info_.origin : std::string(origin);
+                auto              values = session::build_headers(
                   match,
                   {
                     { "Accept", "application/json, text/plain, */*"},
-                    {"Referer",                  info_.origin + "/"},
-                    { "Origin",                        info_.origin},
+                    {"Referer",                          base + "/"},
+                    { "Origin",                                base},
                 });
                 if (token && !token->empty()) {
                     values.emplace_back("Authorization", "Bearer " + *token);
@@ -265,10 +274,12 @@ namespace dana::ai {
                 return value;
             }
 
-            [[nodiscard]] std::string create_chat(std::vector<std::pair<std::string, std::string>> const& values,
-                                                  std::string_view prompt) const {
+            [[nodiscard]] std::string create_chat(
+              std::vector<std::pair<std::string, std::string>> const& values,
+              std::string_view                                        prompt,
+              std::string_view                                        origin) const {
                 http_request request;
-                request.url       = info_.origin + std::string(kChatPath);
+                request.url       = std::string(origin) + std::string(kChatPath);
                 request.method    = "POST";
                 request.json_body = json{
                   {"name",
@@ -284,8 +295,10 @@ namespace dana::ai {
             }
 
             // Upload one attachment and return the site's `file.id`.
-            [[nodiscard]] std::string upload(std::vector<std::pair<std::string, std::string>> const& values,
-                                             attachment const&                                       file) const {
+            [[nodiscard]] std::string upload(
+              std::vector<std::pair<std::string, std::string>> const& values,
+              attachment const&                                       file,
+              std::string_view                                        origin) const {
                 std::vector<multipart_field> fields{
                   {.name = "file", .value = file.data, .filename = file.name, .content_type = file.mime},
                 };
@@ -294,7 +307,7 @@ namespace dana::ai {
                 auto              request_headers = values;
                 set_header(request_headers, "Content-Type", content_type);
                 http_request request;
-                request.url             = info_.origin + std::string(kUploadPath);
+                request.url             = std::string(origin) + std::string(kUploadPath);
                 request.method          = "POST";
                 request.body            = body;
                 request.content_type    = content_type;
@@ -322,9 +335,10 @@ namespace dana::ai {
             [[nodiscard]] std::string message_status(
               std::vector<std::pair<std::string, std::string>> const& values,
               std::string_view                                        chat_id,
-              std::string_view                                        message_id) const {
+              std::string_view                                        message_id,
+              std::string_view                                        origin) const {
                 http_request request;
-                request.url       = info_.origin + std::string(kListMessagesPath);
+                request.url       = std::string(origin) + std::string(kListMessagesPath);
                 request.method    = "POST";
                 request.json_body = json{
                   {"chatId", chat_id}
@@ -364,6 +378,7 @@ namespace dana::ai {
                               open_options const& options)
               : conversation(std::move(match), model, options),
                 owner_(owner) {
+                api_origin_ = owner_.info().origin;
                 if (auto const stored = kimi_provider::token(match_)) {
                     token_ = *stored;
                 }
@@ -375,115 +390,164 @@ namespace dana::ai {
                     sink(error("no Kimi token in web storage; log in to www.kimi.ai"));
                     return;
                 }
-                auto values = owner_.build_headers(match_, token_);
+                auto values = owner_.build_headers(match_, token_, api_origin_);
                 set_header(values, "Accept", "text/event-stream");
 
-                std::vector<std::string> refs;
-                std::vector<attachment>  attachments;
+                std::vector<attachment> attachments;
                 try {
                     attachments = read_attachments(files);
                 } catch (file_error const& failure) {
                     sink(error(failure.what()));
                     return;
                 }
-                for (auto const& file : attachments) {
-                    try {
-                        refs.push_back(owner_.upload(values, file));
-                    } catch (std::exception const& failure) {
-                        sink(error(failure.what()));
-                        return;
-                    }
-                    sink(tool_call("upload", "done", file.name));
-                }
-
                 bool const        first = turns_ == 0 && conversation_id_.empty();
                 std::string const content =
                   (first && !system_.empty()) ? system_ + "\n\n" + prompt : std::string(prompt);
-                json body{
-                  {  "messages", json::array({json{{"role", "user"}, {"content", content}}})},
-                  {      "refs",                                                        refs},
-                  {"use_search",                                                       false},
-                };
-                if (!model_.empty() && model_ != owner_.info().default_model) {
-                    body["model"] = model_;
-                }
 
                 std::string answer;
                 std::string message_id;
-                bool        stopped = false;
-                try {
-                    if (conversation_id_.empty()) {
-                        conversation_id_ = owner_.create_chat(values, prompt);
+                bool        stopped                               = false;
+                // kimi.ai can accept a completion request and then close the
+                // stream after `loading` without producing an answer.  The same
+                // account is served by kimi.com, so retry the turn there once.
+                static constexpr std::string_view kFallbackOrigin = "https://www.kimi.com";
+                for (int host = 0; host < 2; ++host) {
+                    if (host == 1) {
+                        if (api_origin_ == kFallbackOrigin) {
+                            break;
+                        }
+                        api_origin_ = std::string(kFallbackOrigin);
+                        conversation_id_.clear();
+                        values = owner_.build_headers(match_, token_, api_origin_);
+                        set_header(values, "Accept", "text/event-stream");
                     }
-                    std::string const path = replace_all(std::string(kStreamPath), "{chat}", conversation_id_);
-                    http_request      request;
-                    request.url             = owner_.origin() + path;
-                    request.method          = "POST";
-                    request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
-                    request.timeout_seconds = timeout_;
-                    request.retry_forever   = true;
-                    request.debug           = debug_;
-                    apply_headers(request, values);
-                    std::ignore = stream_lines(request, [&](std::string_view line) {
-                        if (stopped || line.empty()) {
-                            return;
-                        }
-                        if (debug_) {
-                            sink(raw(std::string(line)));
-                        }
-                        std::string const payload = sse_payload(line);
-                        if (payload.empty()) {
-                            return;
-                        }
-                        json event = json::parse(payload, nullptr, false);
-                        if (event.is_discarded()) {
-                            sink(raw(payload));
-                            return;
-                        }
-                        if (!event.is_object()) {
-                            return;
-                        }
-                        std::string const kind = event.value("event", std::string{});
-                        if (kind == "cmpl") {
-                            if (!event.contains("text") || !event["text"].is_string()) {
-                                return;
-                            }
-                            std::string const value = event["text"].get<std::string>();
-                            if (value.empty()) {
-                                return;
-                            }
-                            answer += value;
-                            sink(text(value));
-                        } else if (kind == "resp") {
-                            if (!event.contains("id") || !event["id"].is_string()) {
-                                return;
-                            }
-                            std::string const value = event["id"].get<std::string>();
-                            if (!value.empty()) {
-                                message_id = value;
-                            }
-                        } else if (kind == "error") {
-                            std::string message = "Kimi returned an error";
-                            if (event.contains("error")) {
-                                auto const& failure = event["error"];
-                                if (
-                                  failure.is_object() && failure.contains("message") && failure["message"].is_string())
-                                {
-                                    message = failure["message"].get<std::string>();
-                                } else if (failure.is_string()) {
-                                    message = failure.get<std::string>();
+
+                    std::vector<std::string> refs;
+                    for (auto const& file : attachments) {
+                        for (int attempt = 0;; ++attempt) {
+                            try {
+                                refs.push_back(owner_.upload(values, file, api_origin_));
+                                break;
+                            } catch (std::exception const& failure) {
+                                if (attempt < 2 && is_auth_failure(failure.what()) && refresh_auth()) {
+                                    values = owner_.build_headers(match_, token_, api_origin_);
+                                    set_header(values, "Accept", "text/event-stream");
+                                    continue;
                                 }
+                                sink(error(failure.what()));
+                                return;
                             }
-                            stopped = true;
-                            sink(error(limit_message(message)));
                         }
-                    });
-                } catch (std::exception const& failure) {
-                    sink(error(failure.what()));
-                    return;
-                }
-                if (stopped) {
-                    return;
+                        sink(tool_call("upload", "done", file.name));
+                    }
+
+                    json body{
+                      {  "messages", json::array({json{{"role", "user"}, {"content", content}}})},
+                      {      "refs",                                                        refs},
+                      {"use_search",                                                       false},
+                    };
+                    if (!model_.empty() && model_ != owner_.info().default_model) {
+                        body["model"] = model_;
+                    }
+
+                    for (int attempt = 0;; ++attempt) {
+                        answer.clear();
+                        message_id.clear();
+                        stopped = false;
+                        try {
+                            if (conversation_id_.empty()) {
+                                conversation_id_ = owner_.create_chat(values, prompt, api_origin_);
+                            }
+                            std::string const path = replace_all(std::string(kStreamPath), "{chat}", conversation_id_);
+                            http_request      request;
+                            request.url             = api_origin_ + path;
+                            request.method          = "POST";
+                            request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
+                            request.timeout_seconds = timeout_;
+                            request.retry_forever   = true;
+                            request.debug           = debug_;
+                            apply_headers(request, values);
+                            std::ignore = stream_lines(request, [&](std::string_view line) {
+                                if (stopped || line.empty()) {
+                                    return;
+                                }
+                                if (debug_) {
+                                    sink(raw(std::string(line)));
+                                }
+                                std::string const payload = sse_payload(line);
+                                if (payload.empty()) {
+                                    return;
+                                }
+                                json event = json::parse(payload, nullptr, false);
+                                if (event.is_discarded()) {
+                                    sink(raw(payload));
+                                    return;
+                                }
+                                if (!event.is_object()) {
+                                    return;
+                                }
+                                std::string const kind = event.value("event", std::string{});
+                                if (kind == "cmpl") {
+                                    if (!event.contains("text") || !event["text"].is_string()) {
+                                        return;
+                                    }
+                                    std::string const value = event["text"].get<std::string>();
+                                    if (value.empty()) {
+                                        return;
+                                    }
+                                    answer += value;
+                                    sink(text(value));
+                                } else if (kind == "resp") {
+                                    if (!event.contains("id") || !event["id"].is_string()) {
+                                        return;
+                                    }
+                                    std::string const value = event["id"].get<std::string>();
+                                    if (!value.empty()) {
+                                        message_id = value;
+                                    }
+                                } else if (kind == "error") {
+                                    std::string message = "Kimi returned an error";
+                                    if (event.contains("error")) {
+                                        auto const& failure = event["error"];
+                                        if (failure.is_object() && failure.contains("message") &&
+                                            failure["message"].is_string())
+                                        {
+                                            message = failure["message"].get<std::string>();
+                                        } else if (failure.is_string()) {
+                                            message = failure.get<std::string>();
+                                        }
+                                    }
+                                    stopped = true;
+                                    sink(error(limit_message(message)));
+                                }
+                            });
+                            break;
+                        } catch (std::exception const& failure) {
+                            // A stale token can be refreshed and the request
+                            // replayed as long as nothing has been shown yet.
+                            if (attempt < 2 && answer.empty() && is_auth_failure(failure.what()) && refresh_auth()) {
+                                values = owner_.build_headers(match_, token_, api_origin_);
+                                set_header(values, "Accept", "text/event-stream");
+                                continue;
+                            }
+                            if (is_auth_failure(failure.what())) {
+                                sink(error("Kimi session expired; log in to www.kimi.ai again"));
+                                return;
+                            }
+                            sink(error(failure.what()));
+                            return;
+                        }
+                    }
+                    if (stopped) {
+                        return;
+                    }
+                    if (!answer.empty()) {
+                        break;
+                    }
+                    if (host == 1) {
+                        sink(error("Kimi returned no answer"));
+                        return;
+                    }
                 }
 
                 // The site stores a cut-short answer as MESSAGE_STATUS_TRUNCATED and
@@ -520,7 +584,7 @@ namespace dana::ai {
             std::string status(std::vector<std::pair<std::string, std::string>> const& values,
                                std::string_view                                        message_id) {
                 try {
-                    return owner_.message_status(values, conversation_id_, message_id);
+                    return owner_.message_status(values, conversation_id_, message_id, api_origin_);
                 } catch (std::exception const& failure) {
                     note(std::format("status lookup for message {} failed: {}; not asking for a continuation",
                                      message_id,
@@ -547,7 +611,7 @@ namespace dana::ai {
                   {"messageId",       message_id}
                 });
                 http_request      request;
-                request.url             = owner_.origin() + std::string(kContinuePath);
+                request.url             = api_origin_ + std::string(kContinuePath);
                 request.method          = "POST";
                 request.body            = body;
                 request.content_type    = "application/connect+json";
@@ -642,17 +706,25 @@ namespace dana::ai {
                 if (!token_.empty() && expires_at(token_) > static_cast<double>(std::time(nullptr)) + kRefreshMargin) {
                     return;
                 }
+                refresh_auth();
+            }
+
+            // Force a refresh after the server rejects the current token.
+            bool refresh_auth() {
                 try {
                     if (auto const refreshed = owner_.refresh(match_)) {
                         token_ = *refreshed;
+                        return true;
                     }
                 } catch (std::exception const& failure) {
                     note("token refresh failed: " + std::string(failure.what()), debug_, "kimi");
                 }
+                return false;
             }
 
             kimi_provider& owner_;
             std::string    token_;
+            std::string    api_origin_;
         };
 
         std::unique_ptr<conversation>

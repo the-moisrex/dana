@@ -489,16 +489,22 @@ namespace dana::ai {
                 int              number;
             };
 
+            // Flash and Lite are selected purely by field 79; only Pro needs
+            // the model selector header, and the live web client sends the
+            // compact 12-slot form (no session id appended).
             static std::array<std::pair<std::string_view, triple>, 3> const specs{
               {
                {"gemini-pro", {.ident = "9d8ca3786ebdfbea", .capacity = 1, .number = 3}},
-               {"gemini-flash", {.ident = "fbb127bbb056c959", .capacity = 1, .number = 1}},
-               {"gemini-flash-lite", {.ident = "cf41b0e0dd7d53e5", .capacity = 1, .number = 6}},
+               {"gemini-flash", {.ident = "", .capacity = 1, .number = 1}},
+               {"gemini-flash-lite", {.ident = "", .capacity = 1, .number = 6}},
                },
             };
             for (auto const& [name, spec] : specs) {
                 if (key != name) {
                     continue;
+                }
+                if (spec.ident.empty()) {
+                    return {.header = nullptr, .number = spec.number};
                 }
                 json header = json::array({
                   1,
@@ -509,13 +515,10 @@ namespace dana::ai {
                   nullptr,
                   nullptr,
                   0,
-                  json::array({4, 5, 6, 8}),
+                  json::array({4}),
                   nullptr,
                   nullptr,
                   spec.capacity,
-                  nullptr,
-                  nullptr,
-                  spec.number,
                 });
                 return {.header = std::move(header), .number = spec.number};
             }
@@ -565,6 +568,37 @@ namespace dana::ai {
                 return {};
             }
             return page.substr(quote + 1, end - quote - 1);
+        }
+
+        // The assistant web-server build label (`boq_assistant-bard-web-server_...`)
+        // embedded in the app page.
+        std::string build_label(std::string_view page) {
+            static constexpr std::string_view marker = "boq_assistant-bard-web-server_";
+            auto const                        start  = page.find(marker);
+            if (start == std::string_view::npos) {
+                return {};
+            }
+            auto const end =
+              page.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-", start);
+            if (end == std::string_view::npos) {
+                return std::string(page.substr(start));
+            }
+            return std::string(page.substr(start, end - start));
+        }
+
+        // The fresh XSRF token embedded in a rejected generate request.
+        std::string xsrf_token(std::string_view body) {
+            static constexpr std::string_view marker = "\"xsrf\",\"";
+            auto const                        start  = body.find(marker);
+            if (start == std::string_view::npos) {
+                return {};
+            }
+            auto const begin = start + marker.size();
+            auto const end   = body.find('"', begin);
+            if (end == std::string_view::npos) {
+                return {};
+            }
+            return std::string(body.substr(begin, end - begin));
         }
 
         class gemini_provider : public provider {
@@ -625,10 +659,27 @@ namespace dana::ai {
                 tokens.sid      = page_value(page, "FdrFJe");
                 tokens.language = page_value(page, "TuX5cc");
                 tokens.push_id  = page_value(page, "qKIAYe");
-                init_key_       = key;
-                init_tokens_    = tokens;
-                init_cached_    = true;
+                // `cfb2h` usually carries the identity frontend build label;
+                // the StreamGenerate endpoint expects the assistant web-server
+                // build label.  When the app page redirects to sign-in neither
+                // is present, and the endpoint accepts a request without `bl`.
+                if (auto const label = build_label(page); !label.empty()) {
+                    tokens.bl = label;
+                } else if (!tokens.bl.starts_with("boq_assistant-bard-web-server_")) {
+                    tokens.bl.clear();
+                }
+                init_key_    = key;
+                init_tokens_ = tokens;
+                init_cached_ = true;
                 return tokens;
+            }
+
+            // The server hands back a fresh XSRF token on a rejected request;
+            // remember it so later turns skip the failed round trip.
+            void remember_token(std::string token) {
+                if (init_cached_) {
+                    init_tokens_.at = std::move(token);
+                }
             }
 
             // Upload one attachment and return Google's file identifier.
@@ -720,8 +771,7 @@ namespace dana::ai {
                 if (cid_.empty()) {
                     cid_ = conversation_id_;
                 }
-                session_id_ = upper(uuid4());
-                reqid_      = random_reqid();
+                reqid_ = random_reqid();
             }
 
             void send(std::string_view prompt, text::string_views files, event_sink const& sink) override {
@@ -770,8 +820,12 @@ namespace dana::ai {
                 std::string const request_uuid = upper(uuid4());
                 std::string const language     = tokens.language.empty() ? std::string("en") : tokens.language;
 
+                // The live web client sends a sparse 97-slot request; slot 68 is
+                // the request kind (2 for a normal send) and slot 91 must be
+                // present.  Older builds accepted a shorter array, but the
+                // current backend rejects it with a bare HTTP 400.
                 json inner = json::array();
-                for (int i = 0; i < 81; ++i) {
+                for (int i = 0; i < 97; ++i) {
                     inner.push_back(nullptr);
                 }
                 inner[0]  = json::array({content, 0, nullptr, file_data, nullptr, nullptr, 0});
@@ -789,9 +843,14 @@ namespace dana::ai {
                 inner[53] = 0;
                 inner[59] = request_uuid;
                 inner[61] = json::array();
-                inner[68] = 1;
+                inner[68] = 2;
                 inner[79] = spec.number;
                 inner[80] = 1;
+                inner[91] = 0;
+                // Gemini Web marks the first turn with 1 and follow-up turns
+                // with 0.  Leaving this null makes the backend reject the
+                // request with a bare HTTP 400.
+                inner[96] = turns_ == 0 ? 1 : 0;
 
                 auto headers = owner_.base_headers(match_);
                 set_header(headers, "Accept", "*/*");
@@ -799,12 +858,9 @@ namespace dana::ai {
                 set_header(headers, "Origin", std::string(owner_.origin()));
                 set_header(headers, "Referer", owner_.origin() + std::string(kInitPath));
                 set_header(headers, "X-Same-Domain", "1");
-                set_header(headers, "x-goog-ext-525005358-jspb", "[\"" + request_uuid + "\",1]");
                 if (!spec.header.is_null()) {
-                    json header = spec.header;
-                    header.push_back(1);
-                    header.push_back(session_id_);
-                    set_header(headers, kModelHeaderKey, header.dump());
+                    set_header(headers, kModelHeaderKey, spec.header.dump());
+                    set_header(headers, "x-goog-ext-525005358-jspb", "[\"" + request_uuid + "\",1]");
                     set_header(headers, "x-goog-ext-73010989-jspb", "[0]");
                     set_header(headers, "x-goog-ext-73010990-jspb", "[0,0,0]");
                 }
@@ -822,38 +878,69 @@ namespace dana::ai {
                     params.emplace_back("f.sid", tokens.sid);
                 }
 
-                std::string const body = form_body({
-                  {   "at",                                             tokens.at                           },
-                  {"f.req",
-                   json::array({nullptr, inner.dump(-1, ' ', false, json::error_handler_t::replace)}).dump()}
-                });
+                auto const request_body = [&](std::string const& token) {
+                    std::vector<std::pair<std::string, std::string>> fields;
+                    if (!token.empty()) {
+                        fields.emplace_back("at", token);
+                    }
+                    fields.emplace_back(
+                      "f.req",
+                      json::array({nullptr, inner.dump(-1, ' ', false, json::error_handler_t::replace)}).dump());
+                    return form_body(fields);
+                };
 
                 http_request request;
                 request.url             = std::string(kGenerateUrl) + "?" + form_body(params);
                 request.method          = "POST";
-                request.body            = body;
+                request.body            = request_body(tokens.at);
                 request.content_type    = "application/x-www-form-urlencoded;charset=utf-8";
                 request.timeout_seconds = timeout_;
-                request.retry_forever   = true;
+                // The XSRF rejection below is a 400, which the transport would
+                // otherwise retry forever without ever surfacing the token.
+                request.retry_forever   = false;
                 request.debug           = debug_;
                 apply_headers(request, headers);
 
                 gemini_parser parser;
-                bool          stopped = false;
-                try {
-                    std::ignore = stream_chunks(request, [&](std::string_view chunk) {
-                        if (stopped) {
-                            return;
+                bool          stopped    = false;
+                bool          tried_anon = false;
+                std::string   access     = tokens.at;
+                for (;;) {
+                    request.body = request_body(access);
+                    parser       = gemini_parser{};
+                    stopped      = false;
+                    try {
+                        std::ignore = stream_chunks(request, [&](std::string_view chunk) {
+                            if (stopped) {
+                                return;
+                            }
+                            parser.feed(chunk, sink);
+                            if (parser.done && !parser.full_text.empty()) {
+                                stopped = true;
+                            }
+                        });
+                        parser.flush(sink);
+                        break;
+                    } catch (std::exception const& failure) {
+                        std::string const message = failure.what();
+                        auto const        fresh   = xsrf_token(message);
+                        // The app page can redirect to sign-in, leaving us with
+                        // an XSRF token the generate endpoint rejects.  A
+                        // tokenless request makes the endpoint return the token
+                        // bound to the cookies; adopt it and resend.
+                        if (!fresh.empty() && fresh != access) {
+                            access = fresh;
+                            owner_.remember_token(access);
+                            continue;
                         }
-                        parser.feed(chunk, sink);
-                        if (parser.done && !parser.full_text.empty()) {
-                            stopped = true;
+                        if (!access.empty() && !tried_anon) {
+                            tried_anon = true;
+                            access.clear();
+                            continue;
                         }
-                    });
-                    parser.flush(sink);
-                } catch (std::exception const& failure) {
-                    sink(error(failure.what()));
-                    return;
+                        sink(error(message));
+                        return;
+                    }
                 }
                 if (!parser.error_text.empty()) {
                     return;
@@ -907,7 +994,6 @@ namespace dana::ai {
             std::string      cid_;
             std::string      rid_;
             std::string      rcid_;
-            std::string      session_id_;
             std::int64_t     reqid_ = 0;
         };
 
