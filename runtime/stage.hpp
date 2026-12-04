@@ -79,6 +79,10 @@ namespace dana {
         text::string_views args;
         // The accumulated chain text before this segment (the sink barrier).
         std::string_view text;
+        // The segment's 0-based position in the chain. A prompt that behaves
+        // differently as the first content producer (`.verify` errors on no
+        // changes only when nothing precedes it) reads this.
+        std::size_t index = 0;
         // The verbatim tokens of a body-taking prompt (`.each`), empty otherwise.
         // NOLINTNEXTLINE(readability-redundant-member-init) — keep `view{...}` aggregates warning-free.
         text::string_views body{};

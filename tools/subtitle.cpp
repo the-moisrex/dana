@@ -301,4 +301,23 @@ namespace dana::tools {
         return {.text = std::nullopt, .errors = std::move(errors)};
     }
 
+    embedded_subtitle_result extract_embedded_subtitles(std::filesystem::path const& file) {
+        if (!process::tool_exists("ffmpeg")) {
+            return {.text = std::nullopt, .error = "ffmpeg not installed"};
+        }
+
+        std::vector<std::string> const
+             argv{"ffmpeg", "-nostdin", "-v", "error", "-i", file.string(), "-map", "0:s:0", "-f", "srt", "-"};
+        auto result = process::command{argv}.capture_stderr().run();
+        if (result.exit_code != 0 || result.stdout_data.empty()) {
+            std::string reason = summarize_stderr(result.stderr_data);
+            if (reason.empty()) {
+                reason = result.exit_code != 0 ? std::format("ffmpeg exited {}", result.exit_code)
+                                               : "no embedded subtitle text";
+            }
+            return {.text = std::nullopt, .error = std::move(reason)};
+        }
+        return {.text = std::move(result.stdout_data), .error = {}};
+    }
+
 } // namespace dana::tools

@@ -509,6 +509,23 @@ than inventing missing source or hunk coordinates.
         // git-dirty context. Otherwise `.verify` would silently verify nothing.
         std::string context;
         bool const  piped = v.in.piped() && !v.in.text().empty();
+
+        // With nothing to verify, `.verify` contributes no block: the chain keeps
+        // whatever earlier steps produced (a note, a file selection, a symbol) and
+        // exits cleanly. A bare `.verify` (the first segment) has nothing to show
+        // at all, so it errors instead of printing an empty template. The
+        // `no_changes` fact lets an AI sink refuse the selector-only context a
+        // `.files`/`.spp` step would otherwise leave behind, so `.spp X .verify
+        // .ai.*` and `.files X .verify .chat.*` still fail.
+        auto const no_changes = [&](std::string_view message) {
+            if (v.index == 0 && !piped) [[unlikely]] {
+                throw soft_error{std::string(message)};
+            }
+            r.out.clear();
+            r.err = std::string(message);
+            r.published.set(keys::no_changes, "1");
+        };
+
         if (piped) {
             context = v.in.text();
         } else {
@@ -563,8 +580,9 @@ than inventing missing source or hunk coordinates.
                 sub.out.pop_back();
             }
 
-            if (sub.out.empty()) {
-                throw soft_error{"No changes found in the repository. Nothing to verify.\n"};
+            if (sub.out.empty()) [[unlikely]] {
+                no_changes("No changes found in the repository. Nothing to verify.\n");
+                return;
             }
 
             context = std::move(sub.out);
@@ -573,15 +591,17 @@ than inventing missing source or hunk coordinates.
         // Piped input is filtered here; git-dirty already applied the same filter.
         if (piped && filter.has_patterns()) {
             context = filter.filter_diff(context);
-            if (context.empty()) {
-                throw soft_error{"No changes left after applying --exclude/--only filters.\n"};
+            if (context.empty()) [[unlikely]] {
+                no_changes("No changes left after applying --exclude/--only filters.\n");
+                return;
             }
         }
 
         if (!ranges.empty()) {
             context = filter_symbol_context(context, ranges);
-            if (context.empty()) {
-                throw soft_error{"No changes left after narrowing to the selected symbols.\n"};
+            if (context.empty()) [[unlikely]] {
+                no_changes("No changes left after narrowing to the selected symbols.\n");
+                return;
             }
         }
 
@@ -615,6 +635,12 @@ When the earlier step was `.spp`, verify also keeps only the lines and diff
 hunks inside the emitted symbols, so changes elsewhere in the same file are
 excluded. Pass +file (or --full/--full-diff) to keep whole files but ignore
 the symbol ranges, or +all to verify every change in the repository.
+
+When there are no changes, a bare `.verify` errors (there is nothing to show);
+after another step, verify emits no context (a note goes to stderr) and the
+chain keeps whatever that step produced. An AI sink later in the chain refuses
+to run instead of sending an empty or selector-only prompt, so `.verify .chat.*`
+and `.spp X .verify .ai.*` fail cleanly.
 
 All extra arguments are forwarded to git-dirty (e.g. --staged,
 --uncommitted, --except, --diff, --full, --full-diff). Default mode is

@@ -279,6 +279,7 @@ namespace dana {
         if (!has_content) {
             r.out.clear();
             r.err = "No changes found in the repository.\n";
+            r.published.set(keys::no_changes, "1");
             return;
         }
 
@@ -288,31 +289,44 @@ namespace dana {
         file_scope scope(v.prior);
 
         // Reads GIT_ROOT/filepath as a full file block with the given heading
-        // suffix (e.g. "(new)" or "(status: M)"); a no-op when the file is absent.
-        // `track` marks a full-file emission for the chain-wide dedup; a diff-only
-        // mode passes false, since a diff is not the file's content.
-        auto emit_file = [&](std::string_view filepath, std::string_view heading, bool track) {
+        // suffix (e.g. "(new)" or "(status: M)"); returns false when the file is
+        // absent, filtered out, or already emitted. `track` marks a full-file
+        // emission for the chain-wide dedup; a diff-only mode passes false, since
+        // a diff is not the file's content.
+        auto emit_file =
+          [&](std::string& out, std::string_view filepath, std::string_view heading, bool track) -> bool {
             std::filesystem::path full = git_root / filepath;
             std::error_code       ec;
             if (!std::filesystem::is_regular_file(full, ec) || ec) {
-                return;
+                return false;
             }
             if (!filter.selected(full)) {
-                return;
+                return false;
             }
             if (track && dedup && scope.seen(full)) {
-                return;
+                return false;
             }
             auto const name    = full.filename();
             auto const content = read_file(full);
             if (track) {
                 scope.mark(full);
             }
-            output += std::format("File: {} {}\n", filepath, heading);
-            output += '\n';
-            output += std::format("```{}\n", infer_lang(name));
-            output += number_lines(trim_context_nl(content, head_lines), numbered);
-            output += "```\n\n";
+            out += std::format("File: {} {}\n", filepath, heading);
+            out += '\n';
+            out += std::format("```{}\n", infer_lang(name));
+            out += number_lines(trim_context_nl(content, head_lines), numbered);
+            out += "```\n\n";
+            return true;
+        };
+
+        // Add a heading only when at least one file block made it into the body,
+        // so an untracked symlink or an already-emitted file does not leave an
+        // empty "Untracked files:" heading behind.
+        auto const append_section = [&](std::string_view heading, std::string const& body) {
+            if (!body.empty()) {
+                output += heading;
+                output += body;
+            }
         };
 
         // Iterate a name-status list ("M\tpath" per line), splitting on the first
@@ -344,56 +358,64 @@ namespace dana {
                 output +=
                   std::format("Unstaged diff:\n\n```diff\n{}```\n\n", trim_context_nl(unstaged_diff, head_lines));
             }
-            if (!untracked_files.empty()) {
-                output += "Untracked files:\n\n";
-                for (auto const& filepath : split_lines(untracked_files)) {
-                    emit_file(filepath, "(new)", false);
-                }
+            std::string body;
+            for (auto const& filepath : split_lines(untracked_files)) {
+                emit_file(body, filepath, "(new)", false);
             }
+            append_section("Untracked files:\n\n", body);
         } else if (output_full) {
-            if (!staged_files.empty()) {
-                output += "Staged files:\n\n";
-                each_name_status(staged_files, [&](std::string_view const st, std::string_view const fp) {
-                    emit_file(fp, std::format("(status: {})", st), true);
-                });
+            std::string body;
+            each_name_status(staged_files, [&](std::string_view const st, std::string_view const fp) {
+                emit_file(body, fp, std::format("(status: {})", st), true);
+            });
+            append_section("Staged files:\n\n", body);
+
+            body.clear();
+            each_name_status(unstaged_files, [&](std::string_view const st, std::string_view const fp) {
+                emit_file(body, fp, std::format("(status: {})", st), true);
+            });
+            append_section("Unstaged files:\n\n", body);
+
+            body.clear();
+            for (auto const& filepath : split_lines(untracked_files)) {
+                emit_file(body, filepath, "(new)", true);
             }
-            if (!unstaged_files.empty()) {
-                output += "Unstaged files:\n\n";
-                each_name_status(unstaged_files, [&](std::string_view const st, std::string_view const fp) {
-                    emit_file(fp, std::format("(status: {})", st), true);
-                });
-            }
-            if (!untracked_files.empty()) {
-                output += "Untracked files:\n\n";
-                for (auto const& filepath : split_lines(untracked_files)) {
-                    emit_file(filepath, "(new)", true);
-                }
-            }
+            append_section("Untracked files:\n\n", body);
         } else if (output_full_diff) {
-            if (!staged_files.empty()) {
-                output += "Staged files:\n\n";
-                each_name_status(staged_files, [&](std::string_view const st, std::string_view fp) {
-                    emit_file(fp, std::format("(status: {})", st), true);
-                });
-                if (!staged_diff.empty()) {
-                    output += std::format("Diffs:\n\n```diff\n{}```\n\n", trim_context_nl(staged_diff, head_lines));
-                }
+            std::string body;
+            each_name_status(staged_files, [&](std::string_view const st, std::string_view fp) {
+                emit_file(body, fp, std::format("(status: {})", st), true);
+            });
+            append_section("Staged files:\n\n", body);
+            if (!staged_diff.empty()) {
+                output += std::format("Diffs:\n\n```diff\n{}```\n\n", trim_context_nl(staged_diff, head_lines));
             }
-            if (!unstaged_files.empty()) {
-                output += "Unstaged files:\n\n";
-                each_name_status(unstaged_files, [&](std::string_view const st, std::string_view const fp) {
-                    emit_file(fp, std::format("(status: {})", st), true);
-                });
-                if (!unstaged_diff.empty()) {
-                    output += std::format("Diffs:\n\n```diff\n{}```\n\n", trim_context_nl(unstaged_diff, head_lines));
-                }
+
+            body.clear();
+            each_name_status(unstaged_files, [&](std::string_view const st, std::string_view const fp) {
+                emit_file(body, fp, std::format("(status: {})", st), true);
+            });
+            append_section("Unstaged files:\n\n", body);
+            if (!unstaged_diff.empty()) {
+                output += std::format("Diffs:\n\n```diff\n{}```\n\n", trim_context_nl(unstaged_diff, head_lines));
             }
-            if (!untracked_files.empty()) {
-                output += "Untracked files:\n\n";
-                for (auto const& filepath : split_lines(untracked_files)) {
-                    emit_file(filepath, "(new)", true);
-                }
+
+            body.clear();
+            for (auto const& filepath : split_lines(untracked_files)) {
+                emit_file(body, filepath, "(new)", true);
             }
+            append_section("Untracked files:\n\n", body);
+        }
+
+        // A name-status list can name files that emit nothing (an untracked
+        // symlink, a file already emitted, a path that vanished). If the output
+        // is only the leading newline, treat it as no changes rather than handing
+        // an empty template to a later sink.
+        if (output.find_first_not_of("\n \t") == std::string::npos) {
+            r.out.clear();
+            r.err = "No changes found in the repository.\n";
+            r.published.set(keys::no_changes, "1");
+            return;
         }
 
         r.out = std::move(output);

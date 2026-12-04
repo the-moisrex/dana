@@ -7,7 +7,7 @@ set -euo pipefail
 
 prompt=$1
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" "${clean:-}"' EXIT
 
 cd "$work"
 git init -q
@@ -142,6 +142,49 @@ if command -v clang >/dev/null 2>&1; then
     check "verify +all after .spp: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
     check "verify +all after .spp: other.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/other[.]cpp')"
 fi
+
+# --- no changes: empty result, AI sinks refuse ---------------------------
+clean=$(mktemp -d)
+cd "$clean"
+git init -q
+git config user.email t@t
+git config user.name t
+printf 'x\n' > only.txt
+git add -A
+git commit -qm init
+
+out=$("$prompt" .verify 2>/dev/null || true)
+check "verify clean: no output" 0 "$(printf '%s' "$out" | wc -c)"
+err=$("$prompt" .verify 2>&1 >/dev/null || true)
+check "verify clean: stderr note" 1 "$(printf '%s\n' "$err" | grep -c 'No changes found')"
+"$prompt" .verify >/dev/null 2>&1 && { echo "FAIL: bare .verify should fail when there are no changes" >&2; fail=1; }
+
+out=$("$prompt" .note keep .verify 2>/dev/null)
+check "verify clean after note: note kept" 1 "$(printf '%s\n' "$out" | grep -c '^keep$')"
+check "verify clean after note: no template" 0 "$(printf '%s\n' "$out" | grep -c 'You are verifying')"
+
+out=$("$prompt" .note keep .repo .verify 2>/dev/null)
+check "verify clean after note/repo: note kept" 1 "$(printf '%s\n' "$out" | grep -c '^keep$')"
+check "verify clean after note/repo: no template" 0 "$(printf '%s\n' "$out" | grep -c 'You are verifying')"
+
+out=$("$prompt" .files only.txt .verify .ai.gap 2>&1 || true)
+check "verify clean after .files: sink refuses" 1 "$(printf '%s\n' "$out" | grep -c 'no changes to verify')"
+
+if command -v clang >/dev/null 2>&1; then
+    printf 'int target_fn() {\n    return 1;\n}\n' > sym.cpp
+    git add sym.cpp
+    git commit -qm add-symbol
+    out=$("$prompt" .spp target_fn .verify .ai.gap 2>&1 || true)
+    check "verify clean after .spp: sink refuses" 1 "$(printf '%s\n' "$out" | grep -c 'no changes to verify')"
+fi
+
+# A name-status entry that emits no file block (an untracked broken symlink)
+# must not leave an empty "Untracked files:" heading and a bare template.
+ln -s /nonexistent broken.link
+out=$("$prompt" .verify 2>/dev/null || true)
+check "verify clean: broken symlink no output" 0 "$(printf '%s' "$out" | wc -c)"
+
+cd "$work"
 
 if [ "$fail" -ne 0 ]; then
     exit 1

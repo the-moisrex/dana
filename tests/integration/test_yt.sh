@@ -57,7 +57,27 @@ fi
 printf '1\n00:00:00,000 --> 00:00:01,000\nTRANSCRIPT TEXT\n'
 STUB
 
-chmod +x "$tmp/bin/yt-dlp" "$tmp/bin/youtube_transcript_api"
+cat >"$tmp/bin/ffmpeg" <<'STUB'
+#!/bin/sh
+dir=$(dirname "$0")
+if [ -e "$dir/ffmpeg.no-subs" ]; then
+    echo "Stream map '0:s:0' matches no streams." >&2
+    exit 1
+fi
+printf '1\n00:00:00,000 --> 00:00:01,000\nEMBEDDED SUBTITLE TEXT\n'
+STUB
+
+cat >"$tmp/bin/ffprobe" <<'STUB'
+#!/bin/sh
+dir=$(dirname "$0")
+if [ -e "$dir/ffprobe.meta" ]; then
+    printf '%s\n' '{"format":{"tags":{"comment":"https://www.aparat.com/v/abc123"}},"streams":[]}'
+    exit 0
+fi
+exit 1
+STUB
+
+chmod +x "$tmp/bin/yt-dlp" "$tmp/bin/youtube_transcript_api" "$tmp/bin/ffmpeg" "$tmp/bin/ffprobe"
 PATH="$tmp/bin:$PATH"
 export PATH
 
@@ -140,12 +160,44 @@ contains "text input: request" "Turn this into an article" "$out"
 contains "text input: the text" "$text" "$out"
 check "text input: stderr empty" "" "$(cat "$tmp/err")"
 
-# 6. Only --fallback is accepted; anything else is a usage error.
+# 6. A downloaded media file: the embedded subtitle track wins over the network.
+: >"$tmp/video.mp4"
+out=$(printf '%s\n' "$tmp/video.mp4" | "$prompt" .yt 2>"$tmp/err")
+check "file embedded: exit" 0 "$?"
+contains "file embedded: subtitles" "EMBEDDED SUBTITLE TEXT" "$out"
+contains "file embedded: request" "Turn this into an article" "$out"
+check "file embedded: stderr empty" "" "$(cat "$tmp/err")"
+
+# A file:// URL is the same file.
+out=$(printf '%s\n' "file://$tmp/video.mp4" | "$prompt" .yt 2>"$tmp/err")
+check "file url: exit" 0 "$?"
+contains "file url: subtitles" "EMBEDDED SUBTITLE TEXT" "$out"
+
+# 7. Without an embedded track, the id in the file name is used to fetch subtitles.
+: >"$tmp/bin/ffmpeg.no-subs"
+: >"$tmp/My Video [TESTVIDEO01].mp4"
+out=$(printf '%s\n' "$tmp/My Video [TESTVIDEO01].mp4" | "$prompt" .yt 2>"$tmp/err")
+check "file id fallback: exit" 0 "$?"
+contains "file id fallback: subtitles" "STUB SUBTITLE TEXT" "$out"
+contains "file id fallback: readable link" "Turn this [youtube video](https://youtu.be/TESTVIDEO01) into an article" "$out"
+check "file id fallback: stderr empty" "" "$(cat "$tmp/err")"
+
+# 8. A non-YouTube file recovers the source URL from metadata.
+: >"$tmp/bin/ffprobe.meta"
+: >"$tmp/aparat.mp4"
+out=$(printf '%s\n' "$tmp/aparat.mp4" | "$prompt" .yt 2>"$tmp/err")
+check "file metadata: exit" 0 "$?"
+contains "file metadata: subtitles" "STUB SUBTITLE TEXT" "$out"
+contains "file metadata: readable link" "Turn this [video](https://www.aparat.com/v/abc123) into an article" "$out"
+check "file metadata: stderr empty" "" "$(cat "$tmp/err")"
+rm -f "$tmp/bin/ffmpeg.no-subs" "$tmp/bin/ffprobe.meta"
+
+# 9. Only --fallback is accepted; anything else is a usage error.
 printf '%s\n' "$url" | "$prompt" .yt --nope >/dev/null 2>"$tmp/err"
 check "unknown flag: exit" 2 "$?"
 contains "unknown flag: message" "unexpected argument '--nope'" "$(cat "$tmp/err")"
 
-# 7. The flag is offered by completion (derived from the Options: block).
+# 10. The flag is offered by completion (derived from the Options: block).
 out=$("$prompt" yt --complete -- 2>/dev/null)
 contains "completion: --fallback" "--fallback" "$out"
 

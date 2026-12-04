@@ -152,6 +152,15 @@ namespace {
         });
     }
 
+    // A change prompt (`.verify`, `.git-dirty`) that found nothing publishes
+    // `no_changes`. An AI sink must not spend a turn on the context a selector
+    // step leaves behind (`.spp X .verify .ai.*`, `.files X .verify .chat.*`).
+    void refuse_if_no_changes(view const& v) {
+        if (auto const flag = v.prior.get(keys::no_changes); flag && !flag->empty()) {
+            throw soft_error{std::string(v.name) + ": no changes to verify; nothing to send\n"};
+        }
+    }
+
     void render_help_ai_debate(std::ostream& out) {
         out << "Usage: prompt <other prompts...> .ai.debate PROVIDER PROVIDER [PROVIDER...] [DEBATE-OPTIONS]\n"
             << "       prompt .ai.debate PROVIDER PROVIDER [PROVIDER...] [DEBATE-OPTIONS]\n"
@@ -1162,6 +1171,10 @@ namespace {
             r.out = ai::session_report_text(*setup.instance, setup.options);
             return;
         }
+        refuse_if_no_changes(v);
+        if (text::strip_newlines(v.text).empty()) {
+            throw soft_error{"ai.loop: no chain context to send\n"};
+        }
         auto       session = ai::open_sink_session(std::move(setup));
         bool const color   = stderr_wants_color(session.options.no_color);
 
@@ -1631,6 +1644,13 @@ namespace {
         }
         bool const        inspect        = inspect_only(args);
         std::string const hidden_context = inspect ? std::string(context) : aliases.hide(context);
+
+        if (!inspect) {
+            refuse_if_no_changes(v);
+            if (text::strip_newlines(hidden_context).empty()) {
+                throw soft_error{std::string(v.name) + ": no chain context to send\n"};
+            }
+        }
 
         if (native_ai_provider(provider)) {
             execute_ai_native(v, r, provider, args, hidden_context);

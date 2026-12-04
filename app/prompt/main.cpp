@@ -819,11 +819,13 @@ Notes:
     auto make_view = [&](std::string_view const         name,
                          dana::text::string_views const args,
                          dana::text::string_views const body,
-                         dana::facts const&             prior) {
+                         dana::facts const&             prior,
+                         std::size_t                    index) {
         return dana::view{
           .name  = name,
           .args  = args,
           .text  = {},
+          .index = index,
           .body  = body,
           .prior = prior,
           .env   = env,
@@ -855,7 +857,7 @@ Notes:
         auto const prior = prior_for_batch();
         try {
             segments.at(i).desc->preflight(
-              make_view(chain.invocations.at(i).name, segments.at(i).args, segments.at(i).body, prior));
+              make_view(chain.invocations.at(i).name, segments.at(i).args, segments.at(i).body, prior, i));
         } catch (dana::prompt_error const& err) {
             if (!err.partial_output().empty()) {
                 std::print(std::cout, "{}", err.partial_output());
@@ -875,7 +877,7 @@ Notes:
         if (parallel) {
             auto declarations = prior_for_batch();
             outcomes          = run_parallel(segments, [&](segment const& seg) {
-                return make_view(seg.name, seg.args, seg.body, declarations);
+                return make_view(seg.name, seg.args, seg.body, declarations, 0);
             });
         } else {
             // Sequential: each segment sees the facts the finished ones
@@ -889,7 +891,7 @@ Notes:
                     continue;
                 }
                 auto const prior = merge_prior(artifacts);
-                outcomes.at(i)   = run_prompt(make_view(inv.name, segments.at(i).args, segments.at(i).body, prior),
+                outcomes.at(i)   = run_prompt(make_view(inv.name, segments.at(i).args, segments.at(i).body, prior, i),
                                               *segments.at(i).desc);
                 if (!outcomes.at(i).failed) {
                     artifacts.merge(outcomes.at(i).published, true);
@@ -969,19 +971,23 @@ Notes:
         }
     };
 
-    auto batch_view =
-      [&](segment const& seg, std::string_view text, dana::facts const& prior, dana::stream_config stream) {
-          return dana::view{
-            .name   = seg.name,
-            .args   = seg.args,
-            .text   = text,
-            .body   = seg.body,
-            .prior  = prior,
-            .env    = env,
-            .in     = stdin,
-            .stream = stream,
-          };
-      };
+    auto batch_view = [&](segment const&      seg,
+                          std::string_view    text,
+                          dana::facts const&  prior,
+                          dana::stream_config stream,
+                          std::size_t         index) {
+        return dana::view{
+          .name   = seg.name,
+          .args   = seg.args,
+          .text   = text,
+          .index  = index,
+          .body   = seg.body,
+          .prior  = prior,
+          .env    = env,
+          .in     = stdin,
+          .stream = stream,
+        };
+    };
 
     // An append-context sink (`.cpp.core`) adds to the context instead of
     // replacing it, so the normal prompts feeding it are part of the visible
@@ -1009,7 +1015,7 @@ Notes:
         bool const                         parallel = size > 1 && !stdin.available() && !any_sequential(run_segments);
         if (parallel) {
             batch = run_parallel(run_segments, [&](segment const& seg) {
-                return batch_view(seg, batch_context, declarations, {});
+                return batch_view(seg, batch_context, declarations, {}, 0);
             });
         } else {
             // Sequential segments see the facts the finished ones published (last
@@ -1030,7 +1036,7 @@ Notes:
                     continue;
                 }
                 dana::facts const effective = merge_prior(artifacts);
-                auto const        in        = batch_view(segments.at(i), batch_context, effective, {});
+                auto const        in        = batch_view(segments.at(i), batch_context, effective, {}, i);
                 batch.at(k)                 = run_prompt(in, *segments.at(i).desc);
                 if (!batch.at(k).failed) {
                     artifacts.merge(batch.at(k).published, true);
@@ -1118,7 +1124,8 @@ Notes:
               },
             .stream_stdout = stream,
             .stream_stderr = stream,
-          });
+          },
+          i);
         in.chain = &state;
         in.head  = sink_args.at(i)->options.head_lines;
         return run_prompt(in, *segments.at(i).desc);

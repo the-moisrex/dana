@@ -89,6 +89,34 @@ namespace dana::tools {
             return std::nullopt;
         }
 
+        // A full http(s) URL embedded in a file name, e.g.
+        // `Title [https://www.aparat.com/v/abc].mp4`. Trailing punctuation that
+        // commonly wraps a URL in a name is dropped.
+        [[nodiscard]] std::optional<std::string> url_from_filename(std::string_view base) {
+            std::size_t start = base.find("https://");
+            if (auto const http = base.find("http://");
+                http != std::string_view::npos && (start == std::string_view::npos || http < start))
+            {
+                start = http;
+            }
+            if (start == std::string_view::npos) {
+                return std::nullopt;
+            }
+            std::size_t end = start;
+            while (end < base.size() && !is_space(base[end]) && base[end] != ']' && base[end] != ')' &&
+                   base[end] != '}' && base[end] != '>' && base[end] != '"' && base[end] != '\'')
+            {
+                ++end;
+            }
+            while (end > start && (base[end - 1] == ',' || base[end - 1] == '.' || base[end - 1] == ';')) {
+                --end;
+            }
+            if (end == start) {
+                return std::nullopt;
+            }
+            return std::string(base.substr(start, end - start));
+        }
+
         [[nodiscard]] bool is_youtube_url(std::string_view url) noexcept {
             std::string_view rest;
             if (url.starts_with("https://")) {
@@ -283,6 +311,26 @@ namespace dana::tools {
         return std::string(url);
     }
 
+    std::optional<std::filesystem::path> existing_file(std::string_view input) {
+        constexpr std::string_view file_scheme = "file://";
+
+        std::string_view text = trim(input);
+        std::string      decoded;
+        if (text.starts_with(file_scheme)) {
+            decoded = percent_decode(text.substr(file_scheme.size()));
+            text    = decoded;
+        }
+        if (text.starts_with("http://") || text.starts_with("https://")) {
+            return std::nullopt;
+        }
+        std::filesystem::path file{std::string(text)};
+        std::error_code       error;
+        if (!std::filesystem::is_regular_file(file, error)) {
+            return std::nullopt;
+        }
+        return file;
+    }
+
     yt_link_result extract_link(std::string_view input, yt_link_options const& options) {
         std::string_view text = trim(input);
 
@@ -308,8 +356,15 @@ namespace dana::tools {
                 return {};
             }
 
-            auto const from_name = [&] {
-                return from_filename(file.filename().string());
+            auto const from_name = [&] -> std::optional<std::string> {
+                auto const base = file.filename().string();
+                if (auto const found_url = url_from_filename(base)) {
+                    return found_url;
+                }
+                if (auto const video_id = from_filename(base)) {
+                    return "https://youtu.be/" + *video_id;
+                }
+                return std::nullopt;
             };
             auto const from_meta = [&] {
                 return from_ffprobe(file);
@@ -339,7 +394,7 @@ namespace dana::tools {
                 }
                 return {.url = {}, .failed = true};
             }
-            url = "https://youtu.be/" + *found;
+            url = *found;
         }
 
         std::string clean = clean_youtube_url(url);

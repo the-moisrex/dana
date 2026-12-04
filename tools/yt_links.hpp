@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -36,5 +37,9 @@ namespace dana::tools {
 
     // Resolve a URL, a file name, or ffprobe metadata into a clean video link.
     [[nodiscard]] yt_link_result extract_link(std::string_view input, yt_link_options const& options = {});
+
+    // The regular file named by a plain path or a `file://` URL (percent-decoded),
+    // or nullopt when the input is an http(s) URL or does not name a regular file.
+    [[nodiscard]] std::optional<std::filesystem::path> existing_file(std::string_view input);
 
 } // namespace dana::tools

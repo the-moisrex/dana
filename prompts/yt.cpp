@@ -77,8 +77,26 @@ namespace dana {
         struct fetch_result {
             bool                     ok = false;
             std::string              text;   // srt2text output, trailing newlines dropped
+            std::string              link;   // readable video URL, empty when unknown
             std::vector<std::string> errors; // why each subtitle source failed
         };
+
+        bool is_youtube_link(std::string_view link) {
+            return link.contains("youtube.com/") || link.contains("youtu.be/");
+        }
+
+        // The article request with an optional readable link. YouTube links keep
+        // their specific label; every other platform is just a video.
+        std::string article_request(std::string_view link) {
+            std::string out = "Turn this";
+            if (!link.empty()) {
+                out += std::format(" [{}]({})", is_youtube_link(link) ? "youtube video" : "video", link);
+            }
+            out +=
+              " into an article and remove the ads, repetition, meaningless stuff and add all key takeaways and "
+              "summary notes at the end as well: \n\n\n";
+            return out;
+        }
 
         std::string join_errors(std::vector<std::string> const& errors, std::string_view separator) {
             std::string out;
@@ -96,15 +114,67 @@ namespace dana {
         fetch_result transform_url(std::string_view url) {
             auto const link = tools::extract_link(url);
             if (link.url.empty() || link.failed) {
-                return {.ok = false, .text = {}, .errors = {"could not extract a video link from the input"}};
+                return {
+                  .ok     = false,
+                  .text   = {},
+                  .link   = {},
+                  .errors = {"could not extract a video link from the input"},
+                };
             }
 
             auto const subtitle = tools::fetch_subtitles(link.url);
             if (!subtitle.text) {
-                return {.ok = false, .text = {}, .errors = subtitle.errors};
+                return {.ok = false, .text = {}, .link = link.url, .errors = subtitle.errors};
             }
 
-            return {.ok = true, .text = drop_trailing_newlines(tools::srt_to_text(*subtitle.text)), .errors = {}};
+            return {
+              .ok     = true,
+              .text   = drop_trailing_newlines(tools::srt_to_text(*subtitle.text)),
+              .link   = link.url,
+              .errors = {},
+            };
+        }
+
+        // A downloaded media file: prefer the subtitle track embedded in the
+        // container, otherwise resolve the file name/metadata to a video URL and
+        // fetch its subtitles (works for YouTube, Aparat, Rumble and any other
+        // site yt-dlp understands).
+        fetch_result transform_file(std::filesystem::path const& file) {
+            std::vector<std::string> errors;
+
+            auto const embedded = tools::extract_embedded_subtitles(file);
+            if (embedded.text && !embedded.text->empty()) {
+                auto const link = tools::extract_link(file.string());
+                return {
+                  .ok     = true,
+                  .text   = drop_trailing_newlines(tools::srt_to_text(*embedded.text)),
+                  .link   = link.url,
+                  .errors = {},
+                };
+            }
+            errors.emplace_back(
+              std::format("embedded subtitles: {}", embedded.error.empty() ? "none found" : embedded.error));
+
+            auto const link = tools::extract_link(file.string());
+            if (link.url.empty() || link.failed) {
+                errors.emplace_back("could not extract a video link from the file name or metadata");
+                return {.ok = false, .text = {}, .link = {}, .errors = std::move(errors)};
+            }
+
+            auto const subtitle = tools::fetch_subtitles(link.url);
+            if (!subtitle.text) {
+                for (auto const& error : subtitle.errors) {
+                    errors.push_back(error);
+                }
+                return {.ok = false, .text = {}, .link = link.url, .errors = std::move(errors)};
+            }
+
+            return {
+              .ok     = true,
+              .text   = drop_trailing_newlines(tools::srt_to_text(*subtitle.text)),
+              .link   = link.url,
+              .errors = {},
+            };
         }
 
     } // namespace
@@ -132,20 +202,11 @@ namespace dana {
 
         std::string output;
         std::string trimmed = trim_lines(input);
-        if (is_url(trimmed)) {
-            auto const fetched = transform_url(trimmed);
+        auto const  file    = tools::existing_file(trimmed);
+        if (file || is_url(trimmed)) {
+            auto const fetched = file ? transform_file(*file) : transform_url(trimmed);
             if (fetched.ok) {
-                // Ask yt.links a second time for the readable video URL.
-                auto const link = tools::extract_link(trimmed);
-                if (link.url.empty()) {
-                    output +=
-                      "Turn this into an article and remove the ads, repetition, meaningless stuff and add all "
-                      "key takeaways and summary notes at the end as well: \n\n\n";
-                } else {
-                    output += "Turn this [youtube video](" + link.url +
-                              ") into an article and remove the ads, repetition, meaningless stuff and add all key "
-                              "takeaways and summary notes at the end as well: \n\n\n";
-                }
+                output += article_request(fetched.link);
                 output += fetched.text;
                 r.out   = std::move(output);
                 return;
@@ -162,7 +223,7 @@ namespace dana {
                 }
                 throw soft_error{std::format(
                   "prompt yt: could not fetch subtitles for {}\n{}"
-                  "  pass --fallback to build the prompt from the URL itself\n",
+                  "  pass --fallback to build the prompt from the URL or file itself\n",
                   trimmed,
                   details)};
             }
@@ -170,12 +231,12 @@ namespace dana {
             if (reasons.empty()) {
                 reasons = "no subtitles found";
             }
-            r.err = std::format("prompt yt: could not fetch subtitles ({}); falling back to the raw URL\n", reasons);
+            r.err = std::format("prompt yt: could not fetch subtitles ({}); falling back to the raw {}\n",
+                                reasons,
+                                file ? "file" : "URL");
         }
 
-        output +=
-          "Turn this into an article and remove the ads, repetition, meaningless stuff and add all key "
-          "takeaways and summary notes at the end as well: \n\n\n";
+        output += article_request({});
         output += input;
         r.out   = std::move(output);
     }
@@ -184,19 +245,24 @@ namespace dana {
         os << R"EOF(Usage: prompt yt [--fallback]
 
 Builds an article-writing prompt from stdin.
-If stdin is a single YouTube URL, it fetches the subtitles/text first and fails
-when that fetch fails (--fallback keeps the URL instead).
+A single URL or local media file (plain path or file:// URL) is used to fetch
+the subtitles/text first and the prompt fails when that fetch fails. For a local
+file the subtitle track embedded in the container is preferred; otherwise the
+video link is recovered from the file name or metadata (YouTube, Aparat, Rumble,
+and any other site yt-dlp supports) and its subtitles are downloaded.
+--fallback keeps the raw input instead of failing.
 
 Options:
-  --fallback   Emit the prompt with the raw URL instead of failing when the fetch fails
+  --fallback   Emit the prompt with the raw URL or file instead of failing when the fetch fails
 )EOF";
     }
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/prompt_registry.hpp).
     DANA_PROMPT({
-      .name           = "yt",
-      .summary        = "Builds an article-writing prompt from stdin, fetching YouTube subtitles when stdin is a URL.",
+      .name = "yt",
+      .summary =
+        "Builds an article-writing prompt from stdin, fetching subtitles from a URL or a downloaded media file.",
       .execute_fn     = &execute_yt,
       .render_help_fn = &render_help_yt,
     });

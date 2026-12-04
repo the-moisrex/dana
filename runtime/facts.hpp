@@ -80,6 +80,12 @@ namespace dana {
         // prior value.
         symbol_ranges,
 
+        // Set by a change prompt (`.git-dirty`, `.verify`) that found nothing to
+        // report. The value is a marker ("1"); presence tells an AI sink that the
+        // chain has no change context to send, so it refuses instead of spending a
+        // turn on an empty or selector-only prompt.
+        no_changes,
+
         // The chain-wide file selection filter: newline-separated exclusion patterns
         // (paths, basenames, globs, directories) published by `.files.exclude`, the
         // inclusion groups published by `.files.only` (blank-line separated groups of
