@@ -224,18 +224,14 @@ namespace dana {
             return {};
         }
 
-        // Keep only the parts of the context that touch a symbol range: the lines
-        // of a full-file block inside one, and the diff hunks that overlap one.
-        // Files without a range are kept whole (`.files`/`.read` and `.spp +file`).
+        // Keep only the diff hunks that overlap a symbol range. A ranged file's
+        // full-file block is dropped because `.spp` already emitted that source;
+        // keeping both would duplicate the symbol. Files without a range are kept
+        // whole (`.files`/`.read` and `.spp +file`).
         std::string filter_symbol_context(std::string_view context, std::vector<symbol_range> const& ranges) {
             auto const has_ranges = [&](std::string_view path) {
                 return std::ranges::any_of(ranges, [&](symbol_range const& range) {
                     return range.path == path;
-                });
-            };
-            auto const line_in_range = [&](std::string_view path, std::size_t line) {
-                return std::ranges::any_of(ranges, [&](symbol_range const& range) {
-                    return range.path == path && line >= range.start && line <= range.end;
                 });
             };
             auto const overlaps = [&](std::string_view path, std::size_t start, std::size_t count) {
@@ -256,9 +252,8 @@ namespace dana {
             bool        in_file_block    = false;
             bool        file_block_fence = false;
             bool        file_block_kept  = false;
-            std::string file_block_path;
+            bool        file_block_skip  = false;
             std::string file_block_header;
-            std::size_t file_block_line = 0;
 
             auto const flush_diff = [&] {
                 if (!in_diff) {
@@ -288,9 +283,8 @@ namespace dana {
                 in_file_block    = false;
                 file_block_fence = false;
                 file_block_kept  = false;
-                file_block_path.clear();
+                file_block_skip  = false;
                 file_block_header.clear();
-                file_block_line = 0;
             };
 
             std::size_t pos = 0;
@@ -312,16 +306,17 @@ namespace dana {
                         flush_file_block();
                         continue;
                     }
-                    ++file_block_line;
-                    bool const keep = !has_ranges(file_block_path) || line_in_range(file_block_path, file_block_line);
-                    if (keep) {
-                        if (!file_block_kept) {
-                            out             += file_block_header;
-                            file_block_kept  = true;
-                        }
-                        out += line;
-                        out.push_back('\n');
+                    // A ranged file's source was already emitted by `.spp`; keeping
+                    // the full-file block would duplicate the symbol.
+                    if (file_block_skip) {
+                        continue;
                     }
+                    if (!file_block_kept) {
+                        out             += file_block_header;
+                        file_block_kept  = true;
+                    }
+                    out += line;
+                    out.push_back('\n');
                     continue;
                 }
 
@@ -335,10 +330,9 @@ namespace dana {
                     in_file_block     = true;
                     file_block_fence  = false;
                     file_block_kept   = false;
-                    file_block_path   = std::string(path);
+                    file_block_skip   = has_ranges(path);
                     file_block_header = std::string(line);
                     file_block_header.push_back('\n');
-                    file_block_line = 0;
                     continue;
                 }
 
@@ -497,11 +491,14 @@ than inventing missing source or hunk coordinates.
         }
 
         // `.spp` also publishes the source ranges it emitted. Unless `+all`/`+file`
-        // widened the scope, keep only the full-file lines and diff hunks inside
-        // them. git-dirty is asked for zero-context hunks so unrelated changes in
-        // the same file do not ride along in a shared hunk.
+        // (or an explicit full-file output mode) widened the scope, keep only the
+        // diff hunks inside them. git-dirty is asked for zero-context hunks so
+        // unrelated changes in the same file do not ride along in a shared hunk.
+        bool const explicit_full = std::ranges::any_of(parsed.forward, [](std::string_view const arg) {
+            return arg == "--full" || arg == "-f" || arg == "--full-diff" || arg == "-F";
+        });
         std::vector<symbol_range> const ranges =
-          (opts.all || opts.file) ? std::vector<symbol_range>{} : parse_symbol_ranges(v.prior);
+          (opts.all || opts.file || explicit_full) ? std::vector<symbol_range>{} : parse_symbol_ranges(v.prior);
 
         // Piped stdin wins; otherwise run git-dirty with the forwarded arguments.
         // Preserve context formatting: file rendering belongs to git-dirty, and
@@ -539,7 +536,9 @@ than inventing missing source or hunk coordinates.
                 args.emplace_back(pattern);
             }
             if (!has_output_mode) {
-                args.emplace_back("--full-diff");
+                // `.spp` already supplied the symbol source, so the diff alone is
+                // enough; `--full-diff` would repeat the symbol's file block.
+                args.emplace_back(ranges.empty() ? "--full-diff" : "--diff");
             }
             if (!ranges.empty() && !has_context) {
                 args.emplace_back("--context");
@@ -614,13 +613,14 @@ verify narrows the change context to those files. The restriction is an
 additional AND group, so explicit --only/FILE arguments intersect with it.
 When the earlier step was `.spp`, verify also keeps only the lines and diff
 hunks inside the emitted symbols, so changes elsewhere in the same file are
-excluded. Pass +file to keep whole files but ignore the symbol ranges, or
-+all to verify every change in the repository.
+excluded. Pass +file (or --full/--full-diff) to keep whole files but ignore
+the symbol ranges, or +all to verify every change in the repository.
 
 All extra arguments are forwarded to git-dirty (e.g. --staged,
 --uncommitted, --except, --diff, --full, --full-diff). Default mode is
 --full-diff so the AI sees both the current file state and the diff
-markers.
+markers; when `.spp` already supplied the symbol source, the default is
+--diff to avoid repeating it.
 
 Context is embedded without adding line-number annotations. Unified
 diff hunk headers provide old-file and new-file line coordinates.
