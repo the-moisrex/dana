@@ -66,6 +66,20 @@ namespace dana {
         // `.read.grep X .files.grep X .files X .read X` embeds each file once.
         files,
 
+        // The files a symbol prompt (`.spp`) emitted, as newline-separated
+        // repository-relative paths. Unlike `files`, this is a scope hint rather
+        // than a dedup record: `.verify` narrows its change context to it (plus
+        // `files`) unless `+all` is given. `.spp` publishes the union with any
+        // prior value, so several `.spp` steps accumulate.
+        symbol_files,
+
+        // The source ranges a symbol prompt (`.spp`) emitted, one per line as
+        // `path<TAB>start<TAB>end` (1-based, inclusive). `.verify` uses these to
+        // keep only the diff hunks that touch the emitted symbols; `+file` and
+        // `+all` bypass the range filter. `.spp` publishes the union with any
+        // prior value.
+        symbol_ranges,
+
         // The chain-wide file selection filter: newline-separated exclusion patterns
         // (paths, basenames, globs, directories) published by `.files.exclude`, the
         // inclusion groups published by `.files.only` (blank-line separated groups of

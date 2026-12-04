@@ -76,6 +76,7 @@ namespace dana {
         bool                       output_full      = false;
         bool                       output_full_diff = false;
         bool                       dedup            = true;
+        int                        context_lines    = -1;
         std::vector<std::string>   only;
         std::vector<std::string>   exclude;
 
@@ -101,6 +102,12 @@ namespace dana {
                 }
                 head_lines  = static_cast<std::size_t>(std::strtoull(std::string(v.args[i + 1]).c_str(), nullptr, 10));
                 i          += 2;
+            } else if (a == "--context" || a == "-U") {
+                if (i + 1 >= v.args.size()) {
+                    throw usage_error{"Missing value for --context\n"};
+                }
+                context_lines  = static_cast<int>(std::strtol(std::string(v.args[i + 1]).c_str(), nullptr, 10));
+                i             += 2;
             } else if (is_number_flag(a)) {
                 numbered = true;
                 ++i;
@@ -158,8 +165,9 @@ namespace dana {
         }
         auto const capture_diff = [&](git::diff_target target, bool name_status) {
             git::diff_request request;
-            request.target      = target;
-            request.name_status = name_status;
+            request.target        = target;
+            request.name_status   = name_status;
+            request.context_lines = context_lines;
             if (!spec.empty()) {
                 request.pathspec.push_back(spec);
             }
@@ -418,6 +426,7 @@ OUTPUT OPTIONS (how to show):
   --diff, -d             Show only the diffs
   --full, -f             Show full file contents
   --full-diff, -F        Show full files + diff context (@@ hunks with +/-)
+  --context N, -U N      Diff context lines (default 3; 0 shows only changed lines)
 
 OTHER:
 )EOF" << file_options_help("embedded context", true)

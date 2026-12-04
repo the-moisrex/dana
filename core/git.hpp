@@ -95,6 +95,10 @@ namespace dana::git {
         bool                     name_status            = false;
         bool                     include_untracked      = false;
         bool                     show_untracked_content = false;
+        // Unified-diff context lines; negative keeps libgit2's default (3).
+        // `.verify` uses 0 so symbol-range filtering can drop unrelated hunks
+        // without dragging neighbouring changes along.
+        int context_lines                               = -1;
     };
 
     // The current branch name, or "" for a detached/unborn HEAD

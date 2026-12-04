@@ -983,6 +983,19 @@ Notes:
           };
       };
 
+    // An append-context sink (`.cpp.core`) adds to the context instead of
+    // replacing it, so the normal prompts feeding it are part of the visible
+    // result. Emit them too; a replacing sink (`.ai`) still owns the output.
+    auto const run_appends_context = [&](std::size_t run_index) {
+        auto const& run = plan.runs.at(run_index);
+        for (std::size_t i = run.begin; i < run.end; ++i) {
+            if (segments.at(i).desc->append_context) {
+                return true;
+            }
+        }
+        return false;
+    };
+
     auto const run_normal_batch = [&](std::size_t run_index, dana::chain_run const& run) {
         std::string batch_context = state.text;
         if (state.redacted && !batch_context.empty() && !inner_process) {
@@ -1029,7 +1042,9 @@ Notes:
             }
         }
 
-        bool const emit_sources = show_context || run_index + 1 == plan.runs.size();
+        bool const emit_sources =
+          show_context || run_index + 1 == plan.runs.size() ||
+          (run_index + 1 < plan.runs.size() && plan.runs.at(run_index + 1).sink && run_appends_context(run_index + 1));
         for (std::size_t k = 0; k < batch.size(); ++k) {
             std::size_t const i       = run.begin + k;
             auto const&       outcome = batch.at(k);

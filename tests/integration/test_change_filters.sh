@@ -46,6 +46,27 @@ out=$("$prompt" .files.only sub .verify 2>/dev/null)
 check "verify .files.only: sub diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sub/b[.]cpp')"
 check "verify .files.only: no a.cpp" 0 "$(printf '%s\n' "$out" | grep -c 'a[.]cpp')"
 
+# --- .verify narrows to files emitted by earlier steps --------------------
+out=$("$prompt" .files a.cpp .verify 2>/dev/null)
+check "verify after .files: a.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/a[.]cpp')"
+check "verify after .files: no sub/b.cpp" 0 "$(printf '%s\n' "$out" | grep -c 'sub/b[.]cpp')"
+
+out=$("$prompt" .read a.cpp .verify 2>/dev/null)
+check "verify after .read: a.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/a[.]cpp')"
+check "verify after .read: no sub/b.cpp" 0 "$(printf '%s\n' "$out" | grep -c 'sub/b[.]cpp')"
+
+out=$("$prompt" .files a.cpp .verify +all 2>/dev/null)
+check "verify +all after .files: a.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/a[.]cpp')"
+check "verify +all after .files: sub/b.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sub/b[.]cpp')"
+
+out=$("$prompt" .read a.cpp .verify +all 2>/dev/null)
+check "verify +all after .read: a.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/a[.]cpp')"
+check "verify +all after .read: sub/b.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sub/b[.]cpp')"
+
+# Explicit --only intersects with the earlier selection.
+out=$("$prompt" .files a.cpp .verify --only sub 2>/dev/null || true)
+check "verify intersect: no a.cpp diff" 0 "$(printf '%s\n' "$out" | grep -c '^diff --git a/a[.]cpp')"
+
 # No explicit output mode still shows diffs (--full-diff is the default).
 out=$("$prompt" .verify --uncommitted 2>/dev/null)
 check "verify --uncommitted: has diff" 1 "$(printf '%s\n' "$out" | grep -c '^```diff')"
@@ -96,6 +117,31 @@ check "verify .files.only completion: sub file" 1 "$(printf '%s\n' "$out" | grep
 
 out=$("$prompt" --complete-line sub .files.only 2>/dev/null)
 check "files.only completion: sub file" 1 "$(printf '%s\n' "$out" | grep -c '^sub/b[.]cpp')"
+
+# --- .spp narrows .verify to the emitted symbol files and ranges ----------
+if command -v clang >/dev/null 2>&1; then
+    printf 'int target_fn() {\n    return 1;\n}\n\nint neighbor_fn() {\n    return 2;\n}\n' > sym.cpp
+    printf 'int other_fn() { return 2; }\n' > other.cpp
+    git add sym.cpp other.cpp
+    git commit -qm add-symbols
+    printf 'int target_fn() {\n    return 10;\n}\n\nint neighbor_fn() {\n    return 20;\n}\n' > sym.cpp
+    printf 'int other_fn() { return 20; }\n' > other.cpp
+
+    out=$("$prompt" .spp target_fn .verify 2>/dev/null)
+    check "verify after .spp: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
+    check "verify after .spp: no other.cpp" 0 "$(printf '%s\n' "$out" | grep -c 'other[.]cpp')"
+    check "verify after .spp: target change" 1 "$(printf '%s\n' "$out" | grep -c '^+    return 10;')"
+    check "verify after .spp: neighbor change excluded" 0 "$(printf '%s\n' "$out" | grep -c '^+    return 20;')"
+
+    out=$("$prompt" .spp target_fn .verify +file 2>/dev/null)
+    check "verify +file after .spp: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
+    check "verify +file after .spp: no other.cpp" 0 "$(printf '%s\n' "$out" | grep -c 'other[.]cpp')"
+    check "verify +file after .spp: neighbor change kept" 1 "$(printf '%s\n' "$out" | grep -c '^+    return 20;')"
+
+    out=$("$prompt" .spp target_fn .verify +all 2>/dev/null)
+    check "verify +all after .spp: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
+    check "verify +all after .spp: other.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/other[.]cpp')"
+fi
 
 if [ "$fail" -ne 0 ]; then
     exit 1

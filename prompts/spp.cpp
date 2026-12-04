@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -392,6 +393,57 @@ namespace dana {
         std::vector<tools::symbol_entry> caller_all;
         std::vector<std::string>         file_paths;
 
+        // The files this step emits, published as `keys::symbol_files` so a later
+        // `.verify` can narrow its change context to them. Seeded from any prior
+        // value so several `.spp` steps accumulate instead of overwriting.
+        std::vector<std::string>        scope_paths;
+        std::unordered_set<std::string> scope_seen;
+        auto const                      add_scope = [&](std::string const& path) {
+            if (!path.empty() && scope_seen.insert(path).second) {
+                scope_paths.push_back(path);
+            }
+        };
+        if (auto const prior = v.prior.get(keys::symbol_files)) {
+            for (auto const& path : text::split_lines(*prior)) {
+                add_scope(path);
+            }
+        }
+
+        // The source ranges this step emits, published as `keys::symbol_ranges`
+        // so `.verify` can keep only the diff hunks that touch the symbols.
+        std::vector<std::string>        range_lines;
+        std::unordered_set<std::string> range_seen;
+        auto const                      add_range = [&](std::string const& path, std::size_t start, std::size_t end) {
+            if (path.empty() || start == 0) {
+                return;
+            }
+            end             = std::max(end, start);
+            std::string key = std::format("{}\t{}\t{}", path, start, end);
+            if (range_seen.insert(key).second) {
+                range_lines.push_back(std::move(key));
+            }
+        };
+        auto const add_entry_range = [&](tools::symbol_entry const& entry) {
+            add_range(entry.path, entry.line, entry.end_line == 0 ? entry.line : entry.end_line);
+        };
+        auto const text_line_count = [](std::string_view text) -> std::size_t {
+            if (text.empty()) {
+                return 0;
+            }
+            auto count = static_cast<std::size_t>(std::ranges::count(text, '\n'));
+            if (!text.ends_with('\n')) {
+                ++count;
+            }
+            return count;
+        };
+        if (auto const prior = v.prior.get(keys::symbol_ranges)) {
+            for (auto const& line : text::split_lines(*prior)) {
+                if (range_seen.insert(line).second) {
+                    range_lines.push_back(line);
+                }
+            }
+        }
+
         for (auto const& symbol : request.symbols) {
             auto expansion = tools::expand_symbol(symbol);
             append_expansion(output, symbol, expansion, head_lines);
@@ -400,12 +452,19 @@ namespace dana {
                 if (std::ranges::find(file_paths, part.location.path) == file_paths.end()) {
                     file_paths.push_back(part.location.path);
                 }
+                add_scope(part.location.path);
+                auto const lines = text_line_count(part.text);
+                if (lines != 0) {
+                    add_range(part.location.path, part.location.line, part.location.line + lines - 1);
+                }
             }
 
             auto const entry = entry_for(symbol, expansion, root);
             if (!entry) {
                 continue;
             }
+            add_scope(entry->path);
+            add_entry_range(*entry);
 
             if (request.deps || request.deps_all || request.deps_outline || request.deps_all_outline) {
                 tools::dependency_options options;
@@ -431,6 +490,13 @@ namespace dana {
         dep_all       = unique_entries(dep_all);
         caller_direct = unique_entries(caller_direct);
         caller_all    = unique_entries(caller_all);
+
+        for (auto const* entries : {&dep_direct, &dep_all, &caller_direct, &caller_all}) {
+            for (auto const& entry : *entries) {
+                add_scope(entry.path);
+                add_entry_range(entry);
+            }
+        }
 
         if (request.deps) {
             append_uncompressed_entries(output, "Dependencies (uncompressed)", dep_direct, root, head_lines);
@@ -473,6 +539,29 @@ namespace dana {
             }
         }
 
+        // An outline represents the whole file, so `.verify` should not narrow it
+        // to the symbol ranges that happen to be in the outline.
+        for (auto const& path : emitted_outlines) {
+            add_range(path, 1, std::numeric_limits<std::size_t>::max());
+        }
+
+        if (!scope_paths.empty()) {
+            std::string fact;
+            for (auto const& path : scope_paths) {
+                fact += path;
+                fact.push_back('\n');
+            }
+            r.published.set(keys::symbol_files, fact);
+        }
+        if (!range_lines.empty()) {
+            std::string fact;
+            for (auto const& line : range_lines) {
+                fact += line;
+                fact.push_back('\n');
+            }
+            r.published.set(keys::symbol_ranges, fact);
+        }
+
         // output += "Use the symbol context above when analyzing the issue.";
         r.out = std::move(output);
         r.err = {};
@@ -495,6 +584,11 @@ Modifiers (order-independent, apply to every symbol on the line):
   +callers.all          Transitive callers/usages, uncompressed
   +callers.outline      Direct callers, compressed outline
   +callers.all.outline  Transitive callers, compressed outline
+
+A later `.verify` narrows its change context to the files and source ranges
+emitted here, so only changes inside these symbols are verified; add
+`+deps`/`+callers` to widen that scope, `+file` to `.verify` to keep whole
+files, or `+all` to ignore the selection entirely.
 
 Options:
   --head N   Keep only the first N lines of each uncompressed expansion

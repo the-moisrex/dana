@@ -168,6 +168,7 @@ if command -v clang >/dev/null 2>&1; then
     root=$(git rev-parse --show-toplevel 2>/dev/null || true)
     if [[ -n $root ]]; then
         out=$(cd "$root" && "$prompt" .spp slugify .cpp.core --brief 2>/dev/null || true)
+        [[ $out == *"Symbol: slugify"* ]] || fail ".spp ... .cpp.core dropped the expanded symbol"
         [[ $out == *"SL.str.1"* ]] || fail ".spp ... .cpp.core did not analyze the expanded symbol"
     fi
 fi

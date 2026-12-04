@@ -998,6 +998,10 @@ namespace dana::git {
         strarray_storage const paths(pathspec);
         git_diff_options       options = base_diff_options(paths);
 
+        if (request.context_lines >= 0) {
+            options.context_lines = static_cast<std::uint32_t>(request.context_lines);
+        }
+
         if (request.include_untracked) {
             options.flags |=
               GIT_DIFF_INCLUDE_UNTRACKED | GIT_DIFF_RECURSE_UNTRACKED_DIRS; // NOLINT(bugprone-signed-bitwise)

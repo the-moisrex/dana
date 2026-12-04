@@ -6,10 +6,13 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <format>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -21,6 +24,12 @@ namespace dana {
             std::vector<std::string> exclude;
             std::vector<std::string> only;
             bool                     prompt_only = false;
+            // `+all` ignores the files earlier `.files`/`.read`/`.spp` steps emitted
+            // and verifies every change in the repository.
+            bool all                             = false;
+            // `+file` keeps the whole-file selection but skips the symbol-range
+            // filter, so a `.spp` step verifies every change in the symbol's files.
+            bool file                            = false;
         };
 
         struct parsed_verify_args {
@@ -56,6 +65,23 @@ namespace dana {
                     result.opts.prompt_only = true;
                     continue;
                 }
+                if (a == "+all") {
+                    result.opts.all = true;
+                    continue;
+                }
+                if (a == "+file") {
+                    result.opts.file = true;
+                    continue;
+                }
+                // Forwarded git-dirty options that take a value: keep the value with
+                // the flag so it is not mistaken for a positional --only pattern.
+                if (a == "--context" || a == "-U") {
+                    result.forward.push_back(args[i]);
+                    if (i + 1 < args.size()) {
+                        result.forward.push_back(args[++i]);
+                    }
+                    continue;
+                }
                 if (a.size() > 1 && a.front() == '-') {
                     result.forward.push_back(args[i]);
                     continue;
@@ -65,6 +91,323 @@ namespace dana {
                 result.opts.only.emplace_back(a);
             }
             return result;
+        }
+
+        // The files earlier chain steps emitted: `keys::files` (full file prompts)
+        // and `keys::symbol_files` (`.spp`). Deduplicated, order preserved. Empty
+        // when no step narrowed the context.
+        std::vector<std::string> prior_scope_files(facts const& prior) {
+            std::vector<std::string>        files;
+            std::unordered_set<std::string> seen;
+            auto const                      collect = [&](std::optional<std::string_view> const& value) {
+                if (!value) {
+                    return;
+                }
+                for (auto& path : text::split_lines(*value)) {
+                    if (!path.empty() && seen.insert(path).second) {
+                        files.push_back(std::move(path));
+                    }
+                }
+            };
+            collect(prior.get(keys::files));
+            collect(prior.get(keys::symbol_files));
+            return files;
+        }
+
+        struct [[nodiscard]] symbol_range {
+            std::string path;
+            std::size_t start = 0;
+            std::size_t end   = 0;
+        };
+
+        // Parse `keys::symbol_ranges`: one `path<TAB>start<TAB>end` entry per line.
+        std::vector<symbol_range> parse_symbol_ranges(facts const& prior) {
+            std::vector<symbol_range> ranges;
+            auto const                value = prior.get(keys::symbol_ranges);
+            if (!value) {
+                return ranges;
+            }
+            auto const parse_number = [](std::string_view text, std::size_t& out) {
+                auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
+                return ec == std::errc{} && ptr == text.data() + text.size();
+            };
+            for (auto const& line : text::split_lines(*value)) {
+                auto const first = line.find('\t');
+                if (first == std::string::npos) {
+                    continue;
+                }
+                auto const second = line.find('\t', first + 1);
+                if (second == std::string::npos) {
+                    continue;
+                }
+                symbol_range range;
+                range.path = line.substr(0, first);
+                if (!parse_number(std::string_view(line).substr(first + 1, second - first - 1), range.start) ||
+                    !parse_number(std::string_view(line).substr(second + 1), range.end))
+                {
+                    continue;
+                }
+                if (range.start != 0) {
+                    range.end = std::max(range.end, range.start);
+                    ranges.push_back(std::move(range));
+                }
+            }
+            return ranges;
+        }
+
+        // `@@ -old,count +new,count @@` -> (new start, new count). A missing count
+        // means one line.
+        std::optional<std::pair<std::size_t, std::size_t>> parse_hunk_header(std::string_view line) {
+            if (!line.starts_with("@@ ")) {
+                return std::nullopt;
+            }
+            auto const plus = line.find(" +");
+            if (plus == std::string_view::npos) {
+                return std::nullopt;
+            }
+            std::size_t pos         = plus + 2;
+            auto const  read_number = [&](std::size_t& value) {
+                value    = 0;
+                bool any = false;
+                while (pos < line.size() && line[pos] >= '0' && line[pos] <= '9') {
+                    value = value * 10 + static_cast<std::size_t>(line[pos] - '0');
+                    ++pos;
+                    any = true;
+                }
+                return any;
+            };
+            std::size_t start = 0;
+            if (!read_number(start)) {
+                return std::nullopt;
+            }
+            std::size_t count = 1;
+            if (pos < line.size() && line[pos] == ',') {
+                ++pos;
+                if (!read_number(count)) {
+                    return std::nullopt;
+                }
+            }
+            return std::pair{start, count};
+        }
+
+        bool hunk_overlaps(std::size_t start, std::size_t count, symbol_range const& range) {
+            if (count == 0) {
+                // A pure deletion: `start` is the new-file line just before the
+                // removed region, so the deletion touches `start + 1`. Treat it as
+                // inside when either side is adjacent to the range.
+                return start + 1 >= range.start && start <= range.end;
+            }
+            std::size_t const end = start + count - 1;
+            return start <= range.end && end >= range.start;
+        }
+
+        std::string_view strip_diff_path(std::string_view path) {
+            while (!path.empty() && (path.back() == '\r' || path.back() == ' ' || path.back() == '\t')) {
+                path.remove_suffix(1);
+            }
+            if (path.size() >= 2 && path.front() == '"' && path.back() == '"') {
+                path.remove_prefix(1);
+                path.remove_suffix(1);
+            }
+            return path;
+        }
+
+        std::string diff_header_path(std::string_view line) {
+            auto const b = line.rfind(" b/");
+            if (b != std::string_view::npos) {
+                return std::string(line.substr(b + 3));
+            }
+            auto const a = line.rfind(" a/");
+            if (a != std::string_view::npos) {
+                return std::string(line.substr(a + 3));
+            }
+            return {};
+        }
+
+        // Keep only the parts of the context that touch a symbol range: the lines
+        // of a full-file block inside one, and the diff hunks that overlap one.
+        // Files without a range are kept whole (`.files`/`.read` and `.spp +file`).
+        std::string filter_symbol_context(std::string_view context, std::vector<symbol_range> const& ranges) {
+            auto const has_ranges = [&](std::string_view path) {
+                return std::ranges::any_of(ranges, [&](symbol_range const& range) {
+                    return range.path == path;
+                });
+            };
+            auto const line_in_range = [&](std::string_view path, std::size_t line) {
+                return std::ranges::any_of(ranges, [&](symbol_range const& range) {
+                    return range.path == path && line >= range.start && line <= range.end;
+                });
+            };
+            auto const overlaps = [&](std::string_view path, std::size_t start, std::size_t count) {
+                return std::ranges::any_of(ranges, [&](symbol_range const& range) {
+                    return range.path == path && hunk_overlaps(start, count, range);
+                });
+            };
+
+            std::string out;
+            std::string file_header;
+            std::string current_path;
+            std::string pending_old;
+            bool        in_diff             = false;
+            bool        in_hunk             = false;
+            bool        keep_hunk           = false;
+            bool        file_header_emitted = false;
+
+            bool        in_file_block    = false;
+            bool        file_block_fence = false;
+            bool        file_block_kept  = false;
+            std::string file_block_path;
+            std::string file_block_header;
+            std::size_t file_block_line = 0;
+
+            auto const flush_diff = [&] {
+                if (!in_diff) {
+                    return;
+                }
+                // A file with no symbol range (or no hunks, e.g. a binary) is kept
+                // whole. A ranged file with no kept hunk is dropped.
+                if (!file_header_emitted && !has_ranges(current_path)) {
+                    out += file_header;
+                }
+                file_header.clear();
+                current_path.clear();
+                pending_old.clear();
+                in_diff             = false;
+                in_hunk             = false;
+                keep_hunk           = false;
+                file_header_emitted = false;
+            };
+
+            auto const flush_file_block = [&] {
+                if (!in_file_block) {
+                    return;
+                }
+                if (file_block_kept) {
+                    out += "```\n";
+                }
+                in_file_block    = false;
+                file_block_fence = false;
+                file_block_kept  = false;
+                file_block_path.clear();
+                file_block_header.clear();
+                file_block_line = 0;
+            };
+
+            std::size_t pos = 0;
+            while (pos < context.size()) {
+                auto const nl   = context.find('\n', pos);
+                auto const line = context.substr(pos, nl == std::string_view::npos ? std::string_view::npos : nl - pos);
+                pos             = (nl == std::string_view::npos) ? context.size() : nl + 1;
+
+                if (in_file_block) {
+                    if (!file_block_fence) {
+                        file_block_header += line;
+                        file_block_header.push_back('\n');
+                        if (line.starts_with("```")) {
+                            file_block_fence = true;
+                        }
+                        continue;
+                    }
+                    if (line == "```") {
+                        flush_file_block();
+                        continue;
+                    }
+                    ++file_block_line;
+                    bool const keep = !has_ranges(file_block_path) || line_in_range(file_block_path, file_block_line);
+                    if (keep) {
+                        if (!file_block_kept) {
+                            out             += file_block_header;
+                            file_block_kept  = true;
+                        }
+                        out += line;
+                        out.push_back('\n');
+                    }
+                    continue;
+                }
+
+                if (line.starts_with("File: ")) {
+                    auto const       suffix = line.rfind(" (");
+                    std::string_view path   = line.substr(6);
+                    if (suffix != std::string_view::npos && suffix > 6) {
+                        path = line.substr(6, suffix - 6);
+                    }
+                    flush_diff();
+                    in_file_block     = true;
+                    file_block_fence  = false;
+                    file_block_kept   = false;
+                    file_block_path   = std::string(path);
+                    file_block_header = std::string(line);
+                    file_block_header.push_back('\n');
+                    file_block_line = 0;
+                    continue;
+                }
+
+                if (line.starts_with("diff --git ")) {
+                    flush_diff();
+                    in_diff             = true;
+                    in_hunk             = false;
+                    keep_hunk           = false;
+                    file_header_emitted = false;
+                    file_header         = std::string(line);
+                    file_header.push_back('\n');
+                    current_path = diff_header_path(line);
+                    pending_old.clear();
+                    continue;
+                }
+
+                if (in_diff) {
+                    if (line == "```") {
+                        flush_diff();
+                        out += line;
+                        out.push_back('\n');
+                        continue;
+                    }
+                    if (line.starts_with("@@ ")) {
+                        auto const parsed = parse_hunk_header(line);
+                        keep_hunk =
+                          !parsed || !has_ranges(current_path) || overlaps(current_path, parsed->first, parsed->second);
+                        if (keep_hunk && !file_header_emitted) {
+                            out                 += file_header;
+                            file_header_emitted  = true;
+                        }
+                        if (keep_hunk) {
+                            out += line;
+                            out.push_back('\n');
+                        }
+                        in_hunk = true;
+                        continue;
+                    }
+                    if (!in_hunk) {
+                        if (line.starts_with("--- ")) {
+                            auto const old_path = strip_diff_path(line.substr(4));
+                            if (old_path.starts_with("a/")) {
+                                pending_old = old_path.substr(2);
+                            }
+                        } else if (line.starts_with("+++ ")) {
+                            auto const new_path = strip_diff_path(line.substr(4));
+                            if (new_path == "/dev/null") {
+                                current_path = pending_old;
+                            } else if (new_path.starts_with("b/")) {
+                                current_path = new_path.substr(2);
+                            }
+                        }
+                        file_header += line;
+                        file_header.push_back('\n');
+                        continue;
+                    }
+                    if (keep_hunk) {
+                        out += line;
+                        out.push_back('\n');
+                    }
+                    continue;
+                }
+
+                out += line;
+                out.push_back('\n');
+            }
+            flush_diff();
+            flush_file_block();
+            return out;
         }
 
         std::string_view verify_instructions() {
@@ -138,12 +481,27 @@ than inventing missing source or hunk coordinates.
         }
         filter = filter.with(parsed.opts.only, parsed.opts.exclude);
 
+        // Earlier `.files`/`.read`/`.spp` steps narrow the context unless `+all`.
+        // This is another AND group, so explicit `--only`/FILE arguments intersect
+        // with the earlier selection instead of replacing it.
+        std::vector<std::string> const prior_files = opts.all ? std::vector<std::string>{} : prior_scope_files(v.prior);
+        if (!prior_files.empty()) {
+            filter = filter.with(prior_files, {});
+        }
+
         // Prompt-only: emit just the instructions, skip git/context entirely.
         if (opts.prompt_only) {
             std::string output{verify_instructions()};
             r.out = std::move(output);
             return;
         }
+
+        // `.spp` also publishes the source ranges it emitted. Unless `+all`/`+file`
+        // widened the scope, keep only the full-file lines and diff hunks inside
+        // them. git-dirty is asked for zero-context hunks so unrelated changes in
+        // the same file do not ride along in a shared hunk.
+        std::vector<symbol_range> const ranges =
+          (opts.all || opts.file) ? std::vector<symbol_range>{} : parse_symbol_ranges(v.prior);
 
         // Piped stdin wins; otherwise run git-dirty with the forwarded arguments.
         // Preserve context formatting: file rendering belongs to git-dirty, and
@@ -158,13 +516,17 @@ than inventing missing source or hunk coordinates.
             context = v.in.text();
         } else {
             std::vector<std::string_view> args;
-            args.reserve(parsed.forward.size() + parsed.opts.only.size() + parsed.opts.exclude.size() + 2);
+            args.reserve(parsed.forward.size() + parsed.opts.only.size() + parsed.opts.exclude.size() + 4);
             bool has_output_mode = false;
+            bool has_context     = false;
             for (auto const& arg : parsed.forward) {
                 if (arg == "--files" || arg == "-l" || arg == "--diff" || arg == "-d" || arg == "--full" ||
                     arg == "-f" || arg == "--full-diff" || arg == "-F")
                 {
                     has_output_mode = true;
+                }
+                if (arg == "--context" || arg == "-U") {
+                    has_context = true;
                 }
                 args.emplace_back(arg);
             }
@@ -179,8 +541,22 @@ than inventing missing source or hunk coordinates.
             if (!has_output_mode) {
                 args.emplace_back("--full-diff");
             }
+            if (!ranges.empty() && !has_context) {
+                args.emplace_back("--context");
+                args.emplace_back("0");
+            }
 
-            auto sub    = run_sub_prompt(v, "git-dirty", args);
+            // git-dirty inherits the chain facts but not the prior emitted files
+            // (`keys::files` is a dedup record, not an include filter). Pass the
+            // scope as a separate include group so it ANDs with explicit --only.
+            std::optional<facts> scope_facts;
+            if (!prior_files.empty()) {
+                facts scoped;
+                scoped.set(keys::included_files, chain.include_fact(prior_files));
+                scope_facts = std::move(scoped);
+            }
+
+            auto sub    = run_sub_prompt(v, "git-dirty", args, std::nullopt, scope_facts ? &*scope_facts : nullptr);
             r.published = std::move(sub.published);
 
             // Remove trailing line endings without copying the entire context.
@@ -203,6 +579,13 @@ than inventing missing source or hunk coordinates.
             }
         }
 
+        if (!ranges.empty()) {
+            context = filter_symbol_context(context, ranges);
+            if (context.empty()) {
+                throw soft_error{"No changes left after narrowing to the selected symbols.\n"};
+            }
+        }
+
         std::string output{verify_instructions()};
         output += trim_context_nl(context, head_lines);
         if (!output.ends_with('\n')) {
@@ -214,8 +597,8 @@ than inventing missing source or hunk coordinates.
 
     static void render_help_verify(std::ostream& os) {
         os
-          << R"EOF(Usage: prompt verify [--head N] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only] [GIT-DIRTY OPTIONS...]
-       some-command | prompt verify [--head N] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only]
+          << R"EOF(Usage: prompt verify [--head N] [+all] [+file] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only] [GIT-DIRTY OPTIONS...]
+       some-command | prompt verify [--head N] [+all] [+file] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only]
 
 Verify uncommitted changes in the current Git repository for correctness.
 
@@ -225,6 +608,14 @@ of `git show`). An empty pipe (as in CI or an agent shell) falls back to
 git-dirty, which embeds the full diff context (files + diffs); the AI is
 asked to validate correctness, catch bugs, regressions, and missing edge
 cases.
+
+When an earlier chain step embedded files (`.files`, `.read`, `.spp`, ...),
+verify narrows the change context to those files. The restriction is an
+additional AND group, so explicit --only/FILE arguments intersect with it.
+When the earlier step was `.spp`, verify also keeps only the lines and diff
+hunks inside the emitted symbols, so changes elsewhere in the same file are
+excluded. Pass +file to keep whole files but ignore the symbol ranges, or
++all to verify every change in the repository.
 
 All extra arguments are forwarded to git-dirty (e.g. --staged,
 --uncommitted, --except, --diff, --full, --full-diff). Default mode is
@@ -236,6 +627,8 @@ diff hunk headers provide old-file and new-file line coordinates.
 File-block formatting is supplied by git-dirty or the piped input.
 
 Options:
+  +all           Ignore files selected by earlier chain steps; verify all changes
+  +file          Keep the earlier file selection but ignore symbol ranges
   --head N       Keep only the first N lines of each embedded context file
   --exclude GLOB Skip files matching GLOB (repeatable; matched against path and basename)
   --only GLOB    Show only files matching GLOB (repeatable)
