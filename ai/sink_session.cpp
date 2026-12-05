@@ -147,9 +147,10 @@ namespace dana::ai {
         open.tools       = std::move(setup.tools);
         open.tool_choice = std::move(setup.tool_choice);
         if (has_resume) {
-            open.conversation_id = resume_record.conversation_id;
-            open.history         = resume_record.history;
-            open.resume          = resume_record.resume;
+            open.conversation_id     = resume_record.conversation_id;
+            open.history             = resume_record.history;
+            open.resume              = resume_record.resume;
+            open.catalog_fingerprint = resume_record.catalog;
         }
 
         try {
@@ -194,6 +195,7 @@ namespace dana::ai {
             record.model           = session.chat->model();
             record.history         = session.chat->history();
             record.resume          = session.chat->resume();
+            record.catalog         = session.chat->catalog_fingerprint();
             std::ignore            = state::save(session.canonical, record, session.scope);
         } catch (std::exception const&) {
             // A state write can never fail the turn.

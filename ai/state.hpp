@@ -30,6 +30,9 @@ namespace dana::ai::state {
         double         updated = 0;
         nlohmann::json history = nlohmann::json::array();
         nlohmann::json resume  = nlohmann::json::object();
+        // Fingerprint of the text tool catalog the session last received. Empty
+        // for a fresh session or a provider that has no text catalog.
+        std::string catalog;
     };
 
     std::filesystem::path directory();

@@ -42,6 +42,7 @@ namespace dana::ai::state {
               {        "updated",                                              now_seconds()},
               {        "history",                                         std::move(history)},
               {         "resume", record.resume.is_object() ? record.resume : json::object()},
+              {        "catalog",                                             record.catalog},
             };
         }
 
@@ -55,6 +56,7 @@ namespace dana::ai::state {
             record.updated         = data.value("updated", 0.0);
             record.history         = data.contains("history") ? data["history"] : json::array();
             record.resume          = data.contains("resume") ? data["resume"] : json::object();
+            record.catalog         = data.value("catalog", "");
             return record;
         }
 

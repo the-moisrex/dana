@@ -804,6 +804,17 @@ namespace dana::tool_call {
             return calls;
         }
 
+        // Text calls have no provider id, so give each a deterministic one. The
+        // native transport uses the provider's id; both end up in `call.id`, so
+        // the loop and any later persistence treat the two shapes the same.
+        void assign_ids(std::vector<call>& calls) {
+            for (std::size_t index = 0; index < calls.size(); ++index) {
+                if (calls[index].id.empty()) {
+                    calls[index].id = "call_" + std::to_string(index);
+                }
+            }
+        }
+
     } // namespace
 
     std::vector<call> extract(std::string_view text) {
@@ -814,6 +825,7 @@ namespace dana::tool_call {
             append_call(calls, parsed, text, call_source::text_json);
             if (!calls.empty()) {
                 dedupe(calls);
+                assign_ids(calls);
                 return calls;
             }
         }
@@ -821,6 +833,7 @@ namespace dana::tool_call {
         // DeepSeek's inline DSML markup (also the Anthropic-style `<invoke>` form).
         if (auto markup = parse_dsml(text); !markup.empty()) {
             dedupe(markup);
+            assign_ids(markup);
             return markup;
         }
 
@@ -863,6 +876,7 @@ namespace dana::tool_call {
             }
         }
         dedupe(calls);
+        assign_ids(calls);
         return calls;
     }
 

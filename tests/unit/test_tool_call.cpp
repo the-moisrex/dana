@@ -300,6 +300,30 @@ Here is the file:
         check(tool_call::extract("use <invoke name=\"read\"> to read").empty(), "dsml ignores unclosed prose");
     }
 
+    void test_ids() {
+        // Text calls have no provider id, so `extract` assigns a deterministic
+        // one. Both transports then carry the same `call` shape.
+        auto const calls =
+          tool_call::extract(R"({"calls": [{"tool": "read", "file": "a.cpp"}, {"tool": "read", "file": "b.cpp"}]})");
+        check(calls.size() == 2, "ids: two calls");
+        check(calls[0].id == "call_0" && calls[1].id == "call_1", "ids: assigned in order");
+
+        // Dedupe happens before ids, so the kept calls stay densely numbered.
+        auto const deduped = tool_call::extract(R"(
+{"tool": "read", "file": "a.cpp"}
+{"tool": "read", "file": "a.cpp"}
+{"tool": "read", "file": "b.cpp"}
+)");
+        check(deduped.size() == 2, "ids: dedupe still runs");
+        check(deduped[0].id == "call_0" && deduped[1].id == "call_1", "ids: dedupe keeps dense ids");
+
+        // Re-extracting the same answer yields the same ids.
+        std::string const answer = R"({"tool": "glob", "input": {"pattern": "*.cpp"}})";
+        auto const        again  = tool_call::extract(answer);
+        auto const        twice  = tool_call::extract(answer);
+        check(!again.empty() && again[0].id == twice[0].id, "ids: stable across extraction");
+    }
+
     void test_format() {
         tool_call::call const call{.name = "glob", .input = nlohmann::json{{"pattern", "*.cpp"}}, .block = {}};
         std::string const     ok = tool_call::format_result(call, "a.cpp\n", 0, true);
@@ -400,6 +424,7 @@ int main() {
     test_dsml();
     test_batch();
     test_format();
+    test_ids();
     test_describe();
     if (failures != 0) {
         std::fprintf(stderr, "%d tool-call check(s) failed\n", failures);

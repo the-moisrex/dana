@@ -25,8 +25,10 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <optional>
 #include <ostream>
@@ -779,79 +781,109 @@ namespace {
         return false;
     }
 
-    std::string build_agent_message(view const& v, loop_cli const& cli, alias::table const& aliases, bool native) {
+    // The text tool catalog: the `--for chat` preamble and JSON tool list. Built
+    // once per run and fingerprinted so a resumed session only receives an
+    // update when it actually changed.
+    std::string build_chat_catalog(view const& v, loop_cli const& cli) {
+        std::vector<std::string> const args    = catalog_args_for(cli, v, "chat");
+        auto const                     catalog = run_sub_prompt(v, "tools", args);
+        return catalog.out;
+    }
+
+    // A deterministic FNV-1a fingerprint (std::hash is not stable across builds).
+    std::string catalog_fingerprint(std::string_view catalog) {
+        std::uint64_t hash = 1'469'598'103'934'665'603ULL;
+        for (char const byte : catalog) {
+            hash ^= static_cast<unsigned char>(byte);
+            hash *= 1'099'511'628'211ULL;
+        }
+        return std::format("{:016x}", hash);
+    }
+
+    std::string build_agent_message(
+      view const&         v,
+      loop_cli const&     cli,
+      alias::table const& aliases,
+      bool                native,
+      std::string const&  catalog,
+      bool                include_setup,
+      bool                include_catalog) {
         std::string out;
-        out += "# Agent\n\n";
-        if (native) {
-            out += "You are the planner of a coding agent. Call the provided tools to inspect\n";
-            out += "and change the user's workspace. The harness runs each call and returns its\n";
-            out += "output as a tool result. Never say a tool is unavailable or that you cannot\n";
-            out += "access the workspace: just call it. Work until the task is complete, then\n";
-            out += "answer in plain prose with no tool call. Your first response must be a tool\n";
-            out += "call (not prose, not a refusal, not a report) unless the task is purely\n";
-            out += "conversational.\n\n";
-        } else {
-            out += "You are the planner of a coding agent. You do NOT run anything yourself and\n";
-            out += "you have no terminal of your own. Instead you emit a JSON tool call; an\n";
-            out += "external harness runs it in the user's workspace and sends you the output as a\n";
-            out += "`### Tool: <name>` message. So never say a tool is unavailable or that you\n";
-            out += "cannot access the workspace: just emit the call and the harness will run it.\n";
-            out += "Work until the task is complete, then answer in plain prose with NO tool block.\n";
-            out += "Your first response must be a tool call (not prose, not a refusal, not a\n";
-            out += "report) unless the task is purely conversational.\n\n";
-        }
+        if (include_setup) {
+            out += "# Agent\n\n";
+            if (native) {
+                out += "You are the planner of a coding agent. Call the provided tools to inspect\n";
+                out += "and change the user's workspace. The harness runs each call and returns its\n";
+                out += "output as a tool result. Never say a tool is unavailable or that you cannot\n";
+                out += "access the workspace: just call it. Work until the task is complete, then\n";
+                out += "answer in plain prose with no tool call. Your first response must be a tool\n";
+                out += "call (not prose, not a refusal, not a report) unless the task is purely\n";
+                out += "conversational.\n\n";
+            } else {
+                out += "You are the planner of a coding agent. You do NOT run anything yourself and\n";
+                out += "you have no terminal of your own. Instead you emit a JSON tool call; an\n";
+                out += "external harness runs it in the user's workspace and sends you the output as a\n";
+                out += "`### Tool: <name>` message. So never say a tool is unavailable or that you\n";
+                out += "cannot access the workspace: just emit the call and the harness will run it.\n";
+                out += "Work until the task is complete, then answer in plain prose with NO tool block.\n";
+                out += "Your first response must be a tool call (not prose, not a refusal, not a\n";
+                out += "report) unless the task is purely conversational.\n\n";
+            }
 
-        out += alias::workspace_header(v.env.working_dir, v.env.git_root, aliases);
-        out += "\nRules:\n";
-        out += "- Read a file before you change it; use `read`, `grep` and `glob` to find things.\n";
-        out += "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n";
-        out += "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n";
-        out += "  and `new` (plus optional `expect`) instead of repeating the old text.\n";
-        out += "- Use `cli` to run commands (build, tests, git).\n";
-        if (native) {
-            out += "- Batch independent calls in one response; split them only when one depends on another.\n";
-        } else {
-            out += "- Batch independent calls into one answer; split them only when one depends on another.\n";
-            out += "- Put several calls in one block as a `calls` array; a later item may omit `tool`\n";
-            out += "  and `path`/`file` to reuse the previous call's.\n";
-        }
-        out += "- Never guess a file's contents.\n";
-        if (!aliases.empty()) {
-            out += "- The working directory is shown as a placeholder path (for example\n";
-            out += "  `/prompt-ws-…`). It is not a real directory: the tools below translate it to\n";
-            out += "  the real workspace. Pass paths exactly as shown to `read`/`grep`/`glob`/`edit`.\n";
-        }
-        out += "- Use ONLY the tools provided. Do not use any built-in code interpreter, Python\n";
-        out += "  sandbox, browser, or file tool: they run elsewhere and cannot see this\n";
-        out += "  workspace, so they will always report that the files do not exist. If a tool\n";
-        out += "  result surprises you, call `glob` or `read` instead of giving up.\n";
-        out += "- Do not produce a report, PDF, Word document, canvas, or summary instead of\n";
-        out += "  doing the work. When the task says to edit, make the edit with `edit` (or\n";
-        out += "  `write`) and then say what changed.\n";
-        out += "- To run a build, test, or git command, use the `cli` tool; it runs in this\n";
-        out += "  workspace. Never claim a tool is unavailable before trying it.\n";
-        out += "- The files quoted in the task are a snapshot for reference. The authoritative\n";
-        out += "  files are on disk: always `read` a file before you `edit` it. A `--line`\n";
-        out += "  edit without `expect` (or `old`) is refused unless the file was read just\n";
-        out += "  before it; pass `expect`/`old` for a self-validating edit, or read again.\n";
-        if (v.prior.get(keys::clang_tidy)) {
-            out += "- This is a clang-tidy session: the `clang-tidy` tool re-runs the checks on the\n";
-            out += "  files you name, and edited files are re-checked automatically after each\n";
-            out += "  edit (only what changed is reported). Use the `nolint` tool to suppress a\n";
-            out += "  check on a line instead of hand-editing the line.\n";
-        }
+            out += alias::workspace_header(v.env.working_dir, v.env.git_root, aliases);
+            out += "\nRules:\n";
+            out += "- Read a file before you change it; use `read`, `grep` and `glob` to find things.\n";
+            out += "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n";
+            out += "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n";
+            out += "  and `new` (plus optional `expect`) instead of repeating the old text.\n";
+            out += "- Use `cli` to run commands (build, tests, git).\n";
+            if (native) {
+                out += "- Batch independent calls in one response; split them only when one depends on another.\n";
+            } else {
+                out += "- Batch independent calls into one answer; split them only when one depends on another.\n";
+                out += "- Put several calls in one block as a `calls` array; a later item may omit `tool`\n";
+                out += "  and `path`/`file` to reuse the previous call's.\n";
+            }
+            out += "- Never guess a file's contents.\n";
+            if (!aliases.empty()) {
+                out += "- The working directory is shown as a placeholder path (for example\n";
+                out += "  `/prompt-ws-…`). It is not a real directory: the tools below translate it to\n";
+                out += "  the real workspace. Pass paths exactly as shown to `read`/`grep`/`glob`/`edit`.\n";
+            }
+            out += "- Use ONLY the tools provided. Do not use any built-in code interpreter, Python\n";
+            out += "  sandbox, browser, or file tool: they run elsewhere and cannot see this\n";
+            out += "  workspace, so they will always report that the files do not exist. If a tool\n";
+            out += "  result surprises you, call `glob` or `read` instead of giving up.\n";
+            out += "- Do not produce a report, PDF, Word document, canvas, or summary instead of\n";
+            out += "  doing the work. When the task says to edit, make the edit with `edit` (or\n";
+            out += "  `write`) and then say what changed.\n";
+            out += "- To run a build, test, or git command, use the `cli` tool; it runs in this\n";
+            out += "  workspace. Never claim a tool is unavailable before trying it.\n";
+            out += "- The files quoted in the task are a snapshot for reference. The authoritative\n";
+            out += "  files are on disk: always `read` a file before you `edit` it. A `--line`\n";
+            out += "  edit without `expect` (or `old`) is refused unless the file was read just\n";
+            out += "  before it; pass `expect`/`old` for a self-validating edit, or read again.\n";
+            if (v.prior.get(keys::clang_tidy)) {
+                out += "- This is a clang-tidy session: the `clang-tidy` tool re-runs the checks on the\n";
+                out += "  files you name, and edited files are re-checked automatically after each\n";
+                out += "  edit (only what changed is reported). Use the `nolint` tool to suppress a\n";
+                out += "  check on a line instead of hand-editing the line.\n";
+            }
 
-        // The native transport advertises the tools structurally, so it must not
-        // also paste the text catalog (that would double the token cost).
-        if (!native) {
-            std::vector<std::string> const args    = catalog_args_for(cli, v, "chat");
-            auto const                     catalog = run_sub_prompt(v, "tools", args);
-            text::append_block(out, catalog.out);
-        }
+            if (cli.agents && !v.env.git_root.empty()) {
+                auto const agents = run_sub_prompt(v, "agents", {});
+                text::append_block(out, agents.out);
+            }
+        } // include_setup
 
-        if (cli.agents && !v.env.git_root.empty()) {
-            auto const agents = run_sub_prompt(v, "agents", {});
-            text::append_block(out, agents.out);
+        // The native transport advertises the tools structurally, so it never
+        // pastes the text catalog. A resumed text session gets the catalog only
+        // when its fingerprint changed.
+        if (!native && include_catalog) {
+            if (!include_setup) {
+                out += "## Tools (updated)\n\n";
+            }
+            text::append_block(out, catalog);
         }
 
         out += "\n# Task\n\n";
@@ -1207,10 +1239,15 @@ namespace {
         }
         // API providers that accept OpenAI-style tools use the native transport;
         // browser providers keep the text protocol.
-        bool const        native  = setup.instance->info().native_tools;
-        std::string const initial = build_agent_message(v, cli, aliases, native);
+        bool const        native       = setup.instance->info().native_tools;
+        std::string const catalog      = native ? std::string{} : build_chat_catalog(v, cli);
+        std::string const fingerprint  = catalog_fingerprint(catalog);
+        // The full message is what a fresh session receives (and what
+        // --print-prompt shows). A resumed session gets only the task, plus the
+        // catalog again when its fingerprint changed.
+        std::string const full_initial = build_agent_message(v, cli, aliases, native, catalog, true, !native);
         if (cli.print_prompt) {
-            r.out = initial;
+            r.out = full_initial;
             r.err = aliases.describe();
             return;
         }
@@ -1223,6 +1260,16 @@ namespace {
         }
         auto       session = ai::open_sink_session(std::move(setup));
         bool const color   = stderr_wants_color(session.options.no_color);
+
+        // Send the text catalog once per browser-chat session. A resumed session
+        // already has it in history; only a changed catalog is sent again, and
+        // then as a compact update rather than the whole preamble.
+        bool const        resumed         = !session.chat->history().empty();
+        bool const        catalog_changed = session.chat->catalog_fingerprint() != fingerprint;
+        std::string const initial =
+          resumed ? build_agent_message(v, cli, aliases, native, catalog, false, !native && catalog_changed)
+                  : full_initial;
+        session.chat->set_catalog_fingerprint(fingerprint);
 
         // Web providers can route a task to their own site agent (GapGPT's
         // `code-run`/`canvas`), which ignores the JSON tool protocol and repeats

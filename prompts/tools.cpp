@@ -207,13 +207,21 @@ namespace dana {
         }
 
         bool selected(tools_options const& opts, prompt_descriptor const& desc) {
-            if (!opts.only.empty() && !names_contain(opts.only, desc.name)) {
-                return false;
-            }
+            // Explicit exclusion always wins, even for a pinned tool.
             if (names_contain(opts.exclude, desc.name)) {
                 return false;
             }
+            // An explicit allow-list is also a user decision, not automatic
+            // omission, so pinned does not override it.
+            if (!opts.only.empty()) {
+                return names_contain(opts.only, desc.name);
+            }
             if (opts.all_categories) {
+                return true;
+            }
+            // Pinned tools survive an ordinary category filter; authorization is
+            // a separate concern and is never granted here.
+            if (desc.pinned) {
                 return true;
             }
             return std::ranges::find(opts.categories, desc.category) != opts.categories.end();

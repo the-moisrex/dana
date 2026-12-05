@@ -112,13 +112,15 @@ namespace {
         record.resume          = {
           {"cursor", 7}
         };
-        std::ignore = state::save("openrouter", record, "scope-test");
+        record.catalog = "fingerprint-1";
+        std::ignore    = state::save("openrouter", record, "scope-test");
 
         auto const loaded = state::load("openrouter");
         check(loaded.has_value(), "state load");
         check_equal(loaded->conversation_id, "conv-1", "state conversation id");
         check_equal(loaded->model, "model-a", "state model");
         check(loaded->history.is_array() && loaded->history.size() == 1, "state history");
+        check_equal(loaded->catalog, "fingerprint-1", "state catalog fingerprint");
 
         auto const terminal = state::load_terminal("openrouter", "scope-test");
         check(terminal.has_value(), "state terminal mirror");

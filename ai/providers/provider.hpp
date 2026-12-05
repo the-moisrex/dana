@@ -162,6 +162,11 @@ namespace dana::ai {
 
         /// Tool-selection policy forwarded to the endpoint; empty leaves the provider default.
         std::string tool_choice; // empty leaves the provider default
+
+        /// Fingerprint of the text tool catalog the resumed session last saw.
+        /// The loop uses it to send the catalog once per session and only a
+        /// compact update when the catalog actually changes.
+        std::string catalog_fingerprint;
     };
 
     /**
@@ -234,7 +239,8 @@ namespace dana::ai {
             history_(std::move(options.history)),
             resume_(std::move(options.resume)),
             tools_(std::move(options.tools)),
-            tool_choice_(std::move(options.tool_choice)) {
+            tool_choice_(std::move(options.tool_choice)),
+            catalog_fingerprint_(std::move(options.catalog_fingerprint)) {
             // A resumed text history seeds the structured transcript so a native
             // session does not lose the earlier turns. Tool calls themselves are
             // not reconstructed here (durable migration is a later phase).
@@ -335,6 +341,16 @@ namespace dana::ai {
             return tool_choice_;
         }
 
+        /// @return Fingerprint of the text catalog the session last received.
+        [[nodiscard]] std::string const& catalog_fingerprint() const {
+            return catalog_fingerprint_;
+        }
+
+        /// Remember the catalog fingerprint after a turn sends (or confirms) it.
+        void set_catalog_fingerprint(std::string fingerprint) {
+            catalog_fingerprint_ = std::move(fingerprint);
+        }
+
         // The in-memory structured transcript (API mode). Empty for text-only
         // conversations, which replay `history_` instead.
         /// @return Structured chat messages for API providers; empty in text-only mode.
@@ -382,6 +398,7 @@ namespace dana::ai {
         int                         turns_   = 0;
         std::vector<nlohmann::json> tools_;
         std::string                 tool_choice_;
+        std::string                 catalog_fingerprint_;
         nlohmann::json              messages_ = nlohmann::json::array();
     };
 
