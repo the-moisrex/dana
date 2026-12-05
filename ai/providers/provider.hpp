@@ -98,6 +98,9 @@ namespace dana::ai {
         std::string content;
     };
 
+    /**
+     * @brief Abstract base class representing an active conversational session.
+     */
     struct [[nodiscard]] conversation {
         conversation(session::match match, std::string_view const model, open_options options)
           : match_(std::move(match)),
@@ -208,6 +211,9 @@ namespace dana::ai {
         nlohmann::json              messages_ = nlohmann::json::array();
     };
 
+    /**
+     * @brief Abstract interface defining an AI service provider backend.
+     */
     struct [[nodiscard]] provider {
         virtual ~provider() = default;
 

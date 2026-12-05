@@ -26,12 +26,24 @@ namespace dana::ai {
         constexpr std::size_t kMaxReplay = 40;
         constexpr std::size_t kMaxInline = 16UL * 1024UL * 1024UL;
 
+        /**
+         * @brief Retrieves the value of an environment variable.
+         *
+         * @param name Name of the environment variable to look up.
+         * @return std::string The value of the environment variable, or an empty string if unset.
+         */
         std::string env_value(std::string_view name) {
             std::string const key(name);
             char const*       raw = std::getenv(key.c_str());
             return raw == nullptr ? std::string{} : std::string(raw);
         }
 
+        /**
+         * @brief Converts an ASCII string view to lowercase.
+         *
+         * @param value Input string view to transform.
+         * @return std::string Lowercase copy of the input string.
+         */
         std::string lower(std::string_view value) {
             std::string out(value);
             for (char& c : out) {
@@ -40,6 +52,12 @@ namespace dana::ai {
             return out;
         }
 
+        /**
+         * @brief Trims leading and trailing whitespace characters from a string view.
+         *
+         * @param value The input string view to trim.
+         * @return std::string A trimmed substring, or an empty string if all characters are whitespace.
+         */
         std::string trim(std::string_view value) {
             std::size_t const first = value.find_first_not_of(" \t\r\n");
             if (first == std::string_view::npos) {
@@ -49,6 +67,13 @@ namespace dana::ai {
             return std::string(value.substr(first, last - first + 1));
         }
 
+        /**
+         * @brief Checks if a given file name corresponds to a known text-based extension.
+         *
+         * @param name File name or path to test.
+         * @return true If the file matches a recognized text file extension.
+         * @return false Otherwise.
+         */
         bool is_text_extension(std::string_view name) {
             static std::set<std::string> const extensions{
               ".c",   ".h",     ".hpp", ".cpp",    ".cc",   ".cxx", ".py",    ".sh",   ".bash",  ".md",    ".txt",
@@ -64,6 +89,13 @@ namespace dana::ai {
             return extensions.contains(lower(name.substr(dot)));
         }
 
+        /**
+         * @brief Determines whether a MIME type represents textual data.
+         *
+         * @param mime MIME type string view (e.g. "application/json", "text/plain").
+         * @return true If the MIME type begins with "text/" or matches known text-based application types.
+         * @return false Otherwise.
+         */
         bool is_text_mime(std::string_view mime) {
             static std::set<std::string> const types{
               "application/json",
@@ -81,6 +113,12 @@ namespace dana::ai {
             return mime.starts_with("text/") || types.contains(std::string(mime));
         }
 
+        /**
+         * @brief Attempts to decode an attachment's payload into UTF-8/plain text.
+         *
+         * @param value The attachment structure containing binary or text data, MIME type, and filename.
+         * @return std::optional<std::string> The string payload if valid non-null text; std::nullopt otherwise.
+         */
         std::optional<std::string> as_text(attachment const& value) {
             std::string mime      = value.mime;
             auto const  semicolon = mime.find(';');
@@ -97,6 +135,12 @@ namespace dana::ai {
             return value.data;
         }
 
+        /**
+         * @brief Extracts a human-readable error description from an API JSON response object.
+         *
+         * @param error JSON object or scalar returned under the error key.
+         * @return std::string Formatted error message.
+         */
         std::string error_text(json const& error) {
             if (error.is_object()) {
                 if (error.contains("message") && error["message"].is_string()) {
@@ -110,6 +154,13 @@ namespace dana::ai {
             return error.is_string() ? error.get<std::string>() : error.dump();
         }
 
+        /**
+         * @brief Normalizes an OpenAI-compatible API base URL to ensure proper scheme and `/v1` suffix.
+         *
+         * @param url Raw input endpoint URL.
+         * @return std::string Normalized URL including scheme and version path.
+         * @throws std::runtime_error If the URL is empty after trimming.
+         */
         std::string normalise_base_impl(std::string_view url) {
             std::string text = trim(url);
             while (!text.empty() && text.back() == '/') {
@@ -128,8 +179,18 @@ namespace dana::ai {
             return text;
         }
 
-        class openai_conversation : public conversation {
-          public:
+        /**
+         * @brief Manages a stateful chat conversation with an OpenAI-compatible endpoint.
+         */
+        struct openai_conversation : conversation {
+            /**
+             * @brief Constructs an OpenAI conversation session.
+             *
+             * @param owner Parent provider instance for shared configurations.
+             * @param match Matched provider session configuration.
+             * @param model Model identifier to use for inference.
+             * @param options Connection and session runtime options.
+             */
             openai_conversation(provider&              owner,
                                 session::match         match,
                                 std::string_view const model,
@@ -140,6 +201,13 @@ namespace dana::ai {
                 api_key_(owner.api_key(options.api_key)),
                 params_(parse_params(options.params)) {}
 
+            /**
+             * @brief Sends a user prompt along with optional attached files, dispatching stream events.
+             *
+             * @param prompt Text prompt input from the user.
+             * @param files List of file paths to attach to the query.
+             * @param sink Callback handler to receive streaming events and errors.
+             */
             void send(std::string_view prompt, text::string_views files, event_sink const& sink) override {
                 std::vector<attachment> attachments;
                 try {
@@ -453,198 +521,4 @@ namespace dana::ai {
         };
 
     } // namespace
-
-    std::string normalise_base(std::string_view url) {
-        return normalise_base_impl(url);
-    }
-
-    json parse_params(text::string_views pairs) {
-        json params = json::object();
-        for (auto const& pair : pairs) {
-            auto const equals = pair.find('=');
-            if (equals == std::string::npos || equals == 0) [[unlikely]] {
-                throw std::runtime_error("--param wants KEY=VALUE, got " + std::string(pair));
-            }
-            std::string const name    = trim(pair.substr(0, equals));
-            std::string const value   = trim(pair.substr(equals + 1));
-            json              decoded = json::parse(value, nullptr, false);
-            params[name]              = decoded.is_discarded() ? json(value) : decoded;
-        }
-        return params;
-    }
-
-    std::unique_ptr<conversation>
-    openai_compat::open(session::match const& match, std::string_view model, open_options const& options) {
-        std::string const base = base_url(options.base_url);
-        std::string       resolved;
-        try {
-            resolved = resolve_model(model, base);
-        } catch (std::exception const& error) {
-            throw std::runtime_error(error_hint(error.what(), base));
-        }
-        return std::make_unique<openai_conversation>(*this, match, resolved, options);
-    }
-
-    std::string openai_compat::base_url(std::string_view requested) {
-        std::string explicit_url = trim(requested);
-        if (explicit_url.empty() && !m_info.base_url_env.empty()) {
-            explicit_url = trim(env_value(m_info.base_url_env));
-        }
-        std::string const url = explicit_url.empty() ? m_info.default_base_url : explicit_url;
-        if (url.empty()) [[unlikely]] {
-            throw std::runtime_error("no API endpoint configured; pass --base-url or set " + m_info.base_url_env);
-        }
-        return normalise_base(url);
-    }
-
-    std::string openai_compat::api_key(std::string_view requested) {
-        return keys::resolve(m_info.name, {m_info.key_env}, requested).key;
-    }
-
-    std::vector<std::pair<std::string, std::string>> openai_compat::headers(
-      std::string_view key,
-      std::string_view /*base*/) {
-        std::vector<std::pair<std::string, std::string>> out{
-          {"Content-Type",                    "application/json"},
-          {      "Accept", "application/json, text/event-stream"},
-        };
-        std::string const token = key.empty() ? api_key({}) : std::string(key);
-        if (!token.empty()) {
-            out.emplace_back("Authorization", "Bearer " + token);
-        }
-        return out;
-    }
-
-    std::string openai_compat::chat_url(std::string_view base) {
-        return std::string(base) + "/chat/completions";
-    }
-
-    std::vector<model_record> openai_compat::chat_models(std::string_view base, long timeout) {
-        return chat_models_with_key(base, timeout, {});
-    }
-
-    std::vector<model_record>
-    openai_compat::chat_models_with_key(std::string_view base, long timeout, std::string_view key) {
-        std::vector<model_record> out;
-        std::string const         resolved = base.empty() ? base_url({}) : std::string(base);
-        http_request              request;
-        request.url             = resolved + "/models";
-        request.timeout_seconds = timeout;
-        for (auto const& header : headers(key, resolved)) {
-            request.headers.push_back(header);
-        }
-        json payload;
-        payload = request_json(request);
-        if (!payload.is_object() || !payload.contains("data") || !payload["data"].is_array()) {
-            return out;
-        }
-        for (auto const& item : payload["data"]) {
-            if (!item.is_object() || !item.contains("id") || !item["id"].is_string()) {
-                continue;
-            }
-            model_record record;
-            record.id    = item["id"].get<std::string>();
-            record.name  = item.value("name", "");
-            record.type  = item.value("type", "");
-            record.state = item.value("state", "");
-            if (item.contains("context_length") && item["context_length"].is_number()) {
-                record.context = item["context_length"].get<std::int64_t>();
-            } else if (item.contains("max_context_length") && item["max_context_length"].is_number()) {
-                record.context = item["max_context_length"].get<std::int64_t>();
-            }
-            if (item.contains("pricing") && item["pricing"].is_object()) {
-                record.prompt_price     = item["pricing"].value("prompt", "");
-                record.completion_price = item["pricing"].value("completion", "");
-            }
-            out.push_back(std::move(record));
-        }
-        std::erase_if(out, [](model_record const& record) {
-            return lower(record.type).contains("embed") || lower(record.id).contains("embed");
-        });
-        return out;
-    }
-
-    std::vector<std::string> openai_compat::available_models() {
-        try {
-            auto const               models = chat_models(base_url({}), 5);
-            std::vector<std::string> out;
-            for (auto const& model : models) {
-                if (lower(model.type).contains("embed")) {
-                    continue;
-                }
-                if (lower(model.id).contains("embed")) {
-                    continue;
-                }
-                out.push_back(model.id);
-            }
-            if (out.empty()) {
-                out.emplace_back("(none)");
-            }
-            return out;
-        } catch (std::exception const& error) {
-            return {"(unavailable: " + std::string(error.what()) + ")"};
-        }
-    }
-
-    std::string openai_compat::resolve_model(std::string_view requested, std::string_view /*base*/) {
-        std::string wanted = trim(requested);
-        if (wanted.empty() && !m_info.model_env.empty()) {
-            wanted = trim(env_value(m_info.model_env));
-        }
-        if (wanted.empty()) {
-            wanted = trim(m_info.default_model);
-        }
-        if (!wanted.empty()) {
-            return wanted;
-        }
-        throw std::runtime_error("choose a model with -m/--model or " + m_info.model_env + "=… (`ai." + m_info.name +
-                                 " --list` shows what the endpoint offers)");
-    }
-
-    json openai_compat::session_descriptor(open_options const& options) {
-        json report{
-          { "provider",   m_info.name},
-          { "base_url",            ""},
-          {    "model",            ""},
-          {"reachable",         false},
-          {   "models", json::array()},
-        };
-        try {
-            std::string const base = base_url(options.base_url);
-            report["base_url"]     = base;
-            auto const models      = chat_models_with_key(base, 2, options.api_key);
-            report["reachable"]    = true;
-            for (auto const& model : models) {
-                report["models"].push_back(model.id);
-            }
-            report["model"] = resolve_model(options.model, base);
-        } catch (std::exception const& error) {
-            report["error"] = error.what();
-        }
-        return report;
-    }
-
-    std::string openai_compat::error_hint(std::string_view message, std::string_view base) {
-        std::string       text    = std::string(message);
-        std::string const lowered = lower(text);
-        bool const        model_problem =
-          lowered.contains("not found") || lowered.contains("not loaded") || lowered.contains("does not exist") ||
-          lowered.contains("invalid model") || lowered.contains("no such model") ||
-          lowered.contains("model_not_found") || lowered.contains("unknown model");
-        if (model_problem && lowered.contains("model")) {
-            auto const  models = chat_models(base, 2);
-            std::string names;
-            for (auto const& model : models) {
-                if (!names.empty()) {
-                    names += ", ";
-                }
-                names += model.id;
-            }
-            if (!names.empty()) {
-                text += "\nAvailable models: " + names;
-            }
-        }
-        return text;
-    }
-
 } // namespace dana::ai
