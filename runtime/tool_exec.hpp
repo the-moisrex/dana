@@ -1,16 +1,19 @@
 #pragma once
 
-// The execution half of the tool-call layer: take the `{"tool": …}` blocks an
-// AI answer contains, resolve each to a registered prompt's argv, approve it
-// through the policy and run it in-process, collecting the `### Tool:` feedback
-// blocks the model reads on its next turn.
+// The execution half of the tool-call layer: take a resolved `tool_call::call`,
+// validate it against the prompt's declared input, approve it through the
+// policy, and run it in-process. Every transport (native provider tool calls and
+// text-extracted calls) goes through `execute`, so they share validation,
+// authorization, error semantics and output validation.
 //
-// `.tools.run` and the `.ai.loop` agent loop share this, so the two can never
-// disagree about what a call is or how it runs. `sdk/tool_call.hpp` owns the
-// protocol itself (extract / parse / format); this owns the side effects.
+// `run(view, text, options)` stays as the text-mode wrapper: it extracts the
+// calls from an answer and folds the results into the compact `### Tool:`
+// blocks the model reads on its next turn.
 
+#include "catalog_context.hpp"
 #include "stage.hpp"
 #include "tool_call.hpp"
+#include "tool_result.hpp"
 
 #include <functional>
 #include <string>
@@ -29,9 +32,9 @@ namespace dana::tool_exec {
         // Run at most this many calls (0 = unlimited). Excess calls are dropped
         // with a note in `blocks`, so a runaway answer cannot execute forever.
         std::size_t max_calls = 0;
-        // Optional per-call gate, run after the call parses but before the policy
-        // and the prompt. Returning false with a reason rejects the call: it is
-        // reported as a failed `### Tool:` block and never runs. The agent loop
+        // Optional per-call gate, run after the call is extracted and before the
+        // policy and the prompt. Returning false with a reason rejects the call: it
+        // is reported as a failed `### Tool:` block and never runs. The agent loop
         // uses it to refuse a blind line edit to a file that was not read (or
         // changed since the read); `.tools.run` leaves it unset.
         std::function<bool(tool_call::call const&, std::string&)> guard;
@@ -62,8 +65,25 @@ namespace dana::tool_exec {
         std::string json_report;
     };
 
+    struct run_options {
+        // Turn policy asks into allows (never overrides a deny).
+        bool yes                      = false;
+        // A background job was requested. Jobs are deferred, so this currently
+        // yields `error_kind::unavailable`.
+        bool background               = false;
+        // Validate stdout against the descriptor's `output_schema` when present.
+        bool validate_output          = true;
+        // Bound the model-facing content, with an explicit truncation note.
+        std::size_t max_content_bytes = std::size_t{64} * 1024;
+    };
+
+    // The single per-call path. `ctx` supplies catalog metadata (availability,
+    // summary); `current` supplies the in-process execution environment.
+    [[nodiscard]] tool_result
+    execute(view const& current, tool_call::call const& call, catalog_context const& ctx, run_options const& opts = {});
+
     // Run every call in `text`. A policy deny or a cancelled approval always
     // aborts, whatever `abort_on_error` says: that is the user saying no.
-    [[nodiscard]] outcome run(view const& v, std::string_view text, options const& opts);
+    [[nodiscard]] outcome run(view const& current, std::string_view text, options const& opts);
 
 } // namespace dana::tool_exec

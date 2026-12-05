@@ -1,5 +1,6 @@
 #pragma once
 
+#include "catalog_context.hpp"
 #include "completion.hpp"
 #include "errors.hpp"
 #include "schema.hpp"
@@ -105,6 +106,24 @@ namespace dana {
         // is a *callable tool*: `.tools --for chat` advertises it and `.tools.run`
         // can execute a model's JSON call against it. Empty means catalog-only.
         std::optional<schema::input> input{};
+
+        // A JSON Schema literal for the tool's structured stdout. Parsed and
+        // validated once at registry finalization; execution only reads the cache.
+        char const* output_schema                              = nullptr;
+        // The compiled form of `output_schema`; filled by the registry.
+        json_schema::Schema const* compiled_output_schema      = nullptr;
+        // Safe to repeat the same call. Default false.
+        bool idempotent                                        = false;
+        // Explicit opt-in; the default is sequential.
+        bool parallel_safe                                     = false;
+        // May start a durable background job. Default false (jobs are deferred).
+        bool background                                        = false;
+        // Bypasses ordinary automatic catalog omission, never authorization.
+        bool pinned                                            = false;
+        // Context-dependent description / availability. A null summary falls back
+        // to `tool_summary`, then `summary`. Availability never authorizes.
+        std::string (*tool_summary_fn)(catalog_context const&) = nullptr;
+        bool (*tool_available_fn)(catalog_context const&)      = nullptr;
 
         // Derived from the name at registration time; never set by a prompt.
         prompt_category category = prompt_category::other;

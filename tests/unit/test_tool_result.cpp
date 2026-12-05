@@ -1,0 +1,100 @@
+// The canonical result type: typed error kinds, the three-way structured value
+// and the running/completed state. Transports and retry logic switch on these,
+// never on a message substring.
+#include "../../runtime/tool_result.hpp"
+
+#include <cstdio>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <string_view>
+
+using namespace dana;
+
+namespace {
+
+    int failures = 0;
+
+    void check(bool cond, char const* what) {
+        if (!cond) {
+            std::fprintf(stderr, "FAIL: %s\n", what);
+            ++failures;
+        }
+    }
+
+    void test_error_kind_names() {
+        check(std::string_view(error_kind_name(error_kind::none)) == "none", "name: none");
+        check(std::string_view(error_kind_name(error_kind::invalid_arguments)) == "invalid_arguments",
+              "name: invalid_arguments");
+        check(std::string_view(error_kind_name(error_kind::unknown_tool)) == "unknown_tool", "name: unknown_tool");
+        check(std::string_view(error_kind_name(error_kind::permission_denied)) == "permission_denied",
+              "name: permission_denied");
+        check(std::string_view(error_kind_name(error_kind::cancelled)) == "cancelled", "name: cancelled");
+        check(std::string_view(error_kind_name(error_kind::timeout)) == "timeout", "name: timeout");
+        check(std::string_view(error_kind_name(error_kind::transient_failure)) == "transient_failure",
+              "name: transient_failure");
+        check(std::string_view(error_kind_name(error_kind::invalid_structured_output)) == "invalid_structured_output",
+              "name: invalid_structured_output");
+        check(std::string_view(error_kind_name(error_kind::resource_exhausted)) == "resource_exhausted",
+              "name: resource_exhausted");
+        check(std::string_view(error_kind_name(error_kind::internal_error)) == "internal_error",
+              "name: internal_error");
+        check(std::string_view(error_kind_name(error_kind::unavailable)) == "unavailable", "name: unavailable");
+    }
+
+    void test_ok_and_running() {
+        tool_result result;
+        check(result.ok(), "ok: a default result is ok");
+        check(!result.running(), "running: a default result is completed");
+
+        result.error = error_kind::timeout;
+        check(!result.ok(), "ok: a typed error is not ok");
+
+        result.state = execution_state::running;
+        check(result.running(), "running: running state");
+    }
+
+    void test_three_way_value() {
+        tool_result no_value;
+        check(!no_value.value.has_value(), "value: nullopt means no structured value");
+
+        tool_result json_null;
+        json_null.value = nlohmann::json(nullptr);
+        check(json_null.value.has_value(), "value: an engaged optional is present");
+        check(json_null.value->is_null(), "value: the structured value can be JSON null");
+
+        tool_result object;
+        object.value = nlohmann::json{
+          {"k", 1}
+        };
+        check(object.value.has_value() && *object.value ==
+                                            nlohmann::json{
+                                              {"k", 1}
+        },
+              "value: object round-trips");
+    }
+
+    void test_identity_fields() {
+        tool_result result;
+        result.call_id   = "call_0_1";
+        result.name      = "read";
+        result.exit_code = 2;
+        check(result.call_id == "call_0_1", "identity: call id");
+        check(result.name == "read", "identity: name");
+        check(result.exit_code == 2, "identity: exit code");
+    }
+
+} // namespace
+
+int main() {
+    test_error_kind_names();
+    test_ok_and_running();
+    test_three_way_value();
+    test_identity_fields();
+
+    if (failures != 0) {
+        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        return 1;
+    }
+    std::printf("test_tool_result: all checks passed\n");
+    return 0;
+}

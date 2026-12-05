@@ -25,6 +25,10 @@
 #include <string_view>
 #include <vector>
 
+namespace dana::json_schema {
+    class Schema;
+}
+
 namespace dana::schema {
 
     // The parameter types the CLI can express. Strings and value flags dominate;
@@ -33,6 +37,10 @@ namespace dana::schema {
         boolean,
         string,
         integer,
+        // A nested JSON value carried as one `--name <json>` argument. The
+        // subschema is an opaque literal here so this header stays JSON-free;
+        // `tool_call.cpp` parses and validates it.
+        json,
     };
 
     [[nodiscard]] std::string_view to_string(type value);
@@ -50,6 +58,12 @@ namespace dana::schema {
         // for a mode toggle such as clang-tidy's `+fix`. A `+` flag has no short alias.
         std::string flag_prefix = "--";
         std::string alias; // short flag without dashes ("h"); "" for none
+        // Only for `type::json`: the JSON Schema literal the value must satisfy.
+        // A string literal owned by the prompt's translation unit; never freed.
+        char const* subschema_json                    = nullptr;
+        // Filled by the registry from `subschema_json` (compiled once); opaque so
+        // this header stays JSON-free. Null means "parse on demand" (unit tests).
+        json_schema::Schema const* compiled_subschema = nullptr;
     };
 
     // A documented positional operand (a FILE, a PATTERN, ...). Schemas keep these
@@ -82,6 +96,18 @@ namespace dana::schema {
     // A value flag that may be repeated (`--include a --include b`).
     parameter
     multi_flag(std::string name, std::string description, std::string placeholder = "VALUE", std::string alias = {});
+
+    // A nested JSON value carried as one `--name <json>` argument. `subschema_json`
+    // is an opaque literal parsed by `tool_call.cpp` (this header stays JSON-free).
+    struct [[nodiscard]] json_blob_options {
+        std::string name;
+        std::string description;
+        char const* subschema_json = nullptr;
+        bool        required       = false;
+    };
+
+    parameter json_blob(json_blob_options opts);
+
     operand argument(std::string name, std::string description, bool required = false, bool variadic = false);
     input   make_input(std::vector<parameter> parameters, std::vector<operand> operands = {});
 

@@ -1,7 +1,9 @@
 #include "tool_exec.hpp"
 
 #include "errors.hpp"
+#include "json_schema.hpp"
 #include "policy.hpp"
+#include "prompt_registry.hpp"
 
 #include <nlohmann/json.hpp>
 #include <string>
@@ -36,38 +38,162 @@ namespace dana::tool_exec {
             return body;
         }
 
+        bool contains(std::string_view haystack, std::string_view needle) {
+            return haystack.contains(needle);
+        }
+
+        bool is_cancelled(std::string_view message) {
+            return contains(message, "cancelled") || contains(message, "canceled");
+        }
+
+        bool is_timeout(std::string_view message) {
+            return contains(message, "timeout") || contains(message, "timed out");
+        }
+
+        // Keep the model-facing content bounded. Back off to a UTF-8 boundary so
+        // a multi-byte character is never split.
+        std::string truncate_content(std::string content, std::size_t max_bytes) {
+            constexpr unsigned char continuation_mask = 0xC0U;
+            constexpr unsigned char continuation_bits = 0x80U;
+            if (max_bytes == 0 || content.size() <= max_bytes) {
+                return content;
+            }
+            std::size_t cut = max_bytes;
+            while (cut > 0 && (static_cast<unsigned char>(content.at(cut)) & continuation_mask) == continuation_bits) {
+                --cut;
+            }
+            content.resize(cut);
+            content += "\n[truncated: content exceeded ";
+            content += std::to_string(max_bytes);
+            content += " bytes]\n";
+            return content;
+        }
+
         void record(outcome&                out,
                     nlohmann::ordered_json& report,
                     tool_call::call const&  call,
                     std::string_view        body,
                     int                     exit_code,
-                    bool                    ok) {
+                    bool                    succeeded) {
             out.results.push_back({
               .name      = call.name,
               .input     = call.input,
               .output    = std::string(body),
               .exit_code = exit_code,
-              .ok        = ok,
+              .ok        = succeeded,
             });
             report.push_back(nlohmann::ordered_json{
               {  "tool",  call.name},
               { "input", call.input},
-              {    "ok",         ok},
+              {    "ok",  succeeded},
               {  "exit",  exit_code},
               {"output",       body},
             });
         }
 
-        // Tools that only read the workspace. They need no approval, so an agent loop
-        // can explore freely; everything else (edit/write/cli/run) goes through the
-        // policy. This is the "read-only tools run freely" rule the loop documents.
-        bool is_read_only_tool(std::string_view name) {
-            return name == "read" || name == "grep" || name == "glob" || name == "files";
-        }
-
     } // namespace
 
-    outcome run(view const& v, std::string_view text, options const& opts) {
+    tool_result
+    execute(view const& current, tool_call::call const& call, catalog_context const& ctx, run_options const& opts) {
+        tool_result out;
+        out.call_id = call.id;
+        out.name    = call.name;
+
+        // 1. Resolve the descriptor.
+        prompt_descriptor const* desc = find_prompt(call.name);
+        if (desc == nullptr) {
+            out.error         = error_kind::unknown_tool;
+            out.error_message = "unknown tool '" + call.name + "'\n";
+            out.content       = out.error_message;
+            out.exit_code     = 2;
+            return out;
+        }
+
+        // 2. Availability (not authorization).
+        if (desc->tool_available_fn != nullptr && !desc->tool_available_fn(ctx)) {
+            out.error         = error_kind::unavailable;
+            out.error_message = "'" + call.name + "' is not available in this session\n";
+            out.content       = out.error_message;
+            out.exit_code     = 2;
+            return out;
+        }
+
+        // 3. Background jobs are deferred.
+        if (opts.background) {
+            out.error         = error_kind::unavailable;
+            out.error_message = "background tool execution is not available yet\n";
+            out.content       = out.error_message;
+            out.exit_code     = 2;
+            return out;
+        }
+
+        // 4. Validate the arguments and turn them into argv.
+        std::vector<std::string> argv;
+        try {
+            argv = tool_call::to_argv(call);
+        } catch (prompt_error const& err) {
+            out.error         = error_kind::invalid_arguments;
+            out.error_message = err.what();
+            out.content       = body_of(err);
+            out.exit_code     = err.exit_code();
+            return out;
+        }
+
+        // 5. Authorization. Read-only tools reach `allow` through the policy
+        // engine (see `decide_tool`), not an unprotected bypass.
+        policy::engine engine(current.env);
+        engine.set_yes(opts.yes);
+        try {
+            engine.require_tool(call.name, argv);
+        } catch (prompt_error const& err) {
+            out.error         = is_cancelled(err.what()) ? error_kind::cancelled : error_kind::permission_denied;
+            out.error_message = err.what();
+            out.content       = body_of(err);
+            out.exit_code     = err.exit_code();
+            return out;
+        }
+
+        // 6. Execute in-process.
+        try {
+            result const res = run_sub_prompt(current, call.name, argv, std::nullopt, nullptr, false);
+            out.content      = body_of(res);
+            out.exit_code    = 0;
+
+            // 7. Validate structured output when the tool declares a schema.
+            if (desc->output_schema != nullptr && opts.validate_output) {
+                try {
+                    nlohmann::json const parsed = nlohmann::json::parse(res.out);
+                    if (desc->compiled_output_schema != nullptr) {
+                        desc->compiled_output_schema->validate(parsed);
+                    } else {
+                        json_schema::Schema::parse_literal(desc->output_schema).validate(parsed);
+                    }
+                    out.value = parsed;
+                } catch (std::exception const& err) {
+                    out.error          = error_kind::invalid_structured_output;
+                    out.error_message  = err.what();
+                    out.content       += "\n[tool output did not match its schema: ";
+                    out.content       += err.what();
+                    out.content       += "]\n";
+                }
+            }
+        } catch (usage_error const& err) {
+            out.error         = error_kind::invalid_arguments;
+            out.error_message = err.what();
+            out.content       = body_of(err);
+            out.exit_code     = err.exit_code();
+        } catch (prompt_error const& err) {
+            out.error         = is_timeout(err.what()) ? error_kind::timeout : error_kind::internal_error;
+            out.error_message = err.what();
+            out.content       = body_of(err);
+            out.exit_code     = err.exit_code();
+        }
+
+        out.content = truncate_content(std::move(out.content), opts.max_content_bytes);
+        return out;
+    }
+
+    outcome run(view const& current, std::string_view text, options const& opts) {
         outcome out;
         out.calls = tool_call::extract(text);
         if (out.calls.empty()) {
@@ -80,9 +206,9 @@ namespace dana::tool_exec {
             // Name the calls that did not run, so the model resends exactly those
             // instead of guessing or re-deriving the whole batch.
             std::string names;
-            for (std::size_t i = opts.max_calls; i < out.calls.size(); ++i) {
+            for (std::size_t index = opts.max_calls; index < out.calls.size(); ++index) {
                 names += "  - ";
-                names += tool_call::describe(out.calls[i]);
+                names += tool_call::describe(out.calls.at(index));
                 names += '\n';
             }
             out.calls.resize(opts.max_calls);
@@ -90,32 +216,17 @@ namespace dana::tool_exec {
                            std::to_string(opts.max_calls) + ". Resend only these next turn:\n" + names + "]\n";
         }
 
-        policy::engine policy_engine(v.env);
-        policy_engine.set_yes(opts.yes);
+        catalog_context const ctx{
+          .session_id = {},
+          .workspace  = current.env.working_dir.string(),
+          .prior      = current.prior,
+        };
 
         nlohmann::ordered_json report = nlohmann::ordered_json::array();
         std::string            blocks;
 
         for (auto const& call : out.calls) {
-            std::vector<std::string> argv;
-            try {
-                argv = tool_call::to_argv(call);
-            } catch (prompt_error const& err) {
-                std::string const body  = body_of(err);
-                blocks                 += tool_call::format_result(call, body, err.exit_code(), false);
-                out.failed_calls.push_back(call.name);
-                record(out, report, call, body, err.exit_code(), false);
-                if (opts.abort_on_error) {
-                    throw prompt_error{err.exit_code(), err.what(), blocks};
-                }
-                continue;
-            }
-
-            // A policy deny or a cancelled approval is the user saying no: it always
-            // aborts, whatever --on-call-error says. Read-only tools skip the ask.
-            // `require_tool` checks the tool's own argv (not the `prompt <name> …`
-            // wrapper), so `edit`/`write` are scoped to the git root and `cli` is
-            // approved as the command it will run.
+            // The session guard runs before authorization and execution.
             if (opts.guard) {
                 std::string reason;
                 if (!opts.guard(call, reason)) {
@@ -132,22 +243,22 @@ namespace dana::tool_exec {
                 }
             }
 
-            if (!is_read_only_tool(call.name)) {
-                policy_engine.require_tool(call.name, argv);
-            }
+            run_options run_opts;
+            run_opts.yes                = opts.yes;
+            tool_result const res       = execute(current, call, ctx, run_opts);
+            bool const        succeeded = res.ok();
 
-            try {
-                auto const        res   = run_sub_prompt(v, call.name, argv, std::nullopt, nullptr, false);
-                std::string const body  = body_of(res);
-                blocks                 += tool_call::format_result(call, body, 0, true);
-                record(out, report, call, body, 0, true);
-            } catch (prompt_error const& err) {
-                std::string const body  = body_of(err);
-                blocks                 += tool_call::format_result(call, body, err.exit_code(), false);
+            blocks += tool_call::format_result(call, res.content, res.exit_code, succeeded);
+            record(out, report, call, res.content, res.exit_code, succeeded);
+            if (!succeeded) {
                 out.failed_calls.push_back(call.name);
-                record(out, report, call, body, err.exit_code(), false);
+                // A deny or a cancelled approval always aborts: that is the user
+                // saying no, whatever `abort_on_error` says.
+                if (res.error == error_kind::permission_denied || res.error == error_kind::cancelled) {
+                    throw prompt_error{res.exit_code == 0 ? 1 : res.exit_code, res.error_message, blocks};
+                }
                 if (opts.abort_on_error) {
-                    throw prompt_error{err.exit_code(), err.what(), blocks};
+                    throw prompt_error{res.exit_code == 0 ? 1 : res.exit_code, res.error_message, blocks};
                 }
             }
         }

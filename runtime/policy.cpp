@@ -614,6 +614,14 @@ namespace dana::policy {
         add(action::allow, "rg", {}, 0, builtin(&rg_read_only));
         add(action::allow, "git", {}, 0, builtin(&git_read_only));
 
+        // The read-only tool names the agent loop exposes directly. These are
+        // policy *decisions*, not an authorization bypass: a user rule with a
+        // higher source can still deny them. `grep` is already covered above by
+        // its program rule.
+        for (auto const* tool : {"read", "glob", "files"}) {
+            add(action::allow, tool, {}, 0, builtin());
+        }
+
         // Editing a file in the current repository is the agent's normal work. The
         // target is the last operand (`schema::parse` emits flags before operands),
         // and a path outside the git root still asks.

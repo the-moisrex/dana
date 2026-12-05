@@ -29,9 +29,16 @@
 
 namespace dana::schema {
 
-    // The JSON-Schema object `.tools` emits (and `to_json` dumps).
+    // The JSON-Schema object `.tools` emits (and `to_json` dumps). It carries the
+    // internal `x-flag` / `x-positional` mapping metadata, so it is for Dana's own
+    // catalog, not for a provider.
     [[nodiscard]] nlohmann::ordered_json
     to_json_value(std::string_view name, std::string_view summary, input const& value);
+
+    // The canonical, model-visible schema: the same input declaration without the
+    // internal `x-*` mapping metadata. Provider adapters serialize from this.
+    [[nodiscard]] nlohmann::ordered_json
+    input_to_json(std::string_view name, std::string_view summary, input const& value);
 
     // Turn a model's `input` object into argv tokens for the prompt's own parser.
     // Throws usage_error on an unknown key, a wrong type, a bad enum value or a
@@ -43,11 +50,32 @@ namespace dana::schema {
 
 namespace dana::tool_call {
 
+    // Where a call came from. The transport only changes how the call arrives;
+    // every source resolves to the same `call` and the same `tool_result`.
+    enum struct [[nodiscard]] call_source : unsigned char {
+        native,     // provider structured tool_calls
+        text_json,  // bare JSON / {"calls": [...]}
+        text_dsml,  // DeepSeek/Anthropic inline markup
+        text_fence, // fenced ```json block
+        tools_run,  // .tools.run
+    };
+
     // One call found in an AI answer.
     struct call {
         std::string    name;
         nlohmann::json input;
         std::string    block; // the fenced body the call came from
+
+        // Appended after the original fields so existing positional aggregate
+        // initialization (`{"read", {...}, {}}`) keeps compiling.
+        // NOLINTBEGIN(readability-redundant-member-init) — `{}` keeps GCC's
+        // -Wmissing-field-initializers quiet for the shorter aggregate form.
+        std::string    id{};                // provider id, or call_<turn>_<index>
+        std::string    session_id{};        // identity scope (empty for a chain)
+        std::string    turn_id{};           // assistant message/turn identity
+        call_source    source = call_source::text_json;
+        nlohmann::json provider_metadata{}; // e.g. an Anthropic block index
+        // NOLINTEND(readability-redundant-member-init)
     };
 
     // Every `{"tool": …}` object in `text`: a bare JSON document, a JSON array, a

@@ -82,6 +82,7 @@ namespace dana::schema {
             case type::boolean: return "boolean";
             case type::string: return "string";
             case type::integer: return "integer";
+            case type::json: return "object";
         }
         return "string";
     }
@@ -141,6 +142,18 @@ namespace dana::schema {
     parameter multi_flag(std::string name, std::string description, std::string placeholder, std::string alias) {
         parameter par  = str_flag(std::move(name), std::move(description), std::move(placeholder), std::move(alias));
         par.repeatable = true;
+        return par;
+    }
+
+    parameter json_blob(json_blob_options opts) {
+        parameter par;
+        par.name              = std::move(opts.name);
+        par.description       = std::move(opts.description);
+        par.kind              = type::json;
+        par.required          = opts.required;
+        par.takes_value       = true;
+        par.value_placeholder = "JSON";
+        par.subschema_json    = opts.subschema_json;
         return par;
     }
 

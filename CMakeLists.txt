@@ -120,6 +120,7 @@ add_library(dana_lib OBJECT
         runtime/finalize.cpp
         runtime/function.cpp
         runtime/history.cpp
+        runtime/json_schema.cpp
         runtime/line_completion.cpp
         runtime/policy.cpp
         runtime/project.cpp
@@ -133,6 +134,7 @@ add_library(dana_lib OBJECT
         runtime/terminal.cpp
         runtime/tool_call.cpp
         runtime/tool_exec.cpp
+        runtime/tool_result.cpp
         runtime/wire.cpp
         ${EXTRACT_SRCS}
         ${COMPRESS_SRCS}

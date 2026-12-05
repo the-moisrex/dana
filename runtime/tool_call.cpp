@@ -2,6 +2,7 @@
 
 #include "../extract/document.hpp"
 #include "errors.hpp"
+#include "json_schema.hpp"
 #include "prompt_registry.hpp"
 
 #include <algorithm>
@@ -61,23 +62,50 @@ namespace dana::schema {
 
     } // namespace
 
-    nlohmann::ordered_json to_json_value(std::string_view name, std::string_view summary, input const& value) {
-        using nlohmann::ordered_json;
-        ordered_json out;
-        out["name"]        = name;
-        out["description"] = summary;
+    namespace {
 
-        ordered_json properties = ordered_json::object();
-        ordered_json required   = ordered_json::array();
-        for (auto const& par : value.parameters) {
-            ordered_json property;
-            if (par.repeatable) {
-                property["type"]  = "array";
+        // The property schema for one parameter. `internal` adds the `x-flag`
+        // mapping metadata that only Dana's own catalog uses.
+        nlohmann::ordered_json parameter_property(parameter const& par, bool internal) {
+            using nlohmann::ordered_json;
+            if (par.kind == type::json) {
+                if (par.subschema_json == nullptr && par.compiled_subschema == nullptr) {
+                    throw usage_error{std::format("tool '{}': json_blob has no subschema\n", par.name)};
+                }
+                std::optional<json_schema::Schema> parsed;
+                json_schema::Schema const*         subschema = par.compiled_subschema;
+                if (subschema == nullptr) {
+                    parsed.emplace(json_schema::Schema::parse_literal(par.subschema_json));
+                    subschema = &*parsed;
+                }
+                ordered_json property;
+                if (par.repeatable) {
+                    property["type"]  = "array";
+                    property["items"] = subschema->value();
+                } else {
+                    property = subschema->value();
+                }
+                if (!par.description.empty()) {
+                    property["description"] = par.description;
+                }
+                if (internal) {
+                    property["x-flag"] = par.flag_prefix + par.name;
+                }
+                return property;
+            }
+
+            ordered_json      property;
+            std::string const base = std::string(to_string(par.kind));
+            if (par.repeatable && par.kind != type::boolean) {
+                // `schema::parse` accepts a lone scalar for a repeatable flag, so the
+                // advertised schema must accept it too or the two disagree. A boolean
+                // flag is not list-valued in `schema::parse`, so it stays scalar.
+                property["type"]  = ordered_json::array({base, "array"});
                 property["items"] = ordered_json{
-                  {"type", to_string(par.kind)}
+                  {"type", base},
                 };
             } else {
-                property["type"] = to_string(par.kind);
+                property["type"] = base;
             }
             if (!par.description.empty()) {
                 property["description"] = par.description;
@@ -85,40 +113,68 @@ namespace dana::schema {
             if (!par.enum_values.empty()) {
                 property["enum"] = par.enum_values;
             }
-            property["x-flag"]   = par.flag_prefix + par.name;
-            properties[par.name] = std::move(property);
-            if (par.required) {
-                required.push_back(par.name);
+            if (internal) {
+                property["x-flag"] = par.flag_prefix + par.name;
             }
+            return property;
         }
-        for (auto const& op : value.operands) {
-            ordered_json property;
-            // A variadic operand takes a list; advertise that so a model does not
-            // send a bare string for a tool that accepts several files/commands.
-            if (op.variadic) {
-                property["type"]  = "array";
+
+        nlohmann::ordered_json
+        build_json(std::string_view name, std::string_view summary, input const& value, bool internal) {
+            using nlohmann::ordered_json;
+            ordered_json out;
+            out["name"]        = name;
+            out["description"] = summary;
+
+            ordered_json properties = ordered_json::object();
+            ordered_json required   = ordered_json::array();
+            for (auto const& par : value.parameters) {
+                properties[par.name] = parameter_property(par, internal);
+                if (par.required) {
+                    required.push_back(par.name);
+                }
+            }
+            for (auto const& op : value.operands) {
+                ordered_json property;
+                // `schema::parse` accepts a lone scalar or an array for an operand, so
+                // advertise both; a non-variadic operand accepts exactly one value.
+                property["type"]  = ordered_json::array({"string", "array"});
                 property["items"] = ordered_json{
-                  {"type", "string"}
+                  {"type", "string"},
                 };
-            } else {
-                property["type"] = "string";
+                if (!op.variadic) {
+                    property["minItems"] = 1;
+                    property["maxItems"] = 1;
+                }
+                if (!op.description.empty()) {
+                    property["description"] = op.description;
+                }
+                if (internal) {
+                    property["x-positional"] = true;
+                }
+                std::string const key = operand_key(op);
+                properties[key]       = std::move(property);
+                if (op.required) {
+                    required.push_back(key);
+                }
             }
-            if (!op.description.empty()) {
-                property["description"] = op.description;
-            }
-            property["x-positional"] = true;
-            std::string const key    = operand_key(op);
-            properties[key]          = std::move(property);
-            if (op.required) {
-                required.push_back(key);
-            }
+            out["input"] = ordered_json{
+              {                "type",              "object"},
+              {          "properties", std::move(properties)},
+              {            "required",              required},
+              {"additionalProperties",                 false},
+            };
+            return out;
         }
-        out["input"] = ordered_json{
-          {      "type",              "object"},
-          {"properties", std::move(properties)},
-          {  "required",              required}
-        };
-        return out;
+
+    } // namespace
+
+    nlohmann::ordered_json to_json_value(std::string_view name, std::string_view summary, input const& value) {
+        return build_json(name, summary, value, true);
+    }
+
+    nlohmann::ordered_json input_to_json(std::string_view name, std::string_view summary, input const& value) {
+        return build_json(name, summary, value, false);
     }
 
     std::string to_json(std::string_view name, std::string_view summary, input const& value) {
@@ -152,7 +208,35 @@ namespace dana::schema {
                 continue;
             }
 
-            auto push_one = [&](nlohmann::json const& item) {
+            if (par.kind == type::json) {
+                if (par.subschema_json == nullptr && par.compiled_subschema == nullptr) {
+                    throw usage_error{std::format("tool input '{}': json_blob has no subschema\n", par.name)};
+                }
+                std::optional<json_schema::Schema> parsed;
+                json_schema::Schema const*         subschema = par.compiled_subschema;
+                if (subschema == nullptr) {
+                    parsed.emplace(json_schema::Schema::parse_literal(par.subschema_json));
+                    subschema = &*parsed;
+                }
+                auto const push_json = [&](nlohmann::json const& item) {
+                    subschema->validate(item);
+                    argv.push_back(par.flag_prefix + par.name);
+                    argv.push_back(item.dump());
+                };
+                if (par.repeatable) {
+                    if (!it->is_array()) {
+                        throw usage_error{std::format("tool input '{}': expected an array of JSON values\n", par.name)};
+                    }
+                    for (auto const& item : *it) {
+                        push_json(item);
+                    }
+                } else {
+                    push_json(*it);
+                }
+                continue;
+            }
+
+            auto const push_one = [&](nlohmann::json const& item) {
                 if (par.kind == type::integer && !item.is_number_integer() && !item.is_number_unsigned()) {
                     throw usage_error{
                       std::format("tool input '{}': expected integer, got {}\n", par.name, item.type_name())};
@@ -194,24 +278,33 @@ namespace dana::schema {
                 }
                 continue;
             }
+            // An operand is a string (a path, a pattern, a command word). Keep this
+            // strict: the canonical schema advertises `string`, so accepting a
+            // coerced number here would make the two disagree.
+            auto const push_operand = [&](nlohmann::json const& item) {
+                if (!item.is_string()) {
+                    throw usage_error{std::format("tool input '{}': expected string, got {}\n", key, item.type_name())};
+                }
+                argv.push_back(item.get<std::string>());
+            };
             if (op.variadic) {
                 // Accept both the advertised array and a lone value, so one file or
                 // one command does not need to be wrapped by the model.
                 if (it->is_array()) {
                     for (auto const& item : *it) {
-                        argv.push_back(scalar_to_string(item, key, "string"));
+                        push_operand(item);
                     }
                 } else {
-                    argv.push_back(scalar_to_string(*it, key, "string"));
+                    push_operand(*it);
                 }
             } else if (it->is_array()) {
                 if (it->size() != 1) {
                     throw usage_error{
                       std::format("tool input '{}': expected a single value, got {} values\n", key, it->size())};
                 }
-                argv.push_back(scalar_to_string((*it)[0], key, "string"));
+                push_operand((*it)[0]);
             } else {
-                argv.push_back(scalar_to_string(*it, key, "string"));
+                push_operand(*it);
             }
         }
 
@@ -346,10 +439,12 @@ namespace dana::tool_call {
         //       {"tool": "edit", "path": "src/a.cpp", "line": 10, "new": "..."},
         //       {"line": 20, "new": "..."}
         //     ]}
-        void append_batch(std::vector<call>&    calls,
-                          nlohmann::json const& batch,
-                          std::string_view      block,
-                          std::string           previous_tool = {}) {
+        void append_batch(
+          std::vector<call>&    calls,
+          nlohmann::json const& batch,
+          std::string_view      block,
+          call_source           source,
+          std::string           previous_tool = {}) {
             nlohmann::json previous_input = nlohmann::json::object();
             for (auto const& item : batch) {
                 if (!item.is_object()) {
@@ -383,6 +478,7 @@ namespace dana::tool_call {
                 found.name     = name;
                 found.input    = std::move(input);
                 found.block    = std::string(block);
+                found.source   = source;
                 previous_tool  = found.name;
                 previous_input = found.input;
                 calls.push_back(std::move(found));
@@ -392,14 +488,15 @@ namespace dana::tool_call {
         // A top-level array may nest further arrays, so this recurses; the depth is the
         // JSON document's own, which nlohmann already bounded when it parsed.
         // NOLINTNEXTLINE(misc-no-recursion)
-        void append_call(std::vector<call>& calls, nlohmann::json const& value, std::string_view block) {
+        void
+        append_call(std::vector<call>& calls, nlohmann::json const& value, std::string_view block, call_source source) {
             if (value.is_object()) {
                 if (auto const batch = value.find("calls"); batch != value.end() && batch->is_array()) {
                     std::string seed;
                     if (auto const tool = value.find("tool"); tool != value.end() && tool->is_string()) {
                         seed = tool->get<std::string>();
                     }
-                    append_batch(calls, *batch, block, std::move(seed));
+                    append_batch(calls, *batch, block, source, std::move(seed));
                     return;
                 }
                 auto const tool = value.find("tool");
@@ -407,13 +504,14 @@ namespace dana::tool_call {
                     return;
                 }
                 call found;
-                found.name  = tool->get<std::string>();
-                found.input = input_of(value);
-                found.block = std::string(block);
+                found.name   = tool->get<std::string>();
+                found.input  = input_of(value);
+                found.block  = std::string(block);
+                found.source = source;
                 calls.push_back(std::move(found));
             } else if (value.is_array()) {
                 for (auto const& item : value) {
-                    append_call(calls, item, block);
+                    append_call(calls, item, block, source);
                 }
             }
         }
@@ -697,9 +795,10 @@ namespace dana::tool_call {
                 }
 
                 call found;
-                found.name  = name;
-                found.input = std::move(input);
-                found.block = normalized.substr(invoke, close + 9 - invoke);
+                found.name   = name;
+                found.input  = std::move(input);
+                found.block  = normalized.substr(invoke, close + 9 - invoke);
+                found.source = call_source::text_dsml;
                 calls.push_back(std::move(found));
             }
             return calls;
@@ -712,7 +811,7 @@ namespace dana::tool_call {
 
         // A bare JSON document (the whole answer is one call or an array of them).
         if (auto parsed = nlohmann::json::parse(repair_json_escapes(text), nullptr, false); !parsed.is_discarded()) {
-            append_call(calls, parsed, text);
+            append_call(calls, parsed, text, call_source::text_json);
             if (!calls.empty()) {
                 dedupe(calls);
                 return calls;
@@ -739,7 +838,7 @@ namespace dana::tool_call {
             if (parsed.is_discarded()) {
                 continue;
             }
-            append_call(calls, parsed, block.body);
+            append_call(calls, parsed, block.body, call_source::text_fence);
         }
 
         // A planner sometimes writes several calls as bare JSON objects separated
@@ -759,7 +858,7 @@ namespace dana::tool_call {
                     ++at;
                     continue;
                 }
-                append_call(calls, parsed, slice);
+                append_call(calls, parsed, slice, call_source::text_json);
                 at = *end;
             }
         }

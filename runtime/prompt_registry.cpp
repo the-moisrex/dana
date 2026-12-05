@@ -1,11 +1,14 @@
 #include "prompt_registry.hpp"
 
+#include "json_schema.hpp"
+
 #include <algorithm>
 #include <array>
 #include <clocale>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -174,6 +177,46 @@ namespace dana {
             std::fputs("prompt: prompt registry is full; raise prompt_registry_capacity\n", stderr);
             std::abort();
         }
+
+        // Parse and compile every declared schema once, here, so a malformed
+        // literal can never reach a model or a call and execution never re-parses
+        // it. This is the registry finalization point.
+        auto const compile_schema = [&](char const* literal, char const* what) -> json_schema::Schema const* {
+            // Compiled schemas live for the process lifetime. A deque never
+            // invalidates references on growth, so a descriptor can keep a pointer
+            // into it. Registration runs once, single-threaded, during static init.
+            static std::deque<json_schema::Schema> compiled_schemas;
+            try {
+                return &compiled_schemas.emplace_back(json_schema::Schema::parse_literal(literal));
+            } catch (std::exception const& err) {
+                std::fprintf(stderr,
+                             "prompt: '%.*s': invalid %s: %s\n",
+                             static_cast<int>(desc.name.size()),
+                             desc.name.data(),
+                             what,
+                             err.what());
+                std::abort();
+            }
+        };
+        if (desc.input) {
+            for (auto& par : desc.input->parameters) {
+                if (par.kind == schema::type::json) {
+                    if (par.subschema_json == nullptr) {
+                        std::fprintf(stderr,
+                                     "prompt: '%.*s': json_blob '%s' has no subschema\n",
+                                     static_cast<int>(desc.name.size()),
+                                     desc.name.data(),
+                                     par.name.c_str());
+                        std::abort();
+                    }
+                    par.compiled_subschema = compile_schema(par.subschema_json, "json_blob subschema");
+                }
+            }
+        }
+        if (desc.output_schema != nullptr) {
+            desc.compiled_output_schema = compile_schema(desc.output_schema, "output_schema");
+        }
+
         desc.category                       = category_for(desc.name);
         prompts_storage.at(prompts_count++) = std::move(desc);
         return true;
