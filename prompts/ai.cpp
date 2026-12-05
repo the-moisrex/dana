@@ -702,6 +702,53 @@ namespace {
         return cli;
     }
 
+    // The `.tools` selection for this loop, shared by the text catalog and the
+    // native tool definitions so the two transports advertise the same tools.
+    std::vector<std::string> catalog_args_for(loop_cli const& cli, view const& v, std::string_view audience) {
+        std::vector<std::string> args{"--for", std::string(audience)};
+        std::vector<std::string> exclude;
+        if (cli.read_only) {
+            exclude = {"edit", "write", "cli", "run"};
+        }
+        // The clang-tidy-specific tools belong only in a clang-tidy session, so a
+        // plain coding loop is not offered a tool with no build database behind it.
+        if (!v.prior.get(keys::clang_tidy)) {
+            exclude.emplace_back("clang-tidy");
+            exclude.emplace_back("nolint");
+        }
+        if (!cli.tools.empty()) {
+            args.emplace_back("--only");
+            args.push_back(cli.tools);
+        } else if (!exclude.empty()) {
+            std::string joined;
+            for (std::size_t i = 0; i < exclude.size(); ++i) {
+                if (i != 0) {
+                    joined += ',';
+                }
+                joined += exclude[i];
+            }
+            args.emplace_back("--exclude");
+            args.push_back(std::move(joined));
+        }
+        return args;
+    }
+
+    // The native `tools` array for the request body, built from the registry.
+    std::vector<nlohmann::json> build_native_tools(view const& v, loop_cli const& cli) {
+        std::vector<std::string> const args    = catalog_args_for(cli, v, "native");
+        auto const                     catalog = run_sub_prompt(v, "tools", args);
+        nlohmann::json                 parsed  = nlohmann::json::parse(catalog.out, nullptr, false);
+        if (parsed.is_discarded() || !parsed.is_array()) {
+            throw soft_error{"ai.loop: could not build the native tool catalog\n"};
+        }
+        std::vector<nlohmann::json> tools;
+        tools.reserve(parsed.size());
+        for (auto& tool : parsed) {
+            tools.push_back(std::move(tool));
+        }
+        return tools;
+    }
+
     // Whether the catalog built for this loop includes a file-editing tool.
     // `--read-only` removes them; `--tools` is a comma-separated allow-list.
     bool loop_can_edit(loop_cli const& cli) {
@@ -732,17 +779,27 @@ namespace {
         return false;
     }
 
-    std::string build_agent_message(view const& v, loop_cli const& cli, alias::table const& aliases) {
+    std::string build_agent_message(view const& v, loop_cli const& cli, alias::table const& aliases, bool native) {
         std::string out;
         out += "# Agent\n\n";
-        out += "You are the planner of a coding agent. You do NOT run anything yourself and\n";
-        out += "you have no terminal of your own. Instead you emit a JSON tool call; an\n";
-        out += "external harness runs it in the user's workspace and sends you the output as a\n";
-        out += "`### Tool: <name>` message. So never say a tool is unavailable or that you\n";
-        out += "cannot access the workspace: just emit the call and the harness will run it.\n";
-        out += "Work until the task is complete, then answer in plain prose with NO tool block.\n";
-        out += "Your first response must be a tool call (not prose, not a refusal, not a\n";
-        out += "report) unless the task is purely conversational.\n\n";
+        if (native) {
+            out += "You are the planner of a coding agent. Call the provided tools to inspect\n";
+            out += "and change the user's workspace. The harness runs each call and returns its\n";
+            out += "output as a tool result. Never say a tool is unavailable or that you cannot\n";
+            out += "access the workspace: just call it. Work until the task is complete, then\n";
+            out += "answer in plain prose with no tool call. Your first response must be a tool\n";
+            out += "call (not prose, not a refusal, not a report) unless the task is purely\n";
+            out += "conversational.\n\n";
+        } else {
+            out += "You are the planner of a coding agent. You do NOT run anything yourself and\n";
+            out += "you have no terminal of your own. Instead you emit a JSON tool call; an\n";
+            out += "external harness runs it in the user's workspace and sends you the output as a\n";
+            out += "`### Tool: <name>` message. So never say a tool is unavailable or that you\n";
+            out += "cannot access the workspace: just emit the call and the harness will run it.\n";
+            out += "Work until the task is complete, then answer in plain prose with NO tool block.\n";
+            out += "Your first response must be a tool call (not prose, not a refusal, not a\n";
+            out += "report) unless the task is purely conversational.\n\n";
+        }
 
         out += alias::workspace_header(v.env.working_dir, v.env.git_root, aliases);
         out += "\nRules:\n";
@@ -751,16 +808,20 @@ namespace {
         out += "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n";
         out += "  and `new` (plus optional `expect`) instead of repeating the old text.\n";
         out += "- Use `cli` to run commands (build, tests, git).\n";
-        out += "- Batch independent calls into one answer; split them only when one depends on another.\n";
-        out += "- Put several calls in one block as a `calls` array; a later item may omit `tool`\n";
-        out += "  and `path`/`file` to reuse the previous call's.\n";
+        if (native) {
+            out += "- Batch independent calls in one response; split them only when one depends on another.\n";
+        } else {
+            out += "- Batch independent calls into one answer; split them only when one depends on another.\n";
+            out += "- Put several calls in one block as a `calls` array; a later item may omit `tool`\n";
+            out += "  and `path`/`file` to reuse the previous call's.\n";
+        }
         out += "- Never guess a file's contents.\n";
         if (!aliases.empty()) {
             out += "- The working directory is shown as a placeholder path (for example\n";
             out += "  `/prompt-ws-…`). It is not a real directory: the tools below translate it to\n";
             out += "  the real workspace. Pass paths exactly as shown to `read`/`grep`/`glob`/`edit`.\n";
         }
-        out += "- Use ONLY the tools below. Do not use any built-in code interpreter, Python\n";
+        out += "- Use ONLY the tools provided. Do not use any built-in code interpreter, Python\n";
         out += "  sandbox, browser, or file tool: they run elsewhere and cannot see this\n";
         out += "  workspace, so they will always report that the files do not exist. If a tool\n";
         out += "  result surprises you, call `glob` or `read` instead of giving up.\n";
@@ -768,10 +829,7 @@ namespace {
         out += "  doing the work. When the task says to edit, make the edit with `edit` (or\n";
         out += "  `write`) and then say what changed.\n";
         out += "- To run a build, test, or git command, use the `cli` tool; it runs in this\n";
-        out += "  workspace. Never claim a tool is unavailable before trying it. For example:\n";
-        out += "  ```json\n";
-        out += "  {\"tool\": \"cli\", \"input\": {\"command\": [\"git\", \"status\"]}}\n";
-        out += "  ```\n";
+        out += "  workspace. Never claim a tool is unavailable before trying it.\n";
         out += "- The files quoted in the task are a snapshot for reference. The authoritative\n";
         out += "  files are on disk: always `read` a file before you `edit` it. A `--line`\n";
         out += "  edit without `expect` (or `old`) is refused unless the file was read just\n";
@@ -783,33 +841,13 @@ namespace {
             out += "  check on a line instead of hand-editing the line.\n";
         }
 
-        std::vector<std::string> catalog_args{"--for", "chat"};
-        std::vector<std::string> exclude;
-        if (cli.read_only) {
-            exclude = {"edit", "write", "cli", "run"};
+        // The native transport advertises the tools structurally, so it must not
+        // also paste the text catalog (that would double the token cost).
+        if (!native) {
+            std::vector<std::string> const args    = catalog_args_for(cli, v, "chat");
+            auto const                     catalog = run_sub_prompt(v, "tools", args);
+            text::append_block(out, catalog.out);
         }
-        // The clang-tidy-specific tools belong only in a clang-tidy session, so a
-        // plain coding loop is not offered a tool with no build database behind it.
-        if (!v.prior.get(keys::clang_tidy)) {
-            exclude.emplace_back("clang-tidy");
-            exclude.emplace_back("nolint");
-        }
-        if (!cli.tools.empty()) {
-            catalog_args.emplace_back("--only");
-            catalog_args.push_back(cli.tools);
-        } else if (!exclude.empty()) {
-            std::string joined;
-            for (std::size_t i = 0; i < exclude.size(); ++i) {
-                if (i != 0) {
-                    joined += ',';
-                }
-                joined += exclude[i];
-            }
-            catalog_args.emplace_back("--exclude");
-            catalog_args.push_back(std::move(joined));
-        }
-        auto const catalog = run_sub_prompt(v, "tools", catalog_args);
-        text::append_block(out, catalog.out);
 
         if (cli.agents && !v.env.git_root.empty()) {
             auto const agents = run_sub_prompt(v, "agents", {});
@@ -830,8 +868,10 @@ namespace {
             out += "This session has NO editing tools. Explain the issues and provide patches\n";
             out += "instead of trying to edit files.\n";
         }
-        out += "To act, reply with a fenced ```json tool call using ONLY the tools listed\n";
-        out += "above. Do not use a built-in interpreter or sandbox.\n";
+        if (!native) {
+            out += "To act, reply with a fenced ```json tool call using ONLY the tools listed\n";
+            out += "above. Do not use a built-in interpreter or sandbox.\n";
+        }
         return aliases.hide(out);
     }
 
@@ -1155,12 +1195,6 @@ namespace {
         }
 
         alias::table const aliases = cli.real_paths ? alias::table{} : alias::for_environment(v.env);
-        std::string const  initial = build_agent_message(v, cli, aliases);
-        if (cli.print_prompt) {
-            r.out = initial;
-            r.err = aliases.describe();
-            return;
-        }
 
         auto setup = ai::prepare_sink(provider, cli.forward);
         if (setup.options.list) {
@@ -1170,6 +1204,18 @@ namespace {
         if (setup.options.print_session) {
             r.out = ai::session_report_text(*setup.instance, setup.options);
             return;
+        }
+        // API providers that accept OpenAI-style tools use the native transport;
+        // browser providers keep the text protocol.
+        bool const        native  = setup.instance->info().native_tools;
+        std::string const initial = build_agent_message(v, cli, aliases, native);
+        if (cli.print_prompt) {
+            r.out = initial;
+            r.err = aliases.describe();
+            return;
+        }
+        if (native) {
+            setup.tools = build_native_tools(v, cli);
         }
         refuse_if_no_changes(v);
         if (text::strip_newlines(v.text).empty()) {
@@ -1315,7 +1361,17 @@ namespace {
         io.tools_failed = [&last_edit_failed] {
             return last_edit_failed;
         };
-        io.run_tools =
+
+        // One batch through the shared executor. Returns nullopt when there was
+        // nothing to run; `blocks` is the model-facing text for the text
+        // transport, `extra` the verify/tidy output not tied to a single call.
+        struct batch_result {
+            std::vector<tool_exec::outcome::call_result> results;
+            std::string                                  blocks;
+            std::string                                  extra;
+        };
+
+        auto execute_batch =
           [&v,
            &r,
            &cli,
@@ -1327,7 +1383,7 @@ namespace {
            &tidy_baseline,
            &read_versions,
            tidy_active,
-           color](std::string_view answer) -> std::optional<std::string> {
+           color](std::vector<tool_call::call> calls, std::size_t found) -> std::optional<batch_result> {
             tool_exec::options exec_options;
             exec_options.yes       = cli.yes;
             exec_options.max_calls = cli.loop.max_calls_per_turn;
@@ -1360,8 +1416,6 @@ namespace {
                 }
                 return true;
             };
-            std::string const revealed = aliases.reveal(answer);
-            auto const        calls    = tool_call::extract(revealed);
             if (calls.empty()) {
                 write_stderr(v, r, pending_usage);
                 pending_usage.clear();
@@ -1406,9 +1460,9 @@ namespace {
                 note             += "Make a different call or answer without a tool block.\n";
                 write_stderr(v, r, pending_usage);
                 pending_usage.clear();
-                return aliases.hide(note);
+                return batch_result{{}, aliases.hide(note), {}};
             }
-            auto const outcome = tool_exec::run(v, revealed, exec_options);
+            auto const outcome = tool_exec::run_calls(v, std::move(calls), exec_options);
             if (outcome.calls.empty()) {
                 seen_results.erase(key_hash);
                 write_stderr(v, r, pending_usage);
@@ -1439,8 +1493,8 @@ namespace {
                 return name == "edit" || name == "write" || name == "read";
             });
             std::string blocks = aliases.hide(outcome.blocks);
+            std::string extra;
             if (!cli.no_tools) {
-                auto const found = tool_call::extract(revealed).size();
                 if (found > outcome.calls.size()) {
                     write_stderr(
                       v,
@@ -1468,6 +1522,7 @@ namespace {
                         verify_block += '\n';
                     }
                     blocks += verify_block;
+                    extra  += verify_block;
                     if (!cli.no_tools) {
                         write_stderr(v, r, dimmed("  ⚙ verify " + cli.verify_command + "\n", color));
                     }
@@ -1483,7 +1538,9 @@ namespace {
                 if (!files.empty()) {
                     std::string change = clang_tidy_recheck(v, files, tidy_baseline);
                     if (!change.empty()) {
-                        blocks += aliases.hide(change);
+                        std::string const hidden  = aliases.hide(change);
+                        blocks                   += hidden;
+                        extra                    += hidden;
                         if (!cli.no_tools) {
                             write_stderr(
                               v,
@@ -1495,7 +1552,69 @@ namespace {
             }
             write_stderr(v, r, pending_usage);
             pending_usage.clear();
-            return blocks;
+            batch_result batch;
+            batch.results = outcome.results;
+            batch.blocks  = std::move(blocks);
+            batch.extra   = std::move(extra);
+            return batch;
+        };
+        io.run_tools = [&aliases, &execute_batch](std::string_view answer) -> std::optional<std::string> {
+            std::string const revealed = aliases.reveal(answer);
+            auto              calls    = tool_call::extract(revealed);
+            std::size_t const found    = calls.size();
+            auto              batch    = execute_batch(std::move(calls), found);
+            if (!batch) {
+                return std::nullopt;
+            }
+            return std::move(batch->blocks);
+        };
+        io.run_native_tools = [&aliases, &session, &execute_batch](
+                                std::vector<ai::native_call> const& calls) -> std::optional<std::string> {
+            std::vector<tool_call::call> batch;
+            batch.reserve(calls.size());
+            for (auto const& call : calls) {
+                // The model sees the placeholder workspace; translate any path back
+                // before the executor resolves it.
+                nlohmann::json    input = call.arguments;
+                std::string const raw   = input.dump();
+                if (auto const revealed = aliases.reveal(raw); revealed != raw) {
+                    input = nlohmann::json::parse(revealed, nullptr, false);
+                    if (input.is_discarded() || !input.is_object()) {
+                        input = call.arguments;
+                    }
+                }
+                tool_call::call converted;
+                converted.name   = call.name;
+                converted.input  = std::move(input);
+                converted.id     = call.id;
+                converted.source = tool_call::call_source::native;
+                batch.push_back(std::move(converted));
+            }
+            auto batch_out = execute_batch(std::move(batch), calls.size());
+            if (!batch_out) {
+                return std::nullopt;
+            }
+            // Answer every call id so the next assistant turn is valid. A repeated
+            // or dropped batch has no per-call results, so the note goes to each.
+            std::vector<ai::tool_result_message> messages;
+            messages.reserve(calls.size());
+            for (std::size_t index = 0; index < calls.size(); ++index) {
+                std::string content;
+                if (index < batch_out->results.size()) {
+                    content = aliases.hide(batch_out->results[index].output);
+                } else if (batch_out->results.empty()) {
+                    content = batch_out->blocks;
+                } else {
+                    content = "call skipped (per-turn limit)";
+                }
+                messages.push_back({calls[index].id, std::move(content)});
+            }
+            if (!batch_out->extra.empty() && !messages.empty()) {
+                messages.back().content += '\n';
+                messages.back().content += batch_out->extra;
+            }
+            session.chat->append_tool_results(messages);
+            return std::move(batch_out->blocks);
         };
         io.status = [&v, &r, color](std::string_view text) {
             write_stderr(v, r, dimmed(text, color));

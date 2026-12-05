@@ -236,6 +236,7 @@ namespace dana::ai {
                 emit_thinking(event.text);
                 break;
             case event_kind::tool_call: emit_tool(event); break;
+            case event_kind::model_tool_call: break; // consumed by the agent loop
             case event_kind::usage: {
                 if (!event.data.is_object()) {
                     break;

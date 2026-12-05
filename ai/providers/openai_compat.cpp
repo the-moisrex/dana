@@ -5,6 +5,7 @@
 #include "../http.hpp"
 #include "../keys.hpp"
 #include "../promptfile.hpp"
+#include "tool_accumulator.hpp"
 
 #include <algorithm>
 #include <array>
@@ -202,38 +203,66 @@ namespace dana::ai {
                     sink(tool_call("attach", "done", name));
                 }
 
-                json messages = json::array();
-                if (turns_ == 0 && !system_.empty()) {
-                    messages.push_back({
-                      {   "role", "system"},
-                      {"content",  system_},
-                    });
-                }
-                std::size_t const start = history_.size() > kMaxReplay ? history_.size() - kMaxReplay : 0;
-                for (std::size_t i = start; i < history_.size(); ++i) {
-                    auto const& turn = history_[i];
-                    if (!turn.is_object()) {
-                        continue;
-                    }
-                    std::string const role = turn.value("role", "");
-                    std::string const text = turn.value("text", "");
-                    if ((role == "user" || role == "assistant") && !text.empty()) {
-                        messages.push_back({
-                          {   "role", role},
-                          {"content", text},
-                        });
-                    }
-                }
-                messages.push_back({
+                bool const native   = native_tools();
+                bool const has_user = !prompt.empty() || !attachments.empty();
+                json const user_message{
                   {   "role",  "user"},
                   {"content", content},
-                });
+                };
+
+                json messages = json::array();
+                if (native) {
+                    // Structured transcript: replay the assistant/tool messages in
+                    // order. The new user message is only committed to `messages_`
+                    // after the turn succeeds, so a retry cannot duplicate it.
+                    if (turns_ == 0 && !system_.empty()) {
+                        messages.push_back({
+                          {   "role", "system"},
+                          {"content",  system_},
+                        });
+                    }
+                    for (auto const& entry : messages_) {
+                        messages.push_back(entry);
+                    }
+                    if (has_user) {
+                        messages.push_back(user_message);
+                    }
+                } else {
+                    if (turns_ == 0 && !system_.empty()) {
+                        messages.push_back({
+                          {   "role", "system"},
+                          {"content",  system_},
+                        });
+                    }
+                    std::size_t const start = history_.size() > kMaxReplay ? history_.size() - kMaxReplay : 0;
+                    for (std::size_t i = start; i < history_.size(); ++i) {
+                        auto const& turn = history_[i];
+                        if (!turn.is_object()) {
+                            continue;
+                        }
+                        std::string const role = turn.value("role", "");
+                        std::string const text = turn.value("text", "");
+                        if ((role == "user" || role == "assistant") && !text.empty()) {
+                            messages.push_back({
+                              {   "role", role},
+                              {"content", text},
+                            });
+                        }
+                    }
+                    messages.push_back(user_message);
+                }
 
                 json body{
                   {   "model",              model_},
                   {  "stream",                true},
                   {"messages", std::move(messages)},
                 };
+                if (native) {
+                    body["tools"] = tools_;
+                    if (!tool_choice_.empty()) {
+                        body["tool_choice"] = tool_choice_;
+                    }
+                }
                 for (auto const& [key, value] : params_.items()) {
                     body[key] = value;
                 }
@@ -252,7 +281,10 @@ namespace dana::ai {
                     request.headers.push_back(header);
                 }
 
-                std::string answer;
+                std::string           answer;
+                tool_call_accumulator accumulator;
+                bool                  terminal  = false;
+                bool                  malformed = false;
                 try {
                     std::ignore = stream_lines(request, [&](std::string_view line) {
                         if (line.empty() || line.front() == ':') {
@@ -266,6 +298,7 @@ namespace dana::ai {
                             return;
                         }
                         if (payload == "[DONE]") {
+                            terminal = true;
                             return;
                         }
                         json data = json::parse(payload, nullptr, false);
@@ -279,7 +312,13 @@ namespace dana::ai {
                         }
                         if (data.contains("choices") && data["choices"].is_array()) {
                             for (auto const& choice : data["choices"]) {
-                                if (!choice.is_object() || !choice.contains("delta")) {
+                                if (!choice.is_object()) {
+                                    continue;
+                                }
+                                if (choice.contains("finish_reason") && !choice["finish_reason"].is_null()) {
+                                    terminal = true;
+                                }
+                                if (!choice.contains("delta")) {
                                     continue;
                                 }
                                 auto const& delta = choice["delta"];
@@ -310,14 +349,20 @@ namespace dana::ai {
                                     }
                                 }
                                 if (delta.contains("tool_calls") && delta["tool_calls"].is_array()) {
-                                    for (auto const& call : delta["tool_calls"]) {
-                                        if (!call.is_object() || !call.contains("function")) {
-                                            continue;
+                                    if (native) {
+                                        if (!accumulator.feed(delta["tool_calls"])) {
+                                            malformed = true;
                                         }
-                                        auto const&       function = call["function"];
-                                        std::string const name     = function.value("name", "");
-                                        std::string const args     = function.value("arguments", "");
-                                        sink(tool_call(name, "delta", args));
+                                    } else {
+                                        for (auto const& call : delta["tool_calls"]) {
+                                            if (!call.is_object() || !call.contains("function")) {
+                                                continue;
+                                            }
+                                            auto const&       function = call["function"];
+                                            std::string const name     = function.value("name", "");
+                                            std::string const args     = function.value("arguments", "");
+                                            sink(tool_call(name, "delta", args));
+                                        }
                                     }
                                 }
                             }
@@ -327,13 +372,77 @@ namespace dana::ai {
                         }
                     });
                 } catch (std::exception const& failure) {
-                    sink(dana::ai::error(owner_.error_hint(failure.what(), base_url_)));
+                    sink(error(owner_.error_hint(failure.what(), base_url_)));
                     return;
+                }
+
+                if (malformed) {
+                    sink(error("malformed native tool call in the stream"));
+                    return;
+                }
+                // Native calls are executable only after a valid terminal signal
+                // and complete, parseable arguments. A malformed or incomplete
+                // response is a protocol error, never a text-fallback opportunity.
+                if (native && !accumulator.empty()) {
+                    if (!terminal) {
+                        sink(error("native tool calls were incomplete (no terminal signal)"));
+                        return;
+                    }
+                    std::vector<native_call> calls;
+                    try {
+                        calls = accumulator.finish();
+                    } catch (std::exception const& failure) {
+                        sink(error(failure.what()));
+                        return;
+                    }
+                    if (has_user) {
+                        append_message(user_message);
+                    }
+                    json tool_calls = json::array();
+                    for (auto const& call : calls) {
+                        tool_calls.push_back({
+                          {      "id",                                                     call.id},
+                          {    "type",                                                  "function"},
+                          {"function", {{"name", call.name}, {"arguments", call.arguments.dump()}}},
+                        });
+                    }
+                    append_message({
+                      {      "role",           "assistant"},
+                      {   "content",                answer},
+                      {"tool_calls", std::move(tool_calls)},
+                    });
+                    ++turns_;
+                    record("user", prompt);
+                    record("assistant", answer);
+                    for (auto const& call : calls) {
+                        sink(model_tool_call(call.id, call.name, call.arguments.dump()));
+                    }
+                    sink(done());
+                    return;
+                }
+                if (native) {
+                    if (has_user) {
+                        append_message(user_message);
+                    }
+                    append_message({
+                      {   "role", "assistant"},
+                      {"content",      answer},
+                    });
                 }
                 ++turns_;
                 record("user", prompt);
                 record("assistant", answer);
                 sink(done());
+            }
+
+            void append_tool_results(std::vector<tool_result_message> const& results) override {
+                for (auto const& result : results) {
+                    append_message({
+                      {        "role",         "tool"},
+                      {"tool_call_id", result.call_id},
+                      {     "content", result.content},
+                    });
+                }
             }
 
           private:

@@ -43,14 +43,14 @@ namespace {
 
     void test_ok_and_running() {
         tool_result result;
-        check(result.ok(), "ok: a default result is ok");
-        check(!result.running(), "running: a default result is completed");
+        check(ok(result), "ok: a default result is ok");
+        check(!running(result), "running: a default result is completed");
 
         result.error = error_kind::timeout;
-        check(!result.ok(), "ok: a typed error is not ok");
+        check(!ok(result), "ok: a typed error is not ok");
 
         result.state = execution_state::running;
-        check(result.running(), "running: running state");
+        check(running(result), "running: running state");
     }
 
     void test_three_way_value() {

@@ -37,7 +37,12 @@ namespace dana::ai {
         std::string              error_hint(std::string_view message, std::string_view base) override;
 
       protected:
-        explicit openai_compat(provider_info info) : m_info(std::move(info)) {}
+        explicit openai_compat(provider_info info) : m_info(std::move(info)) {
+            // Every OpenAI-compatible endpoint can carry `tools`/`tool_choice`;
+            // the shared engine owns the native transport. A model that does not
+            // support tools simply ignores them.
+            m_info.native_tools = true;
+        }
 
         provider_info m_info;
     };

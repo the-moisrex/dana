@@ -19,4 +19,12 @@ namespace dana {
         return "internal_error";
     }
 
+    bool ok(tool_result const& result) noexcept {
+        return result.error == error_kind::none;
+    }
+
+    bool running(tool_result const& result) noexcept {
+        return result.state == execution_state::running;
+    }
+
 } // namespace dana

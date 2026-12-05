@@ -62,7 +62,7 @@ namespace {
         }
 
         [[nodiscard]] catalog_context context() {
-            return catalog_context{.session_id = {}, .workspace = env.working_dir.string(), .prior = prior};
+            return catalog_context{.session_id = {}, .workspace = env.working_dir.string(), .prior = &prior};
         }
     };
 
@@ -84,7 +84,7 @@ namespace {
         call.id        = "call_0_0";
         auto const res = tool_exec::execute(ctx.make(), call, ctx.context());
 
-        check(res.ok(), "happy: result is ok");
+        check(ok(res), "happy: result is ok");
         check(res.error == error_kind::none, "happy: no typed error");
         check(res.call_id == "call_0_0", "happy: call id is propagated");
         check(res.name == "read", "happy: name is propagated");
@@ -100,7 +100,7 @@ namespace {
           ctx.make(),
           tool_call::call{.name = "definitely_not_a_tool", .input = nlohmann::json::object(), .block = {}},
           ctx.context());
-        check(!res.ok(), "unknown: not ok");
+        check(!ok(res), "unknown: not ok");
         check(res.error == error_kind::unknown_tool, "unknown: typed error");
         check(res.exit_code == 2, "unknown: usage exit code");
     }
@@ -111,7 +111,7 @@ namespace {
           ctx.make(),
           tool_call::call{.name = "read", .input = {{"not_a_parameter", 1}}, .block = {}},
           ctx.context());
-        check(!res.ok(), "invalid: not ok");
+        check(!ok(res), "invalid: not ok");
         check(res.error == error_kind::invalid_arguments, "invalid: typed error");
     }
 
@@ -121,7 +121,7 @@ namespace {
           ctx.make(),
           tool_call::call{.name = "read", .input = nlohmann::json::object(), .block = {}},
           ctx.context());
-        check(!res.ok(), "missing: not ok");
+        check(!ok(res), "missing: not ok");
         check(res.error == error_kind::invalid_arguments, "missing: typed error");
     }
 
@@ -134,7 +134,7 @@ namespace {
         opts.background = true;
         auto const res  = tool_exec::execute(ctx.make(), read_call(path), ctx.context(), opts);
 
-        check(!res.ok(), "background: not ok");
+        check(!ok(res), "background: not ok");
         check(res.error == error_kind::unavailable, "background: typed error");
 
         std::error_code ec;
@@ -150,7 +150,7 @@ namespace {
         opts.max_content_bytes = 8;
         auto const res         = tool_exec::execute(ctx.make(), read_call(path), ctx.context(), opts);
 
-        check(res.ok(), "bounded: the call still succeeds");
+        check(ok(res), "bounded: the call still succeeds");
         check_contains(res.content, "[truncated", "bounded: truncation is explicit");
 
         std::error_code ec;

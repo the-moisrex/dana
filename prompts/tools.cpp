@@ -21,11 +21,13 @@ namespace dana {
         enum struct [[nodiscard]] format : std::uint8_t {
             markdown,
             json,
-            names
+            names,
         };
+
         enum struct [[nodiscard]] audience : std::uint8_t {
             human,
-            chat
+            chat,
+            native,
         };
 
         struct [[nodiscard]] tools_options {
@@ -153,13 +155,15 @@ namespace dana {
                     opts.compact = true;
                 } else if (arg == "--for") {
                     if (++i >= v.args.size()) {
-                        throw usage_error{"tools: --for needs human or chat\n"};
+                        throw usage_error{"tools: --for needs human, chat or native\n"};
                     }
                     std::string_view const value = v.args[i];
                     if (value == "human") {
                         opts.who = audience::human;
                     } else if (value == "chat") {
                         opts.who = audience::chat;
+                    } else if (value == "native") {
+                        opts.who = audience::native;
                     } else {
                         throw usage_error{"tools: unknown audience '" + std::string(value) + "'\n"};
                     }
@@ -188,9 +192,9 @@ namespace dana {
                     throw usage_error{"tools: unknown option " + std::string(arg)};
                 }
             }
-            // The chat face is a JSON catalog plus the calling protocol; an explicit
-            // --format still wins for a human-readable preview.
-            if (opts.who == audience::chat && !opts.format_explicit) {
+            // The chat/native faces are machine-facing; an explicit --format
+            // still wins for a human-readable preview.
+            if (opts.who != audience::human && !opts.format_explicit) {
                 opts.how = format::json;
             }
             return opts;
@@ -238,6 +242,23 @@ namespace dana {
             nlohmann::ordered_json obj = schema::to_json_value(desc.name, tool_description(desc), input_for(desc));
             obj["category"]            = to_string(desc.category);
             return obj;
+        }
+
+        // OpenAI-style function tool: {type, function:{name, description,
+        // parameters}}. `parameters` is the same JSON Schema the chat catalog
+        // advertises, without Dana's `x-*` metadata.
+        nlohmann::ordered_json native_tool_object(prompt_descriptor const& desc) {
+            nlohmann::ordered_json const schema =
+              schema::input_to_json(desc.name, tool_description(desc), input_for(desc));
+            return nlohmann::ordered_json{
+              {    "type","function"     },
+              {"function",
+               {
+               {"name", schema.at("name")},
+               {"description", schema.at("description")},
+               {"parameters", schema.at("input")},
+               }},
+            };
         }
 
         std::string render_chat_preamble() {
@@ -290,9 +311,9 @@ without a tool block.
             if (!selected(opts, desc)) {
                 continue;
             }
-            // The chat face only advertises callable tools: a prompt without an
-            // input schema cannot be executed from a JSON call.
-            if (opts.who == audience::chat && !desc.input) {
+            // The chat/native faces only advertise callable tools: a prompt
+            // without an input schema cannot be executed from a JSON call.
+            if (opts.who != audience::human && !desc.input) {
                 continue;
             }
             prompts.push_back(&desc);
@@ -304,7 +325,15 @@ without a tool block.
             out += render_chat_preamble();
         }
 
-        if (opts.how == format::json) {
+        if (opts.who == audience::native) {
+            // The native transport sends this array as the request's `tools`.
+            nlohmann::ordered_json array = nlohmann::ordered_json::array();
+            for (auto const* desc : prompts) {
+                array.push_back(native_tool_object(*desc));
+            }
+            out += array.dump(-1);
+            out += '\n';
+        } else if (opts.how == format::json) {
             nlohmann::ordered_json array = nlohmann::ordered_json::array();
             for (auto const* desc : prompts) {
                 array.push_back(tool_object(*desc));
@@ -339,7 +368,7 @@ without a tool block.
     static void render_help_tools(std::ostream& os) {
         os << R"EOF(Usage: prompt tools [--category NAME[,NAME...]] [--only NAME[,NAME...]]
                     [--exclude NAME[,NAME...]] [--compact]
-                    [--for human|chat] [--format markdown|json|names]
+                    [--for human|chat|native] [--format markdown|json|names]
 
 Describe the prompt catalog as tool schemas, the way opencode describes its
 tools to a model: a name, a one-line summary, typed options and operands. A
@@ -358,6 +387,7 @@ Options:
   --compact                  One line per prompt: name [category] summary
   --for human                Descriptions only (default)
   --for chat                 Callable tools plus the JSON calling protocol
+  --for native               Callable tools as OpenAI function definitions
   --format markdown          Human/AI-readable descriptions (default)
   --format json              A JSON array of tool objects
   --format names             Just the prompt names, one per line

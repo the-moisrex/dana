@@ -20,6 +20,10 @@
 #include <string_view>
 #include <vector>
 
+namespace dana::policy {
+    class engine;
+} // namespace dana::policy
+
 namespace dana::tool_exec {
 
     struct options {
@@ -75,6 +79,10 @@ namespace dana::tool_exec {
         bool validate_output          = true;
         // Bound the model-facing content, with an explicit truncation note.
         std::size_t max_content_bytes = std::size_t{64} * 1024;
+        // The per-turn policy engine. Sharing one across a turn keeps `[a]lways`
+        // and `[d]eny` answers (and the loaded policy files) alive between calls.
+        // Null means `execute` builds a throwaway engine for a standalone caller.
+        policy::engine* engine        = nullptr;
     };
 
     // The single per-call path. `ctx` supplies catalog metadata (availability,
@@ -85,5 +93,9 @@ namespace dana::tool_exec {
     // Run every call in `text`. A policy deny or a cancelled approval always
     // aborts, whatever `abort_on_error` says: that is the user saying no.
     [[nodiscard]] outcome run(view const& current, std::string_view text, options const& opts);
+
+    // Run an already-extracted batch. The native transport uses this so it does
+    // not re-serialize a provider's calls into text and re-parse them.
+    [[nodiscard]] outcome run_calls(view const& current, std::vector<tool_call::call> calls, options const& opts);
 
 } // namespace dana::tool_exec

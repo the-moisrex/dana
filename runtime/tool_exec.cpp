@@ -5,6 +5,7 @@
 #include "policy.hpp"
 #include "prompt_registry.hpp"
 
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
@@ -140,11 +141,17 @@ namespace dana::tool_exec {
         }
 
         // 5. Authorization. Read-only tools reach `allow` through the policy
-        // engine (see `decide_tool`), not an unprotected bypass.
-        policy::engine engine(current.env);
-        engine.set_yes(opts.yes);
+        // engine (see `decide_tool`), not an unprotected bypass. Reuse the
+        // caller's per-turn engine when given one, so approvals persist.
+        std::unique_ptr<policy::engine> owned_engine;
+        policy::engine*                 engine = opts.engine;
+        if (engine == nullptr) {
+            owned_engine = std::make_unique<policy::engine>(current.env);
+            engine       = owned_engine.get();
+        }
+        engine->set_yes(opts.yes);
         try {
-            engine.require_tool(call.name, argv);
+            engine->require_tool(call.name, argv);
         } catch (prompt_error const& err) {
             out.error         = is_cancelled(err.what()) ? error_kind::cancelled : error_kind::permission_denied;
             out.error_message = err.what();
@@ -194,8 +201,12 @@ namespace dana::tool_exec {
     }
 
     outcome run(view const& current, std::string_view text, options const& opts) {
+        return run_calls(current, tool_call::extract(text), opts);
+    }
+
+    outcome run_calls(view const& current, std::vector<tool_call::call> calls, options const& opts) {
         outcome out;
-        out.calls = tool_call::extract(text);
+        out.calls = std::move(calls);
         if (out.calls.empty()) {
             return out;
         }
@@ -219,8 +230,13 @@ namespace dana::tool_exec {
         catalog_context const ctx{
           .session_id = {},
           .workspace  = current.env.working_dir.string(),
-          .prior      = current.prior,
+          .prior      = &current.prior,
         };
+
+        // One engine for the whole turn: `[a]lways`/`[d]eny` answers and the
+        // loaded policy files persist across the calls below.
+        policy::engine engine(current.env);
+        engine.set_yes(opts.yes);
 
         nlohmann::ordered_json report = nlohmann::ordered_json::array();
         std::string            blocks;
@@ -245,8 +261,9 @@ namespace dana::tool_exec {
 
             run_options run_opts;
             run_opts.yes                = opts.yes;
+            run_opts.engine             = &engine;
             tool_result const res       = execute(current, call, ctx, run_opts);
-            bool const        succeeded = res.ok();
+            bool const        succeeded = ok(res);
 
             blocks += tool_call::format_result(call, res.content, res.exit_code, succeeded);
             record(out, report, call, res.content, res.exit_code, succeeded);

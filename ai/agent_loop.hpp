@@ -60,6 +60,10 @@ namespace dana::ai {
         std::function<turn_result(std::string_view)> turn;
         // Execute the calls in an answer. nullopt means "no calls": the loop is done.
         std::function<std::optional<std::string>(std::string_view)> run_tools;
+        // Execute native provider calls. The callback appends the tool results to
+        // the provider conversation and returns the model-facing blocks, or
+        // nullopt when there were none. When unset, native calls are ignored.
+        std::function<std::optional<std::string>(std::vector<native_call> const&)> run_native_tools;
         // True when the most recent `run_tools` batch had a failed call. A
         // completion marker after a failed edit is premature, so the loop
         // nudges instead of stopping.

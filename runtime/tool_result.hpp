@@ -6,7 +6,8 @@
 // `tool_calls` entry and a text-extracted fenced call both resolve to a
 // `tool_call::call` and both produce this. `ok()` is defined in terms of the
 // typed `error`, never a metadata key: a permission denial and a rate limit must
-// not look alike to a retry switch.
+// not look alike to a retry switch. The struct is a pure data carrier; its
+// predicates are free functions so it stays an aggregate.
 //
 // `value` is a three-way distinction, which is why it is `optional`:
 //   nullopt            -> no structured value
@@ -54,14 +55,12 @@ namespace dana {
         std::string call_id; // ties the result to its call
         std::string name;
         int         exit_code = 0;
-
-        [[nodiscard]] bool ok() const noexcept {
-            return error == error_kind::none;
-        }
-
-        [[nodiscard]] bool running() const noexcept {
-            return state == execution_state::running;
-        }
     };
+
+    // True when the call completed without a typed error.
+    [[nodiscard]] bool ok(tool_result const& result) noexcept;
+
+    // True when the call started a background job rather than completing.
+    [[nodiscard]] bool running(tool_result const& result) noexcept;
 
 } // namespace dana

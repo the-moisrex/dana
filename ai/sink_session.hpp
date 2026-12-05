@@ -22,6 +22,10 @@ namespace dana::ai {
         std::string canonical;
         provider*   instance = nullptr;
         cli_options options;
+        // Native tool definitions for an API provider. Empty for a plain sink or
+        // a provider without native tool support.
+        std::vector<nlohmann::json> tools;
+        std::string                 tool_choice;
     };
 
     // Throws usage_error/soft_error exactly as the plain sink does.

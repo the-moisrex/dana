@@ -27,7 +27,7 @@
 
 namespace dana::json_schema {
     class Schema;
-}
+} // namespace dana::json_schema
 
 namespace dana::schema {
 

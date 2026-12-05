@@ -63,17 +63,57 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
         self.end_headers()
-        events = [
-            {"choices": [{"delta": {"reasoning_content": "thinking "}}]},
-            {"choices": [{"delta": {"content": "hello "}}]},
-            {"choices": [{"delta": {"content": "from stub"}}]},
-            {"usage": {"prompt_tokens": 3, "completion_tokens": 4}},
-        ]
+        try:
+            request = json.loads(body.decode("utf-8", "replace") or "{}")
+        except Exception:
+            request = {}
+        messages = request.get("messages") or []
+        has_tools = bool(request.get("tools"))
+        has_tool_result = any(isinstance(m, dict) and m.get("role") == "tool" for m in messages)
+        last_user = ""
+        for message in reversed(messages):
+            if isinstance(message, dict) and message.get("role") == "user":
+                last_user = str(message.get("content") or "")
+                break
+        incomplete = False
+        if has_tools and not has_tool_result and "INCOMPLETE_STREAM" in last_user:
+            # A call fragment with no terminal signal: the adapter must refuse it.
+            incomplete = True
+            events = [
+                {"choices": [{"delta": {"tool_calls": [
+                    {"index": 0, "id": "call_bad", "type": "function",
+                     "function": {"name": "glob", "arguments": "{\"pattern\":"}}]}}]},
+            ]
+        elif has_tools and not has_tool_result:
+            # Native transport: a fragmented call, then a terminal finish_reason.
+            events = [
+                {"choices": [{"delta": {"tool_calls": [
+                    {"index": 0, "id": "call_1", "type": "function",
+                     "function": {"name": "glob", "arguments": ""}}]}}]},
+                {"choices": [{"delta": {"tool_calls": [
+                    {"index": 0, "function": {"arguments": "{\"pattern\":"}}]}}]},
+                {"choices": [{"delta": {"tool_calls": [
+                    {"index": 0, "function": {"arguments": "\"*.txt\"}"}}]}}]},
+                {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+            ]
+        elif has_tools and has_tool_result:
+            events = [
+                {"choices": [{"delta": {"content": "native loop done"}}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            ]
+        else:
+            events = [
+                {"choices": [{"delta": {"reasoning_content": "thinking "}}]},
+                {"choices": [{"delta": {"content": "hello "}}]},
+                {"choices": [{"delta": {"content": "from stub"}}]},
+                {"usage": {"prompt_tokens": 3, "completion_tokens": 4}},
+            ]
         for event in events:
             self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
             self.wfile.flush()
-        self.wfile.write(b"data: [DONE]\n\n")
-        self.wfile.flush()
+        if not incomplete:
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
 
 server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 with open(port_file, "w", encoding="utf-8") as handle:
@@ -149,5 +189,30 @@ chained=$(printf 'x' | "$prompt" .note "say hi" .ai.openai --base-url "$base" --
 # --- the sink's --print-prompt is a dry run ------------------------------
 dry=$(printf 'the context' | "$prompt" .ai.openai --print-prompt 2>/dev/null)
 [[ $dry == "the context" ]] || fail "sink --print-prompt: $dry"
+
+# --- native tool calls: execute, then feed the result back as a tool message
+: >"$tmp/bodies.log"
+loop=$(printf 'find the text files' | "$prompt" .note "find the text files" .ai.openai.loop \
+    --base-url "$base" --api-key test -m stub-model --no-thinking --max-turns 3 2>"$tmp/loop.err")
+[[ $loop == *"native loop done"* ]] || fail "native loop answer: $loop"
+grep -q '"role":"tool"' "$tmp/bodies.log" || fail "native loop did not send a tool message: $(cat "$tmp/bodies.log")"
+grep -q '"tool_call_id":"call_1"' "$tmp/bodies.log" || fail "native loop lost the call id"
+grep -q '"tool_calls"' "$tmp/bodies.log" || fail "native loop did not replay the assistant tool_calls"
+# The call text must not be duplicated into the transcript as prose.
+grep -q '"content":"glob"' "$tmp/bodies.log" && fail "native loop replayed the call as text"
+
+# --- an incomplete native stream dispatches no tool and never falls back ---
+: >"$tmp/bodies.log"
+set +e
+printf 'INCOMPLETE_STREAM' | "$prompt" .note "INCOMPLETE_STREAM" .ai.openai.loop \
+    --base-url "$base" --api-key test -m stub-model --no-thinking --max-turns 2 \
+    >"$tmp/incomplete.out" 2>"$tmp/incomplete.err"
+status=$?
+set -e
+[[ $status -ne 0 ]] || fail "an incomplete native stream was accepted"
+grep -q 'native tool calls were incomplete' "$tmp/incomplete.err" \
+    || fail "incomplete stream error missing: $(cat "$tmp/incomplete.err")"
+grep -q '"role":"tool"' "$tmp/bodies.log" && fail "incomplete stream dispatched a tool"
+grep -q 'glob' "$tmp/incomplete.out" && fail "incomplete stream fell back to text parsing"
 
 echo "test_ai_native: ok"

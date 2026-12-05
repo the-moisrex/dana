@@ -150,6 +150,10 @@ namespace {
                           "type": "integer"})",
                       3,
                       "annotations: ignored");
+        // `readOnly`/`writeOnly` are documented annotations and must not be rejected.
+        check_accepts(R"({"type": "string", "readOnly": true, "writeOnly": false})",
+                      "x",
+                      "annotations: readOnly/writeOnly ignored");
     }
 
     void test_rejected_keywords() {

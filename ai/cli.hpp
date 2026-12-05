@@ -90,6 +90,9 @@ namespace dana::ai {
         // `code-run`, a canvas report, …). The agent loop uses this to nudge a
         // model that fell back to the site agent instead of emitting a call.
         bool used_site_tools = false;
+        // Native Dana tool calls the model emitted. Empty in text mode; the
+        // agent loop executes these through the same orchestration as text calls.
+        std::vector<native_call> calls;
     };
 
     turn_result run_turn(

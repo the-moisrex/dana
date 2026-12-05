@@ -541,7 +541,7 @@ namespace dana::ai {
                     view.finish();
                 }
 
-                return {.status = 1, .answer = {}};
+                return {.status = 1, .answer = {}, .used_site_tools = false, .calls = {}};
             }
 
             message = prompt_file_reference(temporary, count);
@@ -581,7 +581,7 @@ namespace dana::ai {
                 }
 
                 remove_prompt_file(temporary);
-                return {.status = 1, .answer = {}};
+                return {.status = 1, .answer = {}, .used_site_tools = false, .calls = {}};
             }
         }
 
@@ -659,6 +659,23 @@ namespace dana::ai {
 
             if (current.kind == event_kind::tool_call && current.name != "upload") {
                 used_site_tools = true;
+            }
+
+            // A native Dana tool call: collect it for the agent loop. It is not a
+            // site tool and must not be rendered as one.
+            if (current.kind == event_kind::model_tool_call) {
+                native_call call;
+                call.id        = current.data.value("id", "");
+                call.name      = current.name;
+                call.arguments = nlohmann::json::parse(current.args, nullptr, false);
+                if (call.arguments.is_discarded() || !call.arguments.is_object()) {
+                    last_error = "malformed native tool arguments";
+                    failed     = true;
+                    terminal   = true;
+                    return;
+                }
+                result.calls.push_back(std::move(call));
+                return;
             }
 
             if (current.kind == event_kind::error) {

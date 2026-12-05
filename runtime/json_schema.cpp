@@ -39,7 +39,7 @@ namespace dana::json_schema {
           "additionalProperties",
         };
 
-        constexpr std::array<std::string_view, 9> kAnnotations = {
+        constexpr std::array<std::string_view, 10> kAnnotations = {
           "$schema",
           "$id",
           "$comment",
@@ -49,6 +49,7 @@ namespace dana::json_schema {
           "examples",
           "deprecated",
           "readOnly",
+          "writeOnly",
         };
 
         // Recognised but unsupported: name them so the error is actionable.

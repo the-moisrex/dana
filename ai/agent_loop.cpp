@@ -153,6 +153,25 @@ namespace dana::ai {
                 return result;
             }
 
+            // Native provider calls take the same path as text calls, but the
+            // results go back as structured tool messages instead of a text
+            // prompt. The callback appends them to the conversation.
+            if (!answered.calls.empty() && io.run_native_tools) {
+                auto native_blocks = io.run_native_tools(answered.calls);
+                if (!native_blocks) {
+                    result.answer = std::move(answered.answer);
+                    return result;
+                }
+                acted         = true;
+                result.answer = answered.answer;
+                if (options.show_tools && io.status) {
+                    io.status(*native_blocks);
+                }
+                text::append_block(result.transcript, *native_blocks);
+                prompt = {};
+                continue;
+            }
+
             auto blocks = io.run_tools(answered.answer);
             if (!blocks) {
                 bool const marker = !options.completion_marker.empty() &&
