@@ -2237,7 +2237,7 @@ namespace {
       .base_url_env  = "GAPGPT_BASE_URL",
       .key_env       = "GAPGPT_API_KEY",
       .model_env     = "GAPGPT_MODEL",
-      .default_model = "gapgpt-deepseek-v4.1-flash",
+      .default_model = "deepseek-v4.1-flash",
       .prompt_name   = "gap",
     };
     constexpr ai_provider kGeminiApi{

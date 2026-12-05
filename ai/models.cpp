@@ -344,7 +344,7 @@ namespace dana::ai::models {
         constexpr std::array<alias, 15> kGapApiAliases{
           {
            {.from = "gap", .to = "gpt-6.2-sol"},
-           {.from = "auto", .to = "gapgpt-deepseek-v4.1-flash"},
+           {.from = "auto", .to = "deepseek-v4.1-flash"},
            {.from = "gpt", .to = "gpt-6.2-sol"},
            {.from = "sol", .to = "gpt-6.2-sol"},
            {.from = "astra", .to = "gpt-6.2-astra"},
@@ -454,7 +454,7 @@ namespace dana::ai::models {
              .models        = kDeepseekApiModels,
              .aliases       = kDeepseekApiAliases},
            {.provider      = "gap-api",
-             .default_model = "gapgpt-deepseek-v4.1-flash",
+             .default_model = "deepseek-v4.1-flash",
              .models        = kGapApiModels,
              .aliases       = kGapApiAliases},
            {.provider      = "gemini-api",
