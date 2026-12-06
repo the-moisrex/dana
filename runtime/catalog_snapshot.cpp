@@ -20,8 +20,11 @@ namespace dana {
         }
         // The description and the internal `x-*` metadata are not part of the
         // execution contract, so fingerprint only the model-visible `input`
-        // object. `ordered_json` makes the dump deterministic.
-        return schema::input_to_json(desc.name, {}, *desc.input).at("input").dump();
+        // object. `input_to_json` returns `ordered_json` (insertion order), but
+        // the loop parses the advertised catalog into ordinary `nlohmann::json`
+        // (sorted keys). Convert to the same representation so both sides agree.
+        auto const input = schema::input_to_json(desc.name, {}, *desc.input).at("input");
+        return nlohmann::json(input).dump();
     }
 
 } // namespace dana

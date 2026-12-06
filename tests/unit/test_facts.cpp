@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <sys/wait.h>
@@ -67,6 +68,17 @@ namespace {
         f.set(keys::save_stem, "tse-khodro");
         check(f.size() == 1, "re-setting a key keeps one entry");
         check_opt(f.get(keys::save_stem), "tse-khodro", "re-setting a key replaces its value");
+
+        // An unknown/empty key is rejected, not silently mapped to a real key.
+        // This guards the key registry against a size/entry mismatch.
+        bool threw = false;
+        try {
+            f.set("", "x");
+        } catch (std::invalid_argument const&) {
+            threw = true;
+        }
+        check(threw, "an empty key name is rejected");
+        check(!f.get(""), "an empty key name is not found");
     }
 
     void test_merge_rules() {

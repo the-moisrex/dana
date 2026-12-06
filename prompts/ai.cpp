@@ -1402,6 +1402,11 @@ namespace {
             saw_no_action = no_action;
             return result;
         };
+        // Durability: persist after each turn so a killed process resumes from
+        // the last completed assistant message (and repairs an interrupted turn).
+        io.after_turn = [&session] {
+            ai::save_sink_state(session);
+        };
         std::unordered_set<std::size_t> seen_results;
         int                             repeated_results = 0;
         bool                            last_edit_failed = false;
@@ -1630,9 +1635,19 @@ namespace {
         };
         io.run_native_tools = [&aliases, &session, &execute_batch](
                                 std::vector<ai::native_call> const& calls) -> std::optional<std::string> {
-            std::vector<tool_call::call> batch;
+            std::vector<tool_call::call>    batch;
+            std::unordered_set<std::string> answered;
             batch.reserve(calls.size());
-            for (auto const& call : calls) {
+            for (std::size_t index = 0; index < calls.size(); ++index) {
+                auto const& call = calls[index];
+                // A resumed transcript may already answer this id (a call issued
+                // before the previous process died). Never execute it twice, but
+                // still answer the current assistant message below so the
+                // transcript stays valid.
+                if (session.chat->is_answered(call.id)) {
+                    answered.insert(call.id);
+                    continue;
+                }
                 // The model sees the placeholder workspace; translate any path back
                 // before the executor resolves it.
                 nlohmann::json    input = call.arguments;
@@ -1650,30 +1665,53 @@ namespace {
                 converted.source = tool_call::call_source::native;
                 batch.push_back(std::move(converted));
             }
+            auto const skip_note = std::string{"call already answered earlier; not re-executed"};
+            if (batch.empty()) {
+                // Every emitted call was already answered: answer the current
+                // assistant message without re-running anything.
+                std::vector<ai::tool_result_message> messages;
+                messages.reserve(calls.size());
+                for (auto const& call : calls) {
+                    messages.push_back({call.id, skip_note});
+                }
+                session.chat->append_tool_results(messages);
+                ai::save_sink_state(session);
+                return std::string{};
+            }
             auto batch_out = execute_batch(std::move(batch), calls.size());
             if (!batch_out) {
                 return std::nullopt;
             }
-            // Answer every call id so the next assistant turn is valid. A repeated
-            // or dropped batch has no per-call results, so the note goes to each.
+            // Answer every call id in emission order so the next assistant turn
+            // is valid. A repeated or dropped batch has no per-call results, so
+            // the note goes to each.
             std::vector<ai::tool_result_message> messages;
             messages.reserve(calls.size());
-            for (std::size_t index = 0; index < calls.size(); ++index) {
+            std::size_t slot = 0;
+            for (auto const& call : calls) {
+                if (answered.contains(call.id)) {
+                    messages.push_back({call.id, skip_note});
+                    continue;
+                }
                 std::string content;
-                if (index < batch_out->results.size()) {
-                    content = aliases.hide(batch_out->results[index].output);
+                if (slot < batch_out->results.size()) {
+                    content = aliases.hide(batch_out->results[slot].output);
                 } else if (batch_out->results.empty()) {
                     content = batch_out->blocks;
                 } else {
                     content = "call skipped (per-turn limit)";
                 }
-                messages.push_back({calls[index].id, std::move(content)});
+                messages.push_back({call.id, std::move(content)});
+                ++slot;
             }
             if (!batch_out->extra.empty() && !messages.empty()) {
                 messages.back().content += '\n';
                 messages.back().content += batch_out->extra;
             }
             session.chat->append_tool_results(messages);
+            // Persist the completed batch so a later resume sees these ids as
+            // answered and never re-executes them.
+            ai::save_sink_state(session);
             return std::move(batch_out->blocks);
         };
         io.status = [&v, &r, color](std::string_view text) {

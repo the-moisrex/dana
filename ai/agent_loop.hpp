@@ -68,6 +68,11 @@ namespace dana::ai {
         // completion marker after a failed edit is premature, so the loop
         // nudges instead of stopping.
         std::function<bool()> tools_failed;
+        // Called after a successful turn and before its tool calls run, so the
+        // assistant message (and any native `tool_calls`) is durably persisted.
+        // A resumed session can then repair an interrupted turn instead of
+        // re-executing it.
+        std::function<void()> after_turn;
         // Progress lines for stderr (never part of the chain context).
         std::function<void(std::string_view)> status;
     };

@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -195,6 +196,48 @@ namespace {
         std::filesystem::remove(path, ec);
     }
 
+    // Reproduce the loop's real snapshot path: build the native catalog, parse
+    // it into ordinary `nlohmann::json` (keys sorted), fingerprint it the way
+    // `prompts/ai.cpp` does, then execute through the executor. This catches a
+    // serialization mismatch between the snapshot and `tool_schema_fingerprint`.
+    void test_snapshot_from_native_catalog() {
+        auto const path = std::filesystem::temp_directory_path() / "dana_catalog_native.txt";
+        std::ofstream(path) << "alpha\nbeta\n";
+
+        fixture                        ctx;
+        std::vector<std::string> const args{"--for", "native"};
+        text::string_views const       views(args);
+        auto const catalog = run_sub_prompt(ctx.make(), "tools", views, std::nullopt, nullptr, false);
+        auto const parsed  = nlohmann::json::parse(catalog.out, nullptr, false);
+        check(!parsed.is_discarded() && parsed.is_array(), "native catalog: parses");
+
+        catalog_snapshot snapshot;
+        for (auto const& tool : parsed) {
+            auto const& fn = tool.at("function");
+            snapshot.entries.push_back({
+              .name        = fn.at("name").get<std::string>(),
+              .fingerprint = fn.at("parameters").dump(),
+            });
+        }
+        check(snapshot.contains("read"), "native catalog: read advertised");
+
+        tool_call::call call;
+        call.id    = "call_0";
+        call.name  = "read";
+        call.input = {
+          {"file", path.string()}
+        };
+
+        tool_exec::run_options opts;
+        opts.yes       = true;
+        opts.snapshot  = &snapshot;
+        auto const res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        check(ok(res), "native catalog: snapshot fingerprint matches execution");
+
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
+
 } // namespace
 
 int main() {
@@ -202,6 +245,7 @@ int main() {
     test_tool_extra_adds_tidy_tools();
     test_tool_exclude_drops_tool();
     test_snapshot_validation();
+    test_snapshot_from_native_catalog();
 
     if (failures != 0) {
         std::fprintf(stderr, "%d catalog checks failed\n", failures);

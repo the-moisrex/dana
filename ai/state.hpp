@@ -21,15 +21,23 @@ namespace dana::ai::state {
     /// How many transcript entries to keep alongside the id.
     inline constexpr std::size_t kMaxHistory = 20;
 
+    /// How many structured (API) messages to keep. A turn is two or three
+    /// messages (user, assistant, tool), so this is roughly kMaxHistory turns.
+    inline constexpr std::size_t kMaxMessages = 60;
+
     /// A saved conversation older than this is ignored by --continue.
     inline constexpr double kMaxAge = 7 * 24 * 3600;
 
     struct [[nodiscard]] conversation_record {
         std::string    conversation_id;
         std::string    model;
-        double         updated = 0;
-        nlohmann::json history = nlohmann::json::array();
-        nlohmann::json resume  = nlohmann::json::object();
+        double         updated  = 0;
+        nlohmann::json history  = nlohmann::json::array();
+        // Canonical structured transcript for API providers (assistant
+        // `tool_calls` + `role: tool` results). Empty for web/chat sessions,
+        // which replay `history` instead. Old records load without it.
+        nlohmann::json messages = nlohmann::json::array();
+        nlohmann::json resume   = nlohmann::json::object();
         // Fingerprint of the text tool catalog the session last received. Empty
         // for a fresh session or a provider that has no text catalog.
         std::string catalog;

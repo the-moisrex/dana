@@ -109,6 +109,10 @@ namespace {
         record.history         = nlohmann::json::array({
           {{"role", "user"}, {"text", "hi"}}
         });
+        record.messages        = nlohmann::json::array({
+          {{"role", "user"}, {"content", "hi"}},
+          {{"role", "assistant"}, {"content", ""}, {"tool_calls", nlohmann::json::array()}},
+        });
         record.resume          = {
           {"cursor", 7}
         };
@@ -120,11 +124,26 @@ namespace {
         check_equal(loaded->conversation_id, "conv-1", "state conversation id");
         check_equal(loaded->model, "model-a", "state model");
         check(loaded->history.is_array() && loaded->history.size() == 1, "state history");
+        check(loaded->messages.is_array() && loaded->messages.size() == 2, "state structured messages");
+        check_equal(loaded->messages[1].value("role", ""), "assistant", "state message role");
         check_equal(loaded->catalog, "fingerprint-1", "state catalog fingerprint");
 
         auto const terminal = state::load_terminal("openrouter", "scope-test");
         check(terminal.has_value(), "state terminal mirror");
         check_equal(terminal->conversation_id, "conv-1", "state terminal id");
+
+        // A pre-Phase-5 record has no `messages` field; it must still load and
+        // simply carry no structured transcript (migration is additive).
+        {
+            auto const legacy = state::path("legacy");
+            std::filesystem::create_directories(legacy.parent_path());
+            std::ofstream(legacy) << R"({"conversation_id":"old","model":"m","updated":0,)"
+                                     R"("history":[{"role":"user","text":"hi"}]})";
+            auto const old = state::load("legacy");
+            check(old.has_value(), "legacy record loads");
+            check(old->messages.is_array() && old->messages.empty(), "legacy record has no structured messages");
+            state::clear("legacy", "scope-test");
+        }
 
         state::clear("openrouter", "scope-test");
         check(!state::load("openrouter").has_value(), "state clear global");
@@ -140,6 +159,57 @@ namespace {
 
         std::filesystem::remove_all(dir);
         ::unsetenv("XDG_STATE_HOME");
+    }
+
+    // A minimal concrete conversation so the base constructor's transcript
+    // seeding and repair can be exercised without a provider.
+    struct seed_conversation : dana::ai::conversation {
+        using dana::ai::conversation::conversation;
+
+        void send(std::string_view, dana::text::string_views, dana::ai::event_sink const&) override {}
+    };
+
+    void test_conversation_seed() {
+        using namespace dana::ai;
+        session::match match;
+        open_options   opts;
+        opts.tools.push_back({
+          {    "type",         "function"},
+          {"function", {{"name", "read"}}}
+        });
+
+        // Migration: a saved text history seeds the structured transcript.
+        opts.history = nlohmann::json::array({
+          {     {"role", "user"},    {"text", "hi"}},
+          {{"role", "assistant"}, {"text", "hello"}},
+        });
+        seed_conversation migrated(match, "m", opts);
+        check(migrated.messages().size() == 2, "history migrates into the structured transcript");
+        check_equal(migrated.messages()[0].value("content", ""), "hi", "migrated user content");
+
+        // A durable structured transcript wins over history, and an interrupted
+        // assistant tool_calls message is repaired to an answered call.
+        open_options durable;
+        durable.tools.push_back({
+          {    "type",         "function"},
+          {"function", {{"name", "read"}}}
+        });
+        durable.messages = nlohmann::json::array({
+          {{"role", "user"}, {"content", "go"}},
+          {{"role", "assistant"},
+           {"content", ""},
+           {"tool_calls",
+            nlohmann::json::array({
+              {{"id", "call_0"}, {"type", "function"}, {"function", {{"name", "read"}, {"arguments", "{}"}}}},
+            })}},
+        });
+        durable.history  = nlohmann::json::array({
+          {{"role", "user"}, {"text", "ignored"}}
+        });
+        seed_conversation resumed(match, "m", durable);
+        check(resumed.messages().size() == 3, "durable transcript seeds and repairs");
+        check(resumed.is_answered("call_0"), "an interrupted call is marked answered");
+        check(!resumed.is_answered("call_1"), "an unknown call is not answered");
     }
 
     void test_files() {
@@ -687,6 +757,7 @@ int main() {
     test_promptfile();
     test_history();
     test_state();
+    test_conversation_seed();
     test_files();
     test_keys();
     test_transport_helpers();

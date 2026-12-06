@@ -7,6 +7,8 @@ prompt=$1
 cli=$2
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-ai-native.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
+# Keep conversation state out of the real user state directory.
+export XDG_STATE_HOME="$tmp/state"
 
 fail() {
     echo "test_ai_native: $*" >&2
@@ -198,8 +200,33 @@ loop=$(printf 'find the text files' | "$prompt" .note "find the text files" .ai.
 grep -q '"role":"tool"' "$tmp/bodies.log" || fail "native loop did not send a tool message: $(cat "$tmp/bodies.log")"
 grep -q '"tool_call_id":"call_1"' "$tmp/bodies.log" || fail "native loop lost the call id"
 grep -q '"tool_calls"' "$tmp/bodies.log" || fail "native loop did not replay the assistant tool_calls"
+# The advertised tool must actually run: a snapshot fingerprint mismatch would
+# feed back an `unavailable` result instead of the glob output.
+grep -q 'is not available in this session' "$tmp/bodies.log" \
+    && fail "native loop rejected an advertised tool: $(cat "$tmp/bodies.log")"
+grep -q 'changed since the catalog snapshot' "$tmp/bodies.log" \
+    && fail "native loop saw a stale catalog snapshot: $(cat "$tmp/bodies.log")"
 # The call text must not be duplicated into the transcript as prose.
 grep -q '"content":"glob"' "$tmp/bodies.log" && fail "native loop replayed the call as text"
+
+# --- native resume: the structured transcript survives a fresh process -----
+# The previous loop persisted the assistant `tool_calls` and the `role: tool`
+# result. A new process with -c must replay them, not lose the turn or re-run it.
+state_file="$XDG_STATE_HOME/ai/openai.json"
+[[ -s "$state_file" ]] || fail "native loop did not persist conversation state"
+grep -q '"messages"' "$state_file" || fail "state has no structured transcript: $(cat "$state_file")"
+grep -q '"tool_call_id":"call_1"' "$state_file" || fail "state lost the tool result: $(cat "$state_file")"
+: >"$tmp/bodies.log"
+resumed=$(printf 'continue' | "$prompt" .note "continue" .ai.openai.loop \
+    --base-url "$base" --api-key test -m stub-model --no-thinking --max-turns 2 -c 2>"$tmp/resume.err")
+[[ $resumed == *"native loop done"* ]] || fail "resume answer: $resumed"
+resume_body=$(tail -n 1 "$tmp/bodies.log")
+[[ $resume_body == *'"tool_call_id":"call_1"'* ]] \
+    || fail "resume lost the persisted tool result: $resume_body"
+[[ $resume_body == *'"tool_calls"'* ]] \
+    || fail "resume lost the persisted assistant tool_calls: $resume_body"
+[[ $resume_body == *'find the text files'* ]] \
+    || fail "resume lost the earlier user turn: $resume_body"
 
 # --- an incomplete native stream dispatches no tool and never falls back ---
 : >"$tmp/bodies.log"

@@ -149,6 +149,7 @@ namespace dana::ai {
         if (has_resume) {
             open.conversation_id     = resume_record.conversation_id;
             open.history             = resume_record.history;
+            open.messages            = resume_record.messages;
             open.resume              = resume_record.resume;
             open.catalog_fingerprint = resume_record.catalog;
         }
@@ -194,6 +195,7 @@ namespace dana::ai {
             record.conversation_id = session.chat->conversation_id();
             record.model           = session.chat->model();
             record.history         = session.chat->history();
+            record.messages        = session.chat->messages();
             record.resume          = session.chat->resume();
             record.catalog         = session.chat->catalog_fingerprint();
             std::ignore            = state::save(session.canonical, record, session.scope);

@@ -152,6 +152,12 @@ namespace dana::ai {
                 result.error  = "the turn failed";
                 return result;
             }
+            // Persist the assistant message before any tool runs. If the process
+            // dies during execution, the resumed transcript records the calls as
+            // issued (repaired to answered) instead of losing and re-running them.
+            if (io.after_turn) {
+                io.after_turn();
+            }
 
             // Native provider calls take the same path as text calls, but the
             // results go back as structured tool messages instead of a text

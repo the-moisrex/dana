@@ -7,6 +7,7 @@
 #include "../../core/strings.hpp"
 #include "../events.hpp"
 #include "../session.hpp"
+#include "../transcript.hpp"
 
 #include <cstddef>
 #include <memory>
@@ -141,6 +142,11 @@ namespace dana::ai {
         /// Prior turns as `{role, text}` objects; seeds the resumed transcript.
         nlohmann::json history = nlohmann::json::array();
 
+        /// Durable structured transcript for API providers (assistant
+        /// `tool_calls` + `role: tool` results). When present it seeds
+        /// `messages()` directly; `history` is then only used by web providers.
+        nlohmann::json messages = nlohmann::json::array();
+
         /// Opaque provider-specific resume state (session tokens, message ids, …).
         nlohmann::json resume = nlohmann::json::object();
 
@@ -217,11 +223,14 @@ namespace dana::ai {
          * @brief Builds a conversation from the resolved session and caller options.
          *
          * Moves the session match and the JSON/vector fields out of `options`.
-         * When native tools are configured, the text `history` entries with a
-         * non-empty `role` of "user"/"assistant" and non-empty `text` are also
-         * replayed into the structured `messages()` transcript so a resumed
-         * native session keeps its earlier turns. Tool calls from that history
-         * are not reconstructed.
+         * When native tools are configured, a durable structured transcript
+         * (`options.messages`) seeds `messages()` directly and is repaired for
+         * an interrupted turn. When it is absent, the text `history` entries
+         * with a non-empty `role` of "user"/"assistant" and non-empty `text`
+         * are replayed into the structured transcript (migration from old
+         * `{role, text}` records); tool calls from that history are not
+         * reconstructed. Web providers keep `messages()` empty and replay
+         * `history` instead.
          *
          * @param match   Resolved browser session (cookies, user agent, storage).
          * @param model   Model name selected for this conversation.
@@ -241,21 +250,27 @@ namespace dana::ai {
             tools_(std::move(options.tools)),
             tool_choice_(std::move(options.tool_choice)),
             catalog_fingerprint_(std::move(options.catalog_fingerprint)) {
-            // A resumed text history seeds the structured transcript so a native
-            // session does not lose the earlier turns. Tool calls themselves are
-            // not reconstructed here (durable migration is a later phase).
             if (!tools_.empty()) {
-                for (auto const& entry : history_) {
-                    if (!entry.is_object()) {
-                        continue;
-                    }
-                    std::string const role = entry.value("role", "");
-                    std::string const text = entry.value("text", "");
-                    if ((role == "user" || role == "assistant") && !text.empty()) {
-                        messages_.push_back({
-                          {   "role", role},
-                          {"content", text},
-                        });
+                if (!options.messages.empty() && transcript::is_structured(options.messages)) {
+                    // Durable structured transcript: repair an interrupted turn
+                    // so the provider accepts it and the calls are not re-run.
+                    messages_ = transcript::repair(std::move(options.messages));
+                } else {
+                    // Migration: a saved `{role, text}` history seeds the
+                    // structured transcript so a resumed native session keeps
+                    // its earlier turns.
+                    for (auto const& entry : history_) {
+                        if (!entry.is_object()) {
+                            continue;
+                        }
+                        std::string const role = entry.value("role", "");
+                        std::string const text = entry.value("text", "");
+                        if ((role == "user" || role == "assistant") && !text.empty()) {
+                            messages_.push_back({
+                              {   "role", role},
+                              {"content", text},
+                            });
+                        }
                     }
                 }
             }
@@ -356,6 +371,22 @@ namespace dana::ai {
         /// @return Structured chat messages for API providers; empty in text-only mode.
         [[nodiscard]] nlohmann::json const& messages() const {
             return messages_;
+        }
+
+        /// True when `call_id` already has a `role: tool` result in the
+        /// transcript. A resumed turn must not execute such a call again.
+        [[nodiscard]] bool is_answered(std::string_view call_id) const {
+            if (call_id.empty()) {
+                return false;
+            }
+            for (auto const& message : messages_) {
+                if (message.is_object() && message.value("role", "") == "tool" &&
+                    message.value("tool_call_id", "") == call_id)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
       protected:

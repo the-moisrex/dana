@@ -2,6 +2,7 @@
 
 #include "../runtime/terminal.hpp"
 #include "diagnostics.hpp"
+#include "transcript.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -37,12 +38,14 @@ namespace dana::ai::state {
                 history = std::move(trimmed);
             }
             return json{
-              {"conversation_id",                                     record.conversation_id},
-              {          "model",                                               record.model},
-              {        "updated",                                              now_seconds()},
-              {        "history",                                         std::move(history)},
-              {         "resume", record.resume.is_object() ? record.resume : json::object()},
-              {        "catalog",                                             record.catalog},
+              {"conversation_id", record.conversation_id},
+              {"model", record.model},
+              {"updated", now_seconds()},
+              {"history", std::move(history)},
+              {"messages",
+               transcript::trim(record.messages.is_array() ? record.messages : json::array(), kMaxMessages)},
+              {"resume", record.resume.is_object() ? record.resume : json::object()},
+              {"catalog", record.catalog},
             };
         }
 
@@ -55,6 +58,7 @@ namespace dana::ai::state {
             record.model           = data.value("model", "");
             record.updated         = data.value("updated", 0.0);
             record.history         = data.contains("history") ? data["history"] : json::array();
+            record.messages        = data.contains("messages") ? data["messages"] : json::array();
             record.resume          = data.contains("resume") ? data["resume"] : json::object();
             record.catalog         = data.value("catalog", "");
             return record;
