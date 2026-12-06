@@ -2,6 +2,7 @@
 // path-scoped edit/write defaults, the tool-call wrapper (`require_tool`) and
 // the user/env overrides. Everything runs against a scratch XDG config and git
 // root so the real user policy is never read.
+#include "../../runtime/errors.hpp"
 #include "../../runtime/policy.hpp"
 #include "../../runtime/stage.hpp"
 
@@ -13,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
@@ -279,6 +281,127 @@ namespace {
         check(verdict(engine, {"git", "status"}) == action::deny, "PROMPT_POLICY_DENY overrides the built-in allow");
     }
 
+    void write_policy(scratch const& s, std::string_view text) {
+        auto const dir = s.root / "config" / "prompt";
+        std::filesystem::create_directories(dir);
+        std::ofstream file(dir / "policy");
+        file << text;
+    }
+
+    void test_hard_restriction(scratch const& s) {
+        env_scope const scope(s.root / "config");
+        // Every user-visible source says allow; the compiled-in hard tier still wins.
+        write_policy(s, "allow sudo\nallow su\n");
+        ::setenv("PROMPT_POLICY_ALLOW", "sudo,su,dd", 1);
+
+        policy::engine const engine(make_env(s));
+        auto const           sudo = engine.evaluate(text::string_views{"sudo", "rm", "-rf", "/"});
+        check(sudo.verdict == action::deny, "a stored allow cannot override the sudo hard restriction");
+        check(sudo.hard, "the sudo denial is marked hard");
+        check(engine.decide(text::string_views{"su"}) == action::deny,
+              "a stored allow cannot override the su hard restriction");
+        check(engine.decide(text::string_views{"dd", "if=/dev/zero", "of=/dev/sda"}) == action::deny,
+              "an env allow cannot override the dd hard restriction");
+        check(engine.decide(text::string_views{"mkfs.ext4", "/dev/sda"}) == action::deny,
+              "a wildcard hard restriction matches mkfs.ext4");
+        check(engine.decide(text::string_views{"ls"}) == action::allow, "an ordinary built-in allow still works");
+    }
+
+    void test_yes_does_not_override_deny(scratch const& s) {
+        env_scope const scope(s.root / "config");
+        write_policy(s, "deny git\n");
+
+        policy::engine engine(make_env(s));
+        engine.set_yes(true);
+        bool threw = false;
+        try {
+            engine.require(text::string_views{"git", "status"});
+        } catch (prompt_error const&) {
+            threw = true;
+        }
+        check(threw, "--yes does not override a stored deny");
+        check(engine.decide(text::string_views{"git", "status"}) == action::deny,
+              "the stored deny still evaluates to deny");
+    }
+
+    void test_deny_persists_across_invocations(scratch const& s) {
+        env_scope const scope(s.root / "config");
+        write_policy(s, "deny git\n");
+
+        policy::engine const first(make_env(s));
+        check(first.decide(text::string_views{"git", "status"}) == action::deny,
+              "the deny applies in the first engine");
+        policy::engine const second(make_env(s));
+        check(second.decide(text::string_views{"git", "status"}) == action::deny,
+              "the deny persists into a fresh engine");
+    }
+
+    void test_provenance(scratch const& s) {
+        env_scope const scope(s.root / "config");
+        write_policy(s, "deny git\n");
+
+        policy::engine const engine(make_env(s));
+        auto const           decision = engine.evaluate(text::string_views{"git", "status"});
+        check(decision.verdict == action::deny, "provenance keeps the verdict");
+        check(decision.matched, "provenance records that a rule matched");
+        check(decision.source == policy::engine::source_user, "provenance records the user source");
+        check(decision.program == "git", "provenance records the matched program");
+        check(!decision.hard, "a user deny is not a hard restriction");
+
+        bool saw_user = false;
+        bool saw_hard = false;
+        for (auto const& rule : engine.rules()) {
+            saw_user = saw_user || (rule.source == policy::engine::source_user && rule.program == "git");
+            saw_hard = saw_hard || (rule.hard && rule.program == "sudo");
+        }
+        check(saw_user, "policy.list sees the user rule");
+        check(saw_hard, "policy.list sees the hard restriction");
+    }
+
+    void test_reset(scratch const& s) {
+        env_scope const scope(s.root / "config");
+        auto const      path = s.root / "config" / "prompt" / "policy";
+        write_policy(s, "deny git\n");
+
+        policy::engine engine(make_env(s));
+        check(engine.user_policy() == path, "the engine reports the user policy path");
+        check(engine.reset_user_policy(), "reset_user_policy succeeds");
+        check(std::filesystem::exists(path), "reset leaves an empty policy file");
+        check(std::filesystem::file_size(path) == 0, "reset truncates the policy");
+        struct stat        info{};
+        constexpr unsigned expected_mode = 0600;
+        check(::stat(path.c_str(), &info) == 0 && (static_cast<unsigned>(info.st_mode) & 0777U) == expected_mode,
+              "reset writes a 0600 file");
+
+        policy::engine const reloaded(make_env(s));
+        check(reloaded.decide(text::string_views{"git", "status"}) == action::allow,
+              "after reset the user deny is gone");
+    }
+
+    void test_reset_symlink_safe(scratch const& s) {
+        env_scope const scope(s.root / "config");
+        auto const      dir    = s.root / "config" / "prompt";
+        auto const      path   = dir / "policy";
+        auto const      target = s.root / "outside" / "victim";
+        std::filesystem::create_directories(dir);
+        {
+            std::ofstream file(target);
+            file << "keep me\n";
+        }
+        std::error_code ec;
+        std::filesystem::create_symlink(target, path, ec);
+        if (ec) {
+            return;
+        }
+
+        policy::engine engine(make_env(s));
+        check(engine.reset_user_policy(), "reset through a symlink succeeds");
+        check(!std::filesystem::is_symlink(path), "reset replaces the symlink itself");
+        check(std::filesystem::file_size(path) == 0, "the replacement policy is empty");
+        check(std::filesystem::file_size(target) == std::string_view{"keep me\n"}.size(),
+              "the symlink target is untouched");
+    }
+
 } // namespace
 
 int main() {
@@ -290,6 +413,12 @@ int main() {
     test_tools(s);
     test_overrides(s);
     test_env_deny(s);
+    test_hard_restriction(s);
+    test_yes_does_not_override_deny(s);
+    test_deny_persists_across_invocations(s);
+    test_provenance(s);
+    test_reset(s);
+    test_reset_symlink_safe(s);
 
     if (failures != 0) {
         std::fprintf(stderr, "%d policy check(s) failed\n", failures);

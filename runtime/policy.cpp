@@ -7,11 +7,14 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 namespace dana::policy {
@@ -83,6 +86,17 @@ namespace dana::policy {
                 ++index;
             }
             return true;
+        }
+
+        // The "matched: …" line appended to a denial, naming the tier that won.
+        std::string deny_detail(engine::decision const& d) {
+            if (d.hard) {
+                return "hard restriction (cannot be overridden)";
+            }
+            if (d.matched) {
+                return std::string(source_name(d.source)) + " rule";
+            }
+            return {};
         }
 
         std::string_view trim(std::string_view text) {
@@ -538,9 +552,15 @@ namespace dana::policy {
             return program.find_last_of('/') == npos || program.front() == '/';
         }
 
-        [[noreturn]] void deny_command(std::string_view display) {
-            throw soft_error{"prompt: command denied by policy: " + std::string(display) +
-                             "\n(edit ~/.config/prompt/policy or .prompt/policy to change this)\n"};
+        [[noreturn]] void deny_command(std::string_view display, std::string_view detail = {}) {
+            std::string message = "prompt: command denied by policy: " + std::string(display) + "\n";
+            if (!detail.empty()) {
+                message += "  matched: ";
+                message += detail;
+                message += "\n";
+            }
+            message += "(edit ~/.config/prompt/policy or .prompt/policy to change this)\n";
+            throw soft_error{std::move(message)};
         }
 
         // The command `cli` will run, with its `--head` flag removed. Returns false
@@ -634,30 +654,37 @@ namespace dana::policy {
         add(action::allow, "nolint", {}, 0, in_repo);
 
         for (auto const* program : {"sudo", "su", "dd", "mkfs*", "shutdown", "reboot", "poweroff", "halt"}) {
-            add(action::deny, program, {}, 0);
+            // Hard restrictions: compiled in and above every user source. A user
+            // `allow sudo` (or a higher-source env allow) cannot override these.
+            add(action::deny, program, {}, 0, {}, true);
         }
         add(action::ask, "**", {}, 0);
 
-        std::filesystem::path user_policy;
         if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
-            user_policy = std::filesystem::path(xdg) / "prompt" / "policy";
+            user_policy_ = std::filesystem::path(xdg) / "prompt" / "policy";
         } else if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-            user_policy = std::filesystem::path(home) / ".config" / "prompt" / "policy";
+            user_policy_ = std::filesystem::path(home) / ".config" / "prompt" / "policy";
         }
-        if (!user_policy.empty()) {
-            load_file(user_policy, 1);
+        if (!user_policy_.empty()) {
+            load_file(user_policy_, source_user);
         }
         if (!env.git_root.empty()) {
-            load_file(env.git_root / ".prompt" / "policy", 2);
+            load_file(env.git_root / ".prompt" / "policy", source_project);
         }
 
-        parse_env("PROMPT_POLICY_ALLOW", action::allow, 3);
-        parse_env("PROMPT_POLICY_DENY", action::deny, 3);
+        parse_env("PROMPT_POLICY_ALLOW", action::allow, source_environment);
+        parse_env("PROMPT_POLICY_DENY", action::deny, source_environment);
         // Grants passed by a parent `.each`: static programs it approved once.
-        parse_env("PROMPT_INNER_ALLOW", action::allow, 0);
+        parse_env("PROMPT_INNER_ALLOW", action::allow, source_inner);
     }
 
-    void engine::add(action verdict, std::string program, std::vector<std::string> args, int source, guard check) {
+    void engine::add(
+      action                   verdict,
+      std::string              program,
+      std::vector<std::string> args,
+      int                      source,
+      guard                    check,
+      bool                     hard) {
         std::size_t specificity = 0;
         if (!program.empty() && !has_wildcard(program)) {
             ++specificity;
@@ -673,8 +700,19 @@ namespace dana::policy {
           .args        = std::move(args),
           .source      = source,
           .specificity = specificity,
+          .hard        = hard,
           .check       = std::move(check),
         });
+    }
+
+    bool engine::matches(rule const& candidate, text::string_views argv) {
+        if (argv.empty() || !program_matches(candidate.program, argv[0])) {
+            return false;
+        }
+        if (!args_match(candidate.args, argv)) {
+            return false;
+        }
+        return !candidate.check || candidate.check(argv);
     }
 
     void engine::load_file(std::filesystem::path const& path, int source) {
@@ -735,19 +773,27 @@ namespace dana::policy {
         }
     }
 
-    engine::action engine::decide(text::string_views argv) const {
+    engine::decision engine::evaluate(text::string_views argv) const {
         if (argv.empty()) {
-            return action::ask;
+            return {};
+        }
+        // The hard-restriction tier is checked first and wins everything: no
+        // user allow, higher source, or specificity can override it.
+        for (auto const& candidate : rules_) {
+            if (candidate.hard && matches(candidate, argv)) {
+                return decision{
+                  .verdict = action::deny,
+                  .matched = true,
+                  .hard    = true,
+                  .program = candidate.program,
+                  .args    = candidate.args,
+                  .source  = candidate.source,
+                };
+            }
         }
         rule const* best = nullptr;
         for (auto const& candidate : rules_) {
-            if (!program_matches(candidate.program, argv[0])) {
-                continue;
-            }
-            if (!args_match(candidate.args, argv)) {
-                continue;
-            }
-            if (candidate.check && !candidate.check(argv)) {
+            if (candidate.hard || !matches(candidate, argv)) {
                 continue;
             }
             if (best == nullptr) {
@@ -768,23 +814,107 @@ namespace dana::policy {
                 best = &candidate;
             }
         }
-        return best == nullptr ? action::ask : best->verdict;
+        if (best == nullptr) {
+            return {};
+        }
+        return decision{
+          .verdict = best->verdict,
+          .matched = true,
+          .hard    = best->hard,
+          .program = best->program,
+          .args    = best->args,
+          .source  = best->source,
+        };
     }
 
-    engine::action engine::decide_tool(std::string_view name, text::string_views argv) const {
+    engine::action engine::decide(text::string_views argv) const {
+        return evaluate(argv).verdict;
+    }
+
+    engine::decision engine::evaluate_tool(std::string_view name, text::string_views argv) const {
         std::vector<std::string> inner;
         if (name == "cli" && cli_command(argv, inner)) {
-            action const inner_verdict = decide(inner);
-            if (inner_verdict != action::ask) {
-                return inner_verdict;
+            decision inner_decision = evaluate(inner);
+            if (inner_decision.verdict != action::ask) {
+                return inner_decision;
             }
             std::vector<std::string> wrapper{std::string(name)};
             wrapper.insert(wrapper.end(), argv.begin(), argv.end());
-            return decide(wrapper);
+            return evaluate(wrapper);
         }
         std::vector<std::string> chain{std::string(name)};
         chain.insert(chain.end(), argv.begin(), argv.end());
-        return decide(chain);
+        return evaluate(chain);
+    }
+
+    engine::action engine::decide_tool(std::string_view name, text::string_views argv) const {
+        return evaluate_tool(name, argv).verdict;
+    }
+
+    std::vector<engine::rule_info> engine::rules() const {
+        std::vector<rule_info> out;
+        out.reserve(rules_.size());
+        for (auto const& entry : rules_) {
+            out.push_back(rule_info{
+              .verdict = entry.verdict,
+              .program = entry.program,
+              .args    = entry.args,
+              .source  = entry.source,
+              .hard    = entry.hard,
+            });
+        }
+        return out;
+    }
+
+    bool engine::reset_user_policy() {
+        if (user_policy_.empty()) {
+            return false;
+        }
+        std::error_code error;
+        std::filesystem::create_directories(user_policy_.parent_path(), error);
+        if (error) {
+            return false;
+        }
+        // Write a fresh empty policy through a unique temporary opened with
+        // O_NOFOLLOW, then rename it over the target. `rename` replaces the
+        // directory entry (even a symlink) atomically and never writes through
+        // it, so a symlinked policy cannot redirect the reset.
+        std::filesystem::path const temporary   = user_policy_.string() + ".tmp." + std::to_string(::getpid());
+        constexpr int               policy_mode = 0600;
+        int const                   descriptor =
+          ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, policy_mode);
+        if (descriptor < 0) {
+            return false;
+        }
+        ::fchmod(descriptor, policy_mode);
+        ::fsync(descriptor);
+        ::close(descriptor);
+        std::filesystem::rename(temporary, user_policy_, error);
+        if (error) {
+            ::unlink(temporary.c_str());
+            return false;
+        }
+        return true;
+    }
+
+    std::string_view action_name(engine::action verdict) {
+        switch (verdict) {
+            case engine::action::allow: return "allow";
+            case engine::action::ask: return "ask";
+            case engine::action::deny: return "deny";
+        }
+        return "ask";
+    }
+
+    std::string_view source_name(int source) {
+        switch (source) {
+            case engine::source_builtin: return "builtin";
+            case engine::source_user: return "user";
+            case engine::source_project: return "project";
+            case engine::source_environment: return "environment";
+            case engine::source_session: return "session";
+            default: return "unknown";
+        }
     }
 
     void engine::require(text::string_views argv, std::string_view label) {
@@ -793,12 +923,12 @@ namespace dana::policy {
         }
         std::string const display = label.empty() ? agent::join_argv(argv) : std::string(label);
 
-        action const verdict = decide(argv);
-        if (verdict == action::allow) {
+        decision const verdict = evaluate(argv);
+        if (verdict.verdict == action::allow) {
             return;
         }
-        if (verdict == action::deny) {
-            deny_command(display);
+        if (verdict.verdict == action::deny) {
+            deny_command(display, deny_detail(verdict));
         }
         if (yes_ || std::getenv("PROMPT_INNER_YES") != nullptr) {
             return;
@@ -823,11 +953,11 @@ namespace dana::policy {
             return;
         }
         if (answer == 'a') {
-            add(action::allow, agent::program_name(argv[0]), {}, 4);
+            add(action::allow, agent::program_name(argv[0]), {}, source_session);
             return;
         }
         if (answer == 'd') {
-            add(action::deny, agent::program_name(argv[0]), {}, 4);
+            add(action::deny, agent::program_name(argv[0]), {}, source_session);
             throw soft_error{"prompt: command denied for this session: " + display + "\n"};
         }
         throw soft_error{"prompt: command cancelled: " + display + "\n"};
@@ -846,20 +976,20 @@ namespace dana::policy {
     void engine::require_tool(std::string_view name, text::string_views argv) {
         std::vector<std::string> inner;
         if (name == "cli" && cli_command(argv, inner)) {
-            action const inner_verdict = decide(inner);
-            if (inner_verdict == action::deny) {
-                deny_command(agent::join_argv(inner));
+            decision const inner_decision = evaluate(inner);
+            if (inner_decision.verdict == action::deny) {
+                deny_command(agent::join_argv(inner), deny_detail(inner_decision));
             }
-            if (inner_verdict == action::allow) {
+            if (inner_decision.verdict == action::allow) {
                 return;
             }
             std::vector<std::string> wrapper{std::string(name)};
             wrapper.insert(wrapper.end(), argv.begin(), argv.end());
-            action const wrapper_verdict = decide(wrapper);
-            if (wrapper_verdict == action::deny) {
-                deny_command(agent::join_argv(wrapper));
+            decision const wrapper_decision = evaluate(wrapper);
+            if (wrapper_decision.verdict == action::deny) {
+                deny_command(agent::join_argv(wrapper), deny_detail(wrapper_decision));
             }
-            if (wrapper_verdict == action::allow) {
+            if (wrapper_decision.verdict == action::allow) {
                 return;
             }
             // The inner command is the more useful thing to show at the prompt.

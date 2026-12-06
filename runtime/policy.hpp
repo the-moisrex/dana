@@ -26,6 +26,10 @@ namespace dana::policy {
     //   $XDG_CONFIG_HOME/prompt/policy             (1)
     //   built-ins                                  (0)
     //
+    // Above all of those sits a compiled-in hard-restriction tier (sudo, su, dd,
+    // mkfs*, shutdown, …). No user rule, higher source or specificity can
+    // override it; `evaluate` reports it with `hard = true`.
+    //
     // Built-ins allow the read-only inspection commands an agent needs constantly
     // (`git status`, `git diff`, `ls`, `rg`, `find`, …). A guarded built-in can
     // reject the flags that turn a read-only tool into a writer or an executor
@@ -45,6 +49,35 @@ namespace dana::policy {
             deny,
         };
 
+        // Rule origins, ranked: a higher source wins a specificity tie. The
+        // hard-restriction tier is separate and wins everything (see `evaluate`).
+        static constexpr int source_builtin     = 0;
+        static constexpr int source_inner       = 0; // PROMPT_INNER_ALLOW (parent .each)
+        static constexpr int source_user        = 1; // $XDG_CONFIG_HOME/prompt/policy
+        static constexpr int source_project     = 2; // <git-root>/.prompt/policy
+        static constexpr int source_environment = 3; // PROMPT_POLICY_ALLOW/DENY
+        static constexpr int source_session     = 4; // interactive [a]lways/[d]eny
+
+        // A decision plus the rule that produced it. `matched == false` means no
+        // rule matched and the default (`ask`) applies.
+        struct [[nodiscard]] decision {
+            action                   verdict = action::ask;
+            bool                     matched = false;
+            bool                     hard    = false;
+            std::string              program;
+            std::vector<std::string> args;
+            int                      source = source_builtin;
+        };
+
+        // A read-only snapshot of one effective rule, for `policy.list`.
+        struct [[nodiscard]] rule_info {
+            action                   verdict = action::ask;
+            std::string              program;
+            std::vector<std::string> args;
+            int                      source = source_builtin;
+            bool                     hard   = false;
+        };
+
         explicit engine(environment const& env);
 
         // Throws soft_error when the command is denied or the user cancels. `label`
@@ -61,6 +94,23 @@ namespace dana::policy {
 
         [[nodiscard]] action decide(text::string_views argv) const;
         [[nodiscard]] action decide_tool(std::string_view name, text::string_views argv) const;
+
+        // The same decisions with provenance (matched rule, source, hard flag).
+        [[nodiscard]] decision evaluate(text::string_views argv) const;
+        [[nodiscard]] decision evaluate_tool(std::string_view name, text::string_views argv) const;
+
+        // Every effective rule in evaluation order, for `policy.list`.
+        [[nodiscard]] std::vector<rule_info> rules() const;
+
+        // The user policy file this engine loaded (empty when no config dir).
+        [[nodiscard]] std::filesystem::path const& user_policy() const {
+            return user_policy_;
+        }
+
+        // Reset the user policy to empty. Writes a fresh 0600 file through a
+        // symlink-safe temporary and renames it into place, so a symlinked
+        // policy can never redirect the write. Returns false on failure.
+        bool reset_user_policy();
 
         void set_yes(bool yes) {
             yes_ = yes;
@@ -81,17 +131,30 @@ namespace dana::policy {
             std::vector<std::string> args;
             int                      source      = 0;
             std::size_t              specificity = 0;
+            bool                     hard        = false;
             guard                    check;
         };
 
-        void add(action verdict, std::string program, std::vector<std::string> args, int source, guard check = {});
+        [[nodiscard]] static bool matches(rule const& candidate, text::string_views argv);
+
+        void add(action                   verdict,
+                 std::string              program,
+                 std::vector<std::string> args,
+                 int                      source,
+                 guard                    check = {},
+                 bool                     hard  = false);
         void load_file(std::filesystem::path const& path, int source);
         void parse_env(std::string_view name, action verdict, int source);
 
         bool                  yes_ = false;
         std::filesystem::path git_root_;
         std::filesystem::path working_dir_;
+        std::filesystem::path user_policy_;
         std::vector<rule>     rules_;
     };
+
+    // Human-readable names for the list output and denial messages.
+    [[nodiscard]] std::string_view action_name(engine::action verdict);
+    [[nodiscard]] std::string_view source_name(int source);
 
 } // namespace dana::policy
