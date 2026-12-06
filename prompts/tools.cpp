@@ -206,15 +206,34 @@ namespace dana {
             });
         }
 
-        bool selected(tools_options const& opts, prompt_descriptor const& desc) {
+        bool selected(tools_options const&            opts,
+                      prompt_descriptor const&        desc,
+                      catalog_context const&          ctx,
+                      std::optional<std::string_view> extra,
+                      std::optional<std::string_view> excluded) {
             // Explicit exclusion always wins, even for a pinned tool.
             if (names_contain(opts.exclude, desc.name)) {
+                return false;
+            }
+            // A session's own catalog facts can drop a tool. Like a category
+            // filter, this changes the catalog only; a direct call still goes
+            // through policy.
+            if (list_contains(excluded, desc.name)) {
+                return false;
+            }
+            // Availability is a descriptor-declared property, not authorization.
+            if (desc.tool_available_fn != nullptr && !desc.tool_available_fn(ctx)) {
                 return false;
             }
             // An explicit allow-list is also a user decision, not automatic
             // omission, so pinned does not override it.
             if (!opts.only.empty()) {
                 return names_contain(opts.only, desc.name);
+            }
+            // A session can force a tool into the catalog (e.g. `.clang-tidy`
+            // adds `clang-tidy`/`nolint`).
+            if (list_contains(extra, desc.name)) {
+                return true;
             }
             if (opts.all_categories) {
                 return true;
@@ -240,14 +259,18 @@ namespace dana {
             return schema::from_help(help);
         }
 
-        // The model-facing description: the tool-specific summary when a prompt
-        // declares one, otherwise its catalog summary.
-        std::string_view tool_description(prompt_descriptor const& desc) {
-            return desc.tool_summary.empty() ? desc.summary : desc.tool_summary;
+        // The model-facing description: the context-dependent summary when a
+        // prompt declares one, otherwise the tool-specific summary, then the
+        // catalog summary.
+        std::string tool_description(prompt_descriptor const& desc, catalog_context const& ctx) {
+            if (desc.tool_summary_fn != nullptr) {
+                return desc.tool_summary_fn(ctx);
+            }
+            return std::string(desc.tool_summary.empty() ? desc.summary : desc.tool_summary);
         }
 
-        nlohmann::ordered_json tool_object(prompt_descriptor const& desc) {
-            nlohmann::ordered_json obj = schema::to_json_value(desc.name, tool_description(desc), input_for(desc));
+        nlohmann::ordered_json tool_object(prompt_descriptor const& desc, catalog_context const& ctx) {
+            nlohmann::ordered_json obj = schema::to_json_value(desc.name, tool_description(desc, ctx), input_for(desc));
             obj["category"]            = to_string(desc.category);
             return obj;
         }
@@ -255,9 +278,9 @@ namespace dana {
         // OpenAI-style function tool: {type, function:{name, description,
         // parameters}}. `parameters` is the same JSON Schema the chat catalog
         // advertises, without Dana's `x-*` metadata.
-        nlohmann::ordered_json native_tool_object(prompt_descriptor const& desc) {
+        nlohmann::ordered_json native_tool_object(prompt_descriptor const& desc, catalog_context const& ctx) {
             nlohmann::ordered_json const schema =
-              schema::input_to_json(desc.name, tool_description(desc), input_for(desc));
+              schema::input_to_json(desc.name, tool_description(desc, ctx), input_for(desc));
             return nlohmann::ordered_json{
               {    "type","function"     },
               {"function",
@@ -314,9 +337,20 @@ without a tool block.
     static void execute_tools(view const& v, result& r) {
         tools_options const opts = parse_args(v);
 
+        // The catalog decision context: the session's facts are the only dynamic
+        // input (a session publishes `tool_extra` / `tool_exclude`, and a tool's
+        // availability hook may read them).
+        catalog_context const ctx{
+          .session_id = {},
+          .workspace  = v.env.working_dir.string(),
+          .prior      = &v.prior,
+        };
+        auto const extra    = v.prior.get(keys::tool_extra);
+        auto const excluded = v.prior.get(keys::tool_exclude);
+
         std::vector<prompt_descriptor const*> prompts;
         for (auto const& desc : get_all_prompts()) {
-            if (!selected(opts, desc)) {
+            if (!selected(opts, desc, ctx, extra, excluded)) {
                 continue;
             }
             // The chat/native faces only advertise callable tools: a prompt
@@ -337,14 +371,14 @@ without a tool block.
             // The native transport sends this array as the request's `tools`.
             nlohmann::ordered_json array = nlohmann::ordered_json::array();
             for (auto const* desc : prompts) {
-                array.push_back(native_tool_object(*desc));
+                array.push_back(native_tool_object(*desc, ctx));
             }
             out += array.dump(-1);
             out += '\n';
         } else if (opts.how == format::json) {
             nlohmann::ordered_json array = nlohmann::ordered_json::array();
             for (auto const* desc : prompts) {
-                array.push_back(tool_object(*desc));
+                array.push_back(tool_object(*desc, ctx));
             }
             // The chat catalog is machine-facing: one compact line, no indentation.
             // A human preview (`prompt tools --format json`) stays pretty-printed.
@@ -366,7 +400,7 @@ without a tool block.
             }
         } else {
             for (auto const* desc : prompts) {
-                out += schema::to_markdown(desc->name, tool_description(*desc), input_for(*desc));
+                out += schema::to_markdown(desc->name, tool_description(*desc, ctx), input_for(*desc));
                 out += '\n';
             }
         }

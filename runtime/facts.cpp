@@ -13,7 +13,7 @@ namespace dana {
         // The wire name of every key, in the same order as `keys`. Adding a key to the
         // enum without adding its spelling here leaves an empty name, which `decode`
         // rejects instead of silently producing a wrong key.
-        constexpr std::array<std::pair<keys, std::string_view>, 27> key_names{
+        constexpr std::array<std::pair<keys, std::string_view>, 29> key_names{
           {
            {keys::save_stem, "save.stem"},
            {keys::expect, "prompt.expect"},
@@ -37,6 +37,8 @@ namespace dana {
            {keys::project_build_dir, "project.build_dir"},
            {keys::project_package, "project.package"},
            {keys::project_tests, "project.tests"},
+           {keys::tool_extra, "tool.extra"},
+           {keys::tool_exclude, "tool.exclude"},
            {keys::clang_tidy, "clang_tidy"},
            {keys::clang_tidy_baseline, "clang_tidy.baseline"},
            {keys::commit_apply, "commit.apply"},
@@ -173,6 +175,26 @@ namespace dana {
             out.set(*key, value);
         }
         return out;
+    }
+
+    [[nodiscard]] bool list_contains(std::optional<std::string_view> const list, std::string_view const value) {
+        if (!list || list->empty()) {
+            return false;
+        }
+        std::size_t start = 0;
+        while (start <= list->size()) {
+            std::size_t const      end = list->find('\n', start);
+            std::string_view const item =
+              list->substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+            if (item == value) {
+                return true;
+            }
+            if (end == std::string_view::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+        return false;
     }
 
 } // namespace dana

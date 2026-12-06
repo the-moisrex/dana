@@ -50,6 +50,10 @@ add_test(NAME cpp_core
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_cpp_core.sh
         $<TARGET_FILE:prompt>)
 
+add_test(NAME catalog
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_catalog.sh
+        $<TARGET_FILE:prompt>)
+
 # Environment setup for all tests
 get_property(_prompt_tests DIRECTORY PROPERTY TESTS)
 if(_prompt_tests)

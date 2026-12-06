@@ -103,11 +103,33 @@ namespace dana::tool_exec {
         // 1. Resolve the descriptor.
         prompt_descriptor const* desc = find_prompt(call.name);
         if (desc == nullptr) {
-            out.error         = error_kind::unknown_tool;
-            out.error_message = "unknown tool '" + call.name + "'\n";
-            out.content       = out.error_message;
-            out.exit_code     = 2;
+            // If the tool was advertised this turn, it disappeared mid-turn: that
+            // is a stale catalog, not an unknown name.
+            if (opts.snapshot != nullptr && opts.snapshot->contains(call.name)) {
+                out.error         = error_kind::unavailable;
+                out.error_message = "'" + call.name + "' disappeared since the catalog snapshot\n";
+            } else {
+                out.error         = error_kind::unknown_tool;
+                out.error_message = "unknown tool '" + call.name + "'\n";
+            }
+            out.content   = out.error_message;
+            out.exit_code = 2;
             return out;
+        }
+
+        // 1b. A tool that was advertised must still match the frozen snapshot.
+        // A tool that was never advertised is not rejected here: catalog
+        // omission is not authorization, so it still goes through policy.
+        if (opts.snapshot != nullptr) {
+            if (auto const* entry = opts.snapshot->find(call.name);
+                entry != nullptr && tool_schema_fingerprint(*desc) != entry->fingerprint)
+            {
+                out.error         = error_kind::unavailable;
+                out.error_message = "'" + call.name + "' changed since the catalog snapshot\n";
+                out.content       = out.error_message;
+                out.exit_code     = 2;
+                return out;
+            }
         }
 
         // 2. Availability (not authorization).
@@ -262,6 +284,7 @@ namespace dana::tool_exec {
             run_options run_opts;
             run_opts.yes                = opts.yes;
             run_opts.engine             = &engine;
+            run_opts.snapshot           = opts.snapshot;
             tool_result const res       = execute(current, call, ctx, run_opts);
             bool const        succeeded = ok(res);
 

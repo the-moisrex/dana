@@ -111,6 +111,14 @@ namespace dana {
         project_package,
         project_tests,
 
+        // Catalog shaping, newline-separated tool names. A session publishes
+        // `tool_extra` to force a tool into the advertised catalog (e.g.
+        // `.clang-tidy` adds `clang-tidy`/`nolint`) and `tool_exclude` to drop
+        // one. They change the catalog only; they never authorize or deny a
+        // direct call, which still goes through policy.
+        tool_extra,
+        tool_exclude,
+
         // Set by `.clang-tidy` once it has produced diagnostics, so `.ai.loop` knows
         // the chain is a clang-tidy session: it advertises the `clang-tidy`/`nolint`
         // tools and re-checks edited files automatically. The value is a marker
@@ -130,6 +138,10 @@ namespace dana {
     };
 
     [[nodiscard]] std::string_view to_string(keys key) noexcept;
+
+    // True when a newline-separated fact list names `value`. Used by the catalog
+    // facts (`tool_extra` / `tool_exclude`) and by a tool's availability hook.
+    [[nodiscard]] bool list_contains(std::optional<std::string_view> list, std::string_view value);
 
     // The only inter-prompt channel. Ordered key/value pairs of strings; a value
     // may contain anything (the wire writes it length-prefixed).

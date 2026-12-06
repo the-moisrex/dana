@@ -1,0 +1,211 @@
+// The dynamic catalog (Phase 4): session facts add/drop tools, a descriptor's
+// availability hook hides a session-scoped tool, and the per-turn snapshot
+// only rejects a tool that was advertised and then changed or disappeared.
+// Catalog omission is not authorization: a direct call to a hidden tool still
+// goes through the executor and policy.
+#include "../../runtime/catalog_snapshot.hpp"
+#include "../../runtime/facts.hpp"
+#include "../../runtime/prompt_registry.hpp"
+#include "../../runtime/stage.hpp"
+#include "../../runtime/tool_call.hpp"
+#include "../../runtime/tool_exec.hpp"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+using namespace dana;
+
+namespace {
+
+    int failures = 0;
+
+    void check(bool cond, char const* what) {
+        if (!cond) {
+            std::fprintf(stderr, "FAIL: %s\n", what);
+            ++failures;
+        }
+    }
+
+    std::optional<std::filesystem::path> resolve_existing(std::string_view wanted) {
+        std::filesystem::path const path{std::string(wanted)};
+        std::error_code             ec;
+        if (std::filesystem::is_regular_file(path, ec) || std::filesystem::is_directory(path, ec)) {
+            return path;
+        }
+        return std::nullopt;
+    }
+
+    struct fixture {
+        facts        prior;
+        environment  env;
+        stdin_source in;
+
+        fixture() {
+            env.resolve_input_file = &resolve_existing;
+        }
+
+        [[nodiscard]] view make() {
+            return view{.name = "test", .args = {}, .text = {}, .prior = prior, .env = env, .in = in};
+        }
+
+        [[nodiscard]] catalog_context context() {
+            return catalog_context{
+              .session_id = {},
+              .workspace  = env.working_dir.string(),
+              .prior      = &prior,
+            };
+        }
+    };
+
+    std::string tool_names(fixture& ctx) {
+        std::vector<std::string> const args{"--for", "chat", "--format", "names"};
+        text::string_views const       views(args);
+        return run_sub_prompt(ctx.make(), "tools", views, std::nullopt, nullptr, false).out;
+    }
+
+    bool names_contain(std::string const& names, std::string_view wanted) {
+        std::size_t start = 0;
+        while (start <= names.size()) {
+            std::size_t const      end = names.find('\n', start);
+            std::string_view const item =
+              std::string_view(names).substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (item == wanted) {
+                return true;
+            }
+            if (end == std::string::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+        return false;
+    }
+
+    void test_plain_session_hides_tidy_tools() {
+        fixture    ctx;
+        auto const names = tool_names(ctx);
+        check(!names_contain(names, "clang-tidy"), "plain: clang-tidy is hidden");
+        check(!names_contain(names, "nolint"), "plain: nolint is hidden");
+        check(names_contain(names, "read"), "plain: ordinary tools remain");
+
+        auto const* tidy = find_prompt("clang-tidy");
+        check(tidy != nullptr && tidy->tool_available_fn != nullptr, "plain: clang-tidy has an availability hook");
+        if (tidy != nullptr && tidy->tool_available_fn != nullptr) {
+            check(!tidy->tool_available_fn(ctx.context()), "plain: availability hook says no");
+        }
+    }
+
+    void test_tool_extra_adds_tidy_tools() {
+        fixture ctx;
+        ctx.prior.set(keys::tool_extra, "clang-tidy\nnolint");
+        auto const names = tool_names(ctx);
+        check(names_contain(names, "clang-tidy"), "extra: clang-tidy advertised");
+        check(names_contain(names, "nolint"), "extra: nolint advertised");
+
+        auto const* tidy = find_prompt("clang-tidy");
+        check(tidy != nullptr && tidy->tool_available_fn != nullptr && tidy->tool_available_fn(ctx.context()),
+              "extra: availability hook says yes");
+    }
+
+    void test_tool_exclude_drops_tool() {
+        fixture ctx;
+        ctx.prior.set(keys::tool_exclude, "read");
+        auto const names = tool_names(ctx);
+        check(!names_contain(names, "read"), "exclude: read dropped");
+        check(names_contain(names, "write"), "exclude: other tools remain");
+    }
+
+    void test_snapshot_validation() {
+        auto const path = std::filesystem::temp_directory_path() / "dana_catalog_snapshot.txt";
+        std::ofstream(path) << "alpha\nbeta\n";
+
+        fixture     ctx;
+        auto const* read = find_prompt("read");
+        check(read != nullptr && read->input.has_value(), "snapshot: read is callable");
+
+        tool_call::call call;
+        call.id    = "call_0";
+        call.name  = "read";
+        call.input = {
+          {"file", path.string()}
+        };
+
+        tool_exec::run_options opts;
+        opts.yes = true;
+
+        // A snapshot that names `read` with the current schema lets it run.
+        catalog_snapshot fresh;
+        fresh.entries.push_back({.name = "read", .fingerprint = tool_schema_fingerprint(*read)});
+        opts.snapshot        = &fresh;
+        auto const fresh_res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        check(ok(fresh_res), "snapshot: matching entry runs");
+
+        // A changed schema is a stale catalog: unavailable, not executed.
+        catalog_snapshot stale;
+        stale.entries.push_back({.name = "read", .fingerprint = "not-the-current-schema"});
+        opts.snapshot        = &stale;
+        auto const stale_res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        check(stale_res.error == error_kind::unavailable, "snapshot: changed tool is unavailable");
+
+        // A tool that was advertised and then disappeared is unavailable too.
+        catalog_snapshot vanished;
+        vanished.entries.push_back({.name = "no-such-tool", .fingerprint = "x"});
+        opts.snapshot = &vanished;
+        tool_call::call missing;
+        missing.id             = "call_1";
+        missing.name           = "no-such-tool";
+        auto const missing_res = tool_exec::execute(ctx.make(), missing, ctx.context(), opts);
+        check(missing_res.error == error_kind::unavailable, "snapshot: disappeared tool is unavailable");
+
+        // A tool never advertised is not rejected by the snapshot: it still goes
+        // through the executor (and its policy allow rule).
+        catalog_snapshot empty;
+        opts.snapshot       = &empty;
+        auto const open_res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        check(ok(open_res), "snapshot: a hidden tool called directly still runs through policy");
+
+        // The same holds when the catalog fact hides it: facts shape the catalog,
+        // they do not authorize. No snapshot at all, as a direct `.tools.run`
+        // call would do.
+        fixture excluded;
+        excluded.prior.set(keys::tool_exclude, "read");
+        tool_exec::run_options direct;
+        direct.yes            = true;
+        auto const direct_res = tool_exec::execute(excluded.make(), call, excluded.context(), direct);
+        check(ok(direct_res), "exclude: a directly called hidden tool still runs through policy");
+
+        // Availability is different: a session-scoped tool that cannot run here
+        // is `unavailable`, even when called directly.
+        fixture         plain;
+        tool_call::call tidy_call;
+        tidy_call.id    = "call_2";
+        tidy_call.name  = "clang-tidy";
+        tidy_call.input = {
+          {"FILE", path.string()}
+        };
+        auto const tidy_res = tool_exec::execute(plain.make(), tidy_call, plain.context(), direct);
+        check(tidy_res.error == error_kind::unavailable, "availability: a session-scoped tool is unavailable");
+
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
+
+} // namespace
+
+int main() {
+    test_plain_session_hides_tidy_tools();
+    test_tool_extra_adds_tidy_tools();
+    test_tool_exclude_drops_tool();
+    test_snapshot_validation();
+
+    if (failures != 0) {
+        std::fprintf(stderr, "%d catalog checks failed\n", failures);
+        return 1;
+    }
+    return 0;
+}

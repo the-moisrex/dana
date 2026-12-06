@@ -8,6 +8,7 @@
 #include "../core/process.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
+#include "../runtime/catalog_snapshot.hpp"
 #include "../runtime/completion.hpp"
 #include "../runtime/diagnostics.hpp"
 #include "../runtime/embed.hpp"
@@ -706,17 +707,11 @@ namespace {
 
     // The `.tools` selection for this loop, shared by the text catalog and the
     // native tool definitions so the two transports advertise the same tools.
-    std::vector<std::string> catalog_args_for(loop_cli const& cli, view const& v, std::string_view audience) {
+    std::vector<std::string> catalog_args_for(loop_cli const& cli, std::string_view audience) {
         std::vector<std::string> args{"--for", std::string(audience)};
         std::vector<std::string> exclude;
         if (cli.read_only) {
             exclude = {"edit", "write", "cli", "run"};
-        }
-        // The clang-tidy-specific tools belong only in a clang-tidy session, so a
-        // plain coding loop is not offered a tool with no build database behind it.
-        if (!v.prior.get(keys::clang_tidy)) {
-            exclude.emplace_back("clang-tidy");
-            exclude.emplace_back("nolint");
         }
         if (!cli.tools.empty()) {
             args.emplace_back("--only");
@@ -737,7 +732,7 @@ namespace {
 
     // The native `tools` array for the request body, built from the registry.
     std::vector<nlohmann::json> build_native_tools(view const& v, loop_cli const& cli) {
-        std::vector<std::string> const args    = catalog_args_for(cli, v, "native");
+        std::vector<std::string> const args    = catalog_args_for(cli, "native");
         auto const                     catalog = run_sub_prompt(v, "tools", args);
         nlohmann::json                 parsed  = nlohmann::json::parse(catalog.out, nullptr, false);
         if (parsed.is_discarded() || !parsed.is_array()) {
@@ -785,7 +780,7 @@ namespace {
     // once per run and fingerprinted so a resumed session only receives an
     // update when it actually changed.
     std::string build_chat_catalog(view const& v, loop_cli const& cli) {
-        std::vector<std::string> const args    = catalog_args_for(cli, v, "chat");
+        std::vector<std::string> const args    = catalog_args_for(cli, "chat");
         auto const                     catalog = run_sub_prompt(v, "tools", args);
         return catalog.out;
     }
@@ -1254,6 +1249,22 @@ namespace {
         if (native) {
             setup.tools = build_native_tools(v, cli);
         }
+        // Freeze the advertised catalog for this turn. Chat builds the same
+        // selection in native form so the snapshot has names and schemas without
+        // parsing the prose catalog. A tool that changes or disappears mid-turn
+        // then fails as `unavailable` instead of running against a stale schema.
+        catalog_snapshot snapshot;
+        {
+            std::vector<nlohmann::json> const defs = native ? setup.tools : build_native_tools(v, cli);
+            snapshot.entries.reserve(defs.size());
+            for (auto const& tool : defs) {
+                auto const& fn = tool.at("function");
+                snapshot.entries.push_back({
+                  .name        = fn.at("name").get<std::string>(),
+                  .fingerprint = fn.at("parameters").dump(),
+                });
+            }
+        }
         refuse_if_no_changes(v);
         if (text::strip_newlines(v.text).empty()) {
             throw soft_error{"ai.loop: no chain context to send\n"};
@@ -1429,11 +1440,13 @@ namespace {
            &pending_usage,
            &tidy_baseline,
            &read_versions,
+           &snapshot,
            tidy_active,
            color](std::vector<tool_call::call> calls, std::size_t found) -> std::optional<batch_result> {
             tool_exec::options exec_options;
             exec_options.yes       = cli.yes;
             exec_options.max_calls = cli.loop.max_calls_per_turn;
+            exec_options.snapshot  = &snapshot;
             // Refuse a blind line edit: `--line` without `--expect`/`--old` edits
             // whatever now sits at that line, which is how a model that never read
             // the file (or read a stale copy) corrupts it. A self-validating edit

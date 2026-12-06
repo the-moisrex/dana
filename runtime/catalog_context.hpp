@@ -19,4 +19,11 @@ namespace dana {
         facts const* prior = nullptr; // borrowed; the caller owns the lifetime
     };
 
+    // True when the session's `tool_extra` fact names `tool`. A tool whose
+    // availability depends on the session (e.g. `clang-tidy`) uses this so the
+    // catalog and the executor agree on the same condition.
+    [[nodiscard]] inline bool tool_extra_contains(catalog_context const& ctx, std::string_view tool) {
+        return ctx.prior != nullptr && list_contains(ctx.prior->get(keys::tool_extra), tool);
+    }
+
 } // namespace dana

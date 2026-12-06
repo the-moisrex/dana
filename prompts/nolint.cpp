@@ -178,6 +178,17 @@ namespace dana {
             return out;
         }
 
+        // `nolint` belongs to a clang-tidy session. The session publishes
+        // `tool_extra` (and the legacy marker); either is enough. Availability
+        // never authorizes: a direct call still goes through policy.
+        bool nolint_tool_available(catalog_context const& ctx) {
+            if (ctx.prior == nullptr) {
+                return false;
+            }
+            return ctx.prior->get(keys::clang_tidy).has_value() || tool_extra_contains(ctx, "clang-tidy") ||
+                   tool_extra_contains(ctx, "nolint");
+        }
+
     } // namespace
 
     static void execute_nolint(view const& v, result& r) {
@@ -280,6 +291,7 @@ namespace dana {
                             "CHECK"),
            schema::bool_flag("dry-run", "Report the placement without writing."),
          },
-         {schema::argument("file", "The file to annotate.", true)})});
+         {schema::argument("file", "The file to annotate.", true)}),
+       .tool_available_fn = &nolint_tool_available});
 
 } // namespace dana

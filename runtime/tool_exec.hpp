@@ -11,6 +11,7 @@
 // blocks the model reads on its next turn.
 
 #include "catalog_context.hpp"
+#include "catalog_snapshot.hpp"
 #include "stage.hpp"
 #include "tool_call.hpp"
 #include "tool_result.hpp"
@@ -42,6 +43,10 @@ namespace dana::tool_exec {
         // uses it to refuse a blind line edit to a file that was not read (or
         // changed since the read); `.tools.run` leaves it unset.
         std::function<bool(tool_call::call const&, std::string&)> guard;
+        // The tools advertised for this turn. A call to an advertised tool that
+        // has since disappeared or changed is `unavailable`; a call to a tool that
+        // was never advertised still goes through policy.
+        catalog_snapshot const* snapshot = nullptr;
     };
 
     struct outcome {
@@ -71,18 +76,20 @@ namespace dana::tool_exec {
 
     struct run_options {
         // Turn policy asks into allows (never overrides a deny).
-        bool yes                      = false;
+        bool yes                         = false;
         // A background job was requested. Jobs are deferred, so this currently
         // yields `error_kind::unavailable`.
-        bool background               = false;
+        bool background                  = false;
         // Validate stdout against the descriptor's `output_schema` when present.
-        bool validate_output          = true;
+        bool validate_output             = true;
         // Bound the model-facing content, with an explicit truncation note.
-        std::size_t max_content_bytes = std::size_t{64} * 1024;
+        std::size_t max_content_bytes    = std::size_t{64} * 1024;
         // The per-turn policy engine. Sharing one across a turn keeps `[a]lways`
         // and `[d]eny` answers (and the loaded policy files) alive between calls.
         // Null means `execute` builds a throwaway engine for a standalone caller.
-        policy::engine* engine        = nullptr;
+        policy::engine* engine           = nullptr;
+        // The tools advertised for this turn (see `options::snapshot`).
+        catalog_snapshot const* snapshot = nullptr;
     };
 
     // The single per-call path. `ctx` supplies catalog metadata (availability,

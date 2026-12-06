@@ -223,6 +223,18 @@ namespace dana {
             return configs;
         }
 
+        // `clang-tidy`/`nolint` only make sense in a clang-tidy session. The
+        // session publishes `tool_extra` (and the legacy marker); either is
+        // enough. Availability never authorizes: a direct call still goes
+        // through policy.
+        bool tidy_tool_available(catalog_context const& ctx) {
+            if (ctx.prior == nullptr) {
+                return false;
+            }
+            return ctx.prior->get(keys::clang_tidy).has_value() || tool_extra_contains(ctx, "clang-tidy") ||
+                   tool_extra_contains(ctx, "nolint");
+        }
+
     } // namespace
 
     static void execute_clang_tidy(view const& v, result& r) {
@@ -480,6 +492,9 @@ namespace dana {
         // diagnostics, so the loop still knows this is a clang-tidy session.
         r.published.set(keys::clang_tidy, "1");
         r.published.set(keys::clang_tidy_baseline, diagnostics::to_text(kept));
+        // The catalog reads this rather than a hard-coded session check: a
+        // clang-tidy session advertises the `clang-tidy`/`nolint` tools.
+        r.published.set(keys::tool_extra, "clang-tidy\nnolint");
 
         r.out = std::move(output);
     }
@@ -534,6 +549,7 @@ Options:
            schema::mode_flag("suppress", "Emit ready-to-paste NOLINT suppressions per file."),
            schema::int_flag("head", "Keep only the first N lines of the reported output."),
          },
-         {schema::argument("FILE", "The source file(s) to check.", true, true)})});
+         {schema::argument("FILE", "The source file(s) to check.", true, true)}),
+       .tool_available_fn = &tidy_tool_available});
 
 } // namespace dana
