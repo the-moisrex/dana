@@ -1,6 +1,7 @@
 #include "../compress/compress.hpp"
 
 #include "../core/fs.hpp"
+#include "../extract/langs.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
@@ -85,44 +86,6 @@ namespace dana {
                 base.focus = signals::parse_focus(*prior);
             }
             return base;
-        }
-
-        // A piped source file carries no fence and no path, so the fence-less input is
-        // wrapped in one with a language guessed from its first lines. A guess of ""
-        // leaves the content sniffers (`.csv.sample`) free to claim it.
-        std::string_view guess_lang(std::string_view const text) noexcept {
-            if (text.starts_with("#!")) {
-                if (text.contains("python")) {
-                    return "python";
-                }
-                if (text.contains("node")) {
-                    return "javascript";
-                }
-                return "bash";
-            }
-            static constexpr std::array<std::string_view, 9> kCpp = {
-              "#include",
-              "#pragma",
-              "std::",
-              "namespace ",
-              "template<",
-              "template <",
-              "TEST(",
-              "TEST_F(",
-              "TEST_P(",
-            };
-            for (auto const needle : kCpp) {
-                if (text.contains(needle)) {
-                    return "cpp";
-                }
-            }
-            if (text.contains("def ") || text.contains("import ")) {
-                return "python";
-            }
-            if (text.contains("package ") && text.contains("func ")) {
-                return "go";
-            }
-            return {};
         }
 
         // The exact document `compress_files` builds, so `--explain` can describe the
