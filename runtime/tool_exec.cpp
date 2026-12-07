@@ -39,6 +39,23 @@ namespace dana::tool_exec {
             return body;
         }
 
+        // The policy subject for an MCP tool call: the tool name is the program,
+        // and each argument becomes a `key=value` token so a rule can match on
+        // it and the approval prompt shows what will be sent.
+        std::vector<std::string> remote_policy_argv(nlohmann::json const& input) {
+            std::vector<std::string> argv;
+            if (!input.is_object()) {
+                return argv;
+            }
+            for (auto const& [key, value] : input.items()) {
+                std::string token(key);
+                token += '=';
+                token += value.is_string() ? value.get<std::string>() : value.dump();
+                argv.push_back(std::move(token));
+            }
+            return argv;
+        }
+
         bool contains(std::string_view haystack, std::string_view needle) {
             return haystack.contains(needle);
         }
@@ -147,6 +164,47 @@ namespace dana::tool_exec {
             out.error_message = "background tool execution is not available yet\n";
             out.content       = out.error_message;
             out.exit_code     = 2;
+            return out;
+        }
+
+        // 3b. MCP-backed tools take the raw JSON input: there is no local argv
+        // contract to validate, and the call runs over the connection that
+        // discovered it. Authorization still happens here, before the remote
+        // request, using the tool name plus its arguments as the policy subject.
+        if (desc->remote_exec_fn != nullptr) {
+            std::unique_ptr<policy::engine> owned_engine;
+            policy::engine*                 engine = opts.engine;
+            if (engine == nullptr) {
+                owned_engine = std::make_unique<policy::engine>(current.env);
+                engine       = owned_engine.get();
+            }
+            engine->set_yes(opts.yes);
+            try {
+                std::vector<std::string> const policy_argv = remote_policy_argv(call.input);
+                engine->require_tool(call.name, policy_argv);
+            } catch (prompt_error const& err) {
+                out.error         = is_cancelled(err.what()) ? error_kind::cancelled : error_kind::permission_denied;
+                out.error_message = err.what();
+                out.content       = body_of(err);
+                out.exit_code     = err.exit_code();
+                return out;
+            }
+            try {
+                out = desc->remote_exec_fn(call, ctx);
+            } catch (prompt_error const& err) {
+                out.error         = is_timeout(err.what()) ? error_kind::timeout : error_kind::internal_error;
+                out.error_message = err.what();
+                out.content       = body_of(err);
+                out.exit_code     = err.exit_code();
+            } catch (std::exception const& err) {
+                out.error         = error_kind::internal_error;
+                out.error_message = err.what();
+                out.content       = err.what();
+                out.exit_code     = 1;
+            }
+            out.call_id = call.id;
+            out.name    = call.name;
+            out.content = truncate_content(std::move(out.content), opts.max_content_bytes);
             return out;
         }
 

@@ -7,6 +7,7 @@
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
 #include "../core/strings.hpp"
+#include "../mcp/client.hpp"
 #include "../runtime/alias.hpp"
 #include "../runtime/catalog_snapshot.hpp"
 #include "../runtime/completion.hpp"
@@ -585,6 +586,10 @@ namespace {
         std::string                   fallback_model;
         std::string                   verify_command;
         std::vector<std::string_view> forward;
+        // MCP: connect to the configured servers before building the catalog.
+        // Empty `mcp_servers` with `mcp` set means every configured server.
+        bool                     mcp = false;
+        std::vector<std::string> mcp_servers;
     };
 
     std::size_t parse_positive(std::string_view flag, std::string_view text) {
@@ -687,6 +692,15 @@ namespace {
             }
             if (auto value = match_value("--fallback-model")) {
                 cli.fallback_model = std::string(*value);
+                continue;
+            }
+            if (auto value = match_value("--mcp-server")) {
+                cli.mcp = true;
+                cli.mcp_servers.emplace_back(*value);
+                continue;
+            }
+            if (arg == "--mcp") {
+                cli.mcp = true;
                 continue;
             }
             if (arg == "--read-only") {
@@ -1246,6 +1260,16 @@ namespace {
             r.out = ai::session_report_text(*setup.instance, setup.options);
             return;
         }
+        // Connect to MCP servers before the catalog is built, so their tools are
+        // advertised alongside the native ones and dispatched by the same
+        // executor/policy.
+        if (cli.mcp) {
+            mcp::connect_report report;
+            std::string         error;
+            if (!mcp::connect_servers(v.env.git_root, cli.mcp_servers, report, error)) {
+                throw soft_error{"ai.loop: " + error + "\n"};
+            }
+        }
         // API providers that accept OpenAI-style tools use the native transport;
         // browser providers keep the text protocol.
         bool const        native       = setup.instance->info().native_tools;
@@ -1794,6 +1818,8 @@ namespace {
             << "  --tool-bytes N           Bytes kept per tool result (default 65536)\n"
             << "  --context-tokens N       Model context window used for compaction (0 = default)\n"
             << "  --reserve-tokens N       Completion tokens reserved from the window (default 4096)\n"
+            << "  --mcp                    Connect the configured MCP servers and advertise their tools\n"
+            << "  --mcp-server NAME        Connect only the named MCP server (repeatable)\n"
             << "  --tools NAME[,NAME...]   Only these tools in the catalog\n"
             << "  --read-only              Drop edit/write/cli/run from the catalog\n"
             << "  --agents                 Embed the project's AGENTS.md and friends\n"

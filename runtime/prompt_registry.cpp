@@ -20,6 +20,20 @@ namespace dana {
         // silently remove a prompt from the command.
         std::array<prompt_descriptor, prompt_registry_capacity> prompts_storage{};
         std::size_t                                             prompts_count = 0;
+
+        // Dynamic prompts (MCP tools) live in deques: a deque never invalidates
+        // references to existing elements on growth, so a descriptor pointer
+        // stays valid and the borrowed strings it points at do too. Function-local
+        // statics avoid a throwing static initializer.
+        struct dynamic_store {
+            std::deque<prompt_descriptor> prompts;
+            std::deque<std::string>       strings;
+        };
+
+        dynamic_store& dynamic() {
+            static dynamic_store store;
+            return store;
+        }
     } // namespace
 
     std::string_view to_string(prompt_category value) {
@@ -31,6 +45,7 @@ namespace dana {
             case prompt_category::code: return "code";
             case prompt_category::git: return "git";
             case prompt_category::tse: return "tse";
+            case prompt_category::mcp: return "mcp";
             case prompt_category::other: return "other";
         }
         return "other";
@@ -135,10 +150,46 @@ namespace dana {
         return {prompts_storage.data(), prompts_count};
     }
 
+    std::vector<prompt_descriptor const*> get_dynamic_prompts() {
+        // A deque has no contiguous `data()`, so hand out stable pointers.
+        std::vector<prompt_descriptor const*> pointers;
+        pointers.reserve(dynamic().prompts.size());
+        for (auto const& desc : dynamic().prompts) {
+            pointers.push_back(&desc);
+        }
+        return pointers;
+    }
+
+    prompt_descriptor const* register_dynamic_prompt(prompt_descriptor desc) {
+        // Copy the borrowed identity strings into stable storage. A dynamic
+        // descriptor comes from a discovery response, so its strings are
+        // temporaries that must not outlive this call.
+        auto&      store = dynamic();
+        auto const keep  = [&store](std::string_view value) -> std::string_view {
+            store.strings.emplace_back(value);
+            return store.strings.back();
+        };
+        desc.name         = keep(desc.name);
+        desc.summary      = keep(desc.summary);
+        desc.tool_summary = keep(desc.tool_summary);
+        store.prompts.push_back(std::move(desc));
+        return &store.prompts.back();
+    }
+
+    void clear_dynamic_prompts() {
+        dynamic().prompts.clear();
+        dynamic().strings.clear();
+    }
+
     prompt_descriptor const* find_prompt(std::string_view name) {
         for (std::size_t i = 0; i < prompts_count; ++i) {
             if (prompts_storage[i].name == name) {
                 return &prompts_storage[i];
+            }
+        }
+        for (auto const& desc : dynamic().prompts) {
+            if (desc.name == name) {
+                return &desc;
             }
         }
         return nullptr;

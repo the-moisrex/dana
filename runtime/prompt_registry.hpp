@@ -18,6 +18,13 @@
 
 namespace dana {
 
+    // Forward declarations for the MCP executor hook on `prompt_descriptor`.
+    struct tool_result;
+
+    namespace tool_call {
+        struct call;
+    } // namespace tool_call
+
     // The catalog grouping `.tools` filters on. It is metadata on the prompt, so it
     // lives on the descriptor; `category_for` derives it from the name at
     // registration time, and a prompt that wants an explicit grouping is one line
@@ -30,6 +37,7 @@ namespace dana {
         code,    // fix, review, refactor, run, ...
         git,     // commit, repo, verify, git.*
         tse,     // market data
+        mcp,     // tools discovered from a remote MCP server
         other,   // everything else
     };
 
@@ -125,11 +133,27 @@ namespace dana {
         std::string (*tool_summary_fn)(catalog_context const&) = nullptr;
         bool (*tool_available_fn)(catalog_context const&)      = nullptr;
 
+        // MCP-backed tools: the canonical JSON Schema for the remote input and
+        // the executor. Both are empty/null for native prompts. The dynamic
+        // registry owns the schema string; `tool_exec::execute` calls
+        // `remote_exec_fn` with the raw JSON input instead of parsing argv and
+        // running a sub-prompt.
+        std::string remote_input_schema_json{};
+        tool_result (*remote_exec_fn)(tool_call::call const&, catalog_context const&) = nullptr;
+
         // Derived from the name at registration time; never set by a prompt.
         prompt_category category = prompt_category::other;
     };
 
     std::span<prompt_descriptor const> get_all_prompts();
+
+    // Dynamic prompts discovered at runtime (MCP tools). They live beside the
+    // fixed registry, are found by `find_prompt`, and are advertised by `.tools`.
+    // `register_dynamic_prompt` copies the descriptor's borrowed strings into
+    // stable storage and returns the stored copy.
+    prompt_descriptor const*              register_dynamic_prompt(prompt_descriptor desc);
+    void                                  clear_dynamic_prompts();
+    std::vector<prompt_descriptor const*> get_dynamic_prompts();
 
     prompt_descriptor const* find_prompt(std::string_view name);
 

@@ -91,15 +91,15 @@ namespace {
 
     void test_budget() {
         compaction::budget limits;
-        check(!limits.enabled(), "a zero window disables compaction");
+        check(!enabled(limits), "a zero window disables compaction");
         limits.context_tokens      = 1000;
         limits.reserved_completion = 100;
         limits.safety_margin       = 100;
         limits.fixed_tokens        = 200;
-        check(limits.available() == 600, "available subtracts every reserve");
+        check(available(limits) == 600, "available subtracts every reserve");
 
         limits.context_tokens = 300;
-        check(limits.available() == 0, "available never goes negative");
+        check(available(limits) == 0, "available never goes negative");
     }
 
     void test_under_budget_unchanged() {

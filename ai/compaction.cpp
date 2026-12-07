@@ -253,12 +253,16 @@ namespace dana::ai::compaction {
         }
     }
 
-    std::size_t budget::available() const noexcept {
-        if (context_tokens == 0) {
+    bool enabled(budget const& obj) noexcept {
+        return obj.context_tokens > 0;
+    }
+
+    std::size_t available(budget const& obj) noexcept {
+        if (obj.context_tokens == 0) {
             return 0;
         }
-        std::size_t const reserved = reserved_completion + safety_margin + fixed_tokens;
-        return context_tokens > reserved ? context_tokens - reserved : 0;
+        std::size_t const reserved = obj.reserved_completion + obj.safety_margin + obj.fixed_tokens;
+        return obj.context_tokens > reserved ? obj.context_tokens - reserved : 0;
     }
 
     std::string compress_fenced(std::string_view text, options const& opt) {
@@ -283,7 +287,7 @@ namespace dana::ai::compaction {
         report.messages = messages;
         report.before   = total_tokens(messages);
         report.after    = report.before;
-        if (!messages.is_array() || !limits.enabled() || report.before <= limits.available()) {
+        if (!messages.is_array() || !enabled(limits) || report.before <= available(limits)) {
             return report;
         }
 
@@ -292,7 +296,7 @@ namespace dana::ai::compaction {
             return report;
         }
 
-        std::size_t const available = limits.available();
+        std::size_t const is_available = available(limits);
         std::vector<bool> keep(units.size(), false);
         std::size_t       used = 0;
         // Keep the newest units first; pinned (system/focal) units are always
@@ -300,7 +304,7 @@ namespace dana::ai::compaction {
         // truncation below then trims text, never structure).
         for (std::size_t index = units.size(); index-- > 0;) {
             bool const last = index + 1 == units.size();
-            if (last || units[index].pinned || used + units[index].tokens <= available) {
+            if (last || units[index].pinned || used + units[index].tokens <= is_available) {
                 keep[index]  = true;
                 used        += units[index].tokens;
             }
@@ -353,7 +357,7 @@ namespace dana::ai::compaction {
 
         // If still over, replace old tool results with a one-line placeholder,
         // oldest first, keeping the newest unit's results and focal results intact.
-        if (total_tokens(out) > available) {
+        if (total_tokens(out) > is_available) {
             std::unordered_set<std::string> newest_ids;
             for (std::size_t i = units.back().start; i < units.back().end; ++i) {
                 if (is_tool(messages[i])) {
@@ -379,7 +383,7 @@ namespace dana::ai::compaction {
             }
         }
 
-        enforce_budget(out, available, opt.focus);
+        enforce_budget(out, is_available, opt.focus);
 
         report.messages         = std::move(out);
         report.dropped_messages = dropped_messages;
@@ -393,7 +397,7 @@ namespace dana::ai::compaction {
         report.text   = std::string(text);
         report.before = estimate_tokens(text);
         report.after  = report.before;
-        if (!limits.enabled() || report.before <= limits.available() || text.empty()) {
+        if (!enabled(limits) || report.before <= available(limits) || text.empty()) {
             return report;
         }
 
@@ -413,7 +417,7 @@ namespace dana::ai::compaction {
             }
             std::string_view const body = text.substr(segment.start, segment.end - segment.start);
             auto const             cost = estimate_tokens(body);
-            if (used + cost <= limits.available()) {
+            if (used + cost <= available(limits)) {
                 keep[index]  = true;
                 used        += cost;
             } else {
@@ -454,7 +458,7 @@ namespace dana::ai::compaction {
         return report;
     }
 
-    std::size_t default_context_tokens(bool native_api) noexcept {
+    std::size_t default_context_tokens(bool const native_api) noexcept {
         return native_api ? kApiContextTokens : kChatContextTokens;
     }
 

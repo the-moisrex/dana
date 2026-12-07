@@ -5,6 +5,7 @@
 #include "core/lsp/broker.hpp"
 #include "core/sanitize.hpp"
 #include "core/strings.hpp"
+#include "mcp/server.hpp"
 #include "runtime/chain_state.hpp"
 #include "runtime/chaining.hpp"
 #include "runtime/completion.hpp"
@@ -400,6 +401,13 @@ int main(int argc, char** argv) {
     // clipboard, stdin and chain machinery.
     if (argc > 1 && std::string_view(argv[1]) == "--lsp-broker") {
         return dana::lsp::run_broker(argc, argv);
+    }
+
+    // The MCP server: expose the callable prompt registry over stdio for an
+    // editor/agent client. Like the LSP broker it must run before the clipboard,
+    // stdin and chain machinery, because stdin/stdout are the protocol.
+    if (argc > 1 && std::string_view(argv[1]) == "--mcp-server") {
+        return dana::mcp::run_stdio_server(argc, argv);
     }
 
     // `--no-prompt-files` turns `*.prompt` inlining off for this invocation. It

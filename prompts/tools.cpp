@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -270,6 +271,15 @@ namespace dana {
         }
 
         nlohmann::ordered_json tool_object(prompt_descriptor const& desc, catalog_context const& ctx) {
+            if (!desc.remote_input_schema_json.empty()) {
+                nlohmann::ordered_json obj{
+                  {"name", desc.name},
+                  {"description", tool_description(desc, ctx)},
+                  {"input", nlohmann::json::parse(desc.remote_input_schema_json)},
+                  {"category", to_string(desc.category)},
+                };
+                return obj;
+            }
             nlohmann::ordered_json obj = schema::to_json_value(desc.name, tool_description(desc, ctx), input_for(desc));
             obj["category"]            = to_string(desc.category);
             return obj;
@@ -279,6 +289,17 @@ namespace dana {
         // parameters}}. `parameters` is the same JSON Schema the chat catalog
         // advertises, without Dana's `x-*` metadata.
         nlohmann::ordered_json native_tool_object(prompt_descriptor const& desc, catalog_context const& ctx) {
+            if (!desc.remote_input_schema_json.empty()) {
+                return nlohmann::ordered_json{
+                  {    "type","function"         },
+                  {"function",
+                   {
+                   {"name", desc.name},
+                   {"description", tool_description(desc, ctx)},
+                   {"parameters", nlohmann::json::parse(desc.remote_input_schema_json)},
+                   }},
+                };
+            }
             nlohmann::ordered_json const schema =
               schema::input_to_json(desc.name, tool_description(desc, ctx), input_for(desc));
             return nlohmann::ordered_json{
@@ -349,16 +370,23 @@ without a tool block.
         auto const excluded = v.prior.get(keys::tool_exclude);
 
         std::vector<prompt_descriptor const*> prompts;
-        for (auto const& desc : get_all_prompts()) {
+        auto                                  add_desc = [&](prompt_descriptor const& desc) {
             if (!selected(opts, desc, ctx, extra, excluded)) {
-                continue;
+                return;
             }
             // The chat/native faces only advertise callable tools: a prompt
             // without an input schema cannot be executed from a JSON call.
-            if (opts.who != audience::human && !desc.input) {
-                continue;
+            // An MCP tool carries its remote schema instead.
+            if (opts.who != audience::human && !desc.input && desc.remote_input_schema_json.empty()) {
+                return;
             }
             prompts.push_back(&desc);
+        };
+        for (auto const& desc : get_all_prompts()) {
+            add_desc(desc);
+        }
+        for (auto const* desc : get_dynamic_prompts()) {
+            add_desc(*desc);
         }
         std::sort(prompts.begin(), prompts.end(), prompt_descriptor_less);
 
@@ -400,6 +428,16 @@ without a tool block.
             }
         } else {
             for (auto const* desc : prompts) {
+                if (!desc->remote_input_schema_json.empty()) {
+                    out += "## ";
+                    out += desc->name;
+                    out += "\n\n";
+                    out += tool_description(*desc, ctx);
+                    out += "\n\n";
+                    out += desc->remote_input_schema_json;
+                    out += "\n\n";
+                    continue;
+                }
                 out += schema::to_markdown(desc->name, tool_description(*desc, ctx), input_for(*desc));
                 out += '\n';
             }

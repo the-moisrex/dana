@@ -42,14 +42,12 @@ namespace dana::ai::compaction {
         // Tokens the request spends outside the compacted material: the system
         // prompt, the tool definitions, and any fixed preamble.
         std::size_t fixed_tokens        = 0;
-
-        [[nodiscard]] bool enabled() const noexcept {
-            return context_tokens > 0;
-        }
-
-        // Tokens left for the transcript / tool blocks. Never negative.
-        [[nodiscard]] std::size_t available() const noexcept;
     };
+
+    [[nodiscard]] bool enabled(budget const& obj) noexcept;
+
+    // Tokens left for the transcript / tool blocks. Never negative.
+    [[nodiscard]] std::size_t available(budget const&) noexcept;
 
     struct [[nodiscard]] options {
         // Focal paths (`path` or `path:line`). A tool result that mentions one
