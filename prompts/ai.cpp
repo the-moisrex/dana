@@ -15,6 +15,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "../runtime/signals.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/terminal.hpp"
@@ -660,6 +661,14 @@ namespace {
                 cli.loop.tool_max_bytes = parse_positive("--tool-bytes", *value);
                 continue;
             }
+            if (auto value = match_value("--context-tokens")) {
+                cli.loop.context_tokens = parse_positive("--context-tokens", *value);
+                continue;
+            }
+            if (auto value = match_value("--reserve-tokens")) {
+                cli.loop.reserved_completion = parse_positive("--reserve-tokens", *value);
+                continue;
+            }
             if (auto value = match_value("--tool-preview")) {
                 cli.tool_preview = parse_positive("--tool-preview", *value);
                 continue;
@@ -701,6 +710,11 @@ namespace {
             } else if (arg != "--here") { // --here is the default
                 cli.forward.push_back(arg);
             }
+        }
+        // Focal paths published earlier in the chain (`keys::focus`) keep those
+        // files uncompressed and pin their tool results during compaction.
+        if (auto const prior = v.prior.get(keys::focus)) {
+            cli.loop.focus = signals::parse_focus(*prior);
         }
         return cli;
     }
@@ -1269,8 +1283,11 @@ namespace {
         if (text::strip_newlines(v.text).empty()) {
             throw soft_error{"ai.loop: no chain context to send\n"};
         }
-        auto       session = ai::open_sink_session(std::move(setup));
-        bool const color   = stderr_wants_color(session.options.no_color);
+        setup.options.context_tokens      = cli.loop.context_tokens;
+        setup.options.reserved_completion = cli.loop.reserved_completion;
+        setup.options.focus               = cli.loop.focus;
+        auto       session                = ai::open_sink_session(std::move(setup));
+        bool const color                  = stderr_wants_color(session.options.no_color);
 
         // Send the text catalog once per browser-chat session. A resumed session
         // already has it in history; only a changed catalog is sent again, and
@@ -1775,6 +1792,8 @@ namespace {
             << "  --max-calls N            Tool calls per turn (default 64; 0 = unlimited)\n"
             << "  --tool-head N            Lines kept per tool result (default 400)\n"
             << "  --tool-bytes N           Bytes kept per tool result (default 65536)\n"
+            << "  --context-tokens N       Model context window used for compaction (0 = default)\n"
+            << "  --reserve-tokens N       Completion tokens reserved from the window (default 4096)\n"
             << "  --tools NAME[,NAME...]   Only these tools in the catalog\n"
             << "  --read-only              Drop edit/write/cli/run from the catalog\n"
             << "  --agents                 Embed the project's AGENTS.md and friends\n"

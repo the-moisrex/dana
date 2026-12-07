@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace dana::ai {
 
@@ -53,6 +54,13 @@ namespace dana::ai {
         // was already a finished result: keep it and stop instead of replacing
         // it with the marker.
         std::string completion_marker;
+        // Context compaction (Phase 7). `context_tokens` is the model window
+        // (0 = the provider/mode default). The loop keeps the chat tool blocks
+        // inside this budget and compacts the final transcript.
+        std::size_t              context_tokens      = 0;
+        std::size_t              reserved_completion = 4096;
+        std::size_t              safety_margin       = 1024;
+        std::vector<std::string> focus;
     };
 
     struct [[nodiscard]] agent_loop_io {

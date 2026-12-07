@@ -173,6 +173,13 @@ namespace dana::ai {
         /// The loop uses it to send the catalog once per session and only a
         /// compact update when the catalog actually changes.
         std::string catalog_fingerprint;
+
+        // Context compaction (Phase 7). `context_tokens` is the model's window;
+        // 0 lets the conversation use a conservative default. The completion
+        // reserve and focal paths feed the same budget.
+        std::size_t              context_tokens      = 0;
+        std::size_t              reserved_completion = 4096;
+        std::vector<std::string> focus;
     };
 
     /**
@@ -249,7 +256,10 @@ namespace dana::ai {
             resume_(std::move(options.resume)),
             tools_(std::move(options.tools)),
             tool_choice_(std::move(options.tool_choice)),
-            catalog_fingerprint_(std::move(options.catalog_fingerprint)) {
+            catalog_fingerprint_(std::move(options.catalog_fingerprint)),
+            context_tokens_(options.context_tokens),
+            reserved_completion_(options.reserved_completion),
+            focus_(std::move(options.focus)) {
             if (!tools_.empty()) {
                 if (!options.messages.empty() && transcript::is_structured(options.messages)) {
                     // Durable structured transcript: repair an interrupted turn
@@ -389,6 +399,11 @@ namespace dana::ai {
             return false;
         }
 
+        // Compact the structured transcript to the configured context budget.
+        // No-op for text-only conversations (they replay `history_`). Called
+        // before every send so the request never approaches the window.
+        void compact_context();
+
       protected:
         /**
          * @brief Appends a `{role, text}` turn to the replay history.
@@ -430,7 +445,10 @@ namespace dana::ai {
         std::vector<nlohmann::json> tools_;
         std::string                 tool_choice_;
         std::string                 catalog_fingerprint_;
-        nlohmann::json              messages_ = nlohmann::json::array();
+        nlohmann::json              messages_            = nlohmann::json::array();
+        std::size_t                 context_tokens_      = 0;
+        std::size_t                 reserved_completion_ = 4096;
+        std::vector<std::string>    focus_;
     };
 
     /**

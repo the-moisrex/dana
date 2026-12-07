@@ -137,15 +137,18 @@ namespace dana::ai {
         }
 
         open_options open;
-        open.system      = options.system;
-        open.model       = options.model;
-        open.debug       = options.debug;
-        open.timeout     = options.timeout;
-        open.base_url    = options.base_url;
-        open.api_key     = options.api_key;
-        open.params      = options.params;
-        open.tools       = std::move(setup.tools);
-        open.tool_choice = std::move(setup.tool_choice);
+        open.system              = options.system;
+        open.model               = options.model;
+        open.debug               = options.debug;
+        open.timeout             = options.timeout;
+        open.base_url            = options.base_url;
+        open.api_key             = options.api_key;
+        open.params              = options.params;
+        open.tools               = std::move(setup.tools);
+        open.tool_choice         = std::move(setup.tool_choice);
+        open.context_tokens      = options.context_tokens;
+        open.reserved_completion = options.reserved_completion;
+        open.focus               = options.focus;
         if (has_resume) {
             open.conversation_id     = resume_record.conversation_id;
             open.history             = resume_record.history;

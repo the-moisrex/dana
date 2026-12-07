@@ -1,10 +1,12 @@
 #include "provider.hpp"
 
+#include "../compaction.hpp"
 #include "../keys.hpp"
 
 #include <array>
 #include <cstdlib>
 #include <string>
+#include <utility>
 
 namespace dana::ai {
 
@@ -78,6 +80,26 @@ namespace dana::ai {
 
     std::string provider::error_hint(std::string_view message, std::string_view /*unused*/) {
         return std::string(message);
+    }
+
+    void conversation::compact_context() {
+        if (messages_.empty()) {
+            return;
+        }
+        compaction::budget limits;
+        limits.context_tokens      = context_tokens_ != 0 ? context_tokens_ : compaction::default_context_tokens(true);
+        limits.reserved_completion = reserved_completion_;
+        limits.fixed_tokens        = compaction::estimate_tokens(system_);
+        for (auto const& tool : tools_) {
+            limits.fixed_tokens += compaction::estimate_tokens(tool.dump());
+        }
+
+        compaction::options opt;
+        opt.focus   = focus_;
+        auto report = compaction::compact_messages(messages_, limits, opt);
+        if (report.changed) {
+            messages_ = std::move(report.messages);
+        }
     }
 
 } // namespace dana::ai

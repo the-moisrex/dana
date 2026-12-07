@@ -8,6 +8,7 @@
 #include "providers/provider.hpp"
 #include "render.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -44,12 +45,19 @@ namespace dana::ai {
         bool                        print_prompt  = false;
         bool                        stdin_only    = false;
         std::string                 context_file;
-        bool                        reply = false;
-        std::string                 terminal_scope;
-        int                         width  = 0;
-        int                         height = 0;
-        bool                        list   = false;
-        bool                        all    = false;
+        // Model context window in tokens (0 = provider default). Phase 7 uses it
+        // to compact the transcript before a request approaches the limit.
+        std::size_t context_tokens      = 0;
+        // Completion tokens reserved out of the context window.
+        std::size_t reserved_completion = 4096;
+        // Focal paths from `keys::focus`, passed to compaction/compress.
+        std::vector<std::string> focus;
+        bool                     reply = false;
+        std::string              terminal_scope;
+        int                      width  = 0;
+        int                      height = 0;
+        bool                     list   = false;
+        bool                     all    = false;
     };
 
     // Parse one provider's arguments (the same flags every `ai.*` command takes).

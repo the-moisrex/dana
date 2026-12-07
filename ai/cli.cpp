@@ -150,13 +150,15 @@ namespace dana::ai {
         open_options make_open_options(cli_options const&                               options,
                                        std::optional<state::conversation_record> const& resume) {
             open_options open;
-            open.system   = options.system;
-            open.model    = options.model;
-            open.debug    = options.debug;
-            open.timeout  = options.timeout;
-            open.base_url = options.base_url;
-            open.api_key  = options.api_key;
-            open.params   = options.params;
+            open.system         = options.system;
+            open.model          = options.model;
+            open.debug          = options.debug;
+            open.timeout        = options.timeout;
+            open.base_url       = options.base_url;
+            open.api_key        = options.api_key;
+            open.params         = options.params;
+            open.context_tokens = options.context_tokens;
+            open.focus          = options.focus;
 
             if (resume) {
                 open.conversation_id = resume->conversation_id;
@@ -464,6 +466,8 @@ namespace dana::ai {
                 options.stdin_only = true;
             } else if (name == "--context-file") {
                 options.context_file = value_of(i, name);
+            } else if (name == "--context-tokens") {
+                options.context_tokens = std::stoul(value_of(i, name));
             } else if (name == "--reply") {
                 options.reply = true;
             } else if (name == "--terminal-scope") {
@@ -722,6 +726,10 @@ namespace dana::ai {
         // the repeated prefix. Ctrl+C still terminates the process.
         std::string              current_message = message;
         std::vector<std::string> current_files   = files;
+
+        // Phase 7: keep the structured transcript inside the model's window
+        // before the request is built, not after an overflow error.
+        chat.compact_context();
 
         for (int attempt = 0;; ++attempt) {
             failed   = false;

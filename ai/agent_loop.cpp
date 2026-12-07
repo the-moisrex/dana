@@ -1,6 +1,7 @@
 #include "agent_loop.hpp"
 
 #include "../core/strings.hpp"
+#include "compaction.hpp"
 
 #include <algorithm>
 #include <array>
@@ -136,10 +137,27 @@ namespace dana::ai {
 
     agent_loop_result run_agent_loop(std::string initial, agent_loop_options const& options, agent_loop_io const& io) {
         agent_loop_result result;
-        std::string       prompt = std::move(initial);
+        std::size_t const initial_tokens = compaction::estimate_tokens(initial);
+        std::string       prompt         = std::move(initial);
         std::string       last_answer;
         int               refusals = 0;
         bool              acted    = false;
+
+        // Phase 7: the chat transport sends only the tool blocks Dana controls,
+        // so compact those (and the final transcript) to the model's window.
+        compaction::budget limits;
+        limits.context_tokens =
+          options.context_tokens != 0 ? options.context_tokens : compaction::default_context_tokens(false);
+        limits.reserved_completion = options.reserved_completion;
+        limits.safety_margin       = options.safety_margin;
+        limits.fixed_tokens        = initial_tokens;
+        compaction::options compact_options;
+        compact_options.focus = options.focus;
+        auto finish           = [&](agent_loop_result out) {
+            auto report    = compaction::compact_text(out.transcript, limits, compact_options);
+            out.transcript = std::move(report.text);
+            return out;
+        };
 
         for (int turn = 1; turn <= options.max_turns; ++turn) {
             result.turns = turn;
@@ -150,7 +168,7 @@ namespace dana::ai {
                 result.status = answered.status;
                 result.answer = std::move(answered.answer);
                 result.error  = "the turn failed";
-                return result;
+                return finish(std::move(result));
             }
             // Persist the assistant message before any tool runs. If the process
             // dies during execution, the resumed transcript records the calls as
@@ -166,7 +184,7 @@ namespace dana::ai {
                 auto native_blocks = io.run_native_tools(answered.calls);
                 if (!native_blocks) {
                     result.answer = std::move(answered.answer);
-                    return result;
+                    return finish(std::move(result));
                 }
                 acted         = true;
                 result.answer = answered.answer;
@@ -189,7 +207,7 @@ namespace dana::ai {
                 // the turn, and the last call did not fail.
                 if (marker && acted && !answered.used_site_tools && refusals > 0 && !failed) {
                     result.answer = std::move(last_answer);
-                    return result;
+                    return finish(std::move(result));
                 }
                 // A web model can fall back to its site's own agent (its Python
                 // sandbox, a canvas report), refuse ("I can't access the
@@ -218,10 +236,10 @@ namespace dana::ai {
                 // keep the substantive answer we were nudging away from.
                 if (marker && !acted && !last_answer.empty()) {
                     result.answer = std::move(last_answer);
-                    return result;
+                    return finish(std::move(result));
                 }
                 result.answer = std::move(answered.answer);
-                return result;
+                return finish(std::move(result));
             }
 
             acted         = true;
@@ -231,12 +249,14 @@ namespace dana::ai {
             }
 
             text::append_block(result.transcript, *blocks);
-            prompt = options.tool_result_prefix +
-                     truncate_tool_blocks(*blocks, options.tool_head_lines, options.tool_max_bytes);
+            std::string const tool_text =
+              truncate_tool_blocks(*blocks, options.tool_head_lines, options.tool_max_bytes);
+            auto const compacted = compaction::compact_text(tool_text, limits, compact_options);
+            prompt               = options.tool_result_prefix + compacted.text;
         }
 
         result.exhausted = true;
-        return result;
+        return finish(std::move(result));
     }
 
 } // namespace dana::ai
