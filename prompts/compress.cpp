@@ -45,7 +45,7 @@ namespace dana {
             return items;
         }
 
-        std::size_t parse_size(std::string_view text, std::string_view flag) {
+        std::size_t parse_size(std::string_view const text, std::string_view const flag) {
             if (text.empty()) {
                 throw usage_error{"compress: " + std::string(flag) + " needs a number"};
             }

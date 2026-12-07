@@ -1,0 +1,40 @@
+#pragma once
+
+// The ACP agent (Phase 8B): expose Dana's session/agent functionality to editor
+// clients over stdio.
+//
+// The agent owns sessions (`session/new`, `session/load`, `session/resume`),
+// runs a prompt turn through the same agent loop/tool executor/policy as
+// `.ai.loop`, streams `session/update` notifications, and turns a policy `ask`
+// into an ACP `session/request_permission` request.
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace dana::acp {
+
+    struct [[nodiscard]] agent_options {
+        // Turn policy asks into allows (never overrides a deny). Without it, an
+        // `ask` becomes a `session/request_permission` request.
+        bool yes                      = false;
+        // Bound the model-facing result content.
+        std::size_t max_content_bytes = std::size_t{64} * 1024;
+        // Provider used for prompt turns (an API provider with native tools is
+        // the intended case).
+        std::string provider          = "openai";
+        // Arguments forwarded to the provider's CLI parser (`-m`, `--base-url`,
+        // `--api-key`, `--system`, …).
+        std::vector<std::string> provider_args;
+        int                      max_turns = 25;
+        // Protocol-only mode: answer each prompt with its own text and no model.
+        // Used by the round-trip test and for debugging an editor integration.
+        bool echo                          = false;
+    };
+
+    // Parse `--acp-agent [--yes] [--provider NAME] [--max-turns N]
+    // [--max-content-bytes N] [--echo] [-- PROVIDER-ARGS...]` and run the stdio
+    // loop until stdin closes. Returns a process exit code.
+    int run_stdio_agent(int argc, char** argv);
+
+} // namespace dana::acp

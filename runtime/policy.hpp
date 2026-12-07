@@ -99,6 +99,11 @@ namespace dana::policy {
         [[nodiscard]] decision evaluate(text::string_views argv) const;
         [[nodiscard]] decision evaluate_tool(std::string_view name, text::string_views argv) const;
 
+        // Add an allow/deny rule for this connection/session. ACP uses it to
+        // record a `session/request_permission` decision without writing the
+        // user's on-disk policy.
+        void add_session_rule(action verdict, std::string program, std::vector<std::string> args);
+
         // Every effective rule in evaluation order, for `policy.list`.
         [[nodiscard]] std::vector<rule_info> rules() const;
 

@@ -48,6 +48,8 @@ file(GLOB_RECURSE TOOL_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools
 file(GLOB_RECURSE CPP_CORE_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cpp/*.cpp")
 # The MCP server/client (external tool integration).
 file(GLOB_RECURSE MCP_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/mcp/*.cpp")
+# The ACP agent/client (external agent/editor integration).
+file(GLOB_RECURSE ACP_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/acp/*.cpp")
 
 # The `new` prompt embeds the runtime/SDK headers and an example prompt.
 set(PROMPT_ASSETS
@@ -145,6 +147,7 @@ add_library(dana_lib OBJECT
         ${TOOL_SRCS}
         ${CPP_CORE_SRCS}
         ${MCP_SRCS}
+        ${ACP_SRCS}
         ${PROMPT_SRCS}
 )
 target_sources(dana_lib PRIVATE ${PROMPT_ASSET_HPP})

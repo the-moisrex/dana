@@ -745,11 +745,7 @@ namespace dana::policy {
             } else if (words[0] == "ask") {
                 verdict = action::ask;
             } else {
-                std::println(stderr,
-                             "prompt: policy {}:{}: unknown action '{}'",
-                             path.c_str(),
-                             number,
-                             words[0]);
+                std::println(stderr, "prompt: policy {}:{}: unknown action '{}'", path.c_str(), number, words[0]);
                 continue;
             }
             std::vector<std::string> args(words.begin() + 2, words.end());
@@ -850,6 +846,10 @@ namespace dana::policy {
 
     engine::action engine::decide_tool(std::string_view name, text::string_views argv) const {
         return evaluate_tool(name, argv).verdict;
+    }
+
+    void engine::add_session_rule(action verdict, std::string program, std::vector<std::string> args) {
+        add(verdict, std::move(program), std::move(args), source_session);
     }
 
     std::vector<engine::rule_info> engine::rules() const {

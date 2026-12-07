@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# End-to-end ACP (Phase 8B): the stdio agent round trip (initialize, session/new,
+# session/prompt, session/update, session/load) and the client running a prompt
+# against a fake agent whose permission request is answered by local policy.
+set -euo pipefail
+
+prompt=$1
+
+# The dispatcher reads stdin whenever it is not a terminal. These tests never
+# feed the script's own stdin, so detach it.
+exec </dev/null
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-acp.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+export XDG_STATE_HOME="$tmp/state"
+export XDG_CONFIG_HOME="$tmp/config"
+
+fail() {
+    echo "test_acp: $*" >&2
+    exit 1
+}
+
+# ---- the agent side ---------------------------------------------------------
+cat >"$tmp/agent_peer.py" <<'PY'
+import json
+import subprocess
+import sys
+
+prompt, cwd = sys.argv[1], sys.argv[2]
+proc = subprocess.Popen([prompt, "--acp-agent", "--echo"], stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE, text=True)
+
+
+def send(message):
+    proc.stdin.write(json.dumps(message) + "\n")
+    proc.stdin.flush()
+
+
+def recv():
+    line = proc.stdout.readline()
+    if not line:
+        raise SystemExit("agent closed stdout")
+    return json.loads(line)
+
+
+def response_for(request_id):
+    while True:
+        message = recv()
+        if message.get("id") == request_id:
+            return message
+
+
+send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+      "params": {"protocolVersion": 1, "clientCapabilities": {}}})
+result = response_for(1)["result"]
+assert result["protocolVersion"] == 1, result
+assert result["agentCapabilities"]["loadSession"] is True, result
+
+send({"jsonrpc": "2.0", "id": 2, "method": "session/new",
+      "params": {"cwd": cwd, "mcpServers": []}})
+session_id = response_for(2)["result"]["sessionId"]
+assert session_id.startswith("sess_"), session_id
+
+send({"jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+      "params": {"sessionId": session_id,
+                 "prompt": [{"type": "text", "text": "hello acp"}]}})
+updates = []
+while True:
+    message = recv()
+    if message.get("id") == 3:
+        assert message["result"]["stopReason"] == "end_turn", message
+        break
+    if message.get("method") == "session/update":
+        updates.append(message["params"]["update"])
+chunks = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "agent_message_chunk"]
+assert chunks == ["hello acp"], chunks
+
+# A second turn on the same session.
+send({"jsonrpc": "2.0", "id": 4, "method": "session/prompt",
+      "params": {"sessionId": session_id,
+                 "prompt": [{"type": "text", "text": "again"}]}})
+while True:
+    message = recv()
+    if message.get("id") == 4:
+        assert message["result"]["stopReason"] == "end_turn", message
+        break
+
+# Resume after a restart: load replays the stored history.
+send({"jsonrpc": "2.0", "id": 5, "method": "session/load",
+      "params": {"sessionId": session_id, "cwd": cwd, "mcpServers": []}})
+replayed = []
+while True:
+    message = recv()
+    if message.get("id") == 5:
+        assert "result" in message, message
+        break
+    if message.get("method") == "session/update":
+        replayed.append(message["params"]["update"]["content"]["text"])
+assert "hello acp" in replayed, replayed
+
+proc.stdin.close()
+proc.wait(timeout=10)
+print("agent round trip ok")
+PY
+
+python3 "$tmp/agent_peer.py" "$prompt" "$tmp" || fail "agent round trip failed"
+
+# ---- the client side --------------------------------------------------------
+cat >"$tmp/fake_agent.py" <<'PY'
+import json
+import sys
+
+
+def send(message):
+    sys.stdout.write(json.dumps(message) + "\n")
+    sys.stdout.flush()
+
+
+def recv():
+    line = sys.stdin.readline()
+    if not line:
+        raise SystemExit(0)
+    return json.loads(line)
+
+
+while True:
+    message = recv()
+    method = message.get("method")
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {
+            "protocolVersion": 1,
+            "agentCapabilities": {"loadSession": True,
+                                  "promptCapabilities": {"image": False, "audio": False,
+                                                         "embeddedContext": True}},
+            "agentInfo": {"name": "fake", "version": "1"}}})
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"sessionId": "sess_fake"}})
+    elif method == "session/load":
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {}})
+    elif method == "session/prompt":
+        session_id = message["params"]["sessionId"]
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": session_id,
+            "update": {"sessionUpdate": "agent_message_chunk",
+                       "content": {"type": "text", "text": "hello from fake"}}}})
+        send({"jsonrpc": "2.0", "id": 100, "method": "session/request_permission", "params": {
+            "sessionId": session_id,
+            "toolCall": {"toolCallId": "t1", "title": "run", "name": "cli", "kind": "execute",
+                         "rawInput": {"command": ["sudo", "rm", "-rf", "/"]}},
+            "options": [{"optionId": "allow-once", "name": "Allow", "kind": "allow_once"},
+                        {"optionId": "reject-once", "name": "Reject", "kind": "reject_once"}]}})
+        answer = recv()
+        option = answer["result"]["outcome"]["optionId"]
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": session_id,
+            "update": {"sessionUpdate": "agent_message_chunk",
+                       "content": {"type": "text", "text": "perm=" + option}}}})
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {"stopReason": "end_turn"}})
+    elif "id" in message:
+        send({"jsonrpc": "2.0", "id": message["id"], "result": {}})
+PY
+
+mkdir -p "$tmp/config/prompt"
+cat >"$tmp/config/prompt/acp.json" <<JSON
+{"agents": {"fake": {"command": ["python3", "$tmp/fake_agent.py"], "cwd": "$tmp"}}}
+JSON
+
+out=$(cd "$tmp" && "$prompt" acp run fake "hi")
+echo "$out" | grep -q "hello from fake" || fail "client did not stream the agent message"
+echo "$out" | grep -q "perm=reject-once" || fail "local policy did not reject the remote permission request"
+
+# Loading an existing session goes through session/load before the prompt.
+out=$(cd "$tmp" && "$prompt" acp run fake --session sess_fake "again")
+echo "$out" | grep -q "hello from fake" || fail "client did not resume the session"
+
+# `acp list` reads the same config without connecting.
+list=$(cd "$tmp" && "$prompt" acp list)
+echo "$list" | grep -q "fake" || fail "acp list did not show the configured agent"
+
+echo "test_acp: all checks passed"

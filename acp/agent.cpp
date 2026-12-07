@@ -1,0 +1,859 @@
+#include "agent.hpp"
+
+#include "../ai/agent_loop.hpp"
+#include "../ai/cli.hpp"
+#include "../ai/sink_session.hpp"
+#include "../ai/uuid.hpp"
+#include "../core/environment.hpp"
+#include "../core/fs.hpp"
+#include "../core/strings.hpp"
+#include "../runtime/catalog_context.hpp"
+#include "../runtime/facts.hpp"
+#include "../runtime/policy.hpp"
+#include "../runtime/stage.hpp"
+#include "../runtime/tool_call.hpp"
+#include "../runtime/tool_exec.hpp"
+#include "../runtime/tool_result.hpp"
+#include "protocol.hpp"
+#include "session.hpp"
+
+#include <cerrno>
+#include <charconv>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <poll.h>
+#include <string>
+#include <string_view>
+#include <unistd.h>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace dana::acp {
+
+    namespace {
+
+        // ---- stdio transport -------------------------------------------------
+
+        class stdio_connection {
+          public:
+            stdio_connection(int fd_in, int fd_out) : m_in(fd_in), m_out(fd_out) {}
+
+            // timeout_ms < 0 blocks. nullopt means timeout or EOF; `eof()` tells
+            // the two apart.
+            std::optional<json> read(int timeout_ms) {
+                for (;;) {
+                    if (auto message = m_decoder.next()) {
+                        return message;
+                    }
+                    pollfd    descriptor{m_in, POLLIN, 0};
+                    int const ready = ::poll(&descriptor, 1, timeout_ms);
+                    if (ready == 0) {
+                        return std::nullopt;
+                    }
+                    if (ready < 0) {
+                        if (errno == EINTR) {
+                            continue;
+                        }
+                        m_eof = true;
+                        return std::nullopt;
+                    }
+                    char    buffer[8192];
+                    ssize_t count = ::read(m_in, buffer, sizeof(buffer));
+                    if (count == 0) {
+                        m_eof = true;
+                        return std::nullopt;
+                    }
+                    if (count < 0) {
+                        if (errno == EINTR) {
+                            continue;
+                        }
+                        m_eof = true;
+                        return std::nullopt;
+                    }
+                    m_decoder.feed(std::string_view(buffer, static_cast<std::size_t>(count)));
+                }
+            }
+
+            bool write(json const& message) {
+                std::string const bytes  = encode(message);
+                std::size_t       offset = 0;
+                while (offset < bytes.size()) {
+                    ssize_t const count = ::write(m_out, bytes.data() + offset, bytes.size() - offset);
+                    if (count <= 0) {
+                        if (count < 0 && errno == EINTR) {
+                            continue;
+                        }
+                        return false;
+                    }
+                    offset += static_cast<std::size_t>(count);
+                }
+                return true;
+            }
+
+            [[nodiscard]] bool eof() const {
+                return m_eof;
+            }
+
+          private:
+            int             m_in;
+            int             m_out;
+            message_decoder m_decoder;
+            bool            m_eof = false;
+        };
+
+        // ---- session state ---------------------------------------------------
+
+        [[nodiscard]] environment session_environment(environment base, std::filesystem::path const& cwd) {
+            base.working_dir = cwd;
+            base.git_root    = fs::find_git_root(cwd).value_or(cwd);
+            return base;
+        }
+
+        struct session_state {
+            session_state(environment base, std::filesystem::path cwd, agent_options const& settings)
+              : env(session_environment(std::move(base), cwd)),
+                engine(env),
+                options(settings) {
+                record.cwd = std::move(cwd);
+            }
+
+            session_record                    record;
+            environment                       env;
+            facts                             prior;
+            stdin_source                      in;
+            catalog_context                   ctx;
+            std::optional<view>               current;
+            policy::engine                    engine;
+            agent_options const&              options;
+            std::unique_ptr<ai::conversation> chat;
+            ai::provider*                     instance = nullptr;
+            ai::cli_options                   cli;
+            bool                              native    = false;
+            bool                              cancelled = false;
+
+            void bind() {
+                ctx = catalog_context{
+                  .session_id = record.id,
+                  .workspace  = record.cwd.string(),
+                  .prior      = &prior,
+                };
+                current.emplace(view{
+                  .name  = {},
+                  .args  = {},
+                  .text  = {},
+                  .index = 0,
+                  .prior = prior,
+                  .env   = env,
+                  .in    = in,
+                });
+            }
+        };
+
+        [[nodiscard]] std::string kind_for(std::string_view name) {
+            if (name == "read" || name == "files") {
+                return "read";
+            }
+            if (name == "grep" || name == "glob") {
+                return "search";
+            }
+            if (name == "edit" || name == "write") {
+                return "edit";
+            }
+            if (name == "cli" || name == "run") {
+                return "execute";
+            }
+            return "other";
+        }
+
+        [[nodiscard]] json tool_content(std::string_view text) {
+            return json::array({
+              json{
+                   {"type", "content"},
+                   {"content", json{{"type", "text"}, {"text", text}}},
+                   }
+            });
+        }
+
+        [[nodiscard]] std::string tool_title(tool_call::call const& call) {
+            try {
+                return tool_call::describe(call);
+            } catch (std::exception const&) {
+                return call.name;
+            }
+        }
+
+        [[nodiscard]] std::vector<std::string> catalog_args(std::string_view mode) {
+            return {"--for", std::string(mode)};
+        }
+
+        [[nodiscard]] std::string build_catalog(session_state& session, std::string_view mode) {
+            std::vector<std::string> const args = catalog_args(mode);
+            return run_sub_prompt(*session.current, "tools", text::string_views(args)).out;
+        }
+
+        [[nodiscard]] std::vector<nlohmann::json> build_native_tools(session_state& session) {
+            std::string const catalog = build_catalog(session, "native");
+            nlohmann::json    parsed  = nlohmann::json::parse(catalog, nullptr, false);
+            if (parsed.is_discarded() || !parsed.is_array()) {
+                throw soft_error{"acp: could not build the native tool catalog\n"};
+            }
+            std::vector<nlohmann::json> tools;
+            tools.reserve(parsed.size());
+            for (auto& tool : parsed) {
+                tools.push_back(std::move(tool));
+            }
+            return tools;
+        }
+
+        [[nodiscard]] bool open_conversation(session_state& session, std::string& error) {
+            try {
+                auto setup =
+                  ai::prepare_sink(session.options.provider, text::string_views(session.options.provider_args));
+                session.instance = setup.instance;
+                session.cli      = setup.options;
+                if (session.instance->info().needs_session) {
+                    error = "acp: the agent needs an API provider (native tools), not a browser-session provider";
+                    return false;
+                }
+                std::string const model =
+                  session.instance->resolve_model(session.cli.model, session.instance->info().default_base_url);
+
+                ai::open_options open;
+                open.system              = session.cli.system;
+                open.model               = model;
+                open.debug               = session.cli.debug;
+                open.timeout             = session.cli.timeout;
+                open.base_url            = session.cli.base_url;
+                open.api_key             = session.cli.api_key;
+                open.params              = session.cli.params;
+                open.history             = session.record.history;
+                open.messages            = session.record.messages;
+                open.catalog_fingerprint = session.record.catalog_fingerprint;
+                open.context_tokens      = session.cli.context_tokens;
+                open.reserved_completion = session.cli.reserved_completion;
+                open.focus               = session.cli.focus;
+
+                session.native = session.instance->info().native_tools;
+                if (session.native) {
+                    open.tools = build_native_tools(session);
+                }
+                session.chat            = session.instance->open({}, model, open);
+                session.record.provider = session.instance->info().name;
+                session.record.model    = model;
+                return true;
+            } catch (std::exception const& failure) {
+                error = failure.what();
+                return false;
+            }
+        }
+
+        [[nodiscard]] std::string initial_message(session_state& session, std::string_view user_text, bool resumed) {
+            std::string out;
+            if (!resumed) {
+                out += "# Agent\n\n";
+                out += "You are the planner of a coding agent. Call the provided tools to inspect\n";
+                out += "and change the workspace. The harness runs each call and returns its\n";
+                out += "output as a tool result. Work until the task is complete, then answer in\n";
+                out += "plain prose with no tool call.\n\n";
+                out += "Workspace: ";
+                out += session.record.cwd.string();
+                out += "\n\n";
+                if (!session.native) {
+                    out += build_catalog(session, "chat");
+                    out += "\n\n";
+                }
+            }
+            out += user_text;
+            return out;
+        }
+
+        void persist(session_state& session) {
+            if (session.chat != nullptr) {
+                session.record.history             = session.chat->history();
+                session.record.messages            = session.chat->messages();
+                session.record.catalog_fingerprint = session.chat->catalog_fingerprint();
+            }
+            session.record.updated =
+              std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+            std::string ignored;
+            (void) save(session.record, ignored);
+        }
+
+        enum class permission_result : unsigned char {
+            allow_once,
+            allow_always,
+            reject,
+            cancelled,
+        };
+
+        // ---- the server ------------------------------------------------------
+
+        class server {
+          public:
+            explicit server(agent_options options)
+              : m_options(std::move(options)),
+                m_connection(STDIN_FILENO, STDOUT_FILENO) {}
+
+            int run() {
+                environment const base = make_environment();
+                for (;;) {
+                    auto message = m_connection.read(-1);
+                    if (!message) {
+                        break;
+                    }
+                    if (!message->is_object()) {
+                        continue;
+                    }
+                    if (auto const method = message->find("method"); method != message->end()) {
+                        if (!message->contains("id")) {
+                            handle_notification(*message);
+                            continue;
+                        }
+                        m_connection.write(handle_request(*message, base));
+                    }
+                }
+                return 0;
+            }
+
+          private:
+            json error_for(json const& request, int code, std::string_view message) const {
+                auto const request_id = request.contains("id") ? request["id"] : json(nullptr);
+                if (request_id.is_number_integer()) {
+                    return make_error_response(request_id.get<std::int64_t>(), code, message);
+                }
+                return make_error_response(0, code, message);
+            }
+
+            static bool has_id(json const& request) {
+                return request.is_object() && request.contains("id") && !request["id"].is_null();
+            }
+
+            void handle_notification(json const& message) {
+                std::string const method = message.value("method", std::string{});
+                if (method != "session/cancel") {
+                    return;
+                }
+                auto const params = message.value("params", json::object());
+                auto const found  = m_sessions.find(params.value("sessionId", std::string{}));
+                if (found != m_sessions.end()) {
+                    found->second->cancelled = true;
+                }
+            }
+
+            json handle_request(json const& request, environment const& base) {
+                if (!request.contains("id") || !request["id"].is_number_integer()) {
+                    return error_for(request, kInvalidRequest, "request needs an integer id");
+                }
+                std::string const method = request.value("method", std::string{});
+                json const        params = request.value("params", json::object());
+
+                if (method == "initialize") {
+                    m_initialized = true;
+                    int version   = kProtocolVersion;
+                    if (params.is_object() && params.contains("protocolVersion") &&
+                        params["protocolVersion"].is_number_integer())
+                    {
+                        version = params["protocolVersion"].get<int>();
+                    }
+                    return make_response(
+                      request.at("id"),
+                      json{
+                        {  "protocolVersion",version                  },
+                        {"agentCapabilities",
+                         {
+                         {"loadSession", true},
+                         {"promptCapabilities",
+                         {
+                         {"image", false},
+                         {"audio", false},
+                         {"embeddedContext", true},
+                         }},
+                         {"mcpCapabilities",
+                         {
+                         {"http", false},
+                         {"sse", false},
+                         }},
+                         {"sessionCapabilities",
+                         {
+                         {"resume", json::object()},
+                         {"close", json::object()},
+                         }},
+                         }},
+                        {        "agentInfo",
+                         {
+                         {"name", "dana"},
+                         {"title", "Dana"},
+                         {"version", "1"},
+                         }},
+                    });
+                }
+                if (!m_initialized) {
+                    return error_for(request, kInvalidRequest, "initialize must be called first");
+                }
+                if (method == "authenticate" || method == "logout") {
+                    return make_response(request.at("id"), json::object());
+                }
+                if (method == "session/new") {
+                    return new_session(request, params, base);
+                }
+                if (method == "session/load" || method == "session/resume") {
+                    return load_session(request, params, base, method == "session/load");
+                }
+                if (method == "session/prompt") {
+                    return prompt(request, params);
+                }
+                if (method == "session/close") {
+                    std::string const id = params.value("sessionId", std::string{});
+                    m_sessions.erase(id);
+                    return make_response(request.at("id"), json::object());
+                }
+                return error_for(request, kMethodNotFound, "method not found: " + std::string(method));
+            }
+
+            json new_session(json const& request, json const& params, environment const& base) {
+                std::string const cwd = params.value("cwd", std::string{});
+                if (cwd.empty() || !std::filesystem::path(cwd).is_absolute()) {
+                    return error_for(request, kInvalidParams, "session/new: cwd must be an absolute path");
+                }
+                auto session       = std::make_unique<session_state>(base, cwd, m_options);
+                session->record.id = "sess_" + ai::uuid4();
+                session->record.created =
+                  std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+                session->record.updated = session->record.created;
+                session->bind();
+
+                if (!m_options.echo) {
+                    std::string error;
+                    if (!open_conversation(*session, error)) {
+                        return error_for(request, kInternalError, error);
+                    }
+                }
+                std::string const id = session->record.id;
+                persist(*session);
+                m_sessions.emplace(id, std::move(session));
+                return make_response(request.at("id"),
+                                     json{
+                                       {"sessionId", id}
+                });
+            }
+
+            json load_session(json const& request, json const& params, environment const& base, bool replay) {
+                std::string const id = params.value("sessionId", std::string{});
+                std::string       error;
+                auto              record = load(id, error);
+                if (!error.empty()) {
+                    return error_for(request, kInternalError, error);
+                }
+                if (!record) {
+                    return error_for(request, kResourceNotFound, "session not found: " + id);
+                }
+                std::string const cwd = params.value("cwd", record->cwd.string());
+                if (cwd.empty() || !std::filesystem::path(cwd).is_absolute()) {
+                    return error_for(request, kInvalidParams, "session/load: cwd must be an absolute path");
+                }
+                record->cwd = cwd;
+
+                auto session    = std::make_unique<session_state>(base, cwd, m_options);
+                session->record = std::move(*record);
+                session->bind();
+                if (!m_options.echo) {
+                    std::string open_error;
+                    if (!open_conversation(*session, open_error)) {
+                        return error_for(request, kInternalError, open_error);
+                    }
+                }
+                if (replay) {
+                    replay_history(*session);
+                }
+                m_sessions.emplace(session->record.id, std::move(session));
+                return make_response(request.at("id"), json::object());
+            }
+
+            void replay_history(session_state const& session) {
+                std::size_t index = 0;
+                for (auto const& turn : session.record.history) {
+                    if (!turn.is_object()) {
+                        continue;
+                    }
+                    std::string const role = turn.value("role", "");
+                    std::string const text = turn.value("text", "");
+                    if (text.empty()) {
+                        continue;
+                    }
+                    std::string const message_id = "replay_" + std::to_string(index++);
+                    if (role == "user") {
+                        m_connection.write(session_update(session.record.id, user_message_update(text, message_id)));
+                    } else if (role == "assistant") {
+                        m_connection.write(session_update(session.record.id, agent_message_update(text, message_id)));
+                    }
+                }
+            }
+
+            json prompt(json const& request, json const& params) {
+                std::string const id    = params.value("sessionId", std::string{});
+                auto const        found = m_sessions.find(id);
+                if (found == m_sessions.end()) {
+                    return error_for(request, kResourceNotFound, "session not found: " + id);
+                }
+                session_state& session = *found->second;
+                session.cancelled      = false;
+
+                std::string const text = prompt_text(params.value("prompt", json::array()));
+                if (text.empty()) {
+                    return error_for(request, kInvalidParams, "session/prompt: prompt has no text content");
+                }
+
+                if (m_options.echo) {
+                    m_connection.write(session_update(id, user_message_update(text, "user_" + ai::uuid4())));
+                    m_connection.write(session_update(id, agent_message_update(text, "agent_" + ai::uuid4())));
+                    session.record.history.push_back(json{
+                      {"role", "user"},
+                      {"text",   text}
+                    });
+                    session.record.history.push_back(json{
+                      {"role", "assistant"},
+                      {"text",        text}
+                    });
+                    persist(session);
+                    return make_response(request.at("id"),
+                                         json{
+                                           {"stopReason", "end_turn"}
+                    });
+                }
+
+                std::string reason;
+                try {
+                    reason = run_prompt(session, text);
+                } catch (std::exception const& failure) {
+                    return error_for(request, kInternalError, failure.what());
+                }
+                return make_response(request.at("id"),
+                                     json{
+                                       {"stopReason", reason}
+                });
+            }
+
+            [[nodiscard]] bool poll_cancel(session_state& session) {
+                if (session.cancelled) {
+                    return true;
+                }
+                for (;;) {
+                    auto message = m_connection.read(0);
+                    if (!message) {
+                        break;
+                    }
+                    if (message->contains("method") && message->value("method", "") == "session/cancel") {
+                        session.cancelled = true;
+                    }
+                }
+                return session.cancelled;
+            }
+
+            permission_result request_permission(session_state& session, tool_call::call const& call) {
+                json const options = json::array({
+                  json{  {"optionId", "allow-once"},             {"name", "Allow once"},   {"kind", "allow_once"}},
+                  json{{"optionId", "allow-always"}, {"name", "Allow for this session"}, {"kind", "allow_always"}},
+                  json{ {"optionId", "reject-once"},                 {"name", "Reject"},  {"kind", "reject_once"}},
+                });
+                json const params{
+                  {"sessionId",session.record.id                               },
+                  { "toolCall",
+                   {
+                   {"toolCallId", call.id},
+                   {"title", tool_title(call)},
+                   {"name", call.name},
+                   {"kind", kind_for(call.name)},
+                   {"rawInput", call.input},
+                   }                             },
+                  {  "options",           options},
+                };
+                std::int64_t const request_id = m_next_request_id++;
+                m_connection.write(make_request(request_id, "session/request_permission", params));
+
+                for (;;) {
+                    auto message = m_connection.read(-1);
+                    if (!message) {
+                        session.cancelled = true;
+                        return permission_result::cancelled;
+                    }
+                    if (message->contains("method")) {
+                        if (message->value("method", "") == "session/cancel") {
+                            session.cancelled = true;
+                            return permission_result::cancelled;
+                        }
+                        continue;
+                    }
+                    if (!message->contains("id") || !(*message)["id"].is_number_integer() ||
+                        (*message)["id"].get<std::int64_t>() != request_id)
+                    {
+                        continue;
+                    }
+                    auto const        result  = message->value("result", json::object());
+                    auto const        outcome = result.value("outcome", json::object());
+                    std::string const kind    = outcome.value("outcome", "");
+                    if (kind == "cancelled") {
+                        session.cancelled = true;
+                        return permission_result::cancelled;
+                    }
+                    std::string const option = outcome.value("optionId", "");
+                    if (option == "allow-once") {
+                        return permission_result::allow_once;
+                    }
+                    if (option == "allow-always") {
+                        return permission_result::allow_always;
+                    }
+                    return permission_result::reject;
+                }
+            }
+
+            tool_result execute_call(session_state& session, tool_call::call const& call) {
+                tool_result result;
+                result.call_id = call.id;
+                result.name    = call.name;
+
+                std::vector<std::string> argv;
+                try {
+                    argv = tool_call::to_argv(call);
+                } catch (std::exception const& failure) {
+                    result.error         = error_kind::invalid_arguments;
+                    result.error_message = failure.what();
+                    result.content       = failure.what();
+                    result.exit_code     = 2;
+                    return result;
+                }
+
+                auto const decision = session.engine.evaluate_tool(call.name, argv);
+                if (decision.verdict == policy::engine::action::deny) {
+                    result.error         = error_kind::permission_denied;
+                    result.error_message = "denied by policy";
+                    result.content       = "denied by policy: " + tool_title(call) + "\n";
+                    result.exit_code     = 1;
+                    return result;
+                }
+                if (decision.verdict == policy::engine::action::ask) {
+                    permission_result const permission =
+                      m_options.yes ? permission_result::allow_once : request_permission(session, call);
+                    if (permission == permission_result::cancelled) {
+                        session.cancelled    = true;
+                        result.error         = error_kind::cancelled;
+                        result.error_message = "cancelled";
+                        result.content       = "cancelled\n";
+                        result.exit_code     = 130;
+                        return result;
+                    }
+                    if (permission == permission_result::reject) {
+                        result.error         = error_kind::permission_denied;
+                        result.error_message = "rejected by the user";
+                        result.content       = "rejected by the user: " + tool_title(call) + "\n";
+                        result.exit_code     = 1;
+                        return result;
+                    }
+                    // `allow_always` remembers the decision for the rest of this
+                    // connection; `allow_once` only covers this call. The exact
+                    // tool argv is the scope, so a different command still asks.
+                    if (permission == permission_result::allow_always) {
+                        session.engine.add_session_rule(policy::engine::action::allow, call.name, argv);
+                    }
+                }
+
+                m_connection.write(session_update(
+                  session.record.id,
+                  tool_call_update(call.id,
+                                   tool_title(call),
+                                   call.name,
+                                   kind_for(call.name),
+                                   "in_progress",
+                                   call.input)));
+
+                tool_exec::run_options run_options;
+                run_options.yes               = false;
+                run_options.engine            = &session.engine;
+                run_options.max_content_bytes = m_options.max_content_bytes;
+                tool_result const executed    = tool_exec::execute(*session.current, call, session.ctx, run_options);
+
+                m_connection.write(session_update(
+                  session.record.id,
+                  tool_call_status_update(call.id,
+                                          ok(executed) ? "completed" : "failed",
+                                          tool_content(executed.content))));
+                return executed;
+            }
+
+            std::string run_prompt(session_state& session, std::string const& user_text) {
+                bool const        resumed = !session.record.history.empty() || !session.record.messages.empty();
+                std::string const initial = initial_message(session, user_text, resumed);
+
+                ai::agent_loop_options loop;
+                loop.max_turns           = m_options.max_turns;
+                loop.context_tokens      = session.cli.context_tokens;
+                loop.reserved_completion = session.cli.reserved_completion;
+                loop.focus               = session.cli.focus;
+                loop.tool_result_prefix =
+                  "Continue the task: emit the next tool call, or answer without one when done.\n"
+                  "Do not repeat a call whose result is already shown.\n\n";
+
+                int               turn_number = 0;
+                ai::agent_loop_io io;
+                io.status = [](std::string_view) {};
+                io.turn   = [&](std::string_view prompt) {
+                    ++turn_number;
+                    if (poll_cancel(session)) {
+                        ai::turn_result cancelled;
+                        cancelled.status = 130;
+                        return cancelled;
+                    }
+                    auto turn_options = ai::make_turn_options(session.cli, *session.chat);
+                    auto out          = [](std::string_view) {};
+                    auto err          = [](std::string_view) {};
+                    auto result       = ai::run_turn(*session.chat, *session.instance, prompt, turn_options, out, err);
+                    if (!result.answer.empty()) {
+                        m_connection.write(
+                          session_update(session.record.id,
+                                         agent_message_update(result.answer, "msg_" + std::to_string(turn_number))));
+                    }
+                    return result;
+                };
+                io.after_turn = [&session] {
+                    persist(session);
+                };
+                io.run_native_tools = [&](std::vector<ai::native_call> const& calls) -> std::optional<std::string> {
+                    if (calls.empty()) {
+                        return std::nullopt;
+                    }
+                    std::string                          blocks;
+                    std::vector<ai::tool_result_message> results;
+                    for (auto const& native : calls) {
+                        if (poll_cancel(session)) {
+                            return std::nullopt;
+                        }
+                        tool_call::call call;
+                        call.id                  = native.id;
+                        call.name                = native.name;
+                        call.input               = native.arguments;
+                        call.source              = tool_call::call_source::native;
+                        tool_result const result = execute_call(session, call);
+                        if (session.cancelled) {
+                            return std::nullopt;
+                        }
+                        results.push_back({native.id, result.content});
+                        text::append_block(
+                          blocks,
+                          tool_call::format_result(call, result.content, result.exit_code, ok(result)));
+                    }
+                    session.chat->append_tool_results(results);
+                    return blocks;
+                };
+                io.run_tools = [&](std::string_view answer) -> std::optional<std::string> {
+                    auto calls = tool_call::extract(answer);
+                    if (calls.empty()) {
+                        return std::nullopt;
+                    }
+                    std::string blocks;
+                    for (auto& call : calls) {
+                        if (poll_cancel(session)) {
+                            return std::nullopt;
+                        }
+                        tool_result const result = execute_call(session, call);
+                        if (session.cancelled) {
+                            return std::nullopt;
+                        }
+                        text::append_block(
+                          blocks,
+                          tool_call::format_result(call, result.content, result.exit_code, ok(result)));
+                    }
+                    return blocks;
+                };
+
+                auto const result = ai::run_agent_loop(initial, loop, io);
+                if (session.cancelled) {
+                    return "cancelled";
+                }
+                if (result.exhausted) {
+                    return "max_turn_requests";
+                }
+                if (result.status != 0) {
+                    return "refusal";
+                }
+                return "end_turn";
+            }
+
+            agent_options                                                   m_options;
+            stdio_connection                                                m_connection;
+            std::unordered_map<std::string, std::unique_ptr<session_state>> m_sessions;
+            bool                                                            m_initialized     = false;
+            std::int64_t                                                    m_next_request_id = 1;
+        };
+
+        [[nodiscard]] std::size_t parse_size(std::string_view value, std::size_t fallback) {
+            std::size_t parsed   = 0;
+            auto const [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+            if (ec != std::errc{} || ptr != value.data() + value.size()) {
+                return fallback;
+            }
+            return parsed;
+        }
+
+    } // namespace
+
+    int run_stdio_agent(int argc, char** argv) {
+        agent_options options;
+        bool          forward = false;
+        for (int index = 1; index < argc; ++index) {
+            std::string_view const arg = argv[index];
+            if (forward) {
+                options.provider_args.emplace_back(arg);
+                continue;
+            }
+            if (arg == "--") {
+                forward = true;
+                continue;
+            }
+            if (arg == "--yes") {
+                options.yes = true;
+                continue;
+            }
+            if (arg == "--echo") {
+                options.echo = true;
+                continue;
+            }
+            if (arg == "--provider" && index + 1 < argc) {
+                options.provider = argv[++index];
+                continue;
+            }
+            if (arg.starts_with("--provider=")) {
+                options.provider = std::string(arg.substr(std::string_view{"--provider="}.size()));
+                continue;
+            }
+            if (arg == "--max-turns" && index + 1 < argc) {
+                options.max_turns = static_cast<int>(parse_size(argv[++index], 25));
+                continue;
+            }
+            if (arg.starts_with("--max-turns=")) {
+                options.max_turns =
+                  static_cast<int>(parse_size(arg.substr(std::string_view{"--max-turns="}.size()), 25));
+                continue;
+            }
+            if (arg == "--max-content-bytes" && index + 1 < argc) {
+                options.max_content_bytes = parse_size(argv[++index], options.max_content_bytes);
+                continue;
+            }
+            if (arg.starts_with("--max-content-bytes=")) {
+                options.max_content_bytes =
+                  parse_size(arg.substr(std::string_view{"--max-content-bytes="}.size()), options.max_content_bytes);
+                continue;
+            }
+            // Unknown flags are provider arguments; this keeps the entry point
+            // usable as `--acp-agent -m model --base-url …` without `--`.
+            options.provider_args.emplace_back(arg);
+        }
+
+        server instance(std::move(options));
+        return instance.run();
+    }
+
+} // namespace dana::acp

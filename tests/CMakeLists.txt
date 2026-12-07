@@ -18,6 +18,10 @@ add_test(NAME mcp
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_mcp.sh
         $<TARGET_FILE:prompt>)
 
+add_test(NAME acp
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_acp.sh
+        $<TARGET_FILE:prompt>)
+
 add_test(NAME tse_cache
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_tse_cache.sh
         $<TARGET_FILE:prompt>)

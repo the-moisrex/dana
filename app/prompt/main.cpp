@@ -1,3 +1,4 @@
+#include "acp/agent.hpp"
 #include "core/clipboard.hpp"
 #include "core/environment.hpp"
 #include "core/fs.hpp"
@@ -408,6 +409,13 @@ int main(int argc, char** argv) {
     // stdin and chain machinery, because stdin/stdout are the protocol.
     if (argc > 1 && std::string_view(argv[1]) == "--mcp-server") {
         return dana::mcp::run_stdio_server(argc, argv);
+    }
+
+    // The ACP agent: expose sessions and prompt turns to an editor client over
+    // stdio. Same early-exit rule as the MCP server: stdin/stdout are the
+    // protocol.
+    if (argc > 1 && std::string_view(argv[1]) == "--acp-agent") {
+        return dana::acp::run_stdio_agent(argc, argv);
     }
 
     // `--no-prompt-files` turns `*.prompt` inlining off for this invocation. It
