@@ -5,6 +5,12 @@
 set -u
 
 prompt=$1
+
+# The dispatcher reads stdin whenever it is not a terminal. These tests
+# never feed the script's own stdin, so detach it: a caller with an open
+# pipe (a harness, `... | bash`) would otherwise block every invocation.
+exec </dev/null
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 

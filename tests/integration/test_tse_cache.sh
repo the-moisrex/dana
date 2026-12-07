@@ -5,6 +5,11 @@ prompt=$1
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-tse-cache.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
+# The dispatcher reads stdin whenever it is not a terminal. This test never
+# feeds it, so detach stdin; otherwise a caller with an open pipe (a harness,
+# `... | bash`) blocks every invocation until EOF.
+exec </dev/null
+
 fail() {
     echo "test_tse_cache: $*" >&2
     exit 1

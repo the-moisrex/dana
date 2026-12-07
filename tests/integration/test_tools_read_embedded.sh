@@ -5,6 +5,12 @@
 set -u
 
 prompt=$1
+
+# The dispatcher reads stdin whenever it is not a terminal. These tests
+# never feed the script's own stdin, so detach it: a caller with an open
+# pipe (a harness, `... | bash`) would otherwise block every invocation.
+exec </dev/null
+
 # Use /tmp explicitly: the sanitizer rewrites $TMPDIR (often under $HOME) to
 # /tmp, which would make the path in the tool call point elsewhere.
 work=$(mktemp -d /tmp/prompt-tools.XXXXXX)

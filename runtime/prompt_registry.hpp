@@ -41,8 +41,8 @@ namespace dana {
         other,   // everything else
     };
 
-    [[nodiscard]] std::string_view to_string(prompt_category value);
-    prompt_category                category_for(std::string_view name);
+    [[nodiscard]] std::string_view to_string(prompt_category value) noexcept;
+    prompt_category                category_for(std::string_view name) noexcept;
 
     // One execute signature for every segment, sinks included: a sink is a role in
     // the descriptor, not a different function type. The dispatcher owns the

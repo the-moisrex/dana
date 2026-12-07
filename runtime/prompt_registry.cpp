@@ -37,22 +37,23 @@ namespace dana {
         }
     } // namespace
 
-    std::string_view to_string(prompt_category value) {
+    std::string_view to_string(prompt_category const value) noexcept {
+        using enum prompt_category;
         switch (value) {
-            case prompt_category::core: return "core";
-            case prompt_category::ai: return "ai";
-            case prompt_category::history: return "history";
-            case prompt_category::catalog: return "catalog";
-            case prompt_category::code: return "code";
-            case prompt_category::git: return "git";
-            case prompt_category::tse: return "tse";
-            case prompt_category::mcp: return "mcp";
-            case prompt_category::other: return "other";
+            case core: return "core";
+            case ai: return "ai";
+            case history: return "history";
+            case catalog: return "catalog";
+            case code: return "code";
+            case git: return "git";
+            case tse: return "tse";
+            case mcp: return "mcp";
+            case other: return "other";
         }
         return "other";
     }
 
-    prompt_category category_for(std::string_view name) {
+    prompt_category category_for(std::string_view const name) noexcept {
         if (name.starts_with("ai.")) {
             return prompt_category::ai;
         }
