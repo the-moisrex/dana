@@ -24,7 +24,7 @@ location for OpenCode and other agent tools, so no config file is needed.
 | `history` | The history store, `.history` family, `.last`, `.history.find`, `.history.purge`, env knobs. |
 | `runtime-helpers` | Reference for every `runtime/` helper so prompts reuse them instead of re-open-coding loops. |
 | `completion` | `--complete` / `--complete-line`, flag auto-completion, positional callbacks, function/prompt-file candidates. |
-| `tool-calling` | Typed tool schemas, `schema::parse`, `.tools`, `.tools.run`, inline tool markup, the `toolcall` extractor, `.skill.gen`. |
+| `tool-calling` | The tool-calling harness: typed schemas, `schema::parse`, `.tools`, `.tools.run`, extractors, canonical call/result, the shared executor, native vs text transports, sessions/transcript, the policy engine, compaction, MCP and ACP. |
 | `agent-loop` | `.ai.loop` sessions and the `runtime/alias` path-aliasing layer (`.paths.hide`/`.paths.reveal`). |
 | `lsp` | The native LSP client behind `lsp.*` (symbols, definition, references, hover, rename, diagnostics, servers, request), the reusable broker and `.lsp.json` overrides. |
 

@@ -18,22 +18,34 @@ the matching `.ai.*` loop talks to the vendor's API (`ai.loop gap-api` or
 
 - **Three pieces, each independently testable.** `ai/agent_loop.{hpp,cpp}`
   is the pure driver (`run_agent_loop`): everything with a side effect is
-  injected (`turn`, `run_tools`, `status`), so it is unit-tested with no
-  provider (`tests/unit/test_agent_loop.cpp`). `ai/sink_session.{hpp,cpp}` is the
-  setup half the plain `.ai.*` sink and the loop share (`prepare_sink`,
-  `open_sink_session`, `make_turn_options`, `save_sink_state`), so provider
-  resolution, `--print-prompt`/`--list`/`--print-session`, session loading,
-  model resolution, resume state and the terminal-scope save cannot drift apart.
-  `runtime/tool_exec.{hpp,cpp}` is the execution half `.tools.run` and the loop
-  share (`tool_exec::run`): extract, `to_argv`, policy approval, in-process
-  `run_sub_prompt`, `### Tool:` blocks, the JSON report and the per-turn call
-  cap.
+  injected (`turn`, `run_tools`, `run_native_tools`, `after_turn`, `status`), so
+  it is unit-tested with no provider (`tests/unit/test_agent_loop.cpp`).
+  `ai/sink_session.{hpp,cpp}` is the setup half the plain `.ai.*` sink and the
+  loop share (`prepare_sink`, `open_sink_session`, `make_turn_options`,
+  `save_sink_state`), so provider resolution, `--print-prompt`/`--list`/
+  `--print-session`, session loading, model resolution, resume state and the
+  terminal-scope save cannot drift apart. `runtime/tool_exec.{hpp,cpp}` is the
+  execution half: `tool_exec::execute` is the single per-call path (validate,
+  authorize, run, validate output, build a typed `tool_result`), and
+  `run`/`run_calls` are the text/native batch wrappers that fold results into
+  `### Tool:` blocks. `.tools.run` and the loop both use it.
+- **Two transports.** An API provider that advertises `native_tools` gets the
+  catalog as structured `tools` and returns `turn_result.calls`; the loop runs
+  them through the same executor and appends `role: tool` messages
+  (`conversation::append_tool_results`). A chat provider (or an API model without
+  tool support) gets the text catalog and the `### Tool:` protocol. Both feed
+  one orchestration step, so repeat detection, the call budget, the
+  read-before-edit guard, clang-tidy recheck and `--verify` apply equally.
 - **The first message** (`build_agent_message`) carries the agent preamble, the
   working directory and git root, the `.tools --for chat` catalog (read, grep,
   glob, files, edit, write, cli, run — plus `clang-tidy`/`nolint` in a
   `.clang-tidy` session), the project's `AGENTS.md` (opt-in with
-  `--agents`) and the chain context under `# Task`. Later turns carry only the
-  tool results, so the conversation stays coherent and the task is not re-sent.
+  `--agents`) and the chain context under `# Task`. The chat catalog is sent
+  **once per session**; a resumed session gets only the task plus a compact
+  `## Tools (updated)` block when the catalog fingerprint changed. The native
+  transport advertises tools structurally and never re-sends the prose catalog.
+  Later turns carry only the tool results, so the conversation stays coherent
+  and the task is not re-sent.
 - **Path hiding.** By default the real workspace paths are replaced with a
   stable placeholder (`runtime/alias.hpp`): the header shows
   `/prompt-ws-<hash>/…`, the assembled message is hidden, every tool call is
@@ -50,11 +62,15 @@ the matching `.ai.*` loop talks to the vendor's API (`ai.loop gap-api` or
   `rg`, `find`, and so on. `run` asks. `--yes` turns asks into allows but never
   overrides a deny. A deny or a cancelled ask always aborts, whatever
   `--on-error` says.
-- **Budgets.** `--max-turns N` (25), `--max-calls N` per turn (16, excess calls
+- **Budgets.** `--max-turns N` (25), `--max-calls N` per turn (64, excess calls
   are dropped with a note), `--tool-head N` (400) and `--tool-bytes N` (64 KiB)
   truncate each result so one big read cannot poison the context. Reaching
   `--max-turns` while the model is still calling tools is not an error: it is
-  reported on stderr and the last answer is kept.
+  reported on stderr and the last answer is kept. `--context-tokens N` sets the
+  model context window used by compaction (`0` disables it) and
+  `--reserve-tokens N` (4096) is the completion budget kept free; the transcript
+  is compacted before every send (`ai/compaction.*`), whole tool-call/result
+  units at a time, never orphaning a result.
 - **Token economy.** Everything the loop replays is kept small: a tool result is
   the compact `### Tool: <name>` block (no input echo, no `Status: ok`), the
   per-turn prefix is two lines, `read` numbers every line so `edit` can name a
@@ -70,9 +86,11 @@ the matching `.ai.*` loop talks to the vendor's API (`ai.loop gap-api` or
   `expect`/`old`"; self-validating edits (`--old`, or `--line` + `--expect`) are
   always allowed. A batch that fails entirely is not remembered, so a corrected
   or transient retry is not skipped.
-- **clang-tidy sessions.** `.clang-tidy` publishes `keys::clang_tidy` (a marker)
-  and `keys::clang_tidy_baseline` (the diagnostics it reported, round-tripped
-  through `diagnostics::to_text`/`parse`). The loop then adds the two
+- **clang-tidy sessions.** `.clang-tidy` publishes `keys::tool_extra`
+  (`clang-tidy\nnolint`) and `keys::clang_tidy_baseline` (the diagnostics it
+  reported, round-tripped through `diagnostics::to_text`/`parse`); the legacy
+  `keys::clang_tidy` marker is still honoured. The catalog's `tool_extra` /
+  `tool_exclude` facts (and each tool's `tool_available_fn`) add the two
   clang-tidy-only tools to the catalog (a plain session excludes them, so no
   tool with no build database behind it is advertised) and, after any
   `edit`/`write`/`nolint` batch, re-runs `clang-tidy` read-only on the edited
@@ -81,13 +99,16 @@ the matching `.ai.*` loop talks to the vendor's API (`ai.loop gap-api` or
   so the model neither spends a turn asking for a full re-run nor trusts a
   diagnostic the edit already removed. `--verify CMD` independently re-runs
   `CMD` (via the `cli` tool) after an edit and feeds back its output.
-- **Output.** Streamed turns are display-only (the engine's styled frames never
-  reach the chain); the final context is the last answer, or the whole loop with
-  `--transcript`. The chat is saved through `save_sink_state`, so a later
-  `.ai.reply` continues it. `--print-prompt` is the offline dry run (it prints
-  the assembled first message before any session is opened). The mapping is
-  published as `keys::path_alias`, so a later `.ai.reply` hides its instruction
-  and reveals the answer.
+- **Output and resume.** Streamed turns are display-only (the engine's styled
+  frames never reach the chain); the final context is the last answer, or the
+  whole loop with `--transcript`. The chat is saved through `save_sink_state`,
+  so a later `.ai.reply` continues it. API providers also persist the canonical
+  structured transcript (assistant `tool_calls` + `role: tool` results) in
+  `conversation_record.messages`; resume repairs an interrupted turn and never
+  re-executes an already-answered call id. `--print-prompt` is the offline dry
+  run (it prints the assembled first message before any session is opened). The
+  mapping is published as `keys::path_alias`, so a later `.ai.reply` hides its
+  instruction and reveals the answer.
 - **Tests.** `tests/unit/test_agent_loop.cpp` (turn order, the tool feedback prompt,
   the no-call stop, exhaustion, failure, truncation) and `tests/unit/test_alias.cpp`
   (the mapping itself).

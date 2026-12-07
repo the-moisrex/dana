@@ -20,14 +20,14 @@ namespace dana::project {
 
         using std::filesystem::path;
 
-        bool is_file(path const& p) {
-            std::error_code ec;
-            return std::filesystem::is_regular_file(p, ec);
+        bool is_file(path const& p) noexcept {
+            std::error_code err;
+            return is_regular_file(p, err);
         }
 
-        bool path_exists(path const& p) {
-            std::error_code ec;
-            return std::filesystem::exists(p, ec);
+        bool path_exists(path const& p) noexcept {
+            std::error_code err;
+            return exists(p, err);
         }
 
         bool any_file(path const& dir, std::span<char const* const> names) {
@@ -55,7 +55,7 @@ namespace dana::project {
 
         // A PATH lookup without spawning a process (detection runs on every `.compress`
         // and must stay cheap).
-        std::optional<path> find_on_path(std::string_view name) {
+        std::optional<path> find_on_path(std::string_view const name) {
             char const* env = std::getenv("PATH");
             if (env == nullptr) {
                 return std::nullopt;
@@ -63,8 +63,8 @@ namespace dana::project {
             std::string_view const all(env);
             std::size_t            start = 0;
             while (start <= all.size()) {
-                std::size_t      end = all.find(':', start);
-                std::string_view dir = all.substr(start, end == std::string_view::npos ? end : end - start);
+                auto const end = all.find(':', start);
+                auto const dir = all.substr(start, end == std::string_view::npos ? end : end - start);
                 if (!dir.empty() && is_file(path{std::string(dir)} / name)) {
                     return path{std::string(dir)} / name;
                 }
@@ -298,83 +298,87 @@ namespace dana::project {
 
     } // namespace
 
-    std::string_view to_string(language value) {
+    std::string_view to_string(language const value) noexcept {
+        using enum language;
         switch (value) {
-            case language::c: return "c";
-            case language::cpp: return "cpp";
-            case language::python: return "python";
-            case language::javascript: return "javascript";
-            case language::typescript: return "typescript";
-            case language::rust: return "rust";
-            case language::go: return "go";
-            case language::shell: return "shell";
-            case language::java: return "java";
-            case language::kotlin: return "kotlin";
-            case language::ruby: return "ruby";
-            case language::php: return "php";
-            case language::csharp: return "csharp";
-            case language::unknown: break;
+            case c: return "c";
+            case cpp: return "cpp";
+            case python: return "python";
+            case javascript: return "javascript";
+            case typescript: return "typescript";
+            case rust: return "rust";
+            case go: return "go";
+            case shell: return "shell";
+            case java: return "java";
+            case kotlin: return "kotlin";
+            case ruby: return "ruby";
+            case php: return "php";
+            case csharp: return "csharp";
+            case unknown: break;
         }
         return "unknown";
     }
 
-    std::string_view to_string(build_system value) {
+    std::string_view to_string(build_system const value) noexcept {
+        using enum build_system;
         switch (value) {
-            case build_system::cmake: return "cmake";
-            case build_system::ninja: return "ninja";
-            case build_system::make: return "make";
-            case build_system::meson: return "meson";
-            case build_system::bazel: return "bazel";
-            case build_system::cargo: return "cargo";
-            case build_system::npm: return "npm";
-            case build_system::go_modules: return "go";
-            case build_system::python: return "python";
-            case build_system::none: break;
+            case cmake: return "cmake";
+            case ninja: return "ninja";
+            case make: return "make";
+            case meson: return "meson";
+            case bazel: return "bazel";
+            case cargo: return "cargo";
+            case npm: return "npm";
+            case go_modules: return "go";
+            case python: return "python";
+            case none: break;
         }
         return "none";
     }
 
-    std::string_view to_string(package_manager value) {
+    std::string_view to_string(package_manager const value) noexcept {
+        using enum package_manager;
         switch (value) {
-            case package_manager::npm: return "npm";
-            case package_manager::yarn: return "yarn";
-            case package_manager::pnpm: return "pnpm";
-            case package_manager::bun: return "bun";
-            case package_manager::pip: return "pip";
-            case package_manager::pipenv: return "pipenv";
-            case package_manager::poetry: return "poetry";
-            case package_manager::uv: return "uv";
-            case package_manager::conda: return "conda";
-            case package_manager::cargo: return "cargo";
-            case package_manager::go_modules: return "go modules";
-            case package_manager::composer: return "composer";
-            case package_manager::bundler: return "bundler";
-            case package_manager::pacman: return "pacman";
-            case package_manager::apt: return "apt";
-            case package_manager::dnf: return "dnf";
-            case package_manager::apk: return "apk";
-            case package_manager::brew: return "brew";
-            case package_manager::unknown: break;
+            case npm: return "npm";
+            case yarn: return "yarn";
+            case pnpm: return "pnpm";
+            case bun: return "bun";
+            case pip: return "pip";
+            case pipenv: return "pipenv";
+            case poetry: return "poetry";
+            case uv: return "uv";
+            case conda: return "conda";
+            case cargo: return "cargo";
+            case go_modules: return "go modules";
+            case composer: return "composer";
+            case bundler: return "bundler";
+            case pacman: return "pacman";
+            case apt: return "apt";
+            case dnf: return "dnf";
+            case apk: return "apk";
+            case brew: return "brew";
+            case unknown: break;
         }
         return "unknown";
     }
 
-    std::string_view to_string(test_framework value) {
+    std::string_view to_string(test_framework const value) noexcept {
+        using enum test_framework;
         switch (value) {
-            case test_framework::gtest: return "gtest";
-            case test_framework::catch2: return "catch2";
-            case test_framework::doctest: return "doctest";
-            case test_framework::boost_test: return "boost-test";
-            case test_framework::pytest: return "pytest";
-            case test_framework::jest: return "jest";
-            case test_framework::cargo_test: return "cargo-test";
-            case test_framework::go_test: return "go-test";
-            case test_framework::unknown: break;
+            case gtest: return "gtest";
+            case catch2: return "catch2";
+            case doctest: return "doctest";
+            case boost_test: return "boost-test";
+            case pytest: return "pytest";
+            case jest: return "jest";
+            case cargo_test: return "cargo-test";
+            case go_test: return "go-test";
+            case unknown: break;
         }
         return "unknown";
     }
 
-    language language_for_extension(std::string_view ext) {
+    language language_for_extension(std::string_view const ext) noexcept try {
         std::string const e = lower_ext(ext.starts_with('.') ? ext.substr(1) : ext);
         if (e == "c") {
             return language::c;
@@ -420,10 +424,14 @@ namespace dana::project {
             return language::csharp;
         }
         return language::unknown;
+    } catch (...) {
+        return language::unknown;
     }
 
-    language language_for_path(std::string_view path_text) {
+    language language_for_path(std::string_view const path_text) noexcept try {
         return language_for_extension(extension_of(path_text));
+    } catch (...) {
+        return language::unknown;
     }
 
     info detect(path const& requested_root, environment const& env) {

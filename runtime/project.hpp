@@ -78,18 +78,18 @@ namespace dana::project {
         go_test,
     };
 
-    [[nodiscard]] std::string_view to_string(language value);
-    [[nodiscard]] std::string_view to_string(build_system value);
-    [[nodiscard]] std::string_view to_string(package_manager value);
-    [[nodiscard]] std::string_view to_string(test_framework value);
+    [[nodiscard]] std::string_view to_string(language value) noexcept;
+    [[nodiscard]] std::string_view to_string(build_system value) noexcept;
+    [[nodiscard]] std::string_view to_string(package_manager value) noexcept;
+    [[nodiscard]] std::string_view to_string(test_framework value) noexcept;
 
     // Which compression-relevant tools exist for this project.
-    struct tooling {
+    struct [[nodiscard]] tooling {
         bool universal_ctags  = false; // accurate C/C++ symbol listing
         bool compile_commands = false; // clangd/clang-tidy usable
     };
 
-    struct info {
+    struct [[nodiscard]] info {
         std::filesystem::path                root;
         std::vector<language>                languages; // descending by tracked-file count
         build_system                         build   = build_system::none;
@@ -103,12 +103,12 @@ namespace dana::project {
     // Cheap: a handful of stat() calls, one `git ls-files` when the root is a
     // repository, and a single `git grep` when C/C++ files are present. Cached per
     // process for the requested root, so `.project` and `.compress` share one scan.
-    [[nodiscard]] info detect(std::filesystem::path const& root, environment const& env);
+    info detect(std::filesystem::path const& root, environment const& env);
 
     // The language a path's extension maps to (`unknown` for anything else). Shared
     // with the language histogram so the two never disagree.
-    [[nodiscard]] language language_for_path(std::string_view path);
-    [[nodiscard]] language language_for_extension(std::string_view ext);
+    language language_for_path(std::string_view path) noexcept;
+    language language_for_extension(std::string_view ext) noexcept;
 
     // A compact one-or-two-line summary, for `.project` and the compression legend.
     [[nodiscard]] std::string summary_line(info const& value);
