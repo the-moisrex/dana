@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <exception>
 #include <format>
+#include <print>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,39 +22,39 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
 
     void check_eq(std::string_view got, std::string_view want, char const* what) {
         if (got != want) {
-            std::fprintf(
+            std::println(
               stderr,
-              "FAIL: %s\n  got:  [%.*s]\n  want: [%.*s]\n",
+              "FAIL: {}\n  got:  [{:.{}}]\n  want: [{:.{}}]",
               what,
-              static_cast<int>(got.size()),
               got.data(),
-              static_cast<int>(want.size()),
-              want.data());
+              static_cast<int>(got.size()),
+              want.data(),
+              static_cast<int>(want.size()));
             ++failures;
         }
     }
 
     void check_contains(std::string_view haystack, std::string_view needle, char const* what) {
         if (!haystack.contains(needle)) {
-            std::fprintf(stderr, "FAIL: %s (missing [%.*s])\n", what, static_cast<int>(needle.size()), needle.data());
+            std::println(stderr, "FAIL: {} (missing [{:.{}}])", what, needle.data(), static_cast<int>(needle.size()));
             ++failures;
         }
     }
 
     void check_absent(std::string_view haystack, std::string_view needle, char const* what) {
         if (haystack.contains(needle)) {
-            std::fprintf(stderr,
-                         "FAIL: %s (unexpected [%.*s])\n",
+            std::println(stderr,
+                         "FAIL: {} (unexpected [{:.{}}])",
                          what,
-                         static_cast<int>(needle.size()),
-                         needle.data());
+                         needle.data(),
+                         static_cast<int>(needle.size()));
             ++failures;
         }
     }
@@ -338,14 +339,14 @@ int main() {
         test_only_and_skip();
         test_catalog();
     } catch (std::exception const& error) {
-        std::fprintf(stderr, "FAIL: unexpected exception: %s\n", error.what());
+        std::println(stderr, "FAIL: unexpected exception: {}", error.what());
         return 1;
     }
 
     if (failures == 0) {
-        std::printf("all compress tests passed\n");
+        std::println("all compress tests passed");
         return 0;
     }
-    std::fprintf(stderr, "%d compress test(s) failed\n", failures);
+    std::println(stderr, "{} compress test(s) failed", failures);
     return 1;
 }

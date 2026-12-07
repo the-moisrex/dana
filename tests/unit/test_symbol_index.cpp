@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <print>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -26,7 +27,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -324,9 +325,9 @@ int main() {
     test_prompt_wiring(tree);
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d symbol-index test(s) failed\n", failures);
+        std::println(stderr, "{} symbol-index test(s) failed", failures);
         return 1;
     }
-    std::printf("symbol-index tests passed\n");
+    std::println("symbol-index tests passed");
     return 0;
 }

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <print>
 #include <span>
 #include <string>
 #include <unistd.h>
@@ -18,7 +19,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -246,7 +247,7 @@ int main() {
     std::filesystem::remove_all(dir);
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d failure(s)\n", failures);
+        std::println(stderr, "{} failure(s)", failures);
     }
     return failures == 0 ? 0 : 1;
 }

@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <print>
 #include <string>
 #include <string_view>
 
@@ -13,7 +14,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -71,9 +72,9 @@ int main() {
     test_legend_mentions_the_placeholders();
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d sanitize check(s) failed\n", failures);
+        std::println(stderr, "{} sanitize check(s) failed", failures);
         return 1;
     }
-    std::printf("ok\n");
+    std::println("ok");
     return 0;
 }

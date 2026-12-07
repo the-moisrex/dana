@@ -175,11 +175,12 @@ namespace dana {
     // silently missing prompt is impossible.
     bool register_prompt(prompt_descriptor desc) noexcept;
 
+    // `__LINE__` keeps the variable unique per call site without the `__COUNTER__`
+    // extension (clang warns about it under `-pedantic`). One prompt per line, which
+    // is what every registration does.
 #define DANA_CAT_I(a, b) a##b
 #define DANA_CAT(a, b)   DANA_CAT_I(a, b)
-// `__LINE__` keeps the variable unique per call site without the `__COUNTER__`
-// extension (clang warns about it under `-pedantic`). One prompt per line, which
-// is what every registration does.
+    /// Register a tool/prompt
 #define DANA_PROMPT(...)                                                                                  \
     namespace {                                                                                           \
         [[maybe_unused]] bool const DANA_CAT(dana_reg_, __LINE__) = ::dana::register_prompt(__VA_ARGS__); \
@@ -191,9 +192,9 @@ namespace dana {
     // ostringstream dance).
     template <typename RenderFn>
     std::string help_text(RenderFn render) {
-        std::ostringstream os;
-        render(os);
-        return os.str();
+        std::ostringstream oss;
+        render(oss);
+        return oss.str();
     }
 
 } // namespace dana

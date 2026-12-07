@@ -4,6 +4,7 @@
 #include "../../ai/compaction.hpp"
 
 #include <cstdio>
+#include <print>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -16,7 +17,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -209,9 +210,9 @@ int main() {
     test_compress_without_fences();
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d compaction check(s) failed\n", failures);
+        std::println(stderr, "{} compaction check(s) failed", failures);
         return 1;
     }
-    std::printf("all compaction tests passed\n");
+    std::println("all compaction tests passed");
     return 0;
 }

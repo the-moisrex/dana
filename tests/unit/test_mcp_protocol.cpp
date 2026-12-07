@@ -3,6 +3,7 @@
 #include "../../mcp/protocol.hpp"
 
 #include <cstdio>
+#include <print>
 #include <string>
 
 using namespace dana::mcp;
@@ -13,7 +14,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -102,9 +103,9 @@ int main() {
     test_builders();
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d mcp protocol check(s) failed\n", failures);
+        std::println(stderr, "{} mcp protocol check(s) failed", failures);
         return 1;
     }
-    std::printf("all mcp protocol tests passed\n");
+    std::println("all mcp protocol tests passed");
     return 0;
 }

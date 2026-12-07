@@ -24,6 +24,7 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <print>
 #include <regex>
 #include <set>
 #include <span>
@@ -995,7 +996,7 @@ int main(int argc, char** argv) {
         if (message.starts_with(std::string(kProg) + ": ")) {
             std::fputs(what, stderr);
         } else {
-            std::fprintf(stderr, "%.*s: %s", static_cast<int>(kProg.size()), kProg.data(), what);
+            std::print(stderr, "{:.{}}: {}", kProg.data(), static_cast<int>(kProg.size()), what);
         }
         if (message.empty() || message.back() != '\n') {
             std::fputc('\n', stderr);

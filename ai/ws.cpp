@@ -8,6 +8,7 @@
 #include <curl/curl.h>
 #include <memory>
 #include <mutex>
+#include <print>
 #include <string>
 #include <thread>
 
@@ -327,7 +328,7 @@ namespace dana::ai {
                 message.text = partial_text_;
                 partial_.clear();
                 if (debug_) {
-                    std::fprintf(stderr, "[ws] %s\n", message.data.c_str());
+                    std::println(stderr, "[ws] {}", message.data);
                 }
                 return message;
             }

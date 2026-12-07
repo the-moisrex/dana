@@ -5,6 +5,7 @@
 #include "../../ai/pow.hpp"
 
 #include <cstdio>
+#include <print>
 #include <string>
 
 namespace {
@@ -15,7 +16,7 @@ namespace {
         if (condition) {
             return;
         }
-        std::fprintf(stderr, "FAIL: %s\n", what);
+        std::println(stderr, "FAIL: {}", what);
         ++failures;
     }
 
@@ -24,7 +25,7 @@ namespace {
         if (actual == expected) {
             return;
         }
-        std::fprintf(stderr, "FAIL: %s\n  expected %s\n  actual   %s\n", label, expected, actual.c_str());
+        std::println(stderr, "FAIL: {}\n  expected {}\n  actual   {}", label, expected, actual);
         ++failures;
     }
 
@@ -65,9 +66,9 @@ int main() {
     check(header.find('{') == std::string::npos, "response header is base64, not raw JSON");
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d failure(s)\n", failures);
+        std::println(stderr, "{} failure(s)", failures);
         return 1;
     }
-    std::printf("ai_pow: ok\n");
+    std::println("ai_pow: ok");
     return 0;
 }

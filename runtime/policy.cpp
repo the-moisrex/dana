@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <print>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
@@ -724,14 +725,14 @@ namespace dana::policy {
         std::size_t number = 0;
         while (std::getline(file, line)) {
             ++number;
-            std::string_view text = trim(line);
+            auto const text = trim(line);
             if (text.empty() || text.front() == '#') {
                 continue;
             }
             auto words = words_of(text);
             if (words.size() < 2) {
-                std::fprintf(stderr,
-                             "prompt: policy %s:%zu: expected 'allow|ask|deny PROGRAM [ARGS...]'\n",
+                std::println(stderr,
+                             "prompt: policy {}:{}: expected 'allow|ask|deny PROGRAM [ARGS...]'",
                              path.c_str(),
                              number);
                 continue;
@@ -744,11 +745,11 @@ namespace dana::policy {
             } else if (words[0] == "ask") {
                 verdict = action::ask;
             } else {
-                std::fprintf(stderr,
-                             "prompt: policy %s:%zu: unknown action '%s'\n",
+                std::println(stderr,
+                             "prompt: policy {}:{}: unknown action '{}'",
                              path.c_str(),
                              number,
-                             words[0].c_str());
+                             words[0]);
                 continue;
             }
             std::vector<std::string> args(words.begin() + 2, words.end());

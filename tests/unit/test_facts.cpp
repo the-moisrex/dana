@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <optional>
+#include <print>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -25,21 +26,21 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
 
     void check_eq(std::string_view got, std::string_view want, char const* what) {
         if (got != want) {
-            std::fprintf(
+            std::println(
               stderr,
-              "FAIL: %s\n  got:  [%.*s]\n  want: [%.*s]\n",
+              "FAIL: {}\n  got:  [{:.{}}]\n  want: [{:.{}}]",
               what,
-              static_cast<int>(got.size()),
               got.data(),
-              static_cast<int>(want.size()),
-              want.data());
+              static_cast<int>(got.size()),
+              want.data(),
+              static_cast<int>(want.size()));
             ++failures;
         }
     }
@@ -48,7 +49,7 @@ namespace {
     // ("missing"), never a dereference.
     void check_opt(std::optional<std::string_view> const& got, std::string_view want, char const* what) {
         if (!got) {
-            std::fprintf(stderr, "FAIL: %s (missing value)\n", what);
+            std::println(stderr, "FAIL: {} (missing value)", what);
             ++failures;
             return;
         }
@@ -238,9 +239,9 @@ int main() {
     test_drain_all();
 
     if (failures == 0) {
-        std::printf("all facts tests passed\n");
+        std::println("all facts tests passed");
         return 0;
     }
-    std::fprintf(stderr, "%d facts check(s) failed\n", failures);
+    std::println(stderr, "{} facts check(s) failed", failures);
     return 1;
 }

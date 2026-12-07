@@ -90,7 +90,7 @@ namespace dana {
         // A piped source file carries no fence and no path, so the fence-less input is
         // wrapped in one with a language guessed from its first lines. A guess of ""
         // leaves the content sniffers (`.csv.sample`) free to claim it.
-        std::string guess_lang(std::string_view text) {
+        std::string_view guess_lang(std::string_view const text) noexcept {
             if (text.starts_with("#!")) {
                 if (text.contains("python")) {
                     return "python";
@@ -261,7 +261,9 @@ namespace dana {
             document = std::string(v.in.text());
             v.in.spend();
             if (!document.contains("```") && !document.contains("~~~")) {
-                std::string wrapped  = "```" + guess_lang(document) + "\n";
+                std::string wrapped  = "```";
+                wrapped             += guess_lang(document);
+                wrapped             += '\n';
                 wrapped             += document;
                 if (wrapped.back() != '\n') {
                     wrapped.push_back('\n');
@@ -364,7 +366,9 @@ namespace dana {
             document = std::string(v.in.text());
             v.in.spend();
             if (!document.contains("```") && !document.contains("~~~")) {
-                std::string wrapped  = "```" + guess_lang(document) + "\n";
+                std::string wrapped  = "```";
+                wrapped             += guess_lang(document);
+                wrapped             += '\n';
                 wrapped             += document;
                 if (wrapped.back() != '\n') {
                     wrapped.push_back('\n');

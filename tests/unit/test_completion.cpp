@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <print>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -31,7 +32,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -815,9 +816,9 @@ int main() {
     test_complete_line_positions();
     test_complete_line_functions(tree);
     if (failures == 0) {
-        std::printf("all completion tests passed\n");
+        std::println("all completion tests passed");
         return 0;
     }
-    std::fprintf(stderr, "%d completion checks failed\n", failures);
+    std::println(stderr, "{} completion checks failed", failures);
     return 1;
 }

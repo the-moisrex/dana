@@ -5,6 +5,7 @@
 #include "../../runtime/tool_call.hpp"
 
 #include <cstdio>
+#include <print>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,14 +18,14 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
 
     void check_equal(std::string const& actual, std::string const& expected, char const* what) {
         if (actual != expected) {
-            std::fprintf(stderr, "FAIL: %s (got '%s', want '%s')\n", what, actual.c_str(), expected.c_str());
+            std::println(stderr, "FAIL: {} (got '{}', want '{}')", what, actual, expected);
             ++failures;
         }
     }
@@ -427,9 +428,9 @@ int main() {
     test_ids();
     test_describe();
     if (failures != 0) {
-        std::fprintf(stderr, "%d tool-call check(s) failed\n", failures);
+        std::println(stderr, "{} tool-call check(s) failed", failures);
         return 1;
     }
-    std::printf("all tool-call tests passed\n");
+    std::println("all tool-call tests passed");
     return 0;
 }

@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <print>
 #include <string>
 #include <string_view>
 
@@ -14,21 +15,21 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
 
     void check_eq(std::string_view got, std::string_view want, char const* what) {
         if (got != want) {
-            std::fprintf(
+            std::println(
               stderr,
-              "FAIL: %s\n  got:  [%.*s]\n  want: [%.*s]\n",
+              "FAIL: {}\n  got:  [{:.{}}]\n  want: [{:.{}}]",
               what,
-              static_cast<int>(got.size()),
               got.data(),
-              static_cast<int>(want.size()),
-              want.data());
+              static_cast<int>(got.size()),
+              want.data(),
+              static_cast<int>(want.size()));
             ++failures;
         }
     }
@@ -122,7 +123,7 @@ int main() {
     test_blank_lines(s);
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d failure(s)\n", failures);
+        std::println(stderr, "{} failure(s)", failures);
         return 1;
     }
     std::puts("file_scope: ok");

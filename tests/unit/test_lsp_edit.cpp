@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <print>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,7 +26,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -165,7 +166,7 @@ int main() {
     test_workspace_edit_merges_same_file();
     test_workspace_edit_dry_run();
     if (failures != 0) {
-        std::fprintf(stderr, "%d failure(s)\n", failures);
+        std::println(stderr, "{} failure(s)", failures);
         return 1;
     }
     return 0;

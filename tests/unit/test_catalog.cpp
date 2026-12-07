@@ -15,6 +15,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <print>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -28,7 +29,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -248,7 +249,7 @@ int main() {
     test_snapshot_from_native_catalog();
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d catalog checks failed\n", failures);
+        std::println(stderr, "{} catalog checks failed", failures);
         return 1;
     }
     return 0;

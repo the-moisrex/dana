@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <nlohmann/json.hpp>
+#include <print>
 #include <string>
 #include <string_view>
 
@@ -16,7 +17,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -92,9 +93,9 @@ int main() {
     test_identity_fields();
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        std::println(stderr, "{} check(s) failed", failures);
         return 1;
     }
-    std::printf("test_tool_result: all checks passed\n");
+    std::println("test_tool_result: all checks passed");
     return 0;
 }

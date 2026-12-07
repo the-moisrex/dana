@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <nlohmann/json.hpp>
+#include <print>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,25 +22,25 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
 
     void check_contains(std::string_view haystack, std::string_view needle, char const* what) {
         if (!haystack.contains(needle)) {
-            std::fprintf(stderr, "FAIL: %s (missing [%.*s])\n", what, static_cast<int>(needle.size()), needle.data());
+            std::println(stderr, "FAIL: {} (missing [{:.{}}])", what, needle.data(), static_cast<int>(needle.size()));
             ++failures;
         }
     }
 
     void check_not_contains(std::string_view haystack, std::string_view needle, char const* what) {
         if (haystack.contains(needle)) {
-            std::fprintf(stderr,
-                         "FAIL: %s (unexpected [%.*s])\n",
+            std::println(stderr,
+                         "FAIL: {} (unexpected [{:.{}}])",
                          what,
-                         static_cast<int>(needle.size()),
-                         needle.data());
+                         needle.data(),
+                         static_cast<int>(needle.size()));
             ++failures;
         }
     }
@@ -203,11 +204,11 @@ namespace {
             bool const from_schema = schema_accepts(input, candidate);
             bool const from_parse  = parse_accepts(input, candidate);
             if (from_schema != from_parse) {
-                std::fprintf(stderr,
-                             "FAIL: alignment: schema=%d parse=%d for %s\n",
+                std::println(stderr,
+                             "FAIL: alignment: schema={} parse={} for {}",
                              static_cast<int>(from_schema),
                              static_cast<int>(from_parse),
-                             candidate.dump().c_str());
+                             candidate.dump());
                 ++failures;
             }
         }
@@ -222,7 +223,7 @@ int main() {
     test_alignment_property();
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        std::println(stderr, "{} check(s) failed", failures);
         return 1;
     }
     std::printf("test_json_blob: all checks passed\n");

@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <print>
 #include <string>
 #include <vector>
 
@@ -210,22 +211,24 @@ namespace dana {
         return names;
     }
 
-    bool register_prompt(prompt_descriptor desc) noexcept {
-        if (desc.name.empty() || desc.execute_fn == nullptr) {
-            std::fputs("prompt: register_prompt: a prompt needs a name and an executor\n", stderr);
+    bool register_prompt(prompt_descriptor desc) noexcept try {
+        if (desc.name.empty() || desc.execute_fn == nullptr) [[unlikely]] {
+            std::println(stderr, "prompt: register_prompt: a prompt needs a name and an executor");
             std::abort();
         }
-        if (desc.role == chain_role::sink && desc.files != file_effect::none) {
-            std::fprintf(stderr,
-                         "prompt: '%.*s': a sink cannot publish file facts\n",
-                         static_cast<int>(desc.name.size()),
-                         desc.name.data());
+
+        if (desc.role == chain_role::sink && desc.files != file_effect::none) [[unlikely]] {
+            std::println(stderr,
+                         "prompt: '{:.{}}': a sink cannot publish file facts",
+                         desc.name.data(),
+                         static_cast<int>(desc.name.size()));
             std::abort();
         }
-        if (prompts_count >= prompts_storage.size()) {
+
+        if (prompts_count >= prompts_storage.size()) [[unlikely]] {
             // Static-init registration cannot report an error to anyone: aborts with
             // a message a developer can act on.
-            std::fputs("prompt: prompt registry is full; raise prompt_registry_capacity\n", stderr);
+            std::println(stderr, "prompt: prompt registry is full; raise prompt_registry_capacity");
             std::abort();
         }
 
@@ -240,10 +243,10 @@ namespace dana {
             try {
                 return &compiled_schemas.emplace_back(json_schema::Schema::parse_literal(literal));
             } catch (std::exception const& err) {
-                std::fprintf(stderr,
-                             "prompt: '%.*s': invalid %s: %s\n",
-                             static_cast<int>(desc.name.size()),
+                std::println(stderr,
+                             "prompt: '{:.{}}': invalid {}: {}",
                              desc.name.data(),
+                             static_cast<int>(desc.name.size()),
                              what,
                              err.what());
                 std::abort();
@@ -252,12 +255,12 @@ namespace dana {
         if (desc.input) {
             for (auto& par : desc.input->parameters) {
                 if (par.kind == schema::type::json) {
-                    if (par.subschema_json == nullptr) {
-                        std::fprintf(stderr,
-                                     "prompt: '%.*s': json_blob '%s' has no subschema\n",
-                                     static_cast<int>(desc.name.size()),
+                    if (par.subschema_json == nullptr) [[unlikely]] {
+                        std::println(stderr,
+                                     "prompt: '{:.{}}': json_blob '{}' has no subschema",
                                      desc.name.data(),
-                                     par.name.c_str());
+                                     static_cast<int>(desc.name.size()),
+                                     par.name);
                         std::abort();
                     }
                     par.compiled_subschema = compile_schema(par.subschema_json, "json_blob subschema");
@@ -271,6 +274,12 @@ namespace dana {
         desc.category                       = category_for(desc.name);
         prompts_storage.at(prompts_count++) = std::move(desc);
         return true;
+    } catch (std::exception const& err) {
+        std::println(stderr, "could not register '{}': {}", desc.name, err.what());
+        std::abort();
+    } catch (...) {
+        std::println(stderr, "could not register '{}'; unknown reason", desc.name);
+        std::abort();
     }
 
 } // namespace dana

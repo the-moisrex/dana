@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <print>
 #include <random>
 #include <sstream>
 #include <string>
@@ -258,7 +259,7 @@ namespace dana::ai {
                         line.pop_back();
                     }
                     if (debug) {
-                        std::fprintf(stderr, "[net] %s\n", line.c_str());
+                        std::println(stderr, "[net] {}", line);
                     }
                     if (on_line) {
                         ++delivered;
@@ -280,7 +281,7 @@ namespace dana::ai {
                     line.pop_back();
                 }
                 if (debug) {
-                    std::fprintf(stderr, "[net] %s\n", line.c_str());
+                    std::println(stderr, "[net] {}", line);
                 }
                 if (on_line) {
                     ++delivered;

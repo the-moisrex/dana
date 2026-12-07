@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <nlohmann/json.hpp>
+#include <print>
 #include <string>
 #include <string_view>
 
@@ -18,7 +19,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -39,11 +40,11 @@ namespace {
     void check_throws(Fn&& fn, char const* what) {
         try {
             fn();
-            std::fprintf(stderr, "FAIL: %s (did not throw)\n", what);
+            std::println(stderr, "FAIL: {} (did not throw)", what);
             ++failures;
         } catch (usage_error const&) {
         } catch (...) {
-            std::fprintf(stderr, "FAIL: %s (wrong exception type)\n", what);
+            std::println(stderr, "FAIL: {} (wrong exception type)", what);
             ++failures;
         }
     }
@@ -224,9 +225,9 @@ int main() {
     test_malformed_schemas();
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        std::println(stderr, "{} check(s) failed", failures);
         return 1;
     }
-    std::printf("test_json_schema: all checks passed\n");
+    std::println("test_json_schema: all checks passed");
     return 0;
 }

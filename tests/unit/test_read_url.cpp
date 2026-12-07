@@ -1,6 +1,7 @@
 #include "../../prompts/read_url.hpp"
 
 #include <cstdio>
+#include <print>
 #include <string_view>
 
 int main() {
@@ -8,7 +9,7 @@ int main() {
     bool failed = false;
     auto check  = [&](std::string_view input, std::string_view expected) {
         if (raw(input) != expected) {
-            std::fprintf(stderr, "FAIL: raw URL conversion for %.*s\n", static_cast<int>(input.size()), input.data());
+            std::println(stderr, "FAIL: raw URL conversion for {:.{}}", input.data(), static_cast<int>(input.size()));
             failed = true;
         }
     };

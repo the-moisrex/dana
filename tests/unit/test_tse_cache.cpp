@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <print>
 #include <string>
 
 namespace tse = dana::tools::tse;
@@ -13,7 +14,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -152,7 +153,7 @@ int main() {
     test_plan_history();
     test_cache_roundtrip();
     if (failures != 0) {
-        std::fprintf(stderr, "test_tse_cache: %d failure(s)\n", failures);
+        std::println(stderr, "test_tse_cache: {} failure(s)", failures);
         return 1;
     }
     return 0;

@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <nlohmann/json.hpp>
 #include <ostream>
+#include <print>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -22,14 +23,14 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
 
     void check_contains(std::string_view haystack, std::string_view needle, char const* what) {
         if (!haystack.contains(needle)) {
-            std::fprintf(stderr, "FAIL: %s (missing [%.*s])\n", what, static_cast<int>(needle.size()), needle.data());
+            std::println(stderr, "FAIL: {} (missing [{:.{}}])", what, needle.data(), static_cast<int>(needle.size()));
             ++failures;
         }
     }
@@ -183,9 +184,9 @@ int main() {
     test_mode_flag();
     test_completion();
     if (failures != 0) {
-        std::fprintf(stderr, "%d schema check(s) failed\n", failures);
+        std::println(stderr, "{} schema check(s) failed", failures);
         return 1;
     }
-    std::printf("all schema tests passed\n");
+    std::println("all schema tests passed");
     return 0;
 }

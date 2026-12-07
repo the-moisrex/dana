@@ -11,6 +11,7 @@
 #include <format>
 #include <fstream>
 #include <optional>
+#include <print>
 #include <string>
 #include <string_view>
 #include <sys/wait.h>
@@ -25,21 +26,21 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
 
     void check_eq(std::string_view got, std::string_view want, char const* what) {
         if (got != want) {
-            std::fprintf(
+            std::println(
               stderr,
-              "FAIL: %s\n  got:  [%.*s]\n  want: [%.*s]\n",
+              "FAIL: {}\n  got:  [{:.{}}]\n  want: [{:.{}}]",
               what,
-              static_cast<int>(got.size()),
               got.data(),
-              static_cast<int>(want.size()),
-              want.data());
+              static_cast<int>(got.size()),
+              want.data(),
+              static_cast<int>(want.size()));
             ++failures;
         }
     }
@@ -295,14 +296,14 @@ int main() {
         // test_sanitize();
         test_concurrent_append();
     } catch (std::exception const& e) {
-        std::fprintf(stderr, "unexpected exception: %s\n", e.what());
+        std::println(stderr, "unexpected exception: {}", e.what());
         return 1;
     }
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d stash test(s) failed\n", failures);
+        std::println(stderr, "{} stash test(s) failed", failures);
         return 1;
     }
-    std::printf("all stash tests passed\n");
+    std::println("all stash tests passed");
     return 0;
 }

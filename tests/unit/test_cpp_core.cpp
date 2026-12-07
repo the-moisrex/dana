@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <print>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -37,21 +38,21 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
 
     void check_eq(std::string_view got, std::string_view want, char const* what) {
         if (got != want) {
-            std::fprintf(
+            std::println(
               stderr,
-              "FAIL: %s\n  got:  [%.*s]\n  want: [%.*s]\n",
+              "FAIL: {}\n  got:  [{:.{}}]\n  want: [{:.{}}]",
               what,
-              static_cast<int>(got.size()),
               got.data(),
-              static_cast<int>(want.size()),
-              want.data());
+              static_cast<int>(got.size()),
+              want.data(),
+              static_cast<int>(want.size()));
             ++failures;
         }
     }
@@ -539,14 +540,14 @@ int main() {
         test_prose_is_not_code();
         test_cache_roundtrip();
     } catch (std::exception const& error) {
-        std::fprintf(stderr, "FAIL: unexpected exception: %s\n", error.what());
+        std::println(stderr, "FAIL: unexpected exception: {}", error.what());
         return 1;
     }
 
     if (failures == 0) {
-        std::printf("all cpp.core tests passed\n");
+        std::println("all cpp.core tests passed");
         return 0;
     }
-    std::fprintf(stderr, "%d cpp.core test(s) failed\n", failures);
+    std::println(stderr, "{} cpp.core test(s) failed", failures);
     return 1;
 }

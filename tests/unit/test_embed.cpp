@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <initializer_list>
+#include <print>
 #include <string>
 #include <string_view>
 
@@ -14,21 +15,21 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
 
     void check_eq(std::string_view got, std::string_view want, char const* what) {
         if (got != want) {
-            std::fprintf(
+            std::println(
               stderr,
-              "FAIL: %s\n  got:  [%.*s]\n  want: [%.*s]\n",
+              "FAIL: {}\n  got:  [{:.{}}]\n  want: [{:.{}}]",
               what,
-              static_cast<int>(got.size()),
               got.data(),
-              static_cast<int>(want.size()),
-              want.data());
+              static_cast<int>(got.size()),
+              want.data(),
+              static_cast<int>(want.size()));
             ++failures;
         }
     }
@@ -99,7 +100,7 @@ namespace {
               try {
                   auto fixture = make_ctx(args);
                   std::ignore  = file_options_or_throw(fixture.make());
-                  std::fprintf(stderr, "FAIL: %s (no exception)\n", what);
+                  std::println(stderr, "FAIL: {} (no exception)", what);
                   ++failures;
               } catch (prompt_error const& e) {
                   check(e.exit_code() == 2, what);
@@ -168,9 +169,9 @@ int main() {
     test_help_helpers();
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d embed/args check(s) failed\n", failures);
+        std::println(stderr, "{} embed/args check(s) failed", failures);
         return 1;
     }
-    std::printf("ok\n");
+    std::println("ok");
     return 0;
 }

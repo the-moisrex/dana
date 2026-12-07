@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <optional>
+#include <print>
 #include <string>
 #include <string_view>
 
@@ -11,24 +12,24 @@ namespace {
 
     void check_id(std::optional<std::string> const& got, std::string_view want, char const* what) {
         if (!got) {
-            std::fprintf(stderr, "FAIL: %s (no identifier detected)\n", what);
+            std::println(stderr, "FAIL: {} (no identifier detected)", what);
             ++failures;
             return;
         }
         if (*got != want) {
-            std::fprintf(stderr,
-                         "FAIL: %s\n  got:  [%s]\n  want: [%.*s]\n",
+            std::println(stderr,
+                         "FAIL: {}\n  got:  [{}]\n  want: [{:.{}}]",
                          what,
-                         got->c_str(),
-                         static_cast<int>(want.size()),
-                         want.data());
+                         *got,
+                         want.data(),
+                         static_cast<int>(want.size()));
             ++failures;
         }
     }
 
     void check_none(std::optional<std::string> const& got, char const* what) {
         if (got) {
-            std::fprintf(stderr, "FAIL: %s (unexpected identifier [%s])\n", what, got->c_str());
+            std::println(stderr, "FAIL: {} (unexpected identifier [{}])", what, *got);
             ++failures;
         }
     }
@@ -109,9 +110,9 @@ int main() {
     test_rejections();
 
     if (failures == 0) {
-        std::printf("all clipboard identifier tests passed\n");
+        std::println("all clipboard identifier tests passed");
         return 0;
     }
-    std::fprintf(stderr, "%d clipboard identifier check(s) failed\n", failures);
+    std::println(stderr, "{} clipboard identifier check(s) failed", failures);
     return 1;
 }

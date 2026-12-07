@@ -1,6 +1,7 @@
 #include "../../core/git.hpp"
 
 #include <cstdio>
+#include <print>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,15 +15,15 @@ namespace {
     void check_paths(std::string_view diff, std::vector<std::string> const& want, char const* what) {
         auto const got = git::diff_paths(diff);
         if (got != want) {
-            std::fprintf(stderr, "FAIL: %s\n  got:", what);
+            std::print(stderr, "FAIL: {}\n  got:", what);
             for (auto const& path : got) {
-                std::fprintf(stderr, " [%s]", path.c_str());
+                std::print(stderr, " [{}]", path);
             }
-            std::fprintf(stderr, "\n  want:");
+            std::print(stderr, "\n  want:");
             for (auto const& path : want) {
-                std::fprintf(stderr, " [%s]", path.c_str());
+                std::print(stderr, " [{}]", path);
             }
-            std::fprintf(stderr, "\n");
+            std::println(stderr, "");
             ++failures;
         }
     }
@@ -98,7 +99,7 @@ int main() {
     test_filter_predicate();
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d test(s) failed\n", failures);
+        std::println(stderr, "{} test(s) failed", failures);
         return 1;
     }
     std::puts("test_git: ok");

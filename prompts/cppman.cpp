@@ -6,14 +6,14 @@
 #include <string>
 #include <vector>
 
-namespace dana {
-    static void execute_cppman(view const& v, result& r) {
-        auto head_lines = head_lines_or_throw(v);
+namespace {
+    void execute_cppman(dana::view const& v, dana::result& r) {
+        auto const head_lines = head_lines_or_throw(v);
 
-        auto pages = positional_args(v);
+        auto const pages = positional_args(v);
 
-        if (!process::tool_exists("cppman")) {
-            throw soft_error{
+        if (!dana::process::tool_exists("cppman")) {
+            throw dana::soft_error{
               "Error: cppman is not installed. Please install it (e.g., pip install cppman or your "
               "package manager).\n"};
         }
@@ -28,7 +28,7 @@ namespace dana {
             // cppman "$page" 2>/dev/null | col -bx — col's status gates the branch;
             // cppman's stderr is discarded exactly like the script.
             std::vector<std::string> storage = {"bash", "-c", "cppman \"$0\" 2>/dev/null | col -bx", page};
-            auto                     result  = dana::process::run_command(storage);
+            auto const               result  = dana::process::run_command(storage);
 
             if (result.exit_code == 0) {
                 std::string stripped = result.stdout_data;
@@ -36,7 +36,7 @@ namespace dana {
                     stripped.pop_back();
                 }
                 if (!stripped.empty()) {
-                    output += trim_context_nl(result.stdout_data, head_lines);
+                    output += dana::trim_context_nl(result.stdout_data, head_lines);
                 } else {
                     output += std::format("No documentation content found for '{}'.\n", page);
                 }
@@ -50,7 +50,7 @@ namespace dana {
         r.out = std::move(output);
     }
 
-    static void render_help_cppman(std::ostream& os) {
+    void render_help_cppman(std::ostream& os) {
         os << R"EOF(Usage: prompt cppman [--head N] [PAGE...]
        some-command | prompt cppman [--head N] [PAGE...]
 
@@ -72,4 +72,4 @@ Options:
       .render_help_fn = &render_help_cppman,
     });
 
-} // namespace dana
+} // namespace

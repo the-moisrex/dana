@@ -1,6 +1,7 @@
 #include "../../core/lsp/config.hpp"
 
 #include <cstdio>
+#include <print>
 #include <string>
 
 using dana::lsp::builtin_servers;
@@ -16,7 +17,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -82,7 +83,7 @@ int main() {
     test_fingerprint_is_stable();
     test_json_round_trip();
     if (failures != 0) {
-        std::fprintf(stderr, "%d failure(s)\n", failures);
+        std::println(stderr, "{} failure(s)", failures);
         return 1;
     }
     return 0;

@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <print>
 #include <string>
 
 using dana::lsp::broker_socket_path;
@@ -13,7 +14,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -42,7 +43,7 @@ int main() {
     test_deterministic();
     test_root_and_server_change_the_path();
     if (failures != 0) {
-        std::fprintf(stderr, "%d failure(s)\n", failures);
+        std::println(stderr, "{} failure(s)", failures);
         return 1;
     }
     return 0;

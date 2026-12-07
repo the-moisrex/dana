@@ -12,6 +12,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <optional>
+#include <print>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
@@ -28,7 +29,7 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
@@ -421,9 +422,9 @@ int main() {
     test_reset_symlink_safe(s);
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d policy check(s) failed\n", failures);
+        std::println(stderr, "{} policy check(s) failed", failures);
         return 1;
     }
-    std::printf("all policy tests passed\n");
+    std::println("all policy tests passed");
     return 0;
 }

@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <print>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -22,25 +23,25 @@ namespace {
 
     void check(bool cond, char const* what) {
         if (!cond) {
-            std::fprintf(stderr, "FAIL: %s\n", what);
+            std::println(stderr, "FAIL: {}", what);
             ++failures;
         }
     }
 
     void check_contains(std::string const& haystack, std::string_view needle, char const* what) {
         if (haystack.find(needle) == std::string::npos) {
-            std::fprintf(stderr,
-                         "FAIL: %s (missing '%s' in:\n%s)\n",
+            std::println(stderr,
+                         "FAIL: {} (missing '{}' in:\n{})",
                          what,
-                         std::string(needle).c_str(),
-                         haystack.c_str());
+                         std::string(needle),
+                         haystack);
             ++failures;
         }
     }
 
     void check_not_contains(std::string const& haystack, std::string_view needle, char const* what) {
         if (haystack.find(needle) != std::string::npos) {
-            std::fprintf(stderr, "FAIL: %s (unexpected '%s')\n", what, std::string(needle).c_str());
+            std::println(stderr, "FAIL: {} (unexpected '{}')", what, std::string(needle));
             ++failures;
         }
     }
@@ -145,9 +146,9 @@ int main() {
     test_guard_rejects_before_running();
 
     if (failures != 0) {
-        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        std::println(stderr, "{} check(s) failed", failures);
         return 1;
     }
-    std::printf("test_tool_exec: all checks passed\n");
+    std::println("test_tool_exec: all checks passed");
     return 0;
 }
