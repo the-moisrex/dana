@@ -1,0 +1,163 @@
+#pragma once
+
+// The TUI's application layer. `handle_key`, `on_update` and friends mutate the
+// model; `render` is a pure view over it. No terminal or protocol details leak
+// past this header.
+
+#include "../acp/client.hpp"
+#include "../screen/screen.hpp"
+#include "../terminal/terminal.hpp"
+#include "../ui/element.hpp"
+#include "../ui/input.hpp"
+#include "../ui/theme.hpp"
+
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace dana::tui {
+
+    struct [[nodiscard]] app_options {
+        std::string              provider = "openai";
+        std::string              model;
+        std::string              cwd;
+        std::vector<std::string> provider_args;
+        bool                     yes = false;
+    };
+
+    struct [[nodiscard]] session_entry {
+        std::string id;
+        std::string cwd;
+        std::string model;
+        std::string provider;
+        double      updated = 0;
+    };
+
+    class app {
+      public:
+        app(terminal_session& term, acp::client& client, app_options options);
+
+        bool start(std::string& error);
+        bool handle_key(key_event const& event);
+
+        void on_update(acp::update const& update);
+        void on_permission(acp::permission_request const& request);
+        void on_prompt_done(bool ok, std::string const& reason, std::string const& error);
+        void on_log(std::string_view text);
+        void on_resize();
+        void on_agent_exit();
+
+        void render(screen& target, int& cursor_x, int& cursor_y, bool& cursor_visible);
+
+        // Populate a representative transcript for --snapshot / golden tests.
+        void seed_demo();
+
+        [[nodiscard]] bool should_quit() const {
+            return quit_;
+        }
+
+        void shutdown();
+
+      private:
+        enum class overlay : unsigned char {
+            none,
+            palette,
+            help,
+            permission,
+            sessions,
+            models
+        };
+        enum class entry_kind : unsigned char {
+            user,
+            assistant,
+            thought,
+            tool,
+            error,
+            info
+        };
+
+        struct entry {
+            entry_kind  kind = entry_kind::info;
+            std::string text;
+            std::string title;
+            std::string status;
+            std::string detail;
+            std::string id;
+            bool        expanded = false;
+        };
+
+        struct command {
+            std::string           label;
+            std::string           hint;
+            std::function<void()> action;
+        };
+
+        void submit();
+        void execute_command(std::string const& label);
+        void open_palette();
+        void open_help();
+        void open_sessions();
+        void open_models();
+        void new_session();
+        void load_session(std::string const& id);
+        void restart_agent(std::string const& model);
+        void refresh_sessions();
+        void refresh_models();
+
+        void   add_entry(entry_kind  kind,
+                         std::string text,
+                         std::string title  = {},
+                         std::string status = {},
+                         std::string id     = {});
+        entry* find_entry(std::string const& id);
+
+        [[nodiscard]] std::vector<styled_line> transcript_lines(int width) const;
+        [[nodiscard]] std::vector<styled_line> header_lines() const;
+        [[nodiscard]] std::vector<styled_line> status_lines() const;
+        [[nodiscard]] std::vector<styled_line> composer_lines(int width) const;
+
+        bool handle_overlay_key(key_event const& event);
+        bool handle_chat_key(key_event const& event);
+
+        void build_overlay(screen& target, int width, int height);
+        void build_palette(screen& target, int width, int height);
+        void build_help(screen& target, int width, int height);
+        void build_permission(screen& target, int width, int height);
+        void build_sessions(screen& target, int width, int height);
+        void build_models(screen& target, int width, int height);
+
+        [[nodiscard]] std::vector<command> filtered_commands() const;
+
+        terminal_session& term_;
+        acp::client&      client_;
+        app_options       options_;
+        theme             theme_;
+        input             composer_;
+
+        std::vector<entry>         transcript_;
+        std::vector<session_entry> sessions_;
+        std::vector<std::string>   models_;
+        std::vector<command>       commands_;
+
+        overlay     overlay_ = overlay::none;
+        std::string palette_query_;
+        int         palette_index_ = 0;
+        int         overlay_index_ = 0;
+
+        acp::permission_request permission_;
+        bool                    has_permission_ = false;
+
+        std::string session_id_;
+        std::string status_;
+        std::string log_;
+        std::string provider_;
+        std::string model_;
+
+        bool busy_    = false;
+        bool quit_    = false;
+        int  scroll_  = 0;
+        int  spinner_ = 0;
+    };
+
+} // namespace dana::tui

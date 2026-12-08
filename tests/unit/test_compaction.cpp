@@ -130,6 +130,72 @@ namespace {
               "a summary records the dropped material");
     }
 
+    void test_llm_summarizes_dropped_units() {
+        nlohmann::json messages = nlohmann::json::array();
+        for (int i = 0; i < 8; ++i) {
+            messages.push_back(user("task " + std::to_string(i) + std::string(200, 'x')));
+            messages.push_back(assistant_call("call_" + std::to_string(i), "read"));
+            messages.push_back(tool("call_" + std::to_string(i), std::string(200, 'y')));
+        }
+        messages.push_back(user("final task"));
+
+        int                 calls = 0;
+        std::string         seen;
+        compaction::options opt;
+        opt.summarize = [&](std::string_view text) {
+            ++calls;
+            seen = std::string(text);
+            return std::string{"SUMMARY: keep going"};
+        };
+
+        auto const report = compaction::compact_messages(messages, small_budget(300), opt);
+        check(calls == 1, "the summarizer is called once");
+        check(seen.find("task 0") != std::string::npos, "the summarizer sees the dropped units");
+        check(report.messages.front().value("content", "").find("SUMMARY: keep going") != std::string::npos,
+              "the summary replaces the dropped units");
+        check(no_orphans(report.messages), "summarization does not orphan tool results");
+    }
+
+    void test_llm_summary_falls_back() {
+        nlohmann::json messages = nlohmann::json::array();
+        for (int i = 0; i < 8; ++i) {
+            messages.push_back(user("task " + std::to_string(i) + std::string(200, 'x')));
+            messages.push_back(assistant_call("call_" + std::to_string(i), "read"));
+            messages.push_back(tool("call_" + std::to_string(i), std::string(200, 'y')));
+        }
+        messages.push_back(user("final task"));
+
+        compaction::options opt;
+        opt.summarize = [](std::string_view) {
+            return std::string{};
+        };
+
+        auto const report = compaction::compact_messages(messages, small_budget(300), opt);
+        check(report.messages.front().value("content", "").find("compacted") != std::string::npos,
+              "an empty summary falls back to the deterministic marker");
+    }
+
+    void test_llm_summarizes_chat_blocks() {
+        std::string text = "intro prose\n";
+        for (int i = 0; i < 6; ++i) {
+            text += "### Tool: read\nresult " + std::to_string(i) + ' ' + std::string(120, 'r') + "\n";
+        }
+        text += "closing prose\n";
+
+        int                 calls = 0;
+        compaction::options opt;
+        opt.summarize = [&](std::string_view) {
+            ++calls;
+            return std::string{"CHAT SUMMARY"};
+        };
+
+        auto const report = compaction::compact_text(text, small_budget(120), opt);
+        check(calls == 1, "the chat summarizer is called once");
+        check(report.text.find("### Tool: summary") != std::string::npos, "old blocks become a summary block");
+        check(report.text.find("CHAT SUMMARY") != std::string::npos, "the LLM summary is used");
+        check(report.text.find("result 5") != std::string::npos, "the newest tool block is kept");
+    }
+
     void test_focal_result_is_pinned() {
         nlohmann::json messages = nlohmann::json::array({
           user("old task"),
@@ -203,6 +269,9 @@ int main() {
     test_budget();
     test_under_budget_unchanged();
     test_drops_whole_units();
+    test_llm_summarizes_dropped_units();
+    test_llm_summary_falls_back();
+    test_llm_summarizes_chat_blocks();
     test_focal_result_is_pinned();
     test_hard_budget_truncates_text();
     test_text_blocks();

@@ -350,8 +350,10 @@ a compact `## Tools (updated)` block when the fingerprint changes. The site's
 own history is opaque: Dana cannot edit, reconstruct, or compact it, so it
 minimizes what *it* adds.
 
-Shared rules: `max_calls_per_turn`, `tool_head_lines`, `tool_max_bytes`,
-`max_turns` stay; tool result `content` is bounded with an explicit truncation
+Shared rules: `max_calls_per_turn`, `tool_head_lines`, `tool_max_bytes` stay;
+`max_turns` is transport-specific (25 for web/chat, unlimited for native API,
+where compaction bounds the loop; `0` means unlimited and an explicit value
+always wins); tool result `content` is bounded with an explicit truncation
 note; structured `value` stays out of the model context unless the contract says
 to show it; a duplicate/retried call id is not re-executed and not re-sent.
 
@@ -421,6 +423,12 @@ callers keep a margin. `max_content_bytes`/`max_history` are not token budgets.
   `tool` results. Units are never split; a result is never orphaned.
 - **Chat:** keep the trailing `### Tool:` blocks that fit and replace older ones
   with one summary block; non-tool prose is never touched.
+- **LLM summarization:** `compaction::options::summarize` is an optional
+  callback. When the transcript is over budget, the units that would be dropped
+  are handed to it and replaced by one summary message/block. An empty result
+  (or an exception) falls back to the deterministic drop-with-marker path.
+  `.ai.loop` and ACP wire it for native sessions via `ai::make_summarizer`,
+  which opens a throwaway conversation on the same provider/model (no tools).
 - Focal paths (`keys::focus`, `path` or `path:line`) pin a result and are never
   compressed. `compress/` runs over fenced code in kept tool results.
 - Never truncate a structured value and then validate it as if complete.

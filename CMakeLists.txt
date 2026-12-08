@@ -206,6 +206,24 @@ add_executable(prompt app/prompt/main.cpp)
 target_link_libraries(prompt PRIVATE dana_lib)
 target_compile_definitions(prompt PRIVATE PROMPT_VERSION="${PROMPT_VERSION}")
 
+# The TUI is a separate executable. It links only the ACP protocol helpers (not
+# the engine) and speaks to `prompt --acp-agent` over stdio, so the UI stays
+# isolated behind the protocol.
+add_library(dana_acp_proto STATIC acp/protocol.cpp)
+target_include_directories(dana_acp_proto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(dana_acp_proto PUBLIC nlohmann_json::nlohmann_json)
+target_compile_features(dana_acp_proto PUBLIC cxx_std_26)
+
+file(GLOB_RECURSE TUI_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tui/*.cpp")
+list(REMOVE_ITEM TUI_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/tui/main.cpp")
+add_library(dana_tui_lib OBJECT ${TUI_SRCS})
+target_link_libraries(dana_tui_lib PUBLIC dana_acp_proto)
+target_compile_definitions(dana_tui_lib PUBLIC PROMPT_VERSION="${PROMPT_VERSION}")
+
+add_executable(dana-tui tui/main.cpp)
+target_link_libraries(dana-tui PRIVATE dana_tui_lib)
+target_compile_definitions(dana-tui PRIVATE PROMPT_VERSION="${PROMPT_VERSION}")
+
 add_executable(md.extract app/md-extract/main.cpp)
 target_link_libraries(md.extract PRIVATE dana_lib)
 
@@ -217,7 +235,7 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_subdirectory(tests)
 endif()
 
-install(TARGETS prompt md.extract ai.cli RUNTIME DESTINATION bin COMPONENT prompt)
+install(TARGETS prompt md.extract ai.cli dana-tui RUNTIME DESTINATION bin COMPONENT prompt)
 
 set(PROMPT_AI_COMMANDS
         ai.lms ai.openai ai.openrouter ai.claude ai.kimi ai.perplexity ai.avalai ai.gemini ai.dseek ai.chatgpt ai.grok

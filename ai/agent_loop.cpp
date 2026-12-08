@@ -152,14 +152,20 @@ namespace dana::ai {
         limits.safety_margin       = options.safety_margin;
         limits.fixed_tokens        = initial_tokens;
         compaction::options compact_options;
-        compact_options.focus = options.focus;
-        auto finish           = [&](agent_loop_result out) {
-            auto report    = compaction::compact_text(out.transcript, limits, compact_options);
-            out.transcript = std::move(report.text);
+        compact_options.focus     = options.focus;
+        compact_options.summarize = options.summarize;
+        auto finish               = [&](agent_loop_result out) {
+            // The final transcript is display-only; never spend an LLM call
+            // summarizing it. Only the per-turn model context uses the
+            // summarizer.
+            compaction::options final_options = compact_options;
+            final_options.summarize           = {};
+            auto report                       = compaction::compact_text(out.transcript, limits, final_options);
+            out.transcript                    = std::move(report.text);
             return out;
         };
 
-        for (int turn = 1; turn <= options.max_turns; ++turn) {
+        for (int turn = 1; options.max_turns == 0 || turn <= options.max_turns; ++turn) {
             result.turns = turn;
 
             auto answered = io.turn(prompt);
@@ -255,7 +261,7 @@ namespace dana::ai {
             prompt               = options.tool_result_prefix + compacted.text;
         }
 
-        result.exhausted = true;
+        result.exhausted = options.max_turns != 0;
         return finish(std::move(result));
     }
 

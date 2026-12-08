@@ -114,6 +114,28 @@ namespace {
         check(result.status == 0, "exhaustion is not a failure");
     }
 
+    void test_unlimited_turns() {
+        int                          turns = 0;
+        dana::ai::agent_loop_options options;
+        options.max_turns = 0;
+        dana::ai::agent_loop_io io;
+        io.turn = [&](std::string_view) {
+            ++turns;
+            return answered(turns < 100 ? "still calling" : "done");
+        };
+        io.run_tools = [&](std::string_view) -> std::optional<std::string> {
+            if (turns >= 100) {
+                return std::nullopt;
+            }
+            return "### Tool: cli\nok";
+        };
+
+        auto const result = dana::ai::run_agent_loop("task", options, io);
+        check_equal(turns, 100, "max_turns 0 does not cap the loop");
+        check(!result.exhausted, "an unlimited loop is not exhausted");
+        check_equal(result.answer, "done", "the final answer ends the loop");
+    }
+
     void test_failed_turn() {
         dana::ai::agent_loop_options options;
         dana::ai::agent_loop_io      io;
@@ -463,6 +485,7 @@ int main() {
     test_stops_without_calls();
     test_feeds_tool_results_back();
     test_exhaustion();
+    test_unlimited_turns();
     test_failed_turn();
     test_status_callback();
     test_refusal_retry();

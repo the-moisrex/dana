@@ -1,0 +1,117 @@
+#pragma once
+
+// The TUI's ACP client: spawn `prompt --acp-agent` as a child and speak
+// newline-delimited JSON-RPC 2.0 over its stdio. It owns no engine headers, so
+// the UI is fully isolated behind the protocol.
+
+#include "acp/protocol.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace dana::tui::acp {
+
+    struct [[nodiscard]] update {
+        std::string    kind;
+        std::string    text;
+        std::string    message_id;
+        std::string    tool_call_id;
+        std::string    title;
+        std::string    name;
+        std::string    status;
+        nlohmann::json raw = nlohmann::json::object();
+    };
+
+    struct [[nodiscard]] permission_option {
+        std::string id;
+        std::string name;
+        std::string kind;
+    };
+
+    struct [[nodiscard]] permission_request {
+        std::int64_t                   id = 0;
+        std::string                    session_id;
+        std::string                    tool_call_id;
+        std::string                    title;
+        std::string                    name;
+        std::string                    kind;
+        nlohmann::json                 raw_input = nlohmann::json::object();
+        std::vector<permission_option> options;
+    };
+
+    class client {
+      public:
+        client() = default;
+        ~client();
+
+        client(client const&)            = delete;
+        client& operator=(client const&) = delete;
+
+        bool spawn(std::vector<std::string> const& argv, std::string const& cwd, std::string& error);
+
+        bool                       initialize(std::string& error);
+        std::optional<std::string> new_session(std::string const& cwd, std::string& error);
+        bool                       load_session(std::string const& id, std::string const& cwd, std::string& error);
+        bool                       close_session(std::string const& id, std::string& error);
+
+        bool send_prompt(std::string const& session, std::string const& text, std::string& error);
+        bool cancel(std::string const& session, std::string& error);
+        void respond_permission(std::int64_t request_id, std::string const& option_id);
+
+        // Drain whatever the child has written. `timeout_ms` only bounds the
+        // wait for the first byte.
+        void poll(int timeout_ms);
+
+        [[nodiscard]] int fd() const {
+            return out_fd_;
+        }
+
+        [[nodiscard]] bool alive() const {
+            return pid_ > 0 && !eof_;
+        }
+
+        void set_on_update(std::function<void(update const&)> callback);
+        void set_on_permission(std::function<void(permission_request const&)> callback);
+        void set_on_prompt_done(std::function<void(bool, std::string const&, std::string const&)> callback);
+        void set_on_log(std::function<void(std::string_view)> callback);
+
+        void stop();
+
+      private:
+        bool read_once(int timeout_ms, std::string& error);
+        void handle(nlohmann::json const& message);
+        bool write(nlohmann::json const& message);
+
+        std::optional<nlohmann::json> request_sync(
+          std::string_view      method,
+          nlohmann::json const& params,
+          std::string&          error,
+          int                   timeout_ms = 30'000);
+
+        int          in_fd_  = -1;
+        int          out_fd_ = -1;
+        int          err_fd_ = -1;
+        std::int64_t pid_    = -1;
+        bool         eof_    = false;
+
+        dana::acp::message_decoder decoder_;
+        std::int64_t               next_id_ = 1;
+
+        std::unordered_map<std::int64_t, std::function<void(nlohmann::json const&)>> pending_;
+
+        std::function<void(update const&)>                                on_update_;
+        std::function<void(permission_request const&)>                    on_permission_;
+        std::function<void(bool, std::string const&, std::string const&)> on_prompt_done_;
+        std::function<void(std::string_view)>                             on_log_;
+    };
+
+    // Locate the `prompt` binary next to the current executable, then on PATH.
+    [[nodiscard]] std::string find_prompt_binary();
+
+} // namespace dana::tui::acp

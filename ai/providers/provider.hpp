@@ -10,6 +10,7 @@
 #include "../transcript.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -401,8 +402,10 @@ namespace dana::ai {
 
         // Compact the structured transcript to the configured context budget.
         // No-op for text-only conversations (they replay `history_`). Called
-        // before every send so the request never approaches the window.
-        void compact_context();
+        // before every send so the request never approaches the window. When
+        // `summarize` is set, over-budget units are summarized by it instead of
+        // only being dropped.
+        void compact_context(std::function<std::string(std::string_view)> summarize = {});
 
       protected:
         /**

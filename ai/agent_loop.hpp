@@ -21,8 +21,11 @@
 namespace dana::ai {
 
     struct [[nodiscard]] agent_loop_options {
-        // Hard stop; a model that never stops calling tools cannot run forever.
-        int max_turns                  = 25;
+        // Hard stop; 0 means no turn cap. The native/API loop leaves this at 0
+        // and relies on compaction, while the web/chat loop sets 25. A model
+        // that never stops calling tools is also bounded by the repeat-call
+        // guard and the context budget.
+        int max_turns                  = 0;
         // Per-turn call cap (0 = unlimited). Excess calls are dropped with a note
         // that names them, so the model resends only those.
         std::size_t max_calls_per_turn = 64;
@@ -61,6 +64,10 @@ namespace dana::ai {
         std::size_t              reserved_completion = 4096;
         std::size_t              safety_margin       = 1024;
         std::vector<std::string> focus;
+        // Optional LLM summarizer used by compaction when the context window is
+        // running out. Empty means the deterministic drop/compress/truncate
+        // cascade only.
+        std::function<std::string(std::string_view)> summarize;
     };
 
     struct [[nodiscard]] agent_loop_io {

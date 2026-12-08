@@ -728,8 +728,10 @@ namespace dana::ai {
         std::vector<std::string> current_files   = files;
 
         // Phase 7: keep the structured transcript inside the model's window
-        // before the request is built, not after an overflow error.
-        chat.compact_context();
+        // before the request is built, not after an overflow error. When the
+        // caller supplied an LLM summarizer, over-budget units are summarized
+        // instead of only being dropped.
+        chat.compact_context(options.summarize);
 
         for (int attempt = 0;; ++attempt) {
             failed   = false;

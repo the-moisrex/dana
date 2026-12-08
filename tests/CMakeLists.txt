@@ -9,6 +9,16 @@ foreach(test_src IN LISTS UNIT_TEST_SRCS)
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
 
+# TUI unit tests link the isolated TUI library, not the engine.
+file(GLOB TUI_TEST_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/unit/tui_test_*.cpp")
+foreach(test_src IN LISTS TUI_TEST_SRCS)
+    get_filename_component(test_name ${test_src} NAME_WE)
+    add_executable(${test_name} ${test_src})
+    target_link_libraries(${test_name} PRIVATE dana_tui_lib)
+    target_include_directories(${test_name} PRIVATE ${CMAKE_SOURCE_DIR})
+    add_test(NAME ${test_name} COMMAND ${test_name})
+endforeach()
+
 # Integration/shell tests
 add_test(NAME ai_native
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ai_native.sh

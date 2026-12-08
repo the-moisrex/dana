@@ -1,0 +1,335 @@
+#include "keys.hpp"
+
+#include <cctype>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace dana::tui {
+
+    namespace {
+
+        std::uint8_t modifier_from_param(int value) {
+            switch (value) {
+                case 2: return mod_shift;
+                case 3: return mod_alt;
+                case 4: return mod_shift | mod_alt;
+                case 5: return mod_ctrl;
+                case 6: return mod_shift | mod_ctrl;
+                case 7: return mod_alt | mod_ctrl;
+                case 8: return mod_shift | mod_alt | mod_ctrl;
+                default: return 0;
+            }
+        }
+
+        key_kind letter_kind(char final) {
+            switch (final) {
+                case 'A': return key_kind::up;
+                case 'B': return key_kind::down;
+                case 'C': return key_kind::right;
+                case 'D': return key_kind::left;
+                case 'H': return key_kind::home;
+                case 'F': return key_kind::end;
+                case 'Z': return key_kind::backtab;
+                default: return key_kind::unknown;
+            }
+        }
+
+        key_kind tilde_kind(int number) {
+            switch (number) {
+                case 1:
+                case 7: return key_kind::home;
+                case 2: return key_kind::insert;
+                case 3: return key_kind::del;
+                case 4:
+                case 8: return key_kind::end;
+                case 5: return key_kind::page_up;
+                case 6: return key_kind::page_down;
+                case 11: return key_kind::f1;
+                case 12: return key_kind::f2;
+                case 13: return key_kind::f3;
+                case 14: return key_kind::f4;
+                case 15: return key_kind::f5;
+                case 17: return key_kind::f6;
+                case 18: return key_kind::f7;
+                case 19: return key_kind::f8;
+                case 20: return key_kind::f9;
+                case 21: return key_kind::f10;
+                case 23: return key_kind::f11;
+                case 24: return key_kind::f12;
+                default: return key_kind::unknown;
+            }
+        }
+
+        // Decode one UTF-8 codepoint at `offset`. Returns 0 when the bytes are
+        // incomplete (the caller waits for more).
+        char32_t decode_one(std::string_view text, std::size_t offset, std::size_t& length) {
+            if (offset >= text.size()) {
+                return 0;
+            }
+            unsigned char const lead = static_cast<unsigned char>(text[offset]);
+            if (lead < 0x80U) {
+                length = 1;
+                return lead;
+            }
+            std::size_t count = 0;
+            char32_t    cp    = 0;
+            if ((lead & 0xE0U) == 0xC0U) {
+                count = 2;
+                cp    = lead & 0x1FU;
+            } else if ((lead & 0xF0U) == 0xE0U) {
+                count = 3;
+                cp    = lead & 0x0FU;
+            } else if ((lead & 0xF8U) == 0xF0U) {
+                count = 4;
+                cp    = lead & 0x07U;
+            } else {
+                length = 1;
+                return U'\uFFFD';
+            }
+            if (offset + count > text.size()) {
+                return 0;
+            }
+            for (std::size_t index = 1; index < count; ++index) {
+                unsigned char const next = static_cast<unsigned char>(text[offset + index]);
+                if ((next & 0xC0U) != 0x80U) {
+                    length = 1;
+                    return U'\uFFFD';
+                }
+                cp = (cp << 6U) | (next & 0x3FU);
+            }
+            length = count;
+            return cp;
+        }
+
+        bool parse_sgr_mouse(std::string_view params, bool press, mouse_event& out) {
+            if (params.empty() || params.front() != '<') {
+                return false;
+            }
+            int         values[3] = {0, 0, 0};
+            int         count     = 0;
+            std::size_t index     = 1;
+            int         current   = 0;
+            bool        digits    = false;
+            while (index < params.size() && count < 3) {
+                char const c = params[index];
+                if (c >= '0' && c <= '9') {
+                    current = current * 10 + (c - '0');
+                    digits  = true;
+                } else if (c == ';') {
+                    values[count++] = current;
+                    current         = 0;
+                    digits          = false;
+                } else {
+                    break;
+                }
+                ++index;
+            }
+            if (digits) {
+                values[count++] = current;
+            }
+            if (count < 3) {
+                return false;
+            }
+            int const button = values[0];
+            out.x            = values[1] - 1;
+            out.y            = values[2] - 1;
+            out.press        = press;
+            out.button       = button & 3;
+            out.wheel        = (button & 64) != 0;
+            out.wheel_dir    = out.wheel ? ((button & 1) != 0 ? 1 : -1) : 0;
+            return true;
+        }
+
+    } // namespace
+
+    std::vector<key_event> key_decoder::feed(std::string_view bytes) {
+        buffer_.append(bytes);
+        std::vector<key_event> events;
+
+        for (;;) {
+            std::size_t consumed = 0;
+            key_event   event;
+            if (!parse_one(consumed, event) || consumed == 0) {
+                break;
+            }
+            buffer_.erase(0, consumed);
+            if (suppress_event_) {
+                suppress_event_ = false;
+                continue;
+            }
+            events.push_back(std::move(event));
+        }
+        return events;
+    }
+
+    bool key_decoder::parse_one(std::size_t& consumed, key_event& event) {
+        consumed = 0;
+        if (buffer_.empty()) {
+            return false;
+        }
+
+        if (pasting_) {
+            auto const end = buffer_.find("\x1b[201~");
+            if (end == std::string::npos) {
+                paste_.append(buffer_);
+                consumed = buffer_.size();
+                return false;
+            }
+            paste_.append(buffer_, 0, end);
+            consumed    = end + 6;
+            pasting_    = false;
+            event.kind  = key_kind::paste;
+            event.paste = std::move(paste_);
+            paste_.clear();
+            return true;
+        }
+
+        unsigned char const first = static_cast<unsigned char>(buffer_[0]);
+
+        if (first == 0x1B) {
+            if (buffer_.size() == 1) {
+                consumed   = 1;
+                event.kind = key_kind::escape;
+                return true;
+            }
+
+            if (buffer_[1] == '[') {
+                // CSI: parameters then a final byte in 0x40..0x7E.
+                std::size_t final_index = 2;
+                while (final_index < buffer_.size()) {
+                    unsigned char const byte = static_cast<unsigned char>(buffer_[final_index]);
+                    if (byte >= 0x40U && byte <= 0x7EU) {
+                        break;
+                    }
+                    ++final_index;
+                }
+                if (final_index >= buffer_.size()) {
+                    return false;
+                }
+                char const       final = buffer_[final_index];
+                std::string_view params(buffer_.data() + 2, final_index - 2);
+                consumed = final_index + 1;
+
+                if ((final == 'M' || final == 'm') && !params.empty() && params.front() == '<') {
+                    mouse_event mouse;
+                    if (parse_sgr_mouse(params, final == 'M', mouse)) {
+                        event.kind  = key_kind::mouse;
+                        event.mouse = mouse;
+                        return true;
+                    }
+                    return false;
+                }
+
+                if (final == '~') {
+                    if (params == "200") {
+                        pasting_        = true;
+                        suppress_event_ = true;
+                        paste_.clear();
+                        return true;
+                    }
+                    if (params == "201") {
+                        return true;
+                    }
+                    int number = 0;
+                    for (char const c : params) {
+                        if (c >= '0' && c <= '9') {
+                            number = number * 10 + (c - '0');
+                        } else if (c == ';') {
+                            break;
+                        }
+                    }
+                    event.kind = tilde_kind(number);
+                    return true;
+                }
+
+                // Modifier parameter: `1;5A` is Ctrl+Up.
+                std::uint8_t mods = 0;
+                if (auto const semicolon = params.find(';'); semicolon != std::string_view::npos) {
+                    int value = 0;
+                    for (std::size_t index = semicolon + 1; index < params.size(); ++index) {
+                        char const c = params[index];
+                        if (c >= '0' && c <= '9') {
+                            value = value * 10 + (c - '0');
+                        } else {
+                            break;
+                        }
+                    }
+                    mods = modifier_from_param(value);
+                }
+                event.mods = mods;
+                event.kind = letter_kind(final);
+                return true;
+            }
+
+            if (buffer_[1] == 'O') {
+                if (buffer_.size() < 3) {
+                    return false;
+                }
+                char const final = buffer_[2];
+                consumed         = 3;
+                switch (final) {
+                    case 'P': event.kind = key_kind::f1; return true;
+                    case 'Q': event.kind = key_kind::f2; return true;
+                    case 'R': event.kind = key_kind::f3; return true;
+                    case 'S': event.kind = key_kind::f4; return true;
+                    default: event.kind = letter_kind(final); return true;
+                }
+            }
+
+            // Alt+<codepoint>.
+            std::size_t    length = 0;
+            char32_t const cp     = decode_one(buffer_, 1, length);
+            if (cp == 0) {
+                return false;
+            }
+            consumed   = 1 + length;
+            event.kind = key_kind::character;
+            event.ch   = cp;
+            event.mods = mod_alt;
+            return true;
+        }
+
+        if (first == 0x7F || first == 0x08) {
+            consumed   = 1;
+            event.kind = key_kind::backspace;
+            return true;
+        }
+        if (first == 0x0D || first == 0x0A) {
+            consumed   = 1;
+            event.kind = key_kind::enter;
+            return true;
+        }
+        if (first == 0x09) {
+            consumed   = 1;
+            event.kind = key_kind::tab;
+            return true;
+        }
+        if (first > 0 && first < 0x1B) {
+            consumed   = 1;
+            event.kind = key_kind::character;
+            event.ch   = static_cast<char32_t>('a' + first - 1);
+            event.mods = mod_ctrl;
+            return true;
+        }
+        if (first == 0x00) {
+            consumed   = 1;
+            event.kind = key_kind::character;
+            event.ch   = U' ';
+            event.mods = mod_ctrl;
+            return true;
+        }
+
+        std::size_t    length = 0;
+        char32_t const cp     = decode_one(buffer_, 0, length);
+        if (cp == 0) {
+            return false;
+        }
+        consumed   = length;
+        event.kind = key_kind::character;
+        event.ch   = cp;
+        return true;
+    }
+
+} // namespace dana::tui

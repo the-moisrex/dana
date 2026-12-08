@@ -9,6 +9,7 @@
 #include "cli.hpp"
 #include "providers/provider.hpp"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -38,6 +39,9 @@ namespace dana::ai {
         provider*                     instance = nullptr;
         std::unique_ptr<conversation> chat;
         cli_options                   options;
+        // The resolved browser session, kept so the summarizer can open a
+        // throwaway conversation on the same provider without reloading it.
+        session::match match;
     };
 
     // Load the session, resolve the model and open the conversation.
@@ -50,5 +54,19 @@ namespace dana::ai {
     // Persist the conversation under the provider's terminal scope, so `-c` and
     // `.ai.reply` continue it.
     void save_sink_state(sink_session const& session);
+
+    // Build the LLM summarizer compaction uses when the context window is
+    // running out. It opens a throwaway conversation on the same provider/model
+    // (no tools) and returns the model's summary, or an empty string on failure.
+    [[nodiscard]] std::function<std::string(std::string_view)> make_summarizer(
+      provider&             instance,
+      session::match const& match,
+      std::string_view      model,
+      std::size_t           context_tokens,
+      std::size_t           reserved_completion);
+
+    // The sink-session form. Empty for web/chat sessions, which keep their own
+    // history and are turn-capped instead.
+    [[nodiscard]] std::function<std::string(std::string_view)> make_summarizer(sink_session const& session);
 
 } // namespace dana::ai

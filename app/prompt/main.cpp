@@ -418,6 +418,21 @@ int main(int argc, char** argv) {
         return dana::acp::run_stdio_agent(argc, argv);
     }
 
+    // `prompt --tui`: hand the terminal to the standalone TUI binary. Keeping it
+    // a re-exec means `prompt` does not link any TUI code and the TUI stays a
+    // separate, isolated target.
+    if (argc > 1 && std::string_view(argv[1]) == "--tui") {
+        if (auto const self = dana::fs::self_path()) {
+            auto const candidate = self->parent_path() / "dana-tui";
+            if (::access(candidate.c_str(), X_OK) == 0) {
+                ::execv(candidate.c_str(), argv + 1);
+            }
+        }
+        ::execvp("dana-tui", argv + 1);
+        std::println(std::cerr, "prompt: could not exec dana-tui: {}", std::strerror(errno));
+        return 127;
+    }
+
     // `--no-prompt-files` turns `*.prompt` inlining off for this invocation. It
     // is a dispatcher flag, not a prompt argument: consume it here (the only
     // place it is honoured) so help, completion, chain parsing and history

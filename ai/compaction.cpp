@@ -22,6 +22,9 @@ namespace dana::ai::compaction {
         constexpr std::string_view kToolHeading       = "### Tool: ";
         constexpr std::size_t      kApiContextTokens  = 128'000;
         constexpr std::size_t      kChatContextTokens = 32'000;
+        // Bound the text handed to an LLM summarizer so the summarization call
+        // itself cannot overflow its own context window.
+        constexpr std::size_t kSummaryInputBytes      = std::size_t{64} * 1024;
 
         bool is_object_role(json const& message, std::string_view role) {
             return message.is_object() && message.value("role", "") == role;
@@ -231,6 +234,75 @@ namespace dana::ai::compaction {
             return segments;
         }
 
+        // The text of the units that compaction is about to drop, bounded so the
+        // summarizer call stays inside its own window. Assistant tool calls are
+        // included because their `content` is often empty.
+        std::string
+        collect_dropped_text(json const& messages, std::vector<unit> const& units, std::vector<bool> const& keep) {
+            std::string text;
+            for (std::size_t index = 0; index < units.size() && text.size() < kSummaryInputBytes; ++index) {
+                if (keep[index]) {
+                    continue;
+                }
+                for (std::size_t i = units[index].start; i < units[index].end && text.size() < kSummaryInputBytes; ++i)
+                {
+                    auto const&       message = messages[i];
+                    std::string const role    = message.value("role", "");
+                    if (!role.empty()) {
+                        text += role;
+                        text += ": ";
+                    }
+                    text += content_text(message);
+                    if (has_tool_calls(message)) {
+                        for (auto const& call : message["tool_calls"]) {
+                            if (!call.is_object() || !call.contains("function") || !call["function"].is_object()) {
+                                continue;
+                            }
+                            auto const& function  = call["function"];
+                            text                 += "\n[call] ";
+                            text                 += function.value("name", "");
+                            text                 += ' ';
+                            text                 += function.value("arguments", "");
+                        }
+                    }
+                    text += '\n';
+                }
+            }
+            if (text.size() >= kSummaryInputBytes) {
+                text += "[summary input truncated]\n";
+            }
+            return text;
+        }
+
+        std::string collect_dropped_blocks(
+          std::string_view                 text,
+          std::vector<text_segment> const& segments,
+          std::vector<bool> const&         keep) {
+            std::string collected;
+            for (std::size_t index = 0; index < segments.size() && collected.size() < kSummaryInputBytes; ++index) {
+                if (keep[index] || !segments[index].tool) {
+                    continue;
+                }
+                collected.append(text.substr(segments[index].start, segments[index].end - segments[index].start));
+                collected += '\n';
+            }
+            if (collected.size() >= kSummaryInputBytes) {
+                collected += "[summary input truncated]\n";
+            }
+            return collected;
+        }
+
+        std::string summarize_or_empty(options const& opt, std::string_view text) {
+            if (!opt.summarize || text.empty()) {
+                return {};
+            }
+            try {
+                return opt.summarize(text);
+            } catch (...) {
+                return {};
+            }
+        }
+
     } // namespace
 
     std::size_t estimate_tokens(std::string_view text) noexcept {
@@ -319,17 +391,30 @@ namespace dana::ai::compaction {
             }
         }
 
-        json out             = json::array();
-        bool summary_written = false;
+        json        out             = json::array();
+        bool        summary_written = false;
+        bool        summary_tried   = false;
+        std::string summary_text;
         for (std::size_t index = 0; index < units.size(); ++index) {
             if (!keep[index]) {
                 if (!summary_written) {
                     // Insert the summary after any leading system/developer
                     // messages, so the transcript still begins with them.
+                    if (!summary_tried) {
+                        summary_tried = true;
+                        if (opt.summarize) {
+                            summary_text = summarize_or_empty(opt, collect_dropped_text(messages, units, keep));
+                        }
+                    }
                     nlohmann::json summary;
-                    summary["role"]    = "user";
-                    summary["content"] = "[compacted: " + std::to_string(dropped_messages) +
-                                         " earlier message(s) omitted to fit the context budget]";
+                    summary["role"] = "user";
+                    if (!summary_text.empty()) {
+                        summary["content"] =
+                          "[summary of " + std::to_string(dropped_messages) + " earlier message(s)]\n" + summary_text;
+                    } else {
+                        summary["content"] = "[compacted: " + std::to_string(dropped_messages) +
+                                             " earlier message(s) omitted to fit the context budget]";
+                    }
                     out.push_back(std::move(summary));
                     summary_written = true;
                 }
@@ -428,15 +513,33 @@ namespace dana::ai::compaction {
 
         std::string out;
         bool        summary_written = false;
+        bool        summary_tried   = false;
+        std::string summary_text;
         for (std::size_t index = 0; index < segments.size(); ++index) {
             auto const&            segment = segments[index];
             std::string_view const body    = text.substr(segment.start, segment.end - segment.start);
             if (segment.tool && !keep[index]) {
                 if (!summary_written) {
-                    out             += "### Tool: compacted\n[compacted: ";
-                    out             += std::to_string(dropped);
-                    out             += " earlier tool result(s) omitted to fit the context budget]\n";
-                    summary_written  = true;
+                    if (!summary_tried) {
+                        summary_tried = true;
+                        if (opt.summarize) {
+                            summary_text = summarize_or_empty(opt, collect_dropped_blocks(text, segments, keep));
+                        }
+                    }
+                    if (!summary_text.empty()) {
+                        out += "### Tool: summary\n[summary of ";
+                        out += std::to_string(dropped);
+                        out += " earlier tool result(s)]\n";
+                        out += summary_text;
+                        if (!out.ends_with('\n')) {
+                            out += '\n';
+                        }
+                    } else {
+                        out += "### Tool: compacted\n[compacted: ";
+                        out += std::to_string(dropped);
+                        out += " earlier tool result(s) omitted to fit the context budget]\n";
+                    }
+                    summary_written = true;
                 }
                 continue;
             }

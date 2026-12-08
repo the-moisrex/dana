@@ -1,0 +1,1083 @@
+#include "app.hpp"
+
+#include "../text.hpp"
+#include "../ui/fuzzy.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace dana::tui {
+
+    namespace {
+
+        std::string trim(std::string_view text) {
+            std::size_t begin = 0;
+            std::size_t end   = text.size();
+            while (begin < end && (text[begin] == ' ' || text[begin] == '\t' || text[begin] == '\r')) {
+                ++begin;
+            }
+            while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r')) {
+                --end;
+            }
+            return std::string(text.substr(begin, end - begin));
+        }
+
+        std::filesystem::path acp_state_dir() {
+            char const* xdg = std::getenv("XDG_STATE_HOME");
+            if (xdg != nullptr && *xdg != '\0') {
+                return std::filesystem::path(xdg) / "prompt" / "acp";
+            }
+            char const* home = std::getenv("HOME");
+            return std::filesystem::path(home == nullptr || *home == '\0' ? "/" : home) / ".local" / "state" /
+                   "prompt" / "acp";
+        }
+
+        std::string short_path(std::string const& path, std::size_t limit) {
+            if (path.size() <= limit) {
+                return path;
+            }
+            return "…" + path.substr(path.size() - (limit - 1));
+        }
+
+        // Clip a UTF-8 string to `columns` display columns, appending an ellipsis
+        // when anything was dropped.
+        std::string clip_to_width(std::string const& text, int columns) {
+            if (columns <= 0) {
+                return {};
+            }
+            if (visible_width(text) <= columns) {
+                return text;
+            }
+            std::string out;
+            int         used = 0;
+            for (char32_t const cp : decode_utf8(text)) {
+                int const width = codepoint_width(cp);
+                if (used + width > columns - 1) {
+                    break;
+                }
+                out  += encode_utf8(cp);
+                used += width;
+            }
+            out += "…";
+            return out;
+        }
+
+        std::string shell_quote(std::string_view value) {
+            std::string out = "'";
+            for (char const c : value) {
+                if (c == '\'') {
+                    out += "'\\''";
+                } else {
+                    out += c;
+                }
+            }
+            out += '\'';
+            return out;
+        }
+
+        std::vector<std::string> agent_argv(
+          std::string const&              prompt_binary,
+          std::string const&              provider,
+          std::string const&              model,
+          std::vector<std::string> const& extra,
+          bool                            yes) {
+            std::vector<std::string> argv{prompt_binary, "--acp-agent", "--provider", provider};
+            if (yes) {
+                argv.push_back("--yes");
+            }
+            if (!model.empty()) {
+                argv.push_back("-m");
+                argv.push_back(model);
+            }
+            for (auto const& argument : extra) {
+                argv.push_back(argument);
+            }
+            return argv;
+        }
+
+        styled_line make_line(std::string_view text, style const& st) {
+            styled_line out;
+            out.append(text, st);
+            return out;
+        }
+
+    } // namespace
+
+    app::app(terminal_session& term, acp::client& client, app_options options)
+      : term_(term),
+        client_(client),
+        options_(std::move(options)),
+        theme_(make_theme()),
+        provider_(options_.provider),
+        model_(options_.model) {
+        commands_.push_back(command{"New session", "Ctrl+N", [this] {
+                                        new_session();
+                                    }});
+        commands_.push_back(command{"Sessions", "Ctrl+O", [this] {
+                                        open_sessions();
+                                    }});
+        commands_.push_back(command{"Model", "Ctrl+M", [this] {
+                                        open_models();
+                                    }});
+        commands_.push_back(command{"Help", "?", [this] {
+                                        open_help();
+                                    }});
+        commands_.push_back(command{"Clear transcript", "Ctrl+L", [this] {
+                                        transcript_.clear();
+                                        scroll_ = 0;
+                                    }});
+        commands_.push_back(command{"Cancel turn", "Ctrl+C", [this] {
+                                        if (busy_ && !session_id_.empty()) {
+                                            std::string error;
+                                            (void) client_.cancel(session_id_, error);
+                                        }
+                                    }});
+        commands_.push_back(command{"Quit", "Ctrl+D", [this] {
+                                        quit_ = true;
+                                    }});
+    }
+
+    bool app::start(std::string& error) {
+        client_.set_on_update([this](acp::update const& update) {
+            on_update(update);
+        });
+        client_.set_on_permission([this](acp::permission_request const& request) {
+            on_permission(request);
+        });
+        client_.set_on_prompt_done([this](bool ok, std::string const& reason, std::string const& message) {
+            on_prompt_done(ok, reason, message);
+        });
+        client_.set_on_log([this](std::string_view text) {
+            on_log(text);
+        });
+
+        auto const id = client_.new_session(options_.cwd, error);
+        if (!id) {
+            add_entry(entry_kind::error, error);
+            status_ = "no session";
+            return true;
+        }
+        session_id_ = *id;
+
+        add_entry(entry_kind::info, "Dana TUI — type a message, or press Ctrl+P for commands. Esc closes overlays.");
+        status_.clear();
+        return true;
+    }
+
+    void app::shutdown() {
+        if (!session_id_.empty()) {
+            std::string error;
+            (void) client_.close_session(session_id_, error);
+        }
+    }
+
+    void app::seed_demo() {
+        add_entry(entry_kind::info, "Dana TUI — snapshot mode.");
+        add_entry(entry_kind::user, "Show me how the transcript renders.");
+        add_entry(entry_kind::assistant,
+                  "Here is a **styled** answer with `inline code` and a fenced block:\n"
+                  "```cpp\n"
+                  "int main() { return 0; }\n"
+                  "```\n"
+                  "The renderer wraps long lines, dims reasoning, and keeps tool calls compact.");
+        add_entry(entry_kind::tool, {}, "read app/prompt/main.cpp", "completed", "demo-tool");
+        add_entry(entry_kind::thought, "Considering the layout before drawing it.");
+        status_ = "ready";
+    }
+
+    void app::add_entry(entry_kind kind, std::string text, std::string title, std::string status, std::string id) {
+        entry value;
+        value.kind   = kind;
+        value.text   = std::move(text);
+        value.title  = std::move(title);
+        value.status = std::move(status);
+        value.id     = std::move(id);
+        transcript_.push_back(std::move(value));
+    }
+
+    app::entry* app::find_entry(std::string const& id) {
+        for (auto it = transcript_.rbegin(); it != transcript_.rend(); ++it) {
+            if (it->id == id) {
+                return &*it;
+            }
+        }
+        return nullptr;
+    }
+
+    bool app::handle_key(key_event const& event) {
+        if (event.kind == key_kind::resize) {
+            return true;
+        }
+        if (overlay_ != overlay::none) {
+            return handle_overlay_key(event);
+        }
+        return handle_chat_key(event);
+    }
+
+    bool app::handle_overlay_key(key_event const& event) {
+        if (event.kind == key_kind::escape) {
+            if (overlay_ == overlay::permission && has_permission_) {
+                client_.respond_permission(permission_.id, "reject-once");
+                has_permission_ = false;
+            }
+            overlay_ = overlay::none;
+            return true;
+        }
+
+        switch (overlay_) {
+            case overlay::palette: {
+                if (event.kind == key_kind::up) {
+                    palette_index_ = std::max(0, palette_index_ - 1);
+                    return true;
+                }
+                if (event.kind == key_kind::down) {
+                    palette_index_ += 1;
+                    return true;
+                }
+                if (event.kind == key_kind::enter) {
+                    auto const items = filtered_commands();
+                    if (!items.empty() && palette_index_ >= 0 && palette_index_ < static_cast<int>(items.size())) {
+                        auto action = items[static_cast<std::size_t>(palette_index_)].action;
+                        overlay_    = overlay::none;
+                        if (action) {
+                            action();
+                        }
+                    }
+                    return true;
+                }
+                if (event.kind == key_kind::backspace) {
+                    if (!palette_query_.empty()) {
+                        palette_query_.pop_back();
+                        palette_index_ = 0;
+                    }
+                    return true;
+                }
+                if (event.kind == key_kind::character && event.mods == 0) {
+                    palette_query_ += encode_utf8(event.ch);
+                    palette_index_  = 0;
+                    return true;
+                }
+                return true;
+            }
+            case overlay::help:
+                if (event.kind == key_kind::character && event.ch == U'?') {
+                    overlay_ = overlay::none;
+                }
+                return true;
+            case overlay::permission: {
+                if (event.kind == key_kind::up) {
+                    overlay_index_ = std::max(0, overlay_index_ - 1);
+                    return true;
+                }
+                if (event.kind == key_kind::down) {
+                    overlay_index_ += 1;
+                    return true;
+                }
+                if (event.kind == key_kind::enter) {
+                    if (has_permission_ && overlay_index_ >= 0 &&
+                        overlay_index_ < static_cast<int>(permission_.options.size()))
+                    {
+                        auto const option = permission_.options[static_cast<std::size_t>(overlay_index_)].id;
+                        client_.respond_permission(permission_.id, option);
+                        has_permission_ = false;
+                        overlay_        = overlay::none;
+                    }
+                    return true;
+                }
+                return true;
+            }
+            case overlay::sessions: {
+                if (event.kind == key_kind::up) {
+                    overlay_index_ = std::max(0, overlay_index_ - 1);
+                    return true;
+                }
+                if (event.kind == key_kind::down) {
+                    overlay_index_ += 1;
+                    return true;
+                }
+                if (event.kind == key_kind::character && event.ch == U'n') {
+                    overlay_ = overlay::none;
+                    new_session();
+                    return true;
+                }
+                if (event.kind == key_kind::enter) {
+                    if (overlay_index_ >= 0 && overlay_index_ < static_cast<int>(sessions_.size())) {
+                        auto const id = sessions_[static_cast<std::size_t>(overlay_index_)].id;
+                        overlay_      = overlay::none;
+                        load_session(id);
+                    }
+                    return true;
+                }
+                return true;
+            }
+            case overlay::models: {
+                if (event.kind == key_kind::up) {
+                    overlay_index_ = std::max(0, overlay_index_ - 1);
+                    return true;
+                }
+                if (event.kind == key_kind::down) {
+                    overlay_index_ += 1;
+                    return true;
+                }
+                if (event.kind == key_kind::enter) {
+                    if (overlay_index_ >= 0 && overlay_index_ < static_cast<int>(models_.size())) {
+                        auto const model = models_[static_cast<std::size_t>(overlay_index_)];
+                        overlay_         = overlay::none;
+                        restart_agent(model);
+                    }
+                    return true;
+                }
+                return true;
+            }
+            case overlay::none: return false;
+        }
+        return true;
+    }
+
+    bool app::handle_chat_key(key_event const& event) {
+        bool const ctrl = (event.mods & mod_ctrl) != 0;
+        bool const alt  = (event.mods & mod_alt) != 0;
+
+        if (ctrl) {
+            switch (event.ch) {
+                case U'p': open_palette(); return true;
+                case U'n': new_session(); return true;
+                case U'o': open_sessions(); return true;
+                case U'm': open_models(); return true;
+                case U'l':
+                    transcript_.clear();
+                    scroll_ = 0;
+                    return true;
+                case U'c':
+                    if (busy_ && !session_id_.empty()) {
+                        std::string error;
+                        (void) client_.cancel(session_id_, error);
+                        status_ = "cancelling…";
+                    } else {
+                        quit_ = true;
+                    }
+                    return true;
+                case U'd': quit_ = true; return true;
+                default: break;
+            }
+        }
+
+        switch (event.kind) {
+            case key_kind::enter:
+                if (alt) {
+                    composer_.newline();
+                } else {
+                    submit();
+                }
+                return true;
+            case key_kind::backspace: (void) composer_.backspace(); return true;
+            case key_kind::del: (void) composer_.delete_forward(); return true;
+            case key_kind::left: composer_.move_left(ctrl); return true;
+            case key_kind::right: composer_.move_right(ctrl); return true;
+            case key_kind::home: composer_.home(); return true;
+            case key_kind::end: composer_.end(); return true;
+            case key_kind::up:
+                if (composer_.empty()) {
+                    (void) composer_.history_prev();
+                } else {
+                    composer_.move_up(std::max(1, term_.width() - 2));
+                }
+                return true;
+            case key_kind::down:
+                if (composer_.empty()) {
+                    (void) composer_.history_next();
+                } else {
+                    composer_.move_down(std::max(1, term_.width() - 2));
+                }
+                return true;
+            case key_kind::page_up: scroll_ += 5; return true;
+            case key_kind::page_down: scroll_ = std::max(0, scroll_ - 5); return true;
+            case key_kind::paste: composer_.insert(event.paste); return true;
+            case key_kind::character:
+                if (!ctrl) {
+                    composer_.insert(encode_utf8(event.ch));
+                }
+                return true;
+            case key_kind::escape: return true;
+            default: return true;
+        }
+    }
+
+    void app::submit() {
+        if (busy_) {
+            return;
+        }
+        std::string text = composer_.text();
+        if (trim(text).empty()) {
+            return;
+        }
+        composer_.history_add(text);
+        composer_.clear();
+        scroll_ = 0;
+
+        add_entry(entry_kind::user, text);
+
+        if (session_id_.empty()) {
+            add_entry(entry_kind::error, "No active session.");
+            return;
+        }
+
+        std::string error;
+        if (!client_.send_prompt(session_id_, text, error)) {
+            add_entry(entry_kind::error, error);
+            return;
+        }
+        busy_   = true;
+        status_ = "thinking…";
+    }
+
+    void app::on_update(acp::update const& update) {
+        if (update.kind == "agent_message_chunk") {
+            if (update.text.empty()) {
+                return;
+            }
+            entry* target = nullptr;
+            if (!update.message_id.empty()) {
+                target = find_entry(update.message_id);
+            } else if (!transcript_.empty() && transcript_.back().kind == entry_kind::assistant) {
+                target = &transcript_.back();
+            }
+            if (target == nullptr) {
+                add_entry(entry_kind::assistant, update.text, {}, {}, update.message_id);
+            } else {
+                target->text += update.text;
+            }
+            return;
+        }
+
+        if (update.kind == "agent_thought_chunk") {
+            if (update.text.empty()) {
+                return;
+            }
+            entry* target = nullptr;
+            if (!update.message_id.empty()) {
+                target = find_entry(update.message_id);
+            } else if (!transcript_.empty() && transcript_.back().kind == entry_kind::thought) {
+                target = &transcript_.back();
+            }
+            if (target == nullptr) {
+                add_entry(entry_kind::thought, update.text, {}, {}, update.message_id);
+            } else {
+                target->text += update.text;
+            }
+            return;
+        }
+
+        if (update.kind == "tool_call") {
+            entry* target = find_entry(update.tool_call_id);
+            if (target == nullptr) {
+                add_entry(entry_kind::tool, {}, update.title, update.status, update.tool_call_id);
+            } else {
+                target->title  = update.title;
+                target->status = update.status;
+            }
+            return;
+        }
+
+        if (update.kind == "tool_call_update") {
+            entry* target = find_entry(update.tool_call_id);
+            if (target == nullptr) {
+                add_entry(entry_kind::tool, {}, update.title, update.status, update.tool_call_id);
+                target = &transcript_.back();
+            }
+            if (!update.status.empty()) {
+                target->status = update.status;
+            }
+            if (!update.text.empty()) {
+                target->detail = update.text;
+            }
+            return;
+        }
+    }
+
+    void app::on_permission(acp::permission_request const& request) {
+        permission_     = request;
+        has_permission_ = true;
+        overlay_        = overlay::permission;
+        overlay_index_  = 0;
+    }
+
+    void app::on_prompt_done(bool ok, std::string const& reason, std::string const& error) {
+        busy_ = false;
+        if (!ok) {
+            add_entry(entry_kind::error, error.empty() ? "the turn failed" : error);
+            status_ = "failed";
+            return;
+        }
+        if (reason == "cancelled") {
+            status_ = "cancelled";
+        } else if (reason == "max_turn_requests") {
+            status_ = "turn limit reached";
+        } else {
+            status_.clear();
+        }
+    }
+
+    void app::on_log(std::string_view text) {
+        log_.append(text);
+        if (log_.size() > 4000) {
+            log_.erase(0, log_.size() - 4000);
+        }
+    }
+
+    void app::on_resize() {
+        // The next render reads the new size from the terminal.
+    }
+
+    void app::on_agent_exit() {
+        busy_ = false;
+        add_entry(entry_kind::error, "The agent process exited. Restart with Ctrl+M or quit.");
+        status_ = "agent exited";
+    }
+
+    void app::open_palette() {
+        overlay_ = overlay::palette;
+        palette_query_.clear();
+        palette_index_ = 0;
+    }
+
+    void app::open_help() {
+        overlay_       = overlay::help;
+        overlay_index_ = 0;
+    }
+
+    void app::open_sessions() {
+        refresh_sessions();
+        overlay_       = overlay::sessions;
+        overlay_index_ = 0;
+    }
+
+    void app::open_models() {
+        refresh_models();
+        overlay_       = overlay::models;
+        overlay_index_ = 0;
+    }
+
+    void app::refresh_sessions() {
+        sessions_.clear();
+        std::error_code ec;
+        auto const      directory = acp_state_dir();
+        if (!std::filesystem::is_directory(directory, ec)) {
+            return;
+        }
+        for (auto const& item : std::filesystem::directory_iterator(directory, ec)) {
+            if (!item.is_regular_file() || item.path().extension() != ".json") {
+                continue;
+            }
+            std::ifstream stream(item.path(), std::ios::binary);
+            if (!stream) {
+                continue;
+            }
+            auto data = nlohmann::json::parse(stream, nullptr, false);
+            if (data.is_discarded() || !data.is_object()) {
+                continue;
+            }
+            session_entry record;
+            record.id       = data.value("id", item.path().stem().string());
+            record.cwd      = data.value("cwd", std::string{});
+            record.model    = data.value("model", std::string{});
+            record.provider = data.value("provider", std::string{});
+            record.updated  = data.value("updated", 0.0);
+            sessions_.push_back(std::move(record));
+        }
+        std::sort(sessions_.begin(), sessions_.end(), [](session_entry const& lhs, session_entry const& rhs) {
+            return lhs.updated > rhs.updated;
+        });
+    }
+
+    void app::refresh_models() {
+        models_.clear();
+        std::string const binary = acp::find_prompt_binary();
+        std::string const cmd    = shell_quote(binary) + " ai." + provider_ + " --list 2>/dev/null";
+        FILE*             pipe   = ::popen(cmd.c_str(), "r");
+        if (pipe == nullptr) {
+            return;
+        }
+        char line[1024];
+        while (std::fgets(line, sizeof(line), pipe) != nullptr) {
+            std::string const value = trim(line);
+            if (value.empty()) {
+                continue;
+            }
+            auto const space = value.find_first_of(" \t");
+            models_.push_back(value.substr(0, space));
+        }
+        (void) ::pclose(pipe);
+    }
+
+    void app::new_session() {
+        if (busy_) {
+            return;
+        }
+        if (!session_id_.empty()) {
+            std::string error;
+            (void) client_.close_session(session_id_, error);
+        }
+        std::string error;
+        auto const  id = client_.new_session(options_.cwd, error);
+        if (!id) {
+            add_entry(entry_kind::error, error);
+            return;
+        }
+        session_id_ = *id;
+        transcript_.clear();
+        scroll_ = 0;
+        add_entry(entry_kind::info, "New session.");
+    }
+
+    void app::load_session(std::string const& id) {
+        if (busy_) {
+            return;
+        }
+        std::string error;
+        if (!client_.load_session(id, options_.cwd, error)) {
+            add_entry(entry_kind::error, error);
+            return;
+        }
+        session_id_ = id;
+        transcript_.clear();
+        scroll_ = 0;
+        add_entry(entry_kind::info, "Loaded session " + id + ".");
+    }
+
+    void app::restart_agent(std::string const& model) {
+        if (busy_) {
+            return;
+        }
+        client_.stop();
+        std::string error;
+        auto const argv = agent_argv(acp::find_prompt_binary(), provider_, model, options_.provider_args, options_.yes);
+        if (!client_.spawn(argv, options_.cwd, error) || !client_.initialize(error)) {
+            add_entry(entry_kind::error, error);
+            return;
+        }
+        auto const id = client_.new_session(options_.cwd, error);
+        if (!id) {
+            add_entry(entry_kind::error, error);
+            return;
+        }
+        session_id_ = *id;
+        model_      = model;
+        transcript_.clear();
+        scroll_ = 0;
+        add_entry(entry_kind::info, "Model set to " + model + ".");
+    }
+
+    void app::execute_command(std::string const& label) {
+        for (auto const& item : commands_) {
+            if (item.label == label) {
+                if (item.action) {
+                    item.action();
+                }
+                return;
+            }
+        }
+    }
+
+    std::vector<app::command> app::filtered_commands() const {
+        std::vector<std::pair<int, command const*>> ranked;
+        for (auto const& item : commands_) {
+            auto const result = fuzzy_match(item.label, palette_query_);
+            if (result.matched) {
+                ranked.emplace_back(result.score, &item);
+            }
+        }
+        std::sort(ranked.begin(), ranked.end(), [](auto const& lhs, auto const& rhs) {
+            return lhs.first > rhs.first;
+        });
+        std::vector<command> out;
+        out.reserve(ranked.size());
+        for (auto const& [score, item] : ranked) {
+            (void) score;
+            out.push_back(*item);
+        }
+        return out;
+    }
+
+    std::vector<styled_line> app::header_lines() const {
+        styled_line line;
+        line.append(" dana ", theme_.accent_style().with_bg(theme_.panel));
+        line.append("  " + short_path(options_.cwd, 48) + "  ", theme_.dim().with_bg(theme_.panel));
+        line.append(provider_ + (model_.empty() ? "" : "/" + model_), theme_.dim().with_bg(theme_.panel));
+        return {line};
+    }
+
+    std::vector<styled_line> app::status_lines() const {
+        std::string left = " " + provider_;
+        if (!model_.empty()) {
+            left += "/" + model_;
+        }
+        left += "  ·  " + short_path(options_.cwd, 40);
+
+        std::string right;
+        if (busy_) {
+            static constexpr char frames[] = "|/-\\";
+            right = std::string("working ") + frames[static_cast<std::size_t>(spinner_ % 4)] + "  ";
+        } else if (!status_.empty()) {
+            right = status_ + "  ";
+        } else {
+            right = "Ctrl+P commands · Enter send · Ctrl+C cancel  ";
+        }
+
+        int const   padding = std::max(0, term_.width() - visible_width(left) - visible_width(right));
+        styled_line line;
+        line.append(clip_to_width(left, std::max(0, term_.width() - static_cast<int>(right.size()))),
+                    theme_.dim().with_bg(theme_.panel));
+        line.append(std::string(static_cast<std::size_t>(padding), ' '), theme_.dim().with_bg(theme_.panel));
+        line.append(right, theme_.dim().with_bg(theme_.panel));
+        return {line};
+    }
+
+    std::vector<styled_line> app::composer_lines(int width) const {
+        (void) width;
+        std::vector<styled_line> lines;
+        if (composer_.empty()) {
+            lines.push_back(make_line("Ask anything…  (Ctrl+P for commands)", theme_.dim()));
+            return lines;
+        }
+        for (auto const& raw : split_newlines(composer_.text())) {
+            lines.push_back(make_line(raw, theme_.base()));
+        }
+        return lines;
+    }
+
+    std::vector<styled_line> app::transcript_lines(int width) const {
+        std::vector<styled_line> out;
+        int const                content_width = std::max(1, width - 2);
+
+        for (auto const& item : transcript_) {
+            switch (item.kind) {
+                case entry_kind::user: {
+                    auto const raw_lines = split_newlines(item.text);
+                    bool       first     = true;
+                    for (auto const& raw : raw_lines) {
+                        styled_line line;
+                        line.append(first ? "› " : "  ", theme_.accent_style());
+                        line.append(raw, theme_.base().with_fg(theme_.user));
+                        out.push_back(std::move(line));
+                        first = false;
+                    }
+                    break;
+                }
+                case entry_kind::assistant: {
+                    auto lines =
+                      markdown_lines(item.text, content_width, theme_.base(), theme_.code_style(), theme_.accent);
+                    for (auto& line : lines) {
+                        out.push_back(std::move(line));
+                    }
+                    break;
+                }
+                case entry_kind::thought: {
+                    for (auto const& raw : split_newlines(item.text)) {
+                        styled_line line;
+                        line.append(raw, theme_.dim().with_attrs(attr_italic));
+                        out.push_back(std::move(line));
+                    }
+                    break;
+                }
+                case entry_kind::tool: {
+                    styled_line line;
+                    line.append("⚙ ", theme_.base().with_fg(theme_.tool));
+                    line.append(item.title.empty() ? std::string("tool") : item.title,
+                                theme_.base().with_fg(theme_.tool).with_attrs(attr_bold));
+                    if (!item.status.empty()) {
+                        line.append("  [" + item.status + "]", theme_.dim());
+                    }
+                    out.push_back(std::move(line));
+                    if (item.expanded && !item.detail.empty()) {
+                        for (auto const& raw : split_newlines(item.detail)) {
+                            styled_line detail;
+                            detail.append("  " + raw, theme_.dim());
+                            out.push_back(std::move(detail));
+                        }
+                    }
+                    break;
+                }
+                case entry_kind::error: {
+                    for (auto const& raw : split_newlines(item.text)) {
+                        styled_line line;
+                        line.append("✗ " + raw, theme_.base().with_fg(theme_.error));
+                        out.push_back(std::move(line));
+                    }
+                    break;
+                }
+                case entry_kind::info: {
+                    for (auto const& raw : split_newlines(item.text)) {
+                        out.push_back(make_line(raw, theme_.dim()));
+                    }
+                    break;
+                }
+            }
+            out.push_back(styled_line{});
+        }
+        return out;
+    }
+
+    void app::render(screen& target, int& cursor_x, int& cursor_y, bool& cursor_visible) {
+        int const width  = target.width();
+        int const height = target.height();
+        if (width <= 0 || height <= 0) {
+            cursor_visible = false;
+            return;
+        }
+
+        spinner_ = (spinner_ + 1) % 4;
+
+        int const header_h             = 1;
+        int const status_h             = 1;
+        int const composer_lines_count = static_cast<int>(split_newlines(composer_.text()).size());
+        int const composer_h           = std::clamp(composer_lines_count + 2, 3, 8);
+        int const body_h               = std::max(0, height - header_h - status_h - composer_h);
+
+        element header = text(header_lines(), header_h, 0);
+        header.st      = theme_.panel_style();
+
+        element body     = text(transcript_lines(width), 0, 1);
+        body.scroll      = scroll_;
+        body.bottom      = true;
+        element body_box = box(direction::vertical, {std::move(body)}, 0, 1);
+        body_box.pad_x   = 1;
+        body_box.st      = theme_.base();
+
+        element composer     = text(composer_lines(width - 2), 0, 1);
+        element composer_box = box(direction::vertical, {std::move(composer)}, composer_h, 0);
+        composer_box.border  = true;
+        composer_box.title   = "message";
+        composer_box.pad_x   = 1;
+        composer_box.st      = theme_.panel_style();
+
+        element status = text(status_lines(), status_h, 0);
+        status.st      = theme_.panel_style();
+
+        element root =
+          box(direction::vertical,
+              {std::move(header), std::move(body_box), std::move(composer_box), std::move(status)},
+              height,
+              1);
+        root.st = theme_.base();
+        layout(root, rect{0, 0, width, height});
+        paint(root, target);
+
+        int const composer_y     = header_h + body_h;
+        auto const [row, column] = composer_.cursor_row_col(std::max(1, width - 2));
+        cursor_x                 = std::clamp(1 + column, 1, std::max(1, width - 2));
+        cursor_y       = std::clamp(composer_y + 1 + row, composer_y + 1, std::max(composer_y + 1, height - 2));
+        cursor_visible = overlay_ == overlay::none;
+
+        build_overlay(target, width, height);
+    }
+
+    void app::build_overlay(screen& target, int width, int height) {
+        switch (overlay_) {
+            case overlay::palette: build_palette(target, width, height); return;
+            case overlay::help: build_help(target, width, height); return;
+            case overlay::permission: build_permission(target, width, height); return;
+            case overlay::sessions: build_sessions(target, width, height); return;
+            case overlay::models: build_models(target, width, height); return;
+            case overlay::none: return;
+        }
+    }
+
+    namespace {
+
+        rect centered(int width, int height, int panel_width, int panel_height) {
+            int const w = std::min(panel_width, std::max(1, width - 4));
+            int const h = std::min(panel_height, std::max(1, height - 4));
+            return rect{(width - w) / 2, (height - h) / 2, w, h};
+        }
+
+        std::vector<styled_line> list_lines(
+          std::vector<std::pair<std::string, std::string>> const& items,
+          int                                                     selected,
+          style const&                                            base,
+          style const&                                            highlight,
+          int                                                     width) {
+            std::vector<styled_line> lines;
+            for (std::size_t index = 0; index < items.size(); ++index) {
+                std::string label = items[index].first;
+                std::string hint  = items[index].second;
+                int const   room =
+                  std::max(0, width - static_cast<int>(label.size()) - static_cast<int>(hint.size()) - 3);
+                std::string line = " " + label + std::string(static_cast<std::size_t>(room), ' ');
+                if (!hint.empty()) {
+                    line += hint + " ";
+                }
+                style const st = static_cast<int>(index) == selected ? highlight : base;
+                styled_line out;
+                out.append(line, st);
+                lines.push_back(std::move(out));
+            }
+            return lines;
+        }
+
+    } // namespace
+
+    void app::build_palette(screen& target, int width, int height) {
+        auto const                                       items = filtered_commands();
+        std::vector<std::pair<std::string, std::string>> rows;
+        rows.reserve(items.size());
+        for (auto const& item : items) {
+            rows.emplace_back(item.label, item.hint);
+        }
+
+        int const   panel_w = std::min(70, width - 4);
+        styled_line query;
+        query.append("> ", theme_.accent_style());
+        query.append(palette_query_.empty() ? "type to filter" : palette_query_,
+                     palette_query_.empty() ? theme_.dim() : theme_.base());
+
+        element content = box(
+          direction::vertical,
+          {text({query}, 1, 0),
+           text(list_lines(rows, palette_index_, theme_.base(), theme_.base().with_bg(theme_.selection), panel_w - 4),
+                0,
+                1)},
+          0,
+          1);
+        content.pad_x = 1;
+        content.pad_y = 1;
+
+        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
+        panel.border  = true;
+        panel.title   = "Commands";
+        panel.st      = theme_.panel_style();
+        layout(panel, centered(width, height, panel_w, 18));
+        paint(panel, target);
+    }
+
+    void app::build_help(screen& target, int width, int height) {
+        std::vector<std::pair<std::string, std::string>> rows{
+          {   "Ctrl+P",    "command palette"},
+          {   "Ctrl+N",        "new session"},
+          {   "Ctrl+O",           "sessions"},
+          {   "Ctrl+M",       "model picker"},
+          {   "Ctrl+L",   "clear transcript"},
+          {   "Ctrl+C", "cancel turn / quit"},
+          {   "Ctrl+D",               "quit"},
+          {    "Enter",               "send"},
+          {"Alt+Enter",            "newline"},
+          {"PgUp/PgDn",  "scroll transcript"},
+          {      "Esc",      "close overlay"},
+        };
+
+        element content =
+          box(direction::vertical, {text(list_lines(rows, -1, theme_.base(), theme_.base(), 40), 0, 1)}, 0, 1);
+        content.pad_x = 1;
+        content.pad_y = 1;
+
+        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
+        panel.border  = true;
+        panel.title   = "Keys";
+        panel.st      = theme_.panel_style();
+        layout(panel, centered(width, height, 52, 18));
+        paint(panel, target);
+    }
+
+    void app::build_permission(screen& target, int width, int height) {
+        std::vector<std::pair<std::string, std::string>> rows;
+        for (auto const& option : permission_.options) {
+            rows.emplace_back(option.name.empty() ? option.id : option.name, option.kind);
+        }
+
+        std::vector<styled_line> header;
+        header.push_back(make_line(permission_.title.empty() ? "Permission required" : permission_.title,
+                                   theme_.base().with_fg(theme_.tool).with_attrs(attr_bold)));
+        if (!permission_.name.empty()) {
+            header.push_back(make_line("tool: " + permission_.name, theme_.dim()));
+        }
+        if (!permission_.raw_input.is_null()) {
+            std::string input = permission_.raw_input.dump();
+            if (input.size() > 200) {
+                input = input.substr(0, 200) + "…";
+            }
+            header.push_back(make_line(input, theme_.code_style()));
+        }
+
+        element content = box(
+          direction::vertical,
+          {text(header, 0, 0),
+           text(list_lines(rows, overlay_index_, theme_.base(), theme_.base().with_bg(theme_.selection), 50), 0, 1)},
+          0,
+          1);
+        content.pad_x = 1;
+        content.pad_y = 1;
+
+        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
+        panel.border  = true;
+        panel.title   = "Permission";
+        panel.st      = theme_.panel_style();
+        layout(panel, centered(width, height, 60, 18));
+        paint(panel, target);
+    }
+
+    void app::build_sessions(screen& target, int width, int height) {
+        std::vector<std::pair<std::string, std::string>> rows;
+        rows.reserve(sessions_.size());
+        for (auto const& item : sessions_) {
+            std::string hint = item.model;
+            if (hint.empty()) {
+                hint = item.provider;
+            }
+            rows.emplace_back(short_path(item.cwd, 34), hint);
+        }
+        if (rows.empty()) {
+            rows.emplace_back("(no saved sessions)", "");
+        }
+
+        element content =
+          box(direction::vertical,
+              {text(list_lines(rows, overlay_index_, theme_.base(), theme_.base().with_bg(theme_.selection), 64), 0, 1),
+               text({make_line("Enter load · n new · Esc close", theme_.dim())}, 1, 0)},
+              0,
+              1);
+        content.pad_x = 1;
+        content.pad_y = 1;
+
+        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
+        panel.border  = true;
+        panel.title   = "Sessions";
+        panel.st      = theme_.panel_style();
+        layout(panel, centered(width, height, 72, 20));
+        paint(panel, target);
+    }
+
+    void app::build_models(screen& target, int width, int height) {
+        std::vector<std::pair<std::string, std::string>> rows;
+        rows.reserve(models_.size());
+        for (auto const& model : models_) {
+            rows.emplace_back(model, model == model_ ? "current" : "");
+        }
+        if (rows.empty()) {
+            rows.emplace_back("(no models — check provider credentials)", "");
+        }
+
+        element content =
+          box(direction::vertical,
+              {text(list_lines(rows, overlay_index_, theme_.base(), theme_.base().with_bg(theme_.selection), 64), 0, 1),
+               text({make_line("Enter select · Esc close", theme_.dim())}, 1, 0)},
+              0,
+              1);
+        content.pad_x = 1;
+        content.pad_y = 1;
+
+        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
+        panel.border  = true;
+        panel.title   = "Model — " + provider_;
+        panel.st      = theme_.panel_style();
+        layout(panel, centered(width, height, 72, 20));
+        paint(panel, target);
+    }
+
+} // namespace dana::tui

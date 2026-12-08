@@ -26,10 +26,14 @@ namespace dana::acp {
         // Arguments forwarded to the provider's CLI parser (`-m`, `--base-url`,
         // `--api-key`, `--system`, …).
         std::vector<std::string> provider_args;
-        int                      max_turns = 25;
+        // Turn cap. 0 = unlimited. When `max_turns_set` is false the agent uses
+        // 25 for web/chat providers and unlimited for native API providers,
+        // where compaction keeps the transcript inside the model window.
+        int  max_turns     = 25;
+        bool max_turns_set = false;
         // Protocol-only mode: answer each prompt with its own text and no model.
         // Used by the round-trip test and for debugging an editor integration.
-        bool echo                          = false;
+        bool echo          = false;
     };
 
     // Parse `--acp-agent [--yes] [--provider NAME] [--max-turns N]

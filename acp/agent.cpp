@@ -2,6 +2,7 @@
 
 #include "../ai/agent_loop.hpp"
 #include "../ai/cli.hpp"
+#include "../ai/session.hpp"
 #include "../ai/sink_session.hpp"
 #include "../ai/uuid.hpp"
 #include "../core/environment.hpp"
@@ -36,6 +37,10 @@
 namespace dana::acp {
 
     namespace {
+
+        // The web/chat loop keeps a conservative turn cap; native API loops are
+        // unlimited and rely on compaction.
+        constexpr int kChatMaxTurns = 25;
 
         // ---- stdio transport -------------------------------------------------
 
@@ -216,10 +221,28 @@ namespace dana::acp {
                   ai::prepare_sink(session.options.provider, text::string_views(session.options.provider_args));
                 session.instance = setup.instance;
                 session.cli      = setup.options;
+
+                // Browser-session providers (gap, chat.*) need the signed-in
+                // cookies loaded before the conversation can open. The agent
+                // loop already supports the non-native text tool-call path, so
+                // these providers work too; they just cannot use native tools.
+                ai::session::match match;
                 if (session.instance->info().needs_session) {
-                    error = "acp: the agent needs an API provider (native tools), not a browser-session provider";
-                    return false;
+                    ai::session::options session_options;
+                    session_options.browser   = session.cli.browser;
+                    session_options.profile   = session.cli.profile;
+                    session_options.family    = session.cli.family;
+                    session_options.open_only = session.cli.open_only;
+                    session_options.exact     = session.cli.exact;
+                    auto found = ai::session::load(session.instance->info().session_target, session_options);
+                    if (!found) {
+                        error = "acp: no signed-in session found for " + session.instance->info().session_target +
+                                "; open " + session.instance->info().origin + " in a browser once";
+                        return false;
+                    }
+                    match = std::move(*found);
                 }
+
                 std::string const model =
                   session.instance->resolve_model(session.cli.model, session.instance->info().default_base_url);
 
@@ -242,7 +265,7 @@ namespace dana::acp {
                 if (session.native) {
                     open.tools = build_native_tools(session);
                 }
-                session.chat            = session.instance->open({}, model, open);
+                session.chat            = session.instance->open(match, model, open);
                 session.record.provider = session.instance->info().name;
                 session.record.model    = model;
                 return true;
@@ -689,7 +712,22 @@ namespace dana::acp {
                 std::string const initial = initial_message(session, user_text, resumed);
 
                 ai::agent_loop_options loop;
-                loop.max_turns           = m_options.max_turns;
+                bool const             native_transport = session.chat->native_tools();
+                if (m_options.max_turns_set) {
+                    loop.max_turns = m_options.max_turns;
+                } else {
+                    loop.max_turns = native_transport ? 0 : kChatMaxTurns;
+                }
+                ai::session::match const empty_match;
+                loop.summarize =
+                  native_transport
+                    ? ai::make_summarizer(
+                        *session.instance,
+                        empty_match,
+                        session.chat->model(),
+                        session.cli.context_tokens,
+                        session.cli.reserved_completion)
+                    : std::function<std::string(std::string_view)>{};
                 loop.context_tokens      = session.cli.context_tokens;
                 loop.reserved_completion = session.cli.reserved_completion;
                 loop.focus               = session.cli.focus;
@@ -707,10 +745,11 @@ namespace dana::acp {
                         cancelled.status = 130;
                         return cancelled;
                     }
-                    auto turn_options = ai::make_turn_options(session.cli, *session.chat);
-                    auto out          = [](std::string_view) {};
-                    auto err          = [](std::string_view) {};
-                    auto result       = ai::run_turn(*session.chat, *session.instance, prompt, turn_options, out, err);
+                    auto turn_options      = ai::make_turn_options(session.cli, *session.chat);
+                    turn_options.summarize = loop.summarize;
+                    auto out               = [](std::string_view) {};
+                    auto err               = [](std::string_view) {};
+                    auto result = ai::run_turn(*session.chat, *session.instance, prompt, turn_options, out, err);
                     if (!result.answer.empty()) {
                         m_connection.write(
                           session_update(session.record.id,
@@ -803,7 +842,13 @@ namespace dana::acp {
     int run_stdio_agent(int argc, char** argv) {
         agent_options options;
         bool          forward = false;
-        for (int index = 1; index < argc; ++index) {
+        // Skip the `--acp-agent` mode flag itself; it is consumed by the
+        // dispatcher and must never reach the provider.
+        int start             = 1;
+        if (argc > 1 && std::string_view(argv[1]) == "--acp-agent") {
+            start = 2;
+        }
+        for (int index = start; index < argc; ++index) {
             std::string_view const arg = argv[index];
             if (forward) {
                 options.provider_args.emplace_back(arg);
@@ -830,12 +875,14 @@ namespace dana::acp {
                 continue;
             }
             if (arg == "--max-turns" && index + 1 < argc) {
-                options.max_turns = static_cast<int>(parse_size(argv[++index], 25));
+                options.max_turns     = static_cast<int>(parse_size(argv[++index], 25));
+                options.max_turns_set = true;
                 continue;
             }
             if (arg.starts_with("--max-turns=")) {
                 options.max_turns =
                   static_cast<int>(parse_size(arg.substr(std::string_view{"--max-turns="}.size()), 25));
+                options.max_turns_set = true;
                 continue;
             }
             if (arg == "--max-content-bytes" && index + 1 < argc) {

@@ -1,0 +1,574 @@
+#include "client.hpp"
+
+#include <cerrno>
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <filesystem>
+#include <poll.h>
+#include <string>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+#include <utility>
+
+namespace dana::tui::acp {
+
+    namespace {
+
+        std::string extract_text(nlohmann::json const& content) {
+            if (content.is_string()) {
+                return content.get<std::string>();
+            }
+            if (content.is_object()) {
+                if (auto const text = content.find("text"); text != content.end() && text->is_string()) {
+                    return text->get<std::string>();
+                }
+                if (auto const nested = content.find("content"); nested != content.end()) {
+                    return extract_text(*nested);
+                }
+                return {};
+            }
+            if (content.is_array()) {
+                std::string out;
+                for (auto const& entry : content) {
+                    std::string const piece = extract_text(entry);
+                    if (!piece.empty()) {
+                        out += piece;
+                    }
+                }
+                return out;
+            }
+            return {};
+        }
+
+        std::string error_text(nlohmann::json const& error) {
+            if (error.is_object()) {
+                return error.value("message", error.dump());
+            }
+            return error.dump();
+        }
+
+        bool set_nonblocking(int fd) {
+            int const flags = ::fcntl(fd, F_GETFL, 0);
+            if (flags < 0) {
+                return false;
+            }
+            return ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
+        }
+
+    } // namespace
+
+    client::~client() {
+        stop();
+    }
+
+    std::string find_prompt_binary() {
+        char    buffer[4096];
+        ssize_t length = ::readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
+        if (length > 0) {
+            buffer[length] = '\0';
+            std::filesystem::path const self(buffer);
+            auto const                  candidate = self.parent_path() / "prompt";
+            if (::access(candidate.c_str(), X_OK) == 0) {
+                return candidate.string();
+            }
+        }
+        char const* path = std::getenv("PATH");
+        if (path != nullptr) {
+            std::string_view const value(path);
+            std::size_t            start = 0;
+            while (start <= value.size()) {
+                auto const             end = value.find(':', start);
+                std::string_view const dir =
+                  value.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+                if (!dir.empty()) {
+                    std::filesystem::path const candidate = std::filesystem::path(dir) / "prompt";
+                    if (::access(candidate.c_str(), X_OK) == 0) {
+                        return candidate.string();
+                    }
+                }
+                if (end == std::string_view::npos) {
+                    break;
+                }
+                start = end + 1;
+            }
+        }
+        return "prompt";
+    }
+
+    bool client::spawn(std::vector<std::string> const& argv, std::string const& cwd, std::string& error) {
+        if (argv.empty()) {
+            error = "dana-tui: empty agent command";
+            return false;
+        }
+
+        int in_pipe[2]  = {-1, -1};
+        int out_pipe[2] = {-1, -1};
+        int err_pipe[2] = {-1, -1};
+        if (::pipe2(in_pipe, O_CLOEXEC) != 0 || ::pipe2(out_pipe, O_CLOEXEC) != 0 || ::pipe2(err_pipe, O_CLOEXEC) != 0)
+        {
+            error = std::string("dana-tui: pipe2: ") + std::strerror(errno);
+            return false;
+        }
+
+        pid_ = ::fork();
+        if (pid_ < 0) {
+            error = std::string("dana-tui: fork: ") + std::strerror(errno);
+            return false;
+        }
+
+        if (pid_ == 0) {
+            ::dup2(in_pipe[0], STDIN_FILENO);
+            ::dup2(out_pipe[1], STDOUT_FILENO);
+            ::dup2(err_pipe[1], STDERR_FILENO);
+            ::close(in_pipe[0]);
+            ::close(in_pipe[1]);
+            ::close(out_pipe[0]);
+            ::close(out_pipe[1]);
+            ::close(err_pipe[0]);
+            ::close(err_pipe[1]);
+
+            if (!cwd.empty()) {
+                (void) ::chdir(cwd.c_str());
+            }
+
+            std::vector<char*> pointers;
+            pointers.reserve(argv.size() + 1);
+            for (auto const& argument : argv) {
+                pointers.push_back(const_cast<char*>(argument.c_str()));
+            }
+            pointers.push_back(nullptr);
+            ::execvp(pointers.front(), pointers.data());
+            ::_exit(127);
+        }
+
+        ::close(in_pipe[0]);
+        ::close(out_pipe[1]);
+        ::close(err_pipe[1]);
+        in_fd_  = in_pipe[1];
+        out_fd_ = out_pipe[0];
+        err_fd_ = err_pipe[0];
+        (void) set_nonblocking(out_fd_);
+        (void) set_nonblocking(err_fd_);
+        return true;
+    }
+
+    bool client::write(nlohmann::json const& message) {
+        if (in_fd_ < 0) {
+            return false;
+        }
+        std::string const bytes  = dana::acp::encode(message);
+        std::size_t       offset = 0;
+        while (offset < bytes.size()) {
+            ssize_t const count = ::write(in_fd_, bytes.data() + offset, bytes.size() - offset);
+            if (count < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                return false;
+            }
+            if (count == 0) {
+                return false;
+            }
+            offset += static_cast<std::size_t>(count);
+        }
+        return true;
+    }
+
+    bool client::read_once(int timeout_ms, std::string& error) {
+        if (out_fd_ < 0) {
+            error = "dana-tui: agent is not running";
+            return false;
+        }
+
+        pollfd descriptors[2] = {
+          {out_fd_, POLLIN, 0},
+          {err_fd_, POLLIN, 0}
+        };
+        int const ready = ::poll(descriptors, 2, timeout_ms);
+        if (ready == 0) {
+            error = "timeout";
+            return false;
+        }
+        if (ready < 0) {
+            if (errno == EINTR) {
+                return true;
+            }
+            error = std::string("dana-tui: poll: ") + std::strerror(errno);
+            return false;
+        }
+
+        if ((descriptors[1].revents & POLLIN) != 0 && err_fd_ >= 0) {
+            char          buffer[4096];
+            ssize_t const count = ::read(err_fd_, buffer, sizeof(buffer));
+            if (count > 0 && on_log_) {
+                on_log_(std::string_view(buffer, static_cast<std::size_t>(count)));
+            }
+        }
+
+        if ((descriptors[0].revents & POLLIN) == 0) {
+            if ((descriptors[0].revents & (POLLHUP | POLLERR)) != 0) {
+                eof_ = true;
+            }
+            return true;
+        }
+
+        for (;;) {
+            char          buffer[8192];
+            ssize_t const count = ::read(out_fd_, buffer, sizeof(buffer));
+            if (count > 0) {
+                decoder_.feed(std::string_view(buffer, static_cast<std::size_t>(count)));
+                while (auto message = decoder_.next()) {
+                    handle(*message);
+                }
+                continue;
+            }
+            if (count == 0) {
+                eof_ = true;
+                return true;
+            }
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                break;
+            }
+            if (errno == EINTR) {
+                continue;
+            }
+            eof_ = true;
+            break;
+        }
+        return true;
+    }
+
+    void client::poll(int timeout_ms) {
+        if (out_fd_ < 0) {
+            return;
+        }
+        pollfd descriptors[2] = {
+          {out_fd_, POLLIN, 0},
+          {err_fd_, POLLIN, 0}
+        };
+        int const ready = ::poll(descriptors, 2, timeout_ms);
+        if (ready <= 0) {
+            return;
+        }
+
+        if ((descriptors[1].revents & POLLIN) != 0 && err_fd_ >= 0) {
+            for (;;) {
+                char          buffer[4096];
+                ssize_t const count = ::read(err_fd_, buffer, sizeof(buffer));
+                if (count > 0) {
+                    if (on_log_) {
+                        on_log_(std::string_view(buffer, static_cast<std::size_t>(count)));
+                    }
+                    continue;
+                }
+                break;
+            }
+        }
+
+        if ((descriptors[0].revents & POLLIN) == 0) {
+            if ((descriptors[0].revents & (POLLHUP | POLLERR)) != 0) {
+                eof_ = true;
+            }
+            return;
+        }
+
+        for (;;) {
+            char          buffer[8192];
+            ssize_t const count = ::read(out_fd_, buffer, sizeof(buffer));
+            if (count > 0) {
+                decoder_.feed(std::string_view(buffer, static_cast<std::size_t>(count)));
+                while (auto message = decoder_.next()) {
+                    handle(*message);
+                }
+                continue;
+            }
+            if (count == 0) {
+                eof_ = true;
+                break;
+            }
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                break;
+            }
+            if (errno == EINTR) {
+                continue;
+            }
+            eof_ = true;
+            break;
+        }
+    }
+
+    void client::handle(nlohmann::json const& message) {
+        if (!message.is_object()) {
+            return;
+        }
+
+        bool const has_method = message.contains("method");
+        bool const has_id     = message.contains("id") && message["id"].is_number_integer();
+
+        if (!has_method && has_id) {
+            std::int64_t const id = message["id"].get<std::int64_t>();
+            auto const         it = pending_.find(id);
+            if (it != pending_.end()) {
+                auto callback = std::move(it->second);
+                pending_.erase(it);
+                callback(message);
+            }
+            return;
+        }
+
+        if (has_method && has_id) {
+            std::string const  method = message.value("method", std::string{});
+            std::int64_t const id     = message["id"].get<std::int64_t>();
+            if (method == "session/request_permission") {
+                auto const         params = message.value("params", nlohmann::json::object());
+                permission_request request;
+                request.id           = id;
+                request.session_id   = params.value("sessionId", std::string{});
+                auto const tool      = params.value("toolCall", nlohmann::json::object());
+                request.tool_call_id = tool.value("toolCallId", std::string{});
+                request.title        = tool.value("title", std::string{});
+                request.name         = tool.value("name", std::string{});
+                request.kind         = tool.value("kind", std::string{});
+                request.raw_input    = tool.value("rawInput", nlohmann::json::object());
+                if (auto const options = params.find("options"); options != params.end() && options->is_array()) {
+                    for (auto const& option : *options) {
+                        request.options.push_back(permission_option{
+                          option.value("optionId", std::string{}),
+                          option.value("name", std::string{}),
+                          option.value("kind", std::string{}),
+                        });
+                    }
+                }
+                if (on_permission_) {
+                    on_permission_(request);
+                } else {
+                    respond_permission(id, "reject-once");
+                }
+                return;
+            }
+            std::string ignored;
+            (void) write(dana::acp::make_error_response(id, dana::acp::kMethodNotFound, "not supported"));
+            return;
+        }
+
+        if (!has_method) {
+            return;
+        }
+
+        std::string const method = message.value("method", std::string{});
+        if (method != "session/update") {
+            return;
+        }
+
+        auto const params = message.value("params", nlohmann::json::object());
+        auto const raw    = params.value("update", nlohmann::json::object());
+        update     event;
+        event.kind         = raw.value("sessionUpdate", std::string{});
+        event.message_id   = raw.value("messageId", std::string{});
+        event.tool_call_id = raw.value("toolCallId", std::string{});
+        event.title        = raw.value("title", std::string{});
+        event.name         = raw.value("name", std::string{});
+        event.status       = raw.value("status", std::string{});
+        event.raw          = raw;
+        if (auto const content = raw.find("content"); content != raw.end()) {
+            event.text = extract_text(*content);
+        }
+        if (on_update_) {
+            on_update_(event);
+        }
+    }
+
+    std::optional<nlohmann::json>
+    client::request_sync(std::string_view method, nlohmann::json const& params, std::string& error, int timeout_ms) {
+        std::int64_t const id = next_id_++;
+        if (!write(dana::acp::make_request(id, method, params))) {
+            error = "dana-tui: could not write to the agent";
+            return std::nullopt;
+        }
+
+        std::optional<nlohmann::json> response;
+        pending_[id] = [&response](nlohmann::json const& message) {
+            response = message;
+        };
+
+        auto const deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+        while (!response) {
+            auto const remaining =
+              std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now())
+                .count();
+            if (remaining <= 0) {
+                pending_.erase(id);
+                error = "dana-tui: timed out waiting for the agent";
+                return std::nullopt;
+            }
+            std::string read_error;
+            if (!read_once(static_cast<int>(remaining), read_error)) {
+                if (read_error == "timeout") {
+                    continue;
+                }
+                pending_.erase(id);
+                error = read_error;
+                return std::nullopt;
+            }
+            if (eof_ && !response) {
+                pending_.erase(id);
+                error = "dana-tui: the agent closed the connection";
+                return std::nullopt;
+            }
+        }
+
+        if (auto const failure = response->find("error"); failure != response->end()) {
+            error = error_text(*failure);
+            return std::nullopt;
+        }
+        return std::optional<nlohmann::json>{response->value("result", nlohmann::json::object())};
+    }
+
+    bool client::initialize(std::string& error) {
+        auto const result = request_sync(
+          "initialize",
+          nlohmann::json{
+            {"protocolVersion", dana::acp::kProtocolVersion}
+        },
+          error);
+        return result.has_value();
+    }
+
+    std::optional<std::string> client::new_session(std::string const& cwd, std::string& error) {
+        auto const result = request_sync(
+          "session/new",
+          nlohmann::json{
+            {"cwd", cwd}
+        },
+          error);
+        if (!result) {
+            return std::nullopt;
+        }
+        std::string const id = result->value("sessionId", std::string{});
+        if (id.empty()) {
+            error = "dana-tui: the agent returned no session id";
+            return std::nullopt;
+        }
+        return id;
+    }
+
+    bool client::load_session(std::string const& id, std::string const& cwd, std::string& error) {
+        return request_sync("session/load",
+                            nlohmann::json{
+                              {"sessionId",  id},
+                              {      "cwd", cwd}
+        },
+                            error)
+          .has_value();
+    }
+
+    bool client::close_session(std::string const& id, std::string& error) {
+        return request_sync("session/close",
+                            nlohmann::json{
+                              {"sessionId", id}
+        },
+                            error)
+          .has_value();
+    }
+
+    bool client::send_prompt(std::string const& session, std::string const& text, std::string& error) {
+        std::int64_t const   id = next_id_++;
+        nlohmann::json const params{
+          {"sessionId",                                                                   session},
+          {   "prompt", nlohmann::json::array({nlohmann::json{{"type", "text"}, {"text", text}}})},
+        };
+        if (!write(dana::acp::make_request(id, "session/prompt", params))) {
+            error = "dana-tui: could not send the prompt";
+            return false;
+        }
+        pending_[id] = [this](nlohmann::json const& message) {
+            bool        ok = true;
+            std::string reason;
+            std::string failure;
+            if (auto const error_entry = message.find("error"); error_entry != message.end()) {
+                ok      = false;
+                failure = error_text(*error_entry);
+            } else {
+                auto const result = message.value("result", nlohmann::json::object());
+                reason            = result.value("stopReason", std::string{"end_turn"});
+            }
+            if (on_prompt_done_) {
+                on_prompt_done_(ok, reason, failure);
+            }
+        };
+        return true;
+    }
+
+    bool client::cancel(std::string const& session, std::string& error) {
+        nlohmann::json const notification = dana::acp::make_notification(
+          "session/cancel",
+          nlohmann::json{
+            {"sessionId", session}
+        });
+        if (!write(notification)) {
+            error = "dana-tui: could not cancel";
+            return false;
+        }
+        return true;
+    }
+
+    void client::respond_permission(std::int64_t request_id, std::string const& option_id) {
+        nlohmann::json const result{
+          {"outcome", nlohmann::json{{"outcome", "selected"}, {"optionId", option_id}}}
+        };
+        (void) write(dana::acp::make_response(request_id, result));
+    }
+
+    void client::stop() {
+        if (in_fd_ >= 0) {
+            ::close(in_fd_);
+            in_fd_ = -1;
+        }
+        if (pid_ > 0) {
+            for (int attempt = 0; attempt < 20; ++attempt) {
+                int         status = 0;
+                pid_t const result = ::waitpid(static_cast<pid_t>(pid_), &status, WNOHANG);
+                if (result == static_cast<pid_t>(pid_) || result < 0) {
+                    pid_ = -1;
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            if (pid_ > 0) {
+                ::kill(static_cast<pid_t>(pid_), SIGTERM);
+                int status = 0;
+                (void) ::waitpid(static_cast<pid_t>(pid_), &status, 0);
+                pid_ = -1;
+            }
+        }
+        if (out_fd_ >= 0) {
+            ::close(out_fd_);
+            out_fd_ = -1;
+        }
+        if (err_fd_ >= 0) {
+            ::close(err_fd_);
+            err_fd_ = -1;
+        }
+    }
+
+    void client::set_on_update(std::function<void(update const&)> callback) {
+        on_update_ = std::move(callback);
+    }
+
+    void client::set_on_permission(std::function<void(permission_request const&)> callback) {
+        on_permission_ = std::move(callback);
+    }
+
+    void client::set_on_prompt_done(std::function<void(bool, std::string const&, std::string const&)> callback) {
+        on_prompt_done_ = std::move(callback);
+    }
+
+    void client::set_on_log(std::function<void(std::string_view)> callback) {
+        on_log_ = std::move(callback);
+    }
+
+} // namespace dana::tui::acp

@@ -9,6 +9,7 @@
 #include "render.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -87,8 +88,10 @@ namespace dana::ai {
         std::string                 context_file;
         int                         width  = 0;
         int                         height = 0;
+        // Optional LLM summarizer for compaction (see compaction::options).
+        std::function<std::string(std::string_view)> summarize;
         // Extra fields merged into every --json event (the debate tags provider/round).
-        nlohmann::json json_fields         = nlohmann::json::object();
+        nlohmann::json json_fields = nlohmann::json::object();
     };
 
     struct [[nodiscard]] turn_result {

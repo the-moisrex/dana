@@ -1,0 +1,197 @@
+#include "terminal.hpp"
+
+#include <cerrno>
+#include <clocale>
+#include <csignal>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+
+namespace dana::tui {
+
+    namespace {
+
+        termios g_saved{};
+        bool    g_saved_valid = false;
+
+        std::sig_atomic_t volatile g_quit = 0;
+        int g_winch_fd                    = -1;
+
+        extern "C" void on_winch(int) {
+            if (g_winch_fd >= 0) {
+                char const byte = 1;
+                // async-signal-safe: write to a non-blocking pipe.
+                (void) ::write(g_winch_fd, &byte, 1);
+            }
+        }
+
+        extern "C" void on_terminate(int) {
+            g_quit = 1;
+        }
+
+        void write_all(int fd, std::string_view bytes) {
+            std::size_t offset = 0;
+            while (offset < bytes.size()) {
+                ssize_t const count = ::write(fd, bytes.data() + offset, bytes.size() - offset);
+                if (count < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    return;
+                }
+                if (count == 0) {
+                    return;
+                }
+                offset += static_cast<std::size_t>(count);
+            }
+        }
+
+    } // namespace
+
+    terminal_session::~terminal_session() {
+        stop();
+    }
+
+    bool terminal_session::quit_requested() {
+        return g_quit != 0;
+    }
+
+    void terminal_session::reset_quit() {
+        g_quit = 0;
+    }
+
+    bool terminal_session::start(std::string& error) {
+        if (active_) {
+            return true;
+        }
+        // wcwidth() only reports East Asian widths once a UTF-8 locale is active.
+        (void) std::setlocale(LC_ALL, "");
+        if (::isatty(STDIN_FILENO) == 0 || ::isatty(STDOUT_FILENO) == 0) {
+            error = "dana-tui: stdin and stdout must be a terminal";
+            return false;
+        }
+        if (::tcgetattr(STDIN_FILENO, &g_saved) != 0) {
+            error = std::string("dana-tui: tcgetattr: ") + std::strerror(errno);
+            return false;
+        }
+        g_saved_valid = true;
+
+        termios raw      = g_saved;
+        raw.c_iflag     &= static_cast<tcflag_t>(~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON));
+        raw.c_oflag     &= static_cast<tcflag_t>(~OPOST);
+        raw.c_lflag     &= static_cast<tcflag_t>(~(ECHO | ECHONL | ICANON | ISIG | IEXTEN));
+        raw.c_cflag     &= static_cast<tcflag_t>(~(CSIZE | PARENB));
+        raw.c_cflag     |= CS8;
+        raw.c_cc[VMIN]   = 0;
+        raw.c_cc[VTIME]  = 0;
+        if (::tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) != 0) {
+            error = std::string("dana-tui: tcsetattr: ") + std::strerror(errno);
+            return false;
+        }
+
+        int const flags = ::fcntl(STDIN_FILENO, F_GETFL, 0);
+        if (flags >= 0) {
+            (void) ::fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK);
+        }
+
+        if (::pipe2(winch_pipe_, O_NONBLOCK | O_CLOEXEC) != 0) {
+            error = std::string("dana-tui: pipe2: ") + std::strerror(errno);
+            return false;
+        }
+        g_winch_fd = winch_pipe_[1];
+
+        struct sigaction action{};
+        action.sa_handler = on_winch;
+        ::sigemptyset(&action.sa_mask);
+        action.sa_flags = SA_RESTART;
+        ::sigaction(SIGWINCH, &action, nullptr);
+
+        struct sigaction term{};
+        term.sa_handler = on_terminate;
+        ::sigemptyset(&term.sa_mask);
+        term.sa_flags = SA_RESTART;
+        ::sigaction(SIGTERM, &term, nullptr);
+        ::sigaction(SIGHUP, &term, nullptr);
+
+        update_size();
+        write_all(STDOUT_FILENO, "\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[H\x1b[2J");
+        active_ = true;
+        return true;
+    }
+
+    void terminal_session::stop() {
+        if (!active_) {
+            return;
+        }
+        write_all(STDOUT_FILENO, "\x1b[0m\x1b[?2004l\x1b[?25h\x1b[?1049l");
+        if (g_saved_valid) {
+            (void) ::tcsetattr(STDIN_FILENO, TCSAFLUSH, &g_saved);
+            g_saved_valid = false;
+        }
+        g_winch_fd = -1;
+        if (winch_pipe_[0] >= 0) {
+            ::close(winch_pipe_[0]);
+            winch_pipe_[0] = -1;
+        }
+        if (winch_pipe_[1] >= 0) {
+            ::close(winch_pipe_[1]);
+            winch_pipe_[1] = -1;
+        }
+        active_ = false;
+    }
+
+    int terminal_session::input_fd() const {
+        return STDIN_FILENO;
+    }
+
+    int terminal_session::resize_fd() const {
+        return winch_pipe_[0];
+    }
+
+    bool terminal_session::read_input(std::vector<key_event>& events) {
+        char    buffer[4096];
+        ssize_t count = ::read(STDIN_FILENO, buffer, sizeof(buffer));
+        if (count < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+                return true;
+            }
+            return false;
+        }
+        if (count == 0) {
+            return false;
+        }
+        auto decoded = decoder_.feed(std::string_view(buffer, static_cast<std::size_t>(count)));
+        for (auto& event : decoded) {
+            events.push_back(std::move(event));
+        }
+        return true;
+    }
+
+    bool terminal_session::consume_resize() {
+        char    buffer[64];
+        bool    changed = false;
+        ssize_t count   = 0;
+        while ((count = ::read(winch_pipe_[0], buffer, sizeof(buffer))) > 0) {
+            changed = true;
+        }
+        if (changed) {
+            update_size();
+        }
+        return changed;
+    }
+
+    void terminal_session::update_size() {
+        winsize size{};
+        if (::ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_col > 0 && size.ws_row > 0) {
+            width_  = size.ws_col;
+            height_ = size.ws_row;
+        }
+    }
+
+    void terminal_session::write(std::string_view bytes) {
+        write_all(STDOUT_FILENO, bytes);
+    }
+
+} // namespace dana::tui

@@ -1,0 +1,54 @@
+#pragma once
+
+// The semantic palette. Components never hard-code a colour; they ask the theme
+// for a role, so a light theme or a different accent is a one-file change.
+
+#include "../types.hpp"
+
+namespace dana::tui {
+
+    struct [[nodiscard]] theme {
+        color bg;
+        color panel;
+        color fg;
+        color muted;
+        color accent;
+        color user;
+        color assistant;
+        color tool;
+        color success;
+        color error;
+        color border;
+        color code_bg;
+        color code_fg;
+        color selection;
+        color thinking;
+
+        [[nodiscard]] style base() const {
+            return style{fg, bg, 0};
+        }
+
+        [[nodiscard]] style panel_style() const {
+            return style{fg, panel, 0};
+        }
+
+        [[nodiscard]] style dim() const {
+            return style{muted, bg, 0};
+        }
+
+        [[nodiscard]] style border_style() const {
+            return style{border, bg, 0};
+        }
+
+        [[nodiscard]] style accent_style() const {
+            return style{accent, bg, attr_bold};
+        }
+
+        [[nodiscard]] style code_style() const {
+            return style{code_fg, code_bg, 0};
+        }
+    };
+
+    [[nodiscard]] theme make_theme();
+
+} // namespace dana::tui

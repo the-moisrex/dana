@@ -17,6 +17,7 @@
 // token budgets and are not consulted here.
 
 #include <cstddef>
+#include <functional>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
@@ -56,6 +57,11 @@ namespace dana::ai::compaction {
         std::vector<std::string> focus;
         // Run the compress/ engine over fenced code in kept tool results.
         bool compress = true;
+        // Optional LLM summarizer. When the transcript is over budget, the
+        // oldest units that would be dropped are handed to this callback and
+        // replaced by its summary. An empty result (or an exception) falls back
+        // to the deterministic drop-with-marker path.
+        std::function<std::string(std::string_view)> summarize;
     };
 
     struct [[nodiscard]] message_report {
@@ -79,14 +85,17 @@ namespace dana::ai::compaction {
     // API mode. Leading system/developer messages are always kept. When the
     // transcript exceeds `limits.available()`, whole units are dropped from the
     // front (a summary message records how many); focal units are retained.
-    // Kept tool results are compressed and, as a last resort, truncated with an
-    // explicit note. The last unit is always kept so the request has a prompt.
+    // When `opt.summarize` is set, the dropped units are summarized by the LLM
+    // instead of only being counted. Kept tool results are compressed and, as a
+    // last resort, truncated with an explicit note. The last unit is always kept
+    // so the request has a prompt.
     [[nodiscard]] message_report
     compact_messages(nlohmann::json const& messages, budget const& limits, options const& opt = {});
 
     // Chat mode. Only `### Tool:` blocks are candidates; everything else in
     // `text` is copied verbatim. Older blocks are replaced by one summary block
-    // when the text exceeds the budget.
+    // when the text exceeds the budget. When `opt.summarize` is set, that block
+    // is the LLM's summary of the dropped results.
     [[nodiscard]] text_report compact_text(std::string_view text, budget const& limits, options const& opt = {});
 
     // Compress fenced code regions in `text` with the compress/ engine. Focal

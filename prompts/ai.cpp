@@ -48,6 +48,10 @@ namespace {
 
     using namespace dana;
 
+    // The web/chat loop keeps a conservative turn cap because the site owns its
+    // history and Dana cannot compact it. Native API loops are unlimited.
+    constexpr int kChatMaxTurns = 25;
+
     struct ai_provider {
         std::string_view name;
         std::string_view label;
@@ -572,15 +576,16 @@ namespace {
 
     struct loop_cli {
         ai::agent_loop_options        loop;
-        bool                          yes          = false;
-        bool                          print_prompt = false;
-        bool                          read_only    = false;
-        bool                          agents       = false;
-        bool                          real_paths   = false;
-        bool                          any          = false;
-        bool                          show_tools   = false;
-        bool                          no_tools     = false;
-        std::size_t                   tool_preview = 12;
+        bool                          max_turns_set = false;
+        bool                          yes           = false;
+        bool                          print_prompt  = false;
+        bool                          read_only     = false;
+        bool                          agents        = false;
+        bool                          real_paths    = false;
+        bool                          any           = false;
+        bool                          show_tools    = false;
+        bool                          no_tools      = false;
+        std::size_t                   tool_preview  = 12;
         std::string                   tools;
         std::string                   provider;
         std::string                   fallback_model;
@@ -597,6 +602,16 @@ namespace {
         auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
         if (ec != std::errc{} || ptr != text.data() + text.size() || value == 0) {
             throw usage_error{"ai.loop: " + std::string(flag) + " needs a positive number\n"};
+        }
+        return value;
+    }
+
+    // Like `parse_positive`, but 0 is allowed (`--max-turns 0` = unlimited).
+    std::size_t parse_non_negative(std::string_view flag, std::string_view text) {
+        std::size_t value    = 0;
+        auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (ec != std::errc{} || ptr != text.data() + text.size()) {
+            throw usage_error{"ai.loop: " + std::string(flag) + " needs a non-negative number\n"};
         }
         return value;
     }
@@ -651,7 +666,8 @@ namespace {
             };
 
             if (auto value = match_value("--max-turns")) {
-                cli.loop.max_turns = static_cast<int>(parse_positive("--max-turns", *value));
+                cli.loop.max_turns = static_cast<int>(parse_non_negative("--max-turns", *value));
+                cli.max_turns_set  = true;
                 continue;
             }
             if (auto value = match_value("--max-calls")) {
@@ -1342,6 +1358,15 @@ namespace {
         std::string            pending_usage;
         ai::agent_loop_io      io;
         ai::agent_loop_options loop = cli.loop;
+        // The native/API loop has no turn cap: compaction keeps the transcript
+        // inside the model window. The web/chat loop keeps the conservative 25
+        // turns because the site owns its history and Dana cannot compact it.
+        if (!cli.max_turns_set) {
+            loop.max_turns = native ? 0 : kChatMaxTurns;
+        }
+        // Only native sessions get an LLM summarizer; chat keeps the
+        // deterministic cascade and its turn cap.
+        loop.summarize = ai::make_summarizer(session);
         loop.tool_result_prefix =
           "Continue the task: emit the next tool call, or answer without one when done.\n"
           "Do not repeat a call whose result is already shown.\n\n";
@@ -1370,13 +1395,15 @@ namespace {
         loop.completion_marker  = "DONE";
         io.turn                 = [&](std::string_view prompt) {
             ++turn_number;
-            write_stderr(
-              v,
-              r,
-              dimmed("· turn " + std::to_string(turn_number) + "/" + std::to_string(cli.loop.max_turns) + "\n", color));
+            std::string turn_label = "· turn " + std::to_string(turn_number);
+            if (loop.max_turns != 0) {
+                turn_label += "/" + std::to_string(loop.max_turns);
+            }
+            write_stderr(v, r, dimmed(turn_label + "\n", color));
             std::string_view const actual = send_initial_next ? std::string_view{initial} : prompt;
             send_initial_next             = false;
             auto turn_options             = ai::make_turn_options(session.options, *session.chat);
+            turn_options.summarize        = loop.summarize;
             // The loop renders the answer itself (prose and compact calls), so the
             // provider stream is collected instead of written. `--json` keeps the
             // raw event stream for machine consumers.
@@ -1449,12 +1476,14 @@ namespace {
             ai::save_sink_state(session);
         };
         std::unordered_set<std::size_t> seen_results;
-        int                             repeated_results = 0;
-        bool                            last_edit_failed = false;
+        int                             repeated_results       = 0;
+        int                             consecutive_repeats    = 0;
+        constexpr int                   kMaxConsecutiveRepeats = 8;
+        bool                            last_edit_failed       = false;
         // A clang-tidy session (set by `.clang-tidy`) gets its edited files re-checked
         // automatically; `tidy_baseline` holds the diagnostics reported so far so each
         // re-check can send back only what changed.
-        bool const                           tidy_active = v.prior.get(keys::clang_tidy).has_value();
+        bool const                           tidy_active       = v.prior.get(keys::clang_tidy).has_value();
         std::vector<diagnostics::diagnostic> tidy_baseline;
         if (auto const blob = v.prior.get(keys::clang_tidy_baseline)) {
             tidy_baseline = diagnostics::parse(*blob).diagnostics;
@@ -1482,6 +1511,8 @@ namespace {
            &aliases,
            &seen_results,
            &repeated_results,
+           &consecutive_repeats,
+           kMaxConsecutiveRepeats,
            &last_edit_failed,
            &pending_usage,
            &tidy_baseline,
@@ -1557,6 +1588,15 @@ namespace {
             auto const inserted = seen_results.insert(key_hash);
             if (!inserted.second) {
                 ++repeated_results;
+                ++consecutive_repeats;
+                // A model stuck in a repeat loop must not run forever now that
+                // the native loop has no turn cap. Stop and keep the last answer.
+                if (consecutive_repeats >= kMaxConsecutiveRepeats) {
+                    write_stderr(v, r, pending_usage);
+                    pending_usage.clear();
+                    write_stderr(v, r, dimmed("! stopping: the model repeated the same call too many times\n", color));
+                    return std::nullopt;
+                }
                 if (!cli.no_tools) {
                     write_stderr(v, r, dimmed("  ! repeat call skipped\n", color));
                 }
@@ -1568,7 +1608,8 @@ namespace {
                 pending_usage.clear();
                 return batch_result{{}, aliases.hide(note), {}};
             }
-            auto const outcome = tool_exec::run_calls(v, std::move(calls), exec_options);
+            consecutive_repeats = 0;
+            auto const outcome  = tool_exec::run_calls(v, std::move(calls), exec_options);
             if (outcome.calls.empty()) {
                 seen_results.erase(key_hash);
                 write_stderr(v, r, pending_usage);
@@ -1812,7 +1853,7 @@ namespace {
         render_sink_help(out);
         out << "\n"
             << "Loop options:\n"
-            << "  --max-turns N            Assistant turns before giving up (default 25)\n"
+            << "  --max-turns N            Assistant turns (default 25 chat, unlimited AI; 0 = unlimited)\n"
             << "  --max-calls N            Tool calls per turn (default 64; 0 = unlimited)\n"
             << "  --tool-head N            Lines kept per tool result (default 400)\n"
             << "  --tool-bytes N           Bytes kept per tool result (default 65536)\n"
@@ -1840,6 +1881,9 @@ namespace {
             << "  --here                   Infer it from this terminal (the default)\n"
             << "\n"
             << "Notes:\n"
+            << "  - Native API loops have no turn cap: the transcript is compacted, and older\n"
+            << "    turns are summarized, to fit the model window. Web/chat loops stop at 25\n"
+            << "    turns unless --max-turns says otherwise.\n"
             << "  - Read-only tools run freely; edit/write/cli/run go through the policy\n"
             << "    (~/.config/prompt/policy, <git-root>/.prompt/policy), which asks by default.\n"
             << "  - A failed tool call is fed back as `Status: failed`, so the model can retry.\n"

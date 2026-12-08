@@ -162,6 +162,7 @@ namespace dana::ai {
         } catch (std::exception const& failure) {
             throw soft_error{"ai." + session.label + ": " + failure.what() + "\n"};
         }
+        session.match = std::move(match);
         return session;
     }
 
@@ -190,6 +191,59 @@ namespace dana::ai {
             }
         }
         return turn;
+    }
+
+    std::function<std::string(std::string_view)> make_summarizer(
+      provider&             instance,
+      session::match const& match,
+      std::string_view      model,
+      std::size_t           context_tokens,
+      std::size_t           reserved_completion) {
+        std::string const model_name   = std::string(model);
+        provider* const   provider_ptr = &instance;
+        return
+          [provider_ptr, match, model_name, context_tokens, reserved_completion](std::string_view text) -> std::string {
+              if (text.empty()) {
+                  return {};
+              }
+              try {
+                  open_options open;
+                  open.system =
+                    "You compact an AI coding agent's conversation. Summarize the "
+                    "provided transcript into a short, dense note. Preserve the user's "
+                    "goal, decisions made, files and paths touched, commands run and "
+                    "their outcomes, unresolved errors, and the next step. Omit "
+                    "pleasantries and repeated tool output. Output only the summary.";
+                  open.context_tokens      = context_tokens;
+                  open.reserved_completion = reserved_completion;
+                  auto         conv        = provider_ptr->open(match, model_name, open);
+                  turn_options turn;
+                  turn.no_color      = true;
+                  auto const  out    = [](std::string_view) {};
+                  auto const  err    = [](std::string_view) {};
+                  std::string prompt = "Summarize this transcript:\n\n";
+                  prompt.append(text);
+                  auto const result = run_turn(*conv, *provider_ptr, prompt, turn, out, err);
+                  if (result.status != 0) {
+                      return {};
+                  }
+                  return result.answer;
+              } catch (...) {
+                  return {};
+              }
+          };
+    }
+
+    std::function<std::string(std::string_view)> make_summarizer(sink_session const& session) {
+        if (session.instance == nullptr || !session.chat || !session.chat->native_tools()) {
+            return {};
+        }
+        return make_summarizer(
+          *session.instance,
+          session.match,
+          session.chat->model(),
+          session.options.context_tokens,
+          session.options.reserved_completion);
     }
 
     void save_sink_state(sink_session const& session) {

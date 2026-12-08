@@ -82,7 +82,7 @@ namespace dana::ai {
         return std::string(message);
     }
 
-    void conversation::compact_context() {
+    void conversation::compact_context(std::function<std::string(std::string_view)> summarize) {
         if (messages_.empty()) {
             return;
         }
@@ -95,8 +95,9 @@ namespace dana::ai {
         }
 
         compaction::options opt;
-        opt.focus   = focus_;
-        auto report = compaction::compact_messages(messages_, limits, opt);
+        opt.focus     = focus_;
+        opt.summarize = std::move(summarize);
+        auto report   = compaction::compact_messages(messages_, limits, opt);
         if (report.changed) {
             messages_ = std::move(report.messages);
         }
