@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace dana::tui {
@@ -97,7 +98,8 @@ namespace dana::tui {
         enum class completion_source : unsigned char {
             none,
             command,
-            file
+            file,
+            tool
         };
 
         struct completion_item {
@@ -130,6 +132,7 @@ namespace dana::tui {
         void apply_completion();
         void dismiss_completions();
         void load_files();
+        void load_tools();
         void build_completions(screen& target, int width, int height, int composer_y);
 
         [[nodiscard]] std::vector<styled_line> transcript_lines(int width) const;
@@ -166,13 +169,15 @@ namespace dana::tui {
         std::unordered_map<std::string, std::size_t> message_index_;
         std::unordered_map<std::string, std::size_t> thought_index_;
 
-        completion_source            completion_source_ = completion_source::none;
-        std::vector<completion_item> completions_;
-        int                          completion_index_ = 0;
-        std::size_t                  completion_start_ = 0;
-        std::size_t                  completion_end_   = 0;
-        std::vector<std::string>     files_;
-        bool                         files_loaded_ = false;
+        completion_source                                completion_source_ = completion_source::none;
+        std::vector<completion_item>                     completions_;
+        int                                              completion_index_ = 0;
+        std::size_t                                      completion_start_ = 0;
+        std::size_t                                      completion_end_   = 0;
+        std::vector<std::string>                         files_;
+        bool                                             files_loaded_ = false;
+        std::vector<std::pair<std::string, std::string>> tools_;
+        bool                                             tools_loaded_ = false;
 
         overlay     overlay_ = overlay::none;
         std::string palette_query_;

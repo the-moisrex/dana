@@ -18,7 +18,7 @@ namespace dana::tui {
 
     namespace {
 
-        std::string trim(std::string_view text) {
+        std::string_view trim(std::string_view const text) noexcept {
             std::size_t begin = 0;
             std::size_t end   = text.size();
             while (begin < end && (text[begin] == ' ' || text[begin] == '\t' || text[begin] == '\r')) {
@@ -27,13 +27,13 @@ namespace dana::tui {
             while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r')) {
                 --end;
             }
-            return std::string(text.substr(begin, end - begin));
+            return text.substr(begin, end - begin);
         }
 
         // The first word of a command label, lowercased: "New session" -> "new",
         // "Clear transcript" -> "clear". Used as the `/slug` autocomplete token.
         std::string command_slug(std::string_view label) {
-            std::size_t end = label.find_first_of(" \t");
+            auto const  end = label.find_first_of(" \t");
             std::string out(label.substr(0, end));
             for (char& c : out) {
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -292,6 +292,41 @@ namespace dana::tui {
         files_ = std::move(out);
     }
 
+    void app::load_tools() {
+        if (tools_loaded_) {
+            return;
+        }
+        tools_loaded_ = true;
+
+        // `prompt list` prints one `name<TAB>summary` line per registered
+        // prompt. The TUI has no engine headers, so it asks the binary.
+        std::string const command = shell_quote(acp::find_prompt_binary()) + " list";
+        std::FILE* const  pipe    = ::popen(command.c_str(), "r");
+        if (pipe == nullptr) {
+            return;
+        }
+
+        char buffer[4096];
+        while (std::fgets(buffer, static_cast<int>(sizeof(buffer)), pipe) != nullptr) {
+            std::string line(buffer);
+            while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+                line.pop_back();
+            }
+            std::size_t const tab = line.find('\t');
+            if (tab == std::string::npos || tab == 0) {
+                continue;
+            }
+            std::string name    = line.substr(0, tab);
+            std::string summary = line.substr(tab + 1);
+            tools_.emplace_back(std::move(name), std::move(summary));
+        }
+        (void) ::pclose(pipe);
+
+        std::sort(tools_.begin(), tools_.end(), [](auto const& lhs, auto const& rhs) {
+            return lhs.first < rhs.first;
+        });
+    }
+
     void app::refresh_completions() {
         completions_.clear();
         completion_source_ = completion_source::none;
@@ -382,6 +417,27 @@ namespace dana::tui {
                     break;
                 }
             }
+        } else if (token.front() == '.') {
+            load_tools();
+            completion_source_                                 = completion_source::tool;
+            std::string const                            query = token.substr(1);
+            std::vector<std::pair<int, completion_item>> ranked;
+            for (auto const& [name, summary] : tools_) {
+                auto const result = fuzzy_match(name, query);
+                if (result.matched) {
+                    ranked.emplace_back(result.score, completion_item{name, clip_to_width(summary, 60), "." + name});
+                }
+            }
+            std::sort(ranked.begin(), ranked.end(), [](auto const& lhs, auto const& rhs) {
+                return lhs.first > rhs.first;
+            });
+            for (auto const& [score, item] : ranked) {
+                (void) score;
+                completions_.push_back(item);
+                if (completions_.size() >= 8) {
+                    break;
+                }
+            }
         }
 
         if (completions_.empty()) {
@@ -395,8 +451,8 @@ namespace dana::tui {
         }
         int const   index  = std::clamp(completion_index_, 0, static_cast<int>(completions_.size()) - 1);
         std::string insert = completions_[static_cast<std::size_t>(index)].insert;
-        if (completion_source_ == completion_source::command) {
-            insert += " ";
+        if (completion_source_ == completion_source::command || completion_source_ == completion_source::tool) {
+            insert += ' ';
         }
         composer_.replace_range(completion_start_, completion_end_, insert);
         dismiss_completions();
@@ -898,12 +954,12 @@ namespace dana::tui {
         }
         char line[1024];
         while (std::fgets(line, sizeof(line), pipe) != nullptr) {
-            std::string const value = trim(line);
+            auto const value = trim(line);
             if (value.empty()) {
                 continue;
             }
             auto const space = value.find_first_of(" \t");
-            models_.push_back(value.substr(0, space));
+            models_.emplace_back(value.substr(0, space));
         }
         (void) ::pclose(pipe);
     }
@@ -1259,8 +1315,13 @@ namespace dana::tui {
 
         element panel = box(direction::vertical, {std::move(content)}, panel_h, 0);
         panel.border  = true;
-        panel.title   = completion_source_ == completion_source::command ? "commands" : "files";
-        panel.st      = theme_.panel_style();
+        switch (completion_source_) {
+            case completion_source::command: panel.title = "commands"; break;
+            case completion_source::file: panel.title = "files"; break;
+            case completion_source::tool: panel.title = "tools"; break;
+            case completion_source::none: break;
+        }
+        panel.st = theme_.panel_style();
 
         int y = composer_y - panel_h;
         if (y < 1) {
@@ -1317,6 +1378,7 @@ namespace dana::tui {
           {      "Tab",  "accept completion"},
           {        "/",   "complete command"},
           {        "@",      "complete file"},
+          {        ".",      "complete tool"},
           {"PgUp/PgDn",  "scroll transcript"},
           {      "Esc",      "close overlay"},
         };
@@ -1330,7 +1392,7 @@ namespace dana::tui {
         panel.border  = true;
         panel.title   = "Keys";
         panel.st      = theme_.panel_style();
-        layout(panel, centered(width, height, 52, 18));
+        layout(panel, centered(width, height, 52, 20));
         paint(panel, target);
     }
 

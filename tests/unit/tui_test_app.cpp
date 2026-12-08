@@ -3,8 +3,12 @@
 #include "../../tui/screen/screen.hpp"
 #include "../../tui/terminal/terminal.hpp"
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <print>
 #include <string>
+#include <unistd.h>
 
 using namespace dana::tui;
 
@@ -108,6 +112,48 @@ namespace {
         check(text.find("Ctrl+P") != std::string::npos, "submitting a slash command runs it");
     }
 
+    void test_dot_autocomplete_lists_tools() {
+        namespace fs = std::filesystem;
+
+        // A fake `prompt` on PATH keeps the test hermetic: `prompt list` just
+        // has to print `name<TAB>summary` lines.
+        std::error_code ec;
+        fs::path const  dir = fs::temp_directory_path(ec) / ("dana_tui_tools_" + std::to_string(::getpid()));
+        fs::create_directories(dir, ec);
+        fs::path const script = dir / "prompt";
+        {
+            std::ofstream out(script);
+            out << "#!/bin/sh\n"
+                   "if [ \"$1\" = \"list\" ]; then\n"
+                   "  printf 'files\\tEmbed files\\nread.grep\\tGrep files\\n'\n"
+                   "fi\n";
+        }
+        fs::permissions(script, fs::perms::owner_all, ec);
+
+        char const*       old_path = std::getenv("PATH");
+        std::string const saved    = old_path != nullptr ? old_path : "";
+        std::string const new_path = dir.string() + ":" + saved;
+        ::setenv("PATH", new_path.c_str(), 1);
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        ui.handle_key(character(U'.'));
+        ui.handle_key(character(U'f'));
+        ui.handle_key(character(U'i'));
+        check(render_text(ui).find("files") != std::string::npos, "dot opens the tool popup");
+
+        ui.handle_key(special(key_kind::tab));
+        check(render_text(ui).find(".files") != std::string::npos, "Tab inserts the selected tool");
+
+        ::setenv("PATH", saved.c_str(), 1);
+        fs::remove_all(dir, ec);
+    }
+
     void test_distinct_messages_stay_in_order() {
         terminal_session term;
         term.set_size(80, 24);
@@ -150,5 +196,6 @@ int main() {
     test_cursor_tracks_insertion_point();
     test_slash_autocomplete_filters_and_applies();
     test_slash_command_executes();
+    test_dot_autocomplete_lists_tools();
     return failures == 0 ? 0 : 1;
 }
