@@ -735,11 +735,12 @@ namespace dana::acp {
                   "Continue the task: emit the next tool call, or answer without one when done.\n"
                   "Do not repeat a call whose result is already shown.\n\n";
 
-                int               turn_number = 0;
                 ai::agent_loop_io io;
                 io.status = [](std::string_view) {};
                 io.turn   = [&](std::string_view prompt) {
-                    ++turn_number;
+                    // One unique message id per model turn. It must be unique
+                    // across prompts too, or clients merge distinct replies.
+                    std::string const message_id = "msg_" + ai::uuid4();
                     if (poll_cancel(session)) {
                         ai::turn_result cancelled;
                         cancelled.status = 130;
@@ -752,8 +753,7 @@ namespace dana::acp {
                     auto result = ai::run_turn(*session.chat, *session.instance, prompt, turn_options, out, err);
                     if (!result.answer.empty()) {
                         m_connection.write(
-                          session_update(session.record.id,
-                                         agent_message_update(result.answer, "msg_" + std::to_string(turn_number))));
+                          session_update(session.record.id, agent_message_update(result.answer, message_id)));
                     }
                     return result;
                 };

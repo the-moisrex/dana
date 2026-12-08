@@ -130,7 +130,7 @@ namespace dana::tui {
                                         open_help();
                                     }});
         commands_.push_back(command{"Clear transcript", "Ctrl+L", [this] {
-                                        transcript_.clear();
+                                        clear_transcript();
                                         scroll_ = 0;
                                     }});
         commands_.push_back(command{"Cancel turn", "Ctrl+C", [this] {
@@ -209,6 +209,13 @@ namespace dana::tui {
             }
         }
         return nullptr;
+    }
+
+    void app::clear_transcript() {
+        transcript_.clear();
+        message_index_.clear();
+        thought_index_.clear();
+        scroll_ = 0;
     }
 
     bool app::handle_key(key_event const& event) {
@@ -352,7 +359,7 @@ namespace dana::tui {
                 case U'o': open_sessions(); return true;
                 case U'm': open_models(); return true;
                 case U'l':
-                    transcript_.clear();
+                    clear_transcript();
                     scroll_ = 0;
                     return true;
                 case U'c':
@@ -422,6 +429,11 @@ namespace dana::tui {
         composer_.clear();
         scroll_ = 0;
 
+        // A new prompt starts a new timeline segment: never merge its chunks
+        // into an entry from an earlier turn.
+        message_index_.clear();
+        thought_index_.clear();
+
         add_entry(entry_kind::user, text);
 
         if (session_id_.empty()) {
@@ -443,16 +455,21 @@ namespace dana::tui {
             if (update.text.empty()) {
                 return;
             }
-            entry* target = nullptr;
             if (!update.message_id.empty()) {
-                target = find_entry(update.message_id);
-            } else if (!transcript_.empty() && transcript_.back().kind == entry_kind::assistant) {
-                target = &transcript_.back();
-            }
-            if (target == nullptr) {
+                auto const it = message_index_.find(update.message_id);
+                if (it != message_index_.end() && it->second < transcript_.size()) {
+                    transcript_[it->second].text += update.text;
+                    return;
+                }
+                std::size_t const index = transcript_.size();
                 add_entry(entry_kind::assistant, update.text, {}, {}, update.message_id);
+                message_index_[update.message_id] = index;
+                return;
+            }
+            if (!transcript_.empty() && transcript_.back().kind == entry_kind::assistant) {
+                transcript_.back().text += update.text;
             } else {
-                target->text += update.text;
+                add_entry(entry_kind::assistant, update.text);
             }
             return;
         }
@@ -461,16 +478,21 @@ namespace dana::tui {
             if (update.text.empty()) {
                 return;
             }
-            entry* target = nullptr;
             if (!update.message_id.empty()) {
-                target = find_entry(update.message_id);
-            } else if (!transcript_.empty() && transcript_.back().kind == entry_kind::thought) {
-                target = &transcript_.back();
-            }
-            if (target == nullptr) {
+                auto const it = thought_index_.find(update.message_id);
+                if (it != thought_index_.end() && it->second < transcript_.size()) {
+                    transcript_[it->second].text += update.text;
+                    return;
+                }
+                std::size_t const index = transcript_.size();
                 add_entry(entry_kind::thought, update.text, {}, {}, update.message_id);
+                thought_index_[update.message_id] = index;
+                return;
+            }
+            if (!transcript_.empty() && transcript_.back().kind == entry_kind::thought) {
+                transcript_.back().text += update.text;
             } else {
-                target->text += update.text;
+                add_entry(entry_kind::thought, update.text);
             }
             return;
         }
@@ -632,7 +654,7 @@ namespace dana::tui {
             return;
         }
         session_id_ = *id;
-        transcript_.clear();
+        clear_transcript();
         scroll_ = 0;
         add_entry(entry_kind::info, "New session.");
     }
@@ -647,7 +669,7 @@ namespace dana::tui {
             return;
         }
         session_id_ = id;
-        transcript_.clear();
+        clear_transcript();
         scroll_ = 0;
         add_entry(entry_kind::info, "Loaded session " + id + ".");
     }
@@ -670,7 +692,7 @@ namespace dana::tui {
         }
         session_id_ = *id;
         model_      = model;
-        transcript_.clear();
+        clear_transcript();
         scroll_ = 0;
         add_entry(entry_kind::info, "Model set to " + model + ".");
     }

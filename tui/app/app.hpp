@@ -14,6 +14,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace dana::tui {
@@ -111,6 +112,7 @@ namespace dana::tui {
                          std::string status = {},
                          std::string id     = {});
         entry* find_entry(std::string const& id);
+        void   clear_transcript();
 
         [[nodiscard]] std::vector<styled_line> transcript_lines(int width) const;
         [[nodiscard]] std::vector<styled_line> header_lines() const;
@@ -139,6 +141,12 @@ namespace dana::tui {
         std::vector<session_entry> sessions_;
         std::vector<std::string>   models_;
         std::vector<command>       commands_;
+
+        // Streaming chunks are merged by message id, but only within the
+        // current prompt: the agent may reuse ids across turns, and stale ids
+        // must never pull a new reply into an older transcript entry.
+        std::unordered_map<std::string, std::size_t> message_index_;
+        std::unordered_map<std::string, std::size_t> thought_index_;
 
         overlay     overlay_ = overlay::none;
         std::string palette_query_;
