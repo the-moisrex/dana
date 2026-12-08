@@ -139,6 +139,7 @@ namespace dana::tui {
         [[nodiscard]] std::vector<styled_line> header_lines() const;
         [[nodiscard]] std::vector<styled_line> status_lines() const;
         [[nodiscard]] std::vector<styled_line> composer_lines(int width) const;
+        [[nodiscard]] std::vector<styled_line> script_lines(int width) const;
 
         bool handle_overlay_key(key_event const& event);
         bool handle_chat_key(key_event const& event);
@@ -192,6 +193,7 @@ namespace dana::tui {
         std::string log_;
         std::string provider_;
         std::string model_;
+        std::string script_;
 
         bool busy_    = false;
         bool quit_    = false;

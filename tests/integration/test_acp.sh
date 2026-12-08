@@ -105,6 +105,92 @@ PY
 
 python3 "$tmp/agent_peer.py" "$prompt" "$tmp" || fail "agent round trip failed"
 
+# ---- chain mode -------------------------------------------------------------
+# Without a provider the agent builds a prompt script: a plain message becomes a
+# note that only grows the context, `.reply` needs an earlier `.ai.*`/`.chat.*`,
+# and the TUI is told the script and the newly added context.
+cat >"$tmp/chain_peer.py" <<'PY'
+import json
+import os
+import subprocess
+import sys
+
+prompt, cwd = sys.argv[1], sys.argv[2]
+proc = subprocess.Popen([prompt, "--acp-agent", "--chain"], stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE, text=True)
+
+
+def send(message):
+    proc.stdin.write(json.dumps(message) + "\n")
+    proc.stdin.flush()
+
+
+def recv():
+    line = proc.stdout.readline()
+    if not line:
+        raise SystemExit("agent closed stdout")
+    return json.loads(line)
+
+
+def response_for(request_id):
+    while True:
+        message = recv()
+        if message.get("id") == request_id:
+            return message
+
+
+send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+      "params": {"protocolVersion": 1, "clientCapabilities": {}}})
+response_for(1)
+
+send({"jsonrpc": "2.0", "id": 2, "method": "session/new",
+      "params": {"cwd": cwd}})
+session_id = response_for(2)["result"]["sessionId"]
+
+
+def prompt(request_id, text):
+    send({"jsonrpc": "2.0", "id": request_id, "method": "session/prompt",
+          "params": {"sessionId": session_id,
+                     "prompt": [{"type": "text", "text": text}]}})
+    updates = []
+    while True:
+        message = recv()
+        if message.get("id") == request_id:
+            return message, updates
+        if message.get("method") == "session/update":
+            updates.append(message["params"]["update"])
+
+
+message, updates = prompt(3, "hello context")
+assert message["result"]["stopReason"] == "end_turn", message
+scripts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_script"]
+contexts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_context"]
+assert scripts and scripts[-1] == "note hello context\n", scripts
+assert contexts and contexts[-1] == "hello context\n", contexts
+
+message, updates = prompt(4, ".note second")
+assert message["result"]["stopReason"] == "end_turn", message
+scripts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_script"]
+contexts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_context"]
+assert scripts and scripts[-1] == "note hello context\n.note second\n", scripts
+assert contexts and contexts[-1] == "second\n", contexts
+
+message, _ = prompt(5, ".reply")
+assert "error" in message, message
+assert "no .ai.* or .chat.*" in message["error"]["message"], message
+
+proc.stdin.close()
+proc.wait(timeout=10)
+print("chain mode ok")
+PY
+
+python3 "$tmp/chain_peer.py" "$prompt" "$tmp" || fail "chain mode failed"
+
+# `.reply` forwards the accumulated context to the actor named by
+# DANA_REPLY_ACTOR (the agent exports the last `.ai.*`/`.chat.*` this way).
+out=$(printf 'int main() { return 0; }\n' | DANA_REPLY_ACTOR=cpp.core "$prompt" .reply --brief 2>&1)
+echo "$out" | grep -q "C++ Core Guidelines" || fail ".reply did not forward the context to its actor"
+
 # ---- the client side --------------------------------------------------------
 cat >"$tmp/fake_agent.py" <<'PY'
 import json

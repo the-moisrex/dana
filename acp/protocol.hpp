@@ -68,6 +68,9 @@ namespace dana::acp {
     [[nodiscard]] json user_message_update(std::string_view text, std::string_view message_id = {});
     [[nodiscard]] json agent_message_update(std::string_view text, std::string_view message_id = {});
     [[nodiscard]] json agent_thought_update(std::string_view text, std::string_view message_id = {});
+    // Chain mode: the accumulated prompt script and the newly added context.
+    [[nodiscard]] json chain_script_update(std::string_view text);
+    [[nodiscard]] json chain_context_update(std::string_view text);
     [[nodiscard]] json tool_call_update(
       std::string_view tool_call_id,
       std::string_view title,

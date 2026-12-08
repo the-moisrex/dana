@@ -100,7 +100,15 @@ namespace dana::tui {
           std::string const&              model,
           std::vector<std::string> const& extra,
           bool                            yes) {
-            std::vector<std::string> argv{prompt_binary, "--acp-agent", "--provider", provider};
+            std::vector<std::string> argv{prompt_binary, "--acp-agent"};
+            if (provider.empty()) {
+                // No provider: the agent builds a prompt chain and only runs
+                // `.ai.*`/`.chat.*` when the input names one.
+                argv.push_back("--chain");
+            } else {
+                argv.push_back("--provider");
+                argv.push_back(provider);
+            }
             if (yes) {
                 argv.push_back("--yes");
             }
@@ -227,6 +235,7 @@ namespace dana::tui {
         transcript_.clear();
         message_index_.clear();
         thought_index_.clear();
+        script_.clear();
         scroll_ = 0;
     }
 
@@ -259,25 +268,25 @@ namespace dana::tui {
             if (dir_ec) {
                 continue;
             }
-            for (auto const& entry : it) {
+            for (auto const& item : it) {
                 std::error_code   entry_ec;
-                std::string const name = entry.path().filename().string();
-                if (entry.is_directory(entry_ec)) {
+                std::string const name = item.path().filename().string();
+                if (item.is_directory(entry_ec)) {
                     if (name == ".git" || name == "build" || name == "build-debug" || name == "node_modules" ||
                         name == ".cache" || name == "target" || name == ".tmp")
                     {
                         continue;
                     }
                     if (depth < kMaxDepth) {
-                        queue.emplace_back(entry.path(), depth + 1);
+                        queue.emplace_back(item.path(), depth + 1);
                     }
                     continue;
                 }
-                if (!entry.is_regular_file(entry_ec)) {
+                if (!item.is_regular_file(entry_ec)) {
                     continue;
                 }
                 std::error_code rel_ec;
-                auto const      rel = fs::relative(entry.path(), root, rel_ec);
+                auto const      rel = fs::relative(item.path(), root, rel_ec);
                 if (rel_ec) {
                     continue;
                 }
@@ -300,8 +309,8 @@ namespace dana::tui {
 
         // `prompt list` prints one `name<TAB>summary` line per registered
         // prompt. The TUI has no engine headers, so it asks the binary.
-        std::string const command = shell_quote(acp::find_prompt_binary()) + " list";
-        std::FILE* const  pipe    = ::popen(command.c_str(), "r");
+        std::string const list_command = shell_quote(acp::find_prompt_binary()) + " list";
+        std::FILE* const  pipe         = ::popen(list_command.c_str(), "r");
         if (pipe == nullptr) {
             return;
         }
@@ -771,6 +780,16 @@ namespace dana::tui {
     }
 
     void app::on_update(acp::update const& update) {
+        if (update.kind == "chain_script") {
+            script_ = update.text;
+            return;
+        }
+        if (update.kind == "chain_context") {
+            if (!update.text.empty()) {
+                add_entry(entry_kind::info, update.text);
+            }
+            return;
+        }
         if (update.kind == "agent_message_chunk") {
             if (update.text.empty()) {
                 return;
@@ -946,6 +965,9 @@ namespace dana::tui {
 
     void app::refresh_models() {
         models_.clear();
+        if (provider_.empty()) {
+            return;
+        }
         std::string const binary = acp::find_prompt_binary();
         std::string const cmd    = shell_quote(binary) + " ai." + provider_ + " --list 2>/dev/null";
         FILE*             pipe   = ::popen(cmd.c_str(), "r");
@@ -1060,12 +1082,13 @@ namespace dana::tui {
         styled_line line;
         line.append(" dana ", theme_.accent_style().with_bg(theme_.panel));
         line.append("  " + short_path(options_.cwd, 48) + "  ", theme_.dim().with_bg(theme_.panel));
-        line.append(provider_ + (model_.empty() ? "" : "/" + model_), theme_.dim().with_bg(theme_.panel));
+        line.append(provider_.empty() ? "chain" : provider_ + (model_.empty() ? "" : "/" + model_),
+                    theme_.dim().with_bg(theme_.panel));
         return {line};
     }
 
     std::vector<styled_line> app::status_lines() const {
-        std::string left = " " + provider_;
+        std::string left = " " + (provider_.empty() ? std::string("chain") : provider_);
         if (!model_.empty()) {
             left += "/" + model_;
         }
@@ -1094,13 +1117,37 @@ namespace dana::tui {
         (void) width;
         std::vector<styled_line> lines;
         if (composer_.empty()) {
-            lines.push_back(make_line("Ask anything…  (Ctrl+P for commands)", theme_.dim()));
+            lines.push_back(
+              make_line(provider_.empty() ? "Write a prompt (.note, .ai.*, .reply)…  (Ctrl+P for commands)"
+                                          : "Ask anything…  (Ctrl+P for commands)",
+                        theme_.dim()));
             return lines;
         }
         for (auto const& raw : split_newlines(composer_.text())) {
             lines.push_back(make_line(raw, theme_.base()));
         }
         return lines;
+    }
+
+    std::vector<styled_line> app::script_lines(int width) const {
+        (void) width;
+        std::vector<styled_line> out;
+        if (script_.empty()) {
+            return out;
+        }
+        auto lines = split_newlines(script_);
+        while (!lines.empty() && lines.back().empty()) {
+            lines.pop_back();
+        }
+        std::size_t const max_lines = 3;
+        std::size_t const start     = lines.size() > max_lines ? lines.size() - max_lines : 0;
+        for (std::size_t index = start; index < lines.size(); ++index) {
+            styled_line line;
+            line.append(index == start ? "⌘ " : "  ", theme_.accent_style());
+            line.append(lines[index], theme_.dim());
+            out.push_back(std::move(line));
+        }
+        return out;
     }
 
     std::vector<styled_line> app::transcript_lines(int width) const {
@@ -1189,7 +1236,8 @@ namespace dana::tui {
         int const status_h             = 1;
         int const composer_lines_count = static_cast<int>(split_newlines(composer_.text()).size());
         int const composer_h           = std::clamp(composer_lines_count + 2, 3, 8);
-        int const body_h               = std::max(0, height - header_h - status_h - composer_h);
+        int const script_h             = static_cast<int>(script_lines(width).size());
+        int const body_h               = std::max(0, height - header_h - status_h - script_h - composer_h);
 
         element header = text(header_lines(), header_h, 0);
         header.st      = theme_.panel_style();
@@ -1200,6 +1248,9 @@ namespace dana::tui {
         element body_box = box(direction::vertical, {std::move(body)}, 0, 1);
         body_box.pad_x   = 1;
         body_box.st      = theme_.base();
+
+        element script = text(script_lines(width - 2), script_h, 0);
+        script.st      = theme_.panel_style();
 
         element composer     = text(composer_lines(width - 2), 0, 1);
         element composer_box = box(direction::vertical, {std::move(composer)}, composer_h, 0);
@@ -1213,7 +1264,7 @@ namespace dana::tui {
 
         element root =
           box(direction::vertical,
-              {std::move(header), std::move(body_box), std::move(composer_box), std::move(status)},
+              {std::move(header), std::move(body_box), std::move(script), std::move(composer_box), std::move(status)},
               height,
               1);
         root.st = theme_.base();
@@ -1224,7 +1275,7 @@ namespace dana::tui {
         // column 2 and is `width - 4` cells wide. The cursor must use the same
         // origin and wrap width as the painted text, otherwise it trails the
         // insertion point by a character.
-        int const composer_y         = header_h + body_h;
+        int const composer_y         = header_h + body_h + script_h;
         int const composer_content_w = std::max(1, width - 4);
         auto const [row, column]     = composer_.cursor_row_col(composer_content_w);
         cursor_x                     = std::clamp(2 + column, 2, std::max(2, width - 3));
@@ -1471,7 +1522,9 @@ namespace dana::tui {
             rows.emplace_back(model, model == model_ ? "current" : "");
         }
         if (rows.empty()) {
-            rows.emplace_back("(no models — check provider credentials)", "");
+            rows.emplace_back(provider_.empty() ? "(chain mode — relaunch with --provider NAME)"
+                                                : "(no models — check provider credentials)",
+                              "");
         }
 
         element content =

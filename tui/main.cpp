@@ -19,7 +19,9 @@
 namespace {
 
     struct cli_options {
-        std::string              provider = "openai";
+        // Empty means chain mode: the composer builds a Dana prompt script and
+        // only `.ai.*`/`.chat.*` (or `.reply`) talk to a provider.
+        std::string              provider;
         std::string              model;
         std::string              cwd;
         bool                     yes      = false;
@@ -37,7 +39,8 @@ Usage:
   dana-tui [options] [-- PROVIDER-ARGS...]
 
 Options:
-  --provider NAME     provider to drive (default: openai)
+  --provider NAME     provider to drive (default: chain mode; input is a Dana
+                      prompt script and `.ai.*`/`.chat.*`/`.reply` act)
   -m, --model NAME    model passed to the provider
   --cwd PATH          working directory for the session (default: cwd)
   --yes               auto-allow policy asks
@@ -140,11 +143,13 @@ Keys:
     }
 
     std::vector<std::string> agent_argv(cli_options const& options) {
-        std::vector<std::string> argv{
-          dana::tui::acp::find_prompt_binary(),
-          "--acp-agent",
-          "--provider",
-          options.provider};
+        std::vector<std::string> argv{dana::tui::acp::find_prompt_binary(), "--acp-agent"};
+        if (options.provider.empty()) {
+            argv.push_back("--chain");
+        } else {
+            argv.push_back("--provider");
+            argv.push_back(options.provider);
+        }
         if (options.yes) {
             argv.push_back("--yes");
         }

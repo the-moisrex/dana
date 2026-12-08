@@ -9,8 +9,10 @@
 #include "../core/fs.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/catalog_context.hpp"
+#include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/policy.hpp"
+#include "../runtime/prompt_registry.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_exec.hpp"
@@ -18,17 +20,21 @@
 #include "protocol.hpp"
 #include "session.hpp"
 
+#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <poll.h>
 #include <string>
 #include <string_view>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <unordered_map>
 #include <utility>
@@ -141,6 +147,12 @@ namespace dana::acp {
             bool                              native    = false;
             bool                              cancelled = false;
 
+            // Chain mode state: the accumulated context, the prompt script the
+            // user has built, and the last `.ai.*`/`.chat.*` that acted.
+            std::string              chain_context;
+            std::vector<std::string> chain_script;
+            std::string              last_actor;
+
             void bind() {
                 ctx = catalog_context{
                   .session_id = record.id,
@@ -190,6 +202,186 @@ namespace dana::acp {
             } catch (std::exception const&) {
                 return call.name;
             }
+        }
+
+        // Split composer text into chain tokens: whitespace separated, with
+        // single/double quotes and backslash escapes inside double quotes.
+        [[nodiscard]] std::vector<std::string> tokenize_chain(std::string_view text) {
+            std::vector<std::string> tokens;
+            std::string              current;
+            bool                     in_single = false;
+            bool                     in_double = false;
+            bool                     escaped   = false;
+            bool                     have      = false;
+            for (char const c : text) {
+                if (escaped) {
+                    current += c;
+                    escaped  = false;
+                    have     = true;
+                    continue;
+                }
+                if (in_double && c == '\\') {
+                    escaped = true;
+                    continue;
+                }
+                if (!in_double && c == '\'') {
+                    in_single = !in_single;
+                    have      = true;
+                    continue;
+                }
+                if (!in_single && c == '"') {
+                    in_double = !in_double;
+                    have      = true;
+                    continue;
+                }
+                if (!in_single && !in_double && std::isspace(static_cast<unsigned char>(c)) != 0) {
+                    if (have) {
+                        tokens.push_back(std::move(current));
+                        current.clear();
+                        have = false;
+                    }
+                    continue;
+                }
+                current += c;
+                have     = true;
+            }
+            if (have) {
+                tokens.push_back(std::move(current));
+            }
+            return tokens;
+        }
+
+        [[nodiscard]] std::string self_binary() {
+            char          buffer[4096];
+            ssize_t const length = ::readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
+            if (length > 0) {
+                buffer[length] = '\0';
+                return buffer;
+            }
+            return "prompt";
+        }
+
+        // Run `prompt <tokens>` with `stdin_text` on stdin, streaming stdout to
+        // `on_stdout` and collecting stderr. Returns the child's exit status.
+        // `reply_actor` is exported as `DANA_REPLY_ACTOR` so a `.reply` token can
+        // resolve the last `.ai.*`/`.chat.*` used in this session.
+        int run_chain_process(
+          std::vector<std::string> const&              tokens,
+          std::string const&                           stdin_text,
+          std::string const&                           reply_actor,
+          std::function<void(std::string_view)> const& on_stdout,
+          std::string&                                 stderr_text) {
+            // A large context would block a pipe, so stage stdin in an unlinked
+            // temp file and hand the child the fd.
+            char      tmpl[]   = "/tmp/dana-chain-XXXXXX";
+            int const input_fd = ::mkstemp(tmpl);
+            if (input_fd < 0) {
+                stderr_text = "chain: could not create a temporary file";
+                return -1;
+            }
+            ::unlink(tmpl);
+            std::size_t written = 0;
+            while (written < stdin_text.size()) {
+                ssize_t const n = ::write(input_fd, stdin_text.data() + written, stdin_text.size() - written);
+                if (n < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    break;
+                }
+                written += static_cast<std::size_t>(n);
+            }
+            (void) ::lseek(input_fd, 0, SEEK_SET);
+
+            int out_pipe[2] = {-1, -1};
+            int err_pipe[2] = {-1, -1};
+            if (::pipe(out_pipe) != 0 || ::pipe(err_pipe) != 0) {
+                ::close(input_fd);
+                stderr_text = std::string("chain: pipe: ") + std::strerror(errno);
+                return -1;
+            }
+
+            pid_t const pid = ::fork();
+            if (pid < 0) {
+                ::close(input_fd);
+                ::close(out_pipe[0]);
+                ::close(out_pipe[1]);
+                ::close(err_pipe[0]);
+                ::close(err_pipe[1]);
+                stderr_text = std::string("chain: fork: ") + std::strerror(errno);
+                return -1;
+            }
+            if (pid == 0) {
+                ::dup2(input_fd, STDIN_FILENO);
+                ::dup2(out_pipe[1], STDOUT_FILENO);
+                ::dup2(err_pipe[1], STDERR_FILENO);
+                ::close(input_fd);
+                ::close(out_pipe[0]);
+                ::close(out_pipe[1]);
+                ::close(err_pipe[0]);
+                ::close(err_pipe[1]);
+
+                if (!reply_actor.empty()) {
+                    ::setenv("DANA_REPLY_ACTOR", reply_actor.c_str(), 1);
+                }
+
+                std::vector<std::string> storage;
+                storage.reserve(tokens.size() + 1);
+                storage.push_back(self_binary());
+                storage.insert(storage.end(), tokens.begin(), tokens.end());
+                std::vector<char*> argv;
+                argv.reserve(storage.size() + 1);
+                for (auto& argument : storage) {
+                    argv.push_back(argument.data());
+                }
+                argv.push_back(nullptr);
+                ::execvp(argv.front(), argv.data());
+                ::_exit(127);
+            }
+
+            ::close(input_fd);
+            ::close(out_pipe[1]);
+            ::close(err_pipe[1]);
+
+            pollfd fds[2] = {
+              {out_pipe[0], POLLIN, 0},
+              {err_pipe[0], POLLIN, 0}
+            };
+            int  open_count = 2;
+            char buffer[4096];
+            while (open_count > 0) {
+                int const ready = ::poll(fds, 2, -1);
+                if (ready < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    break;
+                }
+                for (int i = 0; i < 2; ++i) {
+                    if (fds[i].fd < 0 || (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) == 0) {
+                        continue;
+                    }
+                    ssize_t const n = ::read(fds[i].fd, buffer, sizeof(buffer));
+                    if (n > 0) {
+                        if (i == 0) {
+                            on_stdout(std::string_view(buffer, static_cast<std::size_t>(n)));
+                        } else {
+                            stderr_text.append(buffer, static_cast<std::size_t>(n));
+                        }
+                    } else if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
+                        ::close(fds[i].fd);
+                        fds[i].fd = -1;
+                        --open_count;
+                    }
+                }
+            }
+
+            int status = 0;
+            while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            if (WIFEXITED(status)) {
+                return WEXITSTATUS(status);
+            }
+            return -1;
         }
 
         [[nodiscard]] std::vector<std::string> catalog_args(std::string_view mode) {
@@ -450,7 +642,7 @@ namespace dana::acp {
                 session->record.updated = session->record.created;
                 session->bind();
 
-                if (!m_options.echo) {
+                if (!m_options.echo && !m_options.chain) {
                     std::string error;
                     if (!open_conversation(*session, error)) {
                         return error_for(request, kInternalError, error);
@@ -484,7 +676,14 @@ namespace dana::acp {
                 auto session    = std::make_unique<session_state>(base, cwd, m_options);
                 session->record = std::move(*record);
                 session->bind();
-                if (!m_options.echo) {
+                if (m_options.chain) {
+                    restore_chain(*session);
+                    if (!session->chain_script.empty()) {
+                        m_connection.write(
+                          session_update(session->record.id, chain_script_update(chain_script_text(*session))));
+                    }
+                }
+                if (!m_options.echo && !m_options.chain) {
                     std::string open_error;
                     if (!open_conversation(*session, open_error)) {
                         return error_for(request, kInternalError, open_error);
@@ -551,7 +750,7 @@ namespace dana::acp {
 
                 std::string reason;
                 try {
-                    reason = run_prompt(session, text);
+                    reason = m_options.chain ? run_chain(session, text) : run_prompt(session, text);
                 } catch (std::exception const& failure) {
                     return error_for(request, kInternalError, failure.what());
                 }
@@ -705,6 +904,145 @@ namespace dana::acp {
                                           ok(executed) ? "completed" : "failed",
                                           tool_content(executed.content))));
                 return executed;
+            }
+
+            [[nodiscard]] static std::string chain_script_text(session_state const& session) {
+                std::string text;
+                for (auto const& line : session.chain_script) {
+                    text += line;
+                    text += '\n';
+                }
+                return text;
+            }
+
+            // Rebuild the chain-mode state (context, script, last actor) from a
+            // durable session record so a resumed session keeps its script.
+            void restore_chain(session_state& session) {
+                session.chain_context.clear();
+                session.chain_script.clear();
+                session.last_actor.clear();
+                for (auto const& turn : session.record.history) {
+                    if (!turn.is_object()) {
+                        continue;
+                    }
+                    std::string const role = turn.value("role", "");
+                    std::string const text = turn.value("text", "");
+                    if (role == "user") {
+                        session.chain_script.push_back(text);
+                        for (auto const& token : tokenize_chain(text)) {
+                            if (token.size() > 1 && token.front() == '.') {
+                                std::string_view const name(token.data() + 1, token.size() - 1);
+                                if (name.starts_with("ai.") || name.starts_with("chat.")) {
+                                    session.last_actor = std::string(name);
+                                }
+                            }
+                        }
+                    } else if (role == "assistant") {
+                        session.chain_context = text;
+                    }
+                }
+            }
+
+            std::string run_chain(session_state& session, std::string const& user_text) {
+                std::vector<std::string> tokens   = tokenize_chain(user_text);
+                auto const               is_known = [](std::string_view token) {
+                    if (token.size() < 2 || token.front() != '.') {
+                        return false;
+                    }
+                    std::string_view const name = token.substr(1);
+                    if (name == "reply") {
+                        return true;
+                    }
+                    return find_prompt(name) != nullptr;
+                };
+
+                // A message that does not start with a known `.prompt` is a note:
+                // it only adds to the context.
+                if (tokens.empty() || !is_known(tokens.front())) {
+                    tokens.assign({"note", user_text});
+                }
+
+                // `.reply` continues the last actor used in this session. It stays
+                // in the chain: the `reply` prompt resolves it from the
+                // `DANA_REPLY_ACTOR` we export to the child. Scan in order so a
+                // `.reply` after a new `.ai.*` in the same chain uses that one.
+                std::string reply_actor = session.last_actor;
+                bool        acted       = false;
+                std::string actor       = session.last_actor;
+                for (auto const& token : tokens) {
+                    if (token.size() <= 1 || token.front() != '.') {
+                        continue;
+                    }
+                    std::string_view const name(token.data() + 1, token.size() - 1);
+                    if (name.starts_with("ai.") || name.starts_with("chat.")) {
+                        acted = true;
+                        actor = std::string(name);
+                    } else if (name == "reply") {
+                        if (actor.empty()) {
+                            throw soft_error{"reply: no .ai.* or .chat.* has run in this session yet\n"};
+                        }
+                        acted       = true;
+                        reply_actor = actor;
+                    }
+                }
+                std::string command_line;
+                for (auto const& token : tokens) {
+                    if (!command_line.empty()) {
+                        command_line += ' ';
+                    }
+                    command_line += token;
+                }
+
+                std::string const previous = session.chain_context;
+                std::string       output;
+                std::string       errors;
+                std::string const message_id = "msg_" + ai::uuid4();
+                auto const        on_stdout  = [&](std::string_view chunk) {
+                    output.append(chunk);
+                    if (acted) {
+                        m_connection.write(session_update(session.record.id, agent_message_update(chunk, message_id)));
+                    }
+                };
+
+                int const status = run_chain_process(tokens, previous, reply_actor, on_stdout, errors);
+                if (status != 0) {
+                    std::string message = errors;
+                    if (message.empty()) {
+                        message = "prompt exited with status " + std::to_string(status);
+                    }
+                    throw soft_error{message};
+                }
+                session.chain_context = output;
+                session.chain_script.push_back(command_line);
+                if (!actor.empty()) {
+                    session.last_actor = actor;
+                }
+
+                // The TUI shows the script it has built and the newly added
+                // context (the delta, so prior context is not repeated).
+                m_connection.write(session_update(session.record.id, chain_script_update(chain_script_text(session))));
+
+                std::string delta = output;
+                if (output.starts_with(previous)) {
+                    delta = output.substr(previous.size());
+                }
+                while (!delta.empty() && (delta.front() == '\n' || delta.front() == '\r')) {
+                    delta.erase(0, 1);
+                }
+                if (!acted && !delta.empty()) {
+                    m_connection.write(session_update(session.record.id, chain_context_update(delta)));
+                }
+
+                session.record.history.push_back(json{
+                  {"role",       "user"},
+                  {"text", command_line}
+                });
+                session.record.history.push_back(json{
+                  {"role", "assistant"},
+                  {"text",      output}
+                });
+                persist(session);
+                return "end_turn";
             }
 
             std::string run_prompt(session_state& session, std::string const& user_text) {
@@ -864,6 +1202,10 @@ namespace dana::acp {
             }
             if (arg == "--echo") {
                 options.echo = true;
+                continue;
+            }
+            if (arg == "--chain") {
+                options.chain = true;
                 continue;
             }
             if (arg == "--provider" && index + 1 < argc) {

@@ -34,9 +34,12 @@ namespace dana::acp {
         // Protocol-only mode: answer each prompt with its own text and no model.
         // Used by the round-trip test and for debugging an editor integration.
         bool echo          = false;
+        // Chain mode: interpret each prompt as a Dana prompt chain, building a
+        // context and running `.ai.*`/`.chat.*` actors. No provider is opened.
+        bool chain         = false;
     };
 
-    // Parse `--acp-agent [--yes] [--provider NAME] [--max-turns N]
+    // Parse `--acp-agent [--yes] [--provider NAME] [--chain] [--max-turns N]
     // [--max-content-bytes N] [--echo] [-- PROVIDER-ARGS...]` and run the stdio
     // loop until stdin closes. Returns a process exit code.
     int run_stdio_agent(int argc, char** argv);

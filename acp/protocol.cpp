@@ -189,6 +189,14 @@ namespace dana::acp {
         return message_chunk("agent_thought_chunk", text, message_id);
     }
 
+    json chain_script_update(std::string_view text) {
+        return message_chunk("chain_script", text, {});
+    }
+
+    json chain_context_update(std::string_view text) {
+        return message_chunk("chain_context", text, {});
+    }
+
     json tool_call_update(
       std::string_view tool_call_id,
       std::string_view title,
