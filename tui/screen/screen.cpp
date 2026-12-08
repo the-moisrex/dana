@@ -12,7 +12,7 @@ namespace dana::tui {
 
     namespace {
 
-        int nearest_ansi256(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        int nearest_ansi256(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept {
             // 6x6x6 colour cube (16..231) plus the 24-step grey ramp (232..255).
             auto const to_cube = [](std::uint8_t value) {
                 return static_cast<int>((static_cast<int>(value) * 5 + 127) / 255);
@@ -41,7 +41,7 @@ namespace dana::tui {
             return cube;
         }
 
-        int nearest_ansi16(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        int nearest_ansi16(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept {
             static constexpr int palette[16][3] = {
               {  0,   0,   0},
               {128,   0,   0},

@@ -124,6 +124,13 @@ namespace dana::tui {
         cursor_ = std::min(offset, text_.size());
     }
 
+    void input::replace_range(std::size_t begin, std::size_t end, std::string_view utf8) {
+        begin = std::min(begin, text_.size());
+        end   = std::clamp(end, begin, text_.size());
+        text_.replace(begin, end - begin, utf8);
+        cursor_ = begin + utf8.size();
+    }
+
     void input::history_add(std::string value) {
         if (value.empty()) {
             return;

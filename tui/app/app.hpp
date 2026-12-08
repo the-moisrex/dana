@@ -94,6 +94,18 @@ namespace dana::tui {
             std::function<void()> action;
         };
 
+        enum class completion_source : unsigned char {
+            none,
+            command,
+            file
+        };
+
+        struct completion_item {
+            std::string label;
+            std::string detail;
+            std::string insert;
+        };
+
         void submit();
         void execute_command(std::string const& label);
         void open_palette();
@@ -113,6 +125,12 @@ namespace dana::tui {
                          std::string id     = {});
         entry* find_entry(std::string const& id);
         void   clear_transcript();
+
+        void refresh_completions();
+        void apply_completion();
+        void dismiss_completions();
+        void load_files();
+        void build_completions(screen& target, int width, int height, int composer_y);
 
         [[nodiscard]] std::vector<styled_line> transcript_lines(int width) const;
         [[nodiscard]] std::vector<styled_line> header_lines() const;
@@ -147,6 +165,14 @@ namespace dana::tui {
         // must never pull a new reply into an older transcript entry.
         std::unordered_map<std::string, std::size_t> message_index_;
         std::unordered_map<std::string, std::size_t> thought_index_;
+
+        completion_source            completion_source_ = completion_source::none;
+        std::vector<completion_item> completions_;
+        int                          completion_index_ = 0;
+        std::size_t                  completion_start_ = 0;
+        std::size_t                  completion_end_   = 0;
+        std::vector<std::string>     files_;
+        bool                         files_loaded_ = false;
 
         overlay     overlay_ = overlay::none;
         std::string palette_query_;

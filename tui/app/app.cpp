@@ -4,6 +4,7 @@
 #include "../ui/fuzzy.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -27,6 +28,17 @@ namespace dana::tui {
                 --end;
             }
             return std::string(text.substr(begin, end - begin));
+        }
+
+        // The first word of a command label, lowercased: "New session" -> "new",
+        // "Clear transcript" -> "clear". Used as the `/slug` autocomplete token.
+        std::string command_slug(std::string_view label) {
+            std::size_t end = label.find_first_of(" \t");
+            std::string out(label.substr(0, end));
+            for (char& c : out) {
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            return out;
         }
 
         std::filesystem::path acp_state_dir() {
@@ -218,6 +230,184 @@ namespace dana::tui {
         scroll_ = 0;
     }
 
+    void app::load_files() {
+        if (files_loaded_) {
+            return;
+        }
+        files_loaded_ = true;
+
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        fs::path const  root = fs::current_path(ec);
+        if (ec) {
+            return;
+        }
+
+        constexpr std::size_t kMaxFiles = 2000;
+        constexpr int         kMaxDepth = 6;
+
+        std::vector<std::pair<fs::path, int>> queue;
+        queue.emplace_back(root, 0);
+        std::vector<std::string> out;
+
+        while (!queue.empty() && out.size() < kMaxFiles) {
+            auto [dir, depth] = std::move(queue.back());
+            queue.pop_back();
+
+            std::error_code        dir_ec;
+            fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, dir_ec);
+            if (dir_ec) {
+                continue;
+            }
+            for (auto const& entry : it) {
+                std::error_code   entry_ec;
+                std::string const name = entry.path().filename().string();
+                if (entry.is_directory(entry_ec)) {
+                    if (name == ".git" || name == "build" || name == "build-debug" || name == "node_modules" ||
+                        name == ".cache" || name == "target" || name == ".tmp")
+                    {
+                        continue;
+                    }
+                    if (depth < kMaxDepth) {
+                        queue.emplace_back(entry.path(), depth + 1);
+                    }
+                    continue;
+                }
+                if (!entry.is_regular_file(entry_ec)) {
+                    continue;
+                }
+                std::error_code rel_ec;
+                auto const      rel = fs::relative(entry.path(), root, rel_ec);
+                if (rel_ec) {
+                    continue;
+                }
+                out.push_back(rel.generic_string());
+                if (out.size() >= kMaxFiles) {
+                    break;
+                }
+            }
+        }
+
+        std::sort(out.begin(), out.end());
+        files_ = std::move(out);
+    }
+
+    void app::refresh_completions() {
+        completions_.clear();
+        completion_source_ = completion_source::none;
+        completion_index_  = 0;
+
+        std::string const& text   = composer_.text();
+        std::size_t const  cursor = composer_.cursor();
+        if (cursor > text.size() || cursor == 0) {
+            return;
+        }
+
+        // The token under the cursor: everything between the surrounding
+        // whitespace, so accepting a completion replaces the whole word.
+        std::size_t start = cursor;
+        while (start > 0) {
+            char const c = text[start - 1];
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+                break;
+            }
+            --start;
+        }
+        std::size_t end = cursor;
+        while (end < text.size()) {
+            char const c = text[end];
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+                break;
+            }
+            ++end;
+        }
+
+        std::string const token = text.substr(start, cursor - start);
+        if (token.empty()) {
+            return;
+        }
+
+        completion_start_ = start;
+        completion_end_   = end;
+
+        if (token.front() == '/') {
+            // Slash commands only make sense at the start of a line.
+            std::size_t p = start;
+            while (p > 0 && (text[p - 1] == ' ' || text[p - 1] == '\t')) {
+                --p;
+            }
+            bool const line_start = p == 0 || text[p - 1] == '\n';
+            if (!line_start) {
+                return;
+            }
+
+            completion_source_                                 = completion_source::command;
+            std::string const                            query = token.substr(1);
+            std::vector<std::pair<int, completion_item>> ranked;
+            for (auto const& cmd : commands_) {
+                std::string const slug   = command_slug(cmd.label);
+                auto const        result = fuzzy_match(slug, query);
+                if (result.matched) {
+                    ranked.emplace_back(result.score, completion_item{cmd.label, cmd.hint, "/" + slug});
+                }
+            }
+            std::sort(ranked.begin(), ranked.end(), [](auto const& lhs, auto const& rhs) {
+                return lhs.first > rhs.first;
+            });
+            for (auto const& [score, item] : ranked) {
+                (void) score;
+                completions_.push_back(item);
+                if (completions_.size() >= 8) {
+                    break;
+                }
+            }
+        } else if (token.front() == '@') {
+            load_files();
+            completion_source_                                 = completion_source::file;
+            std::string const                            query = token.substr(1);
+            std::vector<std::pair<int, completion_item>> ranked;
+            for (auto const& file : files_) {
+                auto const result = fuzzy_match(file, query);
+                if (result.matched) {
+                    ranked.emplace_back(result.score, completion_item{file, {}, "@" + file});
+                }
+            }
+            std::sort(ranked.begin(), ranked.end(), [](auto const& lhs, auto const& rhs) {
+                return lhs.first > rhs.first;
+            });
+            for (auto const& [score, item] : ranked) {
+                (void) score;
+                completions_.push_back(item);
+                if (completions_.size() >= 8) {
+                    break;
+                }
+            }
+        }
+
+        if (completions_.empty()) {
+            completion_source_ = completion_source::none;
+        }
+    }
+
+    void app::apply_completion() {
+        if (completions_.empty()) {
+            return;
+        }
+        int const   index  = std::clamp(completion_index_, 0, static_cast<int>(completions_.size()) - 1);
+        std::string insert = completions_[static_cast<std::size_t>(index)].insert;
+        if (completion_source_ == completion_source::command) {
+            insert += " ";
+        }
+        composer_.replace_range(completion_start_, completion_end_, insert);
+        dismiss_completions();
+    }
+
+    void app::dismiss_completions() {
+        completions_.clear();
+        completion_source_ = completion_source::none;
+        completion_index_  = 0;
+    }
+
     bool app::handle_key(key_event const& event) {
         if (event.kind == key_kind::resize) {
             return true;
@@ -376,43 +566,99 @@ namespace dana::tui {
             }
         }
 
+        // While the completion popup is open it owns the navigation keys.
+        if (!completions_.empty()) {
+            int const count = static_cast<int>(completions_.size());
+            if (event.kind == key_kind::up) {
+                completion_index_ = std::max(0, completion_index_ - 1);
+                return true;
+            }
+            if (event.kind == key_kind::down) {
+                completion_index_ = std::min(count - 1, completion_index_ + 1);
+                return true;
+            }
+            if (event.kind == key_kind::tab) {
+                apply_completion();
+                return true;
+            }
+            if (event.kind == key_kind::escape) {
+                dismiss_completions();
+                return true;
+            }
+            if (event.kind == key_kind::enter && !alt) {
+                apply_completion();
+                return true;
+            }
+        }
+
+        int const composer_width = std::max(1, term_.width() - 4);
+
         switch (event.kind) {
             case key_kind::enter:
                 if (alt) {
                     composer_.newline();
+                    refresh_completions();
                 } else {
                     submit();
                 }
                 return true;
-            case key_kind::backspace: (void) composer_.backspace(); return true;
-            case key_kind::del: (void) composer_.delete_forward(); return true;
-            case key_kind::left: composer_.move_left(ctrl); return true;
-            case key_kind::right: composer_.move_right(ctrl); return true;
-            case key_kind::home: composer_.home(); return true;
-            case key_kind::end: composer_.end(); return true;
+            case key_kind::tab:
+                // Tab with no open popup tries to start a completion.
+                refresh_completions();
+                return true;
+            case key_kind::backspace:
+                (void) composer_.backspace();
+                refresh_completions();
+                return true;
+            case key_kind::del:
+                (void) composer_.delete_forward();
+                refresh_completions();
+                return true;
+            case key_kind::left:
+                composer_.move_left(ctrl);
+                refresh_completions();
+                return true;
+            case key_kind::right:
+                composer_.move_right(ctrl);
+                refresh_completions();
+                return true;
+            case key_kind::home:
+                composer_.home();
+                refresh_completions();
+                return true;
+            case key_kind::end:
+                composer_.end();
+                refresh_completions();
+                return true;
             case key_kind::up:
                 if (composer_.empty()) {
                     (void) composer_.history_prev();
                 } else {
-                    composer_.move_up(std::max(1, term_.width() - 2));
+                    composer_.move_up(composer_width);
                 }
+                refresh_completions();
                 return true;
             case key_kind::down:
                 if (composer_.empty()) {
                     (void) composer_.history_next();
                 } else {
-                    composer_.move_down(std::max(1, term_.width() - 2));
+                    composer_.move_down(composer_width);
                 }
+                refresh_completions();
                 return true;
             case key_kind::page_up: scroll_ += 5; return true;
             case key_kind::page_down: scroll_ = std::max(0, scroll_ - 5); return true;
-            case key_kind::paste: composer_.insert(event.paste); return true;
+            case key_kind::paste:
+                composer_.insert(event.paste);
+                refresh_completions();
+                return true;
             case key_kind::character:
                 if (!ctrl) {
                     composer_.insert(encode_utf8(event.ch));
+                    refresh_completions();
                 }
                 return true;
-            case key_kind::escape: return true;
+            case key_kind::escape: dismiss_completions(); return true;
             default: return true;
         }
     }
@@ -425,8 +671,26 @@ namespace dana::tui {
         if (trim(text).empty()) {
             return;
         }
+
+        // A leading `/slug` runs a palette command instead of prompting the
+        // agent. Autocomplete inserts exactly this form, so Tab+Enter works.
+        if (text.front() == '/') {
+            std::string const slug = command_slug(trim(text.substr(1)));
+            for (auto const& item : commands_) {
+                if (command_slug(item.label) == slug) {
+                    composer_.history_add(text);
+                    composer_.clear();
+                    dismiss_completions();
+                    scroll_ = 0;
+                    execute_command(item.label);
+                    return;
+                }
+            }
+        }
+
         composer_.history_add(text);
         composer_.clear();
+        dismiss_completions();
         scroll_ = 0;
 
         // A new prompt starts a new timeline segment: never merge its chunks
@@ -525,6 +789,7 @@ namespace dana::tui {
     }
 
     void app::on_permission(acp::permission_request const& request) {
+        dismiss_completions();
         permission_     = request;
         has_permission_ = true;
         overlay_        = overlay::permission;
@@ -565,23 +830,27 @@ namespace dana::tui {
     }
 
     void app::open_palette() {
+        dismiss_completions();
         overlay_ = overlay::palette;
         palette_query_.clear();
         palette_index_ = 0;
     }
 
     void app::open_help() {
+        dismiss_completions();
         overlay_       = overlay::help;
         overlay_index_ = 0;
     }
 
     void app::open_sessions() {
+        dismiss_completions();
         refresh_sessions();
         overlay_       = overlay::sessions;
         overlay_index_ = 0;
     }
 
     void app::open_models() {
+        dismiss_completions();
         refresh_models();
         overlay_       = overlay::models;
         overlay_index_ = 0;
@@ -643,6 +912,7 @@ namespace dana::tui {
         if (busy_) {
             return;
         }
+        dismiss_completions();
         if (!session_id_.empty()) {
             std::string error;
             (void) client_.close_session(session_id_, error);
@@ -663,6 +933,7 @@ namespace dana::tui {
         if (busy_) {
             return;
         }
+        dismiss_completions();
         std::string error;
         if (!client_.load_session(id, options_.cwd, error)) {
             add_entry(entry_kind::error, error);
@@ -678,6 +949,7 @@ namespace dana::tui {
         if (busy_) {
             return;
         }
+        dismiss_completions();
         client_.stop();
         std::string error;
         auto const argv = agent_argv(acp::find_prompt_binary(), provider_, model, options_.provider_args, options_.yes);
@@ -892,12 +1164,18 @@ namespace dana::tui {
         layout(root, rect{0, 0, width, height});
         paint(root, target);
 
-        int const composer_y     = header_h + body_h;
-        auto const [row, column] = composer_.cursor_row_col(std::max(1, width - 2));
-        cursor_x                 = std::clamp(1 + column, 1, std::max(1, width - 2));
+        // The composer box has a border and pad_x = 1, so its text starts at
+        // column 2 and is `width - 4` cells wide. The cursor must use the same
+        // origin and wrap width as the painted text, otherwise it trails the
+        // insertion point by a character.
+        int const composer_y         = header_h + body_h;
+        int const composer_content_w = std::max(1, width - 4);
+        auto const [row, column]     = composer_.cursor_row_col(composer_content_w);
+        cursor_x                     = std::clamp(2 + column, 2, std::max(2, width - 3));
         cursor_y       = std::clamp(composer_y + 1 + row, composer_y + 1, std::max(composer_y + 1, height - 2));
         cursor_visible = overlay_ == overlay::none;
 
+        build_completions(target, width, height, composer_y);
         build_overlay(target, width, height);
     }
 
@@ -946,6 +1224,52 @@ namespace dana::tui {
 
     } // namespace
 
+    void app::build_completions(screen& target, int width, int height, int composer_y) {
+        if (completions_.empty()) {
+            return;
+        }
+
+        int const max_rows = 8;
+        int const count    = std::min<int>(static_cast<int>(completions_.size()), max_rows);
+        int const panel_h  = count + 2;
+        int const panel_w  = std::max(1, std::min(width - 4, std::max(24, width / 2)));
+
+        // Keep the selected row visible when the list is scrolled.
+        int offset = 0;
+        if (completion_index_ >= count) {
+            offset = completion_index_ - count + 1;
+        }
+
+        std::vector<std::pair<std::string, std::string>> rows;
+        rows.reserve(static_cast<std::size_t>(count));
+        for (int i = 0; i < count; ++i) {
+            auto const& item = completions_[static_cast<std::size_t>(offset + i)];
+            rows.emplace_back(item.label, item.detail);
+        }
+
+        element content = text(
+          list_lines(rows,
+                     completion_index_ - offset,
+                     theme_.base(),
+                     theme_.base().with_bg(theme_.selection),
+                     panel_w - 4),
+          0,
+          1);
+        content.pad_x = 1;
+
+        element panel = box(direction::vertical, {std::move(content)}, panel_h, 0);
+        panel.border  = true;
+        panel.title   = completion_source_ == completion_source::command ? "commands" : "files";
+        panel.st      = theme_.panel_style();
+
+        int y = composer_y - panel_h;
+        if (y < 1) {
+            y = std::min(composer_y + 1, std::max(0, height - panel_h));
+        }
+        layout(panel, rect{2, y, panel_w, panel_h});
+        paint(panel, target);
+    }
+
     void app::build_palette(screen& target, int width, int height) {
         auto const                                       items = filtered_commands();
         std::vector<std::pair<std::string, std::string>> rows;
@@ -990,6 +1314,9 @@ namespace dana::tui {
           {   "Ctrl+D",               "quit"},
           {    "Enter",               "send"},
           {"Alt+Enter",            "newline"},
+          {      "Tab",  "accept completion"},
+          {        "/",   "complete command"},
+          {        "@",      "complete file"},
           {"PgUp/PgDn",  "scroll transcript"},
           {      "Esc",      "close overlay"},
         };
