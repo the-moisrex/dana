@@ -148,10 +148,12 @@ namespace dana::acp {
             bool                              cancelled = false;
 
             // Chain mode state: the accumulated context, the prompt script the
-            // user has built, and the last `.ai.*`/`.chat.*` that acted.
+            // user has built, the last `.ai.*`/`.chat.*` that acted, and the
+            // answer it produced (so `.reply` can send only the new text).
             std::string              chain_context;
             std::vector<std::string> chain_script;
             std::string              last_actor;
+            std::string              last_answer;
 
             void bind() {
                 ctx = catalog_context{
@@ -263,12 +265,14 @@ namespace dana::acp {
 
         // Run `prompt <tokens>` with `stdin_text` on stdin, streaming stdout to
         // `on_stdout` and collecting stderr. Returns the child's exit status.
-        // `reply_actor` is exported as `DANA_REPLY_ACTOR` so a `.reply` token can
-        // resolve the last `.ai.*`/`.chat.*` used in this session.
+        // `reply_actor` is exported as `DANA_REPLY_ACTOR` and `reply_answer` as a
+        // `DANA_REPLY_ANSWER_FILE` path, so a `.reply` token can resolve the last
+        // `.ai.*`/`.chat.*` used in this session and drop its old answer.
         int run_chain_process(
           std::vector<std::string> const&              tokens,
           std::string const&                           stdin_text,
           std::string const&                           reply_actor,
+          std::string const&                           reply_answer,
           std::function<void(std::string_view)> const& on_stdout,
           std::string&                                 stderr_text) {
             // A large context would block a pipe, so stage stdin in an unlinked
@@ -293,10 +297,37 @@ namespace dana::acp {
             }
             (void) ::lseek(input_fd, 0, SEEK_SET);
 
+            // The previous answer can be large, so stage it in a file as well and
+            // pass the path: an env var would hit the per-string execve limit.
+            std::string answer_path;
+            if (!reply_answer.empty()) {
+                char      atmpl[]   = "/tmp/dana-reply-XXXXXX";
+                int const answer_fd = ::mkstemp(atmpl);
+                if (answer_fd >= 0) {
+                    std::size_t offset = 0;
+                    while (offset < reply_answer.size()) {
+                        ssize_t const n =
+                          ::write(answer_fd, reply_answer.data() + offset, reply_answer.size() - offset);
+                        if (n < 0) {
+                            if (errno == EINTR) {
+                                continue;
+                            }
+                            break;
+                        }
+                        offset += static_cast<std::size_t>(n);
+                    }
+                    ::close(answer_fd);
+                    answer_path = atmpl;
+                }
+            }
+
             int out_pipe[2] = {-1, -1};
             int err_pipe[2] = {-1, -1};
             if (::pipe(out_pipe) != 0 || ::pipe(err_pipe) != 0) {
                 ::close(input_fd);
+                if (!answer_path.empty()) {
+                    ::unlink(answer_path.c_str());
+                }
                 stderr_text = std::string("chain: pipe: ") + std::strerror(errno);
                 return -1;
             }
@@ -304,6 +335,9 @@ namespace dana::acp {
             pid_t const pid = ::fork();
             if (pid < 0) {
                 ::close(input_fd);
+                if (!answer_path.empty()) {
+                    ::unlink(answer_path.c_str());
+                }
                 ::close(out_pipe[0]);
                 ::close(out_pipe[1]);
                 ::close(err_pipe[0]);
@@ -323,6 +357,9 @@ namespace dana::acp {
 
                 if (!reply_actor.empty()) {
                     ::setenv("DANA_REPLY_ACTOR", reply_actor.c_str(), 1);
+                }
+                if (!answer_path.empty()) {
+                    ::setenv("DANA_REPLY_ANSWER_FILE", answer_path.c_str(), 1);
                 }
 
                 std::vector<std::string> storage;
@@ -378,6 +415,9 @@ namespace dana::acp {
 
             int status = 0;
             while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            if (!answer_path.empty()) {
+                ::unlink(answer_path.c_str());
+            }
             if (WIFEXITED(status)) {
                 return WEXITSTATUS(status);
             }
@@ -921,6 +961,8 @@ namespace dana::acp {
                 session.chain_context.clear();
                 session.chain_script.clear();
                 session.last_actor.clear();
+                session.last_answer.clear();
+                bool turn_acted = false;
                 for (auto const& turn : session.record.history) {
                     if (!turn.is_object()) {
                         continue;
@@ -929,16 +971,23 @@ namespace dana::acp {
                     std::string const text = turn.value("text", "");
                     if (role == "user") {
                         session.chain_script.push_back(text);
+                        turn_acted = false;
                         for (auto const& token : tokenize_chain(text)) {
                             if (token.size() > 1 && token.front() == '.') {
                                 std::string_view const name(token.data() + 1, token.size() - 1);
                                 if (name.starts_with("ai.") || name.starts_with("chat.")) {
                                     session.last_actor = std::string(name);
+                                    turn_acted         = true;
+                                } else if (name == "reply") {
+                                    turn_acted = true;
                                 }
                             }
                         }
                     } else if (role == "assistant") {
                         session.chain_context = text;
+                        if (turn_acted) {
+                            session.last_answer = text;
+                        }
                     }
                 }
             }
@@ -964,26 +1013,38 @@ namespace dana::acp {
 
                 // `.reply` continues the last actor used in this session. It stays
                 // in the chain: the `reply` prompt resolves it from the
-                // `DANA_REPLY_ACTOR` we export to the child. Scan in order so a
+                // `DANA_REPLY_ACTOR` we export to the child and turns it into the
+                // reply variant (`.ai.reply`/`.chat.reply`). Scan in order so a
                 // `.reply` after a new `.ai.*` in the same chain uses that one.
-                std::string reply_actor = session.last_actor;
-                bool        acted       = false;
-                std::string actor       = session.last_actor;
+                std::string reply_actor  = session.last_actor;
+                std::string reply_answer = session.last_answer;
+                bool        acted        = false;
+                bool        last_acted   = false;
+                bool        has_reply    = false;
+                std::string actor        = session.last_actor;
                 for (auto const& token : tokens) {
                     if (token.size() <= 1 || token.front() != '.') {
                         continue;
                     }
                     std::string_view const name(token.data() + 1, token.size() - 1);
+                    last_acted = false;
                     if (name.starts_with("ai.") || name.starts_with("chat.")) {
-                        acted = true;
-                        actor = std::string(name);
+                        acted      = true;
+                        last_acted = true;
+                        actor      = std::string(name);
                     } else if (name == "reply") {
                         if (actor.empty()) {
                             throw soft_error{"reply: no .ai.* or .chat.* has run in this session yet\n"};
                         }
-                        acted       = true;
-                        reply_actor = actor;
+                        acted        = true;
+                        last_acted   = true;
+                        has_reply    = true;
+                        reply_actor  = actor;
+                        reply_answer = session.last_answer;
                     }
+                }
+                if (!has_reply) {
+                    reply_answer.clear();
                 }
                 std::string command_line;
                 for (auto const& token : tokens) {
@@ -1004,7 +1065,7 @@ namespace dana::acp {
                     }
                 };
 
-                int const status = run_chain_process(tokens, previous, reply_actor, on_stdout, errors);
+                int const status = run_chain_process(tokens, previous, reply_actor, reply_answer, on_stdout, errors);
                 if (status != 0) {
                     std::string message = errors;
                     if (message.empty()) {
@@ -1016,6 +1077,9 @@ namespace dana::acp {
                 session.chain_script.push_back(command_line);
                 if (!actor.empty()) {
                     session.last_actor = actor;
+                }
+                if (acted && last_acted) {
+                    session.last_answer = output;
                 }
 
                 // The TUI shows the script it has built and the newly added

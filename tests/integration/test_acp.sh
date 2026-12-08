@@ -191,6 +191,14 @@ python3 "$tmp/chain_peer.py" "$prompt" "$tmp" || fail "chain mode failed"
 out=$(printf 'int main() { return 0; }\n' | DANA_REPLY_ACTOR=cpp.core "$prompt" .reply --brief 2>&1)
 echo "$out" | grep -q "C++ Core Guidelines" || fail ".reply did not forward the context to its actor"
 
+# The agent exports the last actor (e.g. `chat.gap`); `.reply` maps it to the
+# reply variant (`.chat.reply`/`.ai.reply`) so it continues the existing
+# conversation instead of starting a new one. With no saved terminal chat the
+# reply variant must say so.
+out=$(printf 'ctx\n' | DANA_REPLY_ACTOR=chat.gap "$prompt" .reply 2>&1) &&
+    fail ".reply should have failed without a saved chat"
+echo "$out" | grep -q "no AI chat found" || fail ".reply did not use the reply variant"
+
 # ---- the client side --------------------------------------------------------
 cat >"$tmp/fake_agent.py" <<'PY'
 import json
