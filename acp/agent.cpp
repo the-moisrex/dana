@@ -713,6 +713,26 @@ namespace dana::acp {
                     m_sessions.erase(id);
                     return make_response(request.at("id"), json::object());
                 }
+                if (method == "session/reset") {
+                    // A client-side "clear" also drops the chain state, otherwise
+                    // the next submission would replay the old script/context.
+                    std::string const id    = params.value("sessionId", std::string{});
+                    auto const        found = m_sessions.find(id);
+                    if (found == m_sessions.end()) {
+                        return error_for(request, kInvalidParams, "session/reset: unknown session");
+                    }
+                    session_state& session = *found->second;
+                    session.chain_context.clear();
+                    session.chain_script.clear();
+                    session.last_actor.clear();
+                    session.last_answer.clear();
+                    if (session.chat == nullptr) {
+                        session.record.history  = json::array();
+                        session.record.messages = json::array();
+                    }
+                    persist(session);
+                    return make_response(request.at("id"), json::object());
+                }
                 return error_for(request, kMethodNotFound, "method not found: " + std::string(method));
             }
 
@@ -1134,7 +1154,18 @@ namespace dana::acp {
                     delta.erase(0, 1);
                 }
                 if (!acted && !delta.empty()) {
-                    m_connection.write(session_update(session.record.id, chain_context_update(delta)));
+                    // A note's delta is just the text the user typed, so it stays
+                    // silent. Any other non-actor prompt (`.cli`, `.list`, ...)
+                    // produced real output the client should show.
+                    std::string_view first = tokens.front();
+                    if (first.size() > 1 && first.front() == '.') {
+                        first.remove_prefix(1);
+                    }
+                    if (first == "note") {
+                        m_connection.write(session_update(session.record.id, chain_context_update(delta)));
+                    } else {
+                        m_connection.write(session_update(session.record.id, chain_output_update(delta)));
+                    }
                 }
 
                 session.record.history.push_back(json{

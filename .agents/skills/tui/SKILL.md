@@ -100,7 +100,8 @@ Update kinds the UI handles (`app::on_update`):
 | `agent_thought_chunk` | streamed reasoning, merged by `message_id` |
 | `tool_call` / `tool_call_update` | tool entry + status/detail |
 | `chain_script` | full accumulated prompt script (chain mode) |
-| `chain_context` | newly added context delta (chain mode) |
+| `chain_context` | newly added context delta (chain mode; notes only, not echoed) |
+| `chain_output` | output of a non-actor prompt (`.cli`, `.list`, …), shown to the user |
 
 Streaming ids are only valid within the current prompt; `message_index_` and
 `thought_index_` are cleared per turn so a reused id never merges into an old
@@ -122,11 +123,15 @@ entry.
     Export `DANA_REPLY_ACTOR` and `DANA_REPLY_ANSWER_FILE` so `.reply` can
     continue the last chat with only the new text.
   - Append the script line and the full output to session state, emit
-    `chain_script` (whole script) and `chain_context` (delta, only when nothing
-    acted).
+    `chain_script` (whole script) and, when nothing acted, either
+    `chain_context` (a note's delta, silent) or `chain_output` (`.cli`/`.list`
+    output, shown as an assistant entry).
   - Persist user/assistant turns to history.
 - `restore_chain` rebuilds context, script, `last_actor`, `last_answer` from the
   durable session record on `session/load`.
+- `session/reset` (custom ACP method) clears chain state and, in chain mode, the
+  recorded history. The TUI calls it on `Ctrl+L` so a cleared transcript does
+  not replay the old script on the next submission.
 
 `prompts/reply.cpp` is the sink that maps `DANA_REPLY_ACTOR` to
 `ai.reply`/`chat.reply`; see the `sinks` skill.
@@ -166,11 +171,20 @@ entry.
   2-cell inset, and a `surface` fill (`push_block_line`/`push_block`).
 - Thought/tool/info/error entries use `push_inset` so they line up past the bar
   column, with no block background.
-- A blank line is inserted only before each new `user` entry (turn separator),
-  not between every entry.
-- The composer is a bordered box with a `surface` background and the accent on
-  its **left** edge, aligned with the transcript bars. That accent is intended
-  to encode the active agent mode later.
+- A blank line separates a new `user` turn and an `assistant` reply from the
+  user message it answers, so output never reads as part of the input block.
+- Only **input** is boxed: user messages and the composer carry the accent bar
+  and `surface` fill. Assistant replies, chain output, thought/tool/info/error
+  entries use `push_inset` (indented, no bar/background).
+- The composer is painted as a chat block too: accent `▌` on the **left**, a
+  2-cell inset, a `surface` fill, and one blank padding line above and below the
+  text (no border/title). Its cursor origin is column 3 and its wrap width is
+  `width - 3`. That accent is intended to encode the active agent mode later.
+- `push_block_line`/`push_inset` clip each span to the remaining width, so a
+  wide table row or long word can never spill past the block edge.
+- Chain output with tab-separated rows (`.list`) is rendered by `render_output`
+  as a two-column Prompt/Description table with wrapped descriptions; other
+  output falls back to Markdown.
 - The script panel is only added when non-empty (a zero-height box would
   become flex and eat body space). Its lines use a 2-cell pad, no marker.
 
@@ -186,7 +200,8 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
   `Ctrl+P/N/O/M/L/C/D`, editing keys, Enter send, Alt+Enter newline, Tab accept.
 - `submit()`: a `/command` runs a palette command; otherwise `send_prompt`.
 - `on_update`: merges chunks into entries, updates tool entries, stores
-  `chain_script`, ignores `chain_context` (the script panel already shows it).
+  `chain_script`, ignores `chain_context`, and adds `chain_output` as an
+  `output` entry (rendered unboxed).
 - `render`: computes `max_scroll_`, clamps `scroll_`, lays out
   header/body/script/composer/status, paints, then draws overlays and the
   cursor.
@@ -215,12 +230,12 @@ from `$XDG_STATE_HOME/prompt/acp/*.json`), models (`Ctrl+M`, via
 ## Input (`tui/terminal/*`)
 
 `terminal_session` saves termios, enters raw mode + alt screen, and enables
-bracketed paste. Mouse reporting is **off by default** so the terminal's own
-selection/copy keeps working; the palette's "Mouse capture" command toggles
-`?1000h`/`?1006h` at runtime for wheel scrolling (clicks are captured while it
-is on). A self-pipe carries SIGWINCH. The key parser decodes CSI/SS3,
-modifiers (`1;5A` = Ctrl+Up), bracketed paste, and SGR mouse (wheel is button
-64/65).
+bracketed paste. Mouse reporting is **on by default** (`app::start` calls
+`set_mouse`) so the wheel scrolls; Shift+drag still selects text in most
+terminals, and the palette's "Mouse capture" command toggles
+`?1000h`/`?1006h` at runtime. A self-pipe carries SIGWINCH. The key parser
+decodes CSI/SS3, modifiers (`1;5A` = Ctrl+Up), bracketed paste, and SGR mouse
+(wheel is button 64/65).
 
 ## Testing
 

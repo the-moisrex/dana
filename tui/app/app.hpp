@@ -73,6 +73,7 @@ namespace dana::tui {
         enum class entry_kind : unsigned char {
             user,
             assistant,
+            output,
             thought,
             tool,
             error,
@@ -200,7 +201,7 @@ namespace dana::tui {
 
         bool busy_       = false;
         bool quit_       = false;
-        bool mouse_      = false;
+        bool mouse_      = true;
         int  scroll_     = 0;
         int  max_scroll_ = 0;
         int  spinner_    = 0;

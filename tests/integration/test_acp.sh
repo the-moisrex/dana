@@ -175,9 +175,27 @@ contexts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chai
 assert scripts and scripts[-1] == '.note "hello context"\n.note second\n', scripts
 assert contexts and contexts[-1] == "second\n", contexts
 
-message, _ = prompt(5, ".reply")
+message, updates = prompt(5, '.cli "printf hello-cli"')
+outputs = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_output"]
+assert outputs and "hello-cli" in outputs[-1], outputs
+
+message, _ = prompt(6, ".reply")
 assert "error" in message, message
 assert "no .ai.* or .chat.*" in message["error"]["message"], message
+
+# session/reset drops the built script and context, so a cleared client does not
+# get its old history replayed on the next submission.
+send({"jsonrpc": "2.0", "id": 7, "method": "session/reset",
+      "params": {"sessionId": session_id}})
+while True:
+    message = recv()
+    if message.get("id") == 7:
+        assert "result" in message, message
+        break
+
+message, updates = prompt(8, "fresh")
+scripts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_script"]
+assert scripts and scripts[-1] == '.note fresh\n', scripts
 
 proc.stdin.close()
 proc.wait(timeout=10)

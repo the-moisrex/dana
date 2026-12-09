@@ -475,6 +475,15 @@ namespace dana::tui::acp {
           .has_value();
     }
 
+    bool client::reset_session(std::string const& id, std::string& error) {
+        return request_sync("session/reset",
+                            nlohmann::json{
+                              {"sessionId", id}
+        },
+                            error)
+          .has_value();
+    }
+
     bool client::send_prompt(std::string const& session, std::string const& text, std::string& error) {
         std::int64_t const   id = next_id_++;
         nlohmann::json const params{

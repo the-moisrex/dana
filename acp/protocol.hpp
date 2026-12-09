@@ -71,6 +71,9 @@ namespace dana::acp {
     // Chain mode: the accumulated prompt script and the newly added context.
     [[nodiscard]] json chain_script_update(std::string_view text);
     [[nodiscard]] json chain_context_update(std::string_view text);
+    // Chain mode: output from a non-actor prompt (`.cli`, `.list`, ...) that the
+    // client should show to the user rather than treat as silent context.
+    [[nodiscard]] json chain_output_update(std::string_view text);
     [[nodiscard]] json tool_call_update(
       std::string_view tool_call_id,
       std::string_view title,

@@ -92,6 +92,29 @@ namespace dana::tui {
             return std::string(text.substr(0, end));
         }
 
+        // Append `text` clipped to `columns` display columns, so a single wide
+        // span (a table row, a long word) can never spill past the block edge.
+        void append_clipped(styled_line& row, std::string_view text, style const& st, int columns) {
+            if (columns <= 0) {
+                return;
+            }
+            if (visible_width(text) <= columns) {
+                row.append(text, st);
+                return;
+            }
+            std::string out;
+            int         used = 0;
+            for (char32_t const cp : decode_utf8(text)) {
+                int const width = codepoint_width(cp);
+                if (used + width > columns) {
+                    break;
+                }
+                out  += encode_utf8(cp);
+                used += width;
+            }
+            row.append(out, st);
+        }
+
         // Append one line of a chat block: a coloured bar in the first column, a
         // left inset, the content, and a fill to the right edge.
         void push_block_line(
@@ -116,8 +139,9 @@ namespace dana::tui {
                 if (span_style.bg.type == color::kind::def) {
                     span_style.bg = background.bg;
                 }
-                row.append(span.text, span_style);
-                used += visible_width(span.text);
+                int const room = inner - used;
+                append_clipped(row, span.text, span_style, room);
+                used += std::min(visible_width(span.text), room);
             }
             int const fill = std::max(0, inner - used);
             row.append(std::string(static_cast<std::size_t>(fill), ' '), background);
@@ -143,18 +167,28 @@ namespace dana::tui {
 
         // A wrapped line with a plain left inset and no block background. It is
         // indented past the bar column so it lines up with block content.
-        void push_inset(std::vector<styled_line>& out,
-                        std::vector<styled_line>  content,
-                        int                       width,
-                        style const&              background,
-                        int                       inset) {
+        void push_inset(
+          std::vector<styled_line>& out,
+          std::vector<styled_line>  content,
+          int                       width,
+          style const&              background,
+          int                       inset,
+          bool                      wrap_content = true) {
             int const inner = std::max(1, width - 1 - inset);
-            content         = wrap_lines(content, inner);
+            if (wrap_content) {
+                content = wrap_lines(content, inner);
+            }
             for (auto const& line : content) {
                 styled_line row;
                 row.append(std::string(static_cast<std::size_t>(1 + inset), ' '), background);
+                int used = 0;
                 for (auto const& span : line.spans) {
-                    row.append(span.text, span.st);
+                    if (used >= inner) {
+                        break;
+                    }
+                    int const room = inner - used;
+                    append_clipped(row, span.text, span.st, room);
+                    used += std::min(visible_width(span.text), room);
                 }
                 out.push_back(std::move(row));
             }
@@ -207,6 +241,105 @@ namespace dana::tui {
             return out;
         }
 
+        std::string repeat(char32_t codepoint, int count) {
+            std::string const unit = encode_utf8(codepoint);
+            std::string       out;
+            for (int index = 0; index < count; ++index) {
+                out += unit;
+            }
+            return out;
+        }
+
+        std::string pad_to_width(std::string const& text, int columns) {
+            int const width = visible_width(text);
+            if (width >= columns) {
+                return text;
+            }
+            return text + std::string(static_cast<std::size_t>(columns - width), ' ');
+        }
+
+        // Command output (`.list`, `.cli`, ...) is not AI prose. Tab-separated
+        // rows (what `prompt list` prints when piped) become a two-column table
+        // with wrapped descriptions; anything else is rendered as Markdown.
+        std::vector<styled_line>
+        render_output(std::string const& text, int width, markdown_theme const& md, theme const& th) {
+            auto const raw = split_newlines(text);
+
+            // Only treat the output as tabular when its first real row is
+            // tab-separated (`.list`). `.cli` wraps arbitrary command output in a
+            // code block, which may contain tabs but is still Markdown.
+            bool first_has_tab = false;
+            for (auto const& line : raw) {
+                if (trim(line).empty()) {
+                    continue;
+                }
+                first_has_tab = line.find('\t') != std::string::npos;
+                break;
+            }
+
+            std::vector<std::pair<std::string, std::string>> rows;
+            std::vector<std::string>                         footer;
+            for (auto const& line : raw) {
+                auto const tab = line.find('\t');
+                if (tab != std::string::npos) {
+                    rows.emplace_back(std::string(trim(line.substr(0, tab))), std::string(trim(line.substr(tab + 1))));
+                } else if (!trim(line).empty()) {
+                    footer.emplace_back(trim(line));
+                }
+            }
+            if (!first_has_tab || rows.size() < 2) {
+                return render_markdown(text, width, md);
+            }
+
+            int name_w = 0;
+            for (auto const& [name, description] : rows) {
+                (void) description;
+                name_w = std::max(name_w, visible_width(name));
+            }
+            name_w           = std::clamp(name_w, 4, std::max(4, width / 3));
+            int const desc_w = std::max(1, width - name_w - 2);
+
+            style const name_style = th.accent_style().with_attrs(attr_bold);
+            style const head_style = th.accent_style().with_attrs(attr_bold);
+            style const rule_style = th.dim();
+
+            std::vector<styled_line> out;
+            styled_line              header;
+            header.append(pad_to_width("Prompt", name_w) + "  ", head_style);
+            header.append("Description", head_style);
+            out.push_back(std::move(header));
+
+            styled_line rule;
+            rule.append(repeat(U'─', std::max(1, width)), rule_style);
+            out.push_back(std::move(rule));
+
+            for (auto const& [name, description] : rows) {
+                auto desc_lines = wrap_lines({make_line(description, md.base)}, desc_w);
+                if (desc_lines.empty()) {
+                    desc_lines.push_back(styled_line{});
+                }
+                for (std::size_t index = 0; index < desc_lines.size(); ++index) {
+                    styled_line row;
+                    if (index == 0) {
+                        row.append(pad_to_width(clip_to_width(name, name_w), name_w) + "  ", name_style);
+                    } else {
+                        row.append(std::string(static_cast<std::size_t>(name_w + 2), ' '), md.base);
+                    }
+                    for (auto const& span : desc_lines[index].spans) {
+                        row.append(span.text, span.st);
+                    }
+                    out.push_back(std::move(row));
+                }
+            }
+            if (!footer.empty()) {
+                out.push_back(styled_line{});
+                for (auto const& line : footer) {
+                    out.push_back(make_line(line, th.dim()));
+                }
+            }
+            return out;
+        }
+
     } // namespace
 
     app::app(terminal_session& term, acp::client& client, app_options options)
@@ -229,8 +362,16 @@ namespace dana::tui {
                                         open_help();
                                     }});
         commands_.push_back(command{"Clear transcript", "Ctrl+L", [this] {
+                                        // Clearing is durable: reset the agent's
+                                        // chain state too, or the next turn would
+                                        // replay the old script.
+                                        if (!busy_ && !session_id_.empty()) {
+                                            std::string error;
+                                            (void) client_.reset_session(session_id_, error);
+                                        }
                                         clear_transcript();
                                         scroll_ = 0;
+                                        status_ = "cleared";
                                     }});
         commands_.push_back(command{"Cancel turn", "Ctrl+C", [this] {
                                         if (busy_ && !session_id_.empty()) {
@@ -271,6 +412,10 @@ namespace dana::tui {
         }
         session_id_ = *id;
 
+        // Wheel scrolling needs mouse reporting; Shift+drag still selects text in
+        // most terminals, and the palette can turn capture off entirely.
+        term_.set_mouse(mouse_);
+
         add_entry(entry_kind::info, "Dana TUI — type a message, or press Ctrl+P for commands. Esc closes overlays.");
         status_.clear();
         return true;
@@ -306,6 +451,10 @@ namespace dana::tui {
           "```\n"
           "The renderer wraps long lines, dims reasoning, and keeps tool calls compact.");
         add_entry(entry_kind::tool, {}, "read app/prompt/main.cpp", "completed", "demo-tool");
+        add_entry(entry_kind::output,
+                  "acp\tConnect to an external ACP agent, run a prompt, and stream its updates.\n"
+                  "agents\tFind and embed agent instruction files from the Git root.\n"
+                  "\n2 prompts\n");
         add_entry(entry_kind::thought, "Considering the layout before drawing it.");
         status_ = "ready";
     }
@@ -793,8 +942,13 @@ namespace dana::tui {
                 case U'o': open_sessions(); return true;
                 case U'm': open_models(); return true;
                 case U'l':
+                    if (!busy_ && !session_id_.empty()) {
+                        std::string error;
+                        (void) client_.reset_session(session_id_, error);
+                    }
                     clear_transcript();
                     scroll_ = 0;
+                    status_ = "cleared";
                     return true;
                 case U'c':
                     if (busy_ && !session_id_.empty()) {
@@ -854,7 +1008,7 @@ namespace dana::tui {
             }
         }
 
-        int const composer_width = std::max(1, term_.width() - 4);
+        int const composer_width = std::max(1, term_.width() - 3);
 
         switch (event.kind) {
             case key_kind::enter:
@@ -985,6 +1139,13 @@ namespace dana::tui {
         if (update.kind == "chain_context") {
             // The built script panel already shows what was added, and a note's
             // delta duplicates the message the user just typed. Don't echo it.
+            return;
+        }
+        if (update.kind == "chain_output") {
+            // `.cli`, `.list` and friends produce real output, not just context.
+            if (!update.text.empty()) {
+                add_entry(entry_kind::output, update.text);
+            }
             return;
         }
         if (update.kind == "agent_message_chunk") {
@@ -1311,21 +1472,33 @@ namespace dana::tui {
     }
 
     std::vector<styled_line> app::composer_lines(int width) const {
-        (void) width;
-        std::vector<styled_line> lines;
-        style const              text_style = theme_.base().with_bg(theme_.surface);
-        style const              hint_style = theme_.dim().with_bg(theme_.surface);
+        style const surface = theme_.surface_style();
+        style const bar     = theme_.accent_style().with_bg(theme_.surface);
+        int const   inset   = 2;
+        int const   inner   = std::max(1, width - 1 - inset);
+
+        std::vector<styled_line> content;
         if (composer_.empty()) {
-            lines.push_back(
+            content.push_back(
               make_line(provider_.empty() ? "Write a prompt (.note, .ai.*, .reply)…  (Ctrl+P for commands)"
                                           : "Ask anything…  (Ctrl+P for commands)",
-                        hint_style));
-            return lines;
+                        theme_.dim().with_bg(theme_.surface)));
+        } else {
+            for (auto const& raw : split_newlines(composer_.text())) {
+                content.push_back(make_line(raw, theme_.base().with_bg(theme_.surface)));
+            }
         }
-        for (auto const& raw : split_newlines(composer_.text())) {
-            lines.push_back(make_line(raw, text_style));
+        content = wrap_lines(content, inner);
+
+        // The composer is a chat block like the ones above: an accent bar, a
+        // 2-cell inset, and one blank line of padding above and below the text.
+        std::vector<styled_line> out;
+        push_block_line(out, styled_line{}, width, surface, bar, inset);
+        for (auto const& line : content) {
+            push_block_line(out, line, width, surface, bar, inset);
         }
-        return lines;
+        push_block_line(out, styled_line{}, width, surface, bar, inset);
+        return out;
     }
 
     std::vector<styled_line> app::script_lines(int width) const {
@@ -1355,12 +1528,20 @@ namespace dana::tui {
         style const              surface     = theme_.surface_style();
         style const              bar         = theme_.accent_style().with_bg(theme_.surface);
 
+        entry_kind previous_kind = entry_kind::info;
+        bool       first_entry   = true;
         for (auto const& item : transcript_) {
-            // A blank line starts each new turn (a user message) so consecutive
-            // turns stay visually separate without padding every entry.
-            if (item.kind == entry_kind::user && !out.empty()) {
+            // A blank line starts each new turn (a user message) and separates a
+            // reply from the message it answers, so agent output never looks like
+            // part of the user's own block.
+            bool const starts_turn  = item.kind == entry_kind::user;
+            bool const answers_user = (item.kind == entry_kind::assistant || item.kind == entry_kind::output) &&
+                                      previous_kind == entry_kind::user;
+            if (!first_entry && (starts_turn || answers_user)) {
                 out.push_back(styled_line{});
             }
+            previous_kind          = item.kind;
+            first_entry            = false;
             std::string const text = trim_trailing_newlines(item.text);
             switch (item.kind) {
                 case entry_kind::user: {
@@ -1385,9 +1566,17 @@ namespace dana::tui {
                 }
                 case entry_kind::assistant: {
                     int const            inner = std::max(1, block_width - inset - 1);
-                    markdown_theme const md    = make_markdown_theme(theme_, theme_.base().with_bg(theme_.surface));
+                    markdown_theme const md    = make_markdown_theme(theme_, theme_.base());
                     auto                 lines = render_markdown(text, inner, md);
-                    push_block(out, std::move(lines), block_width, surface, bar, inset, /*wrap_content=*/false);
+                    // Only user input is boxed; a reply is plain indented text.
+                    push_inset(out, std::move(lines), block_width, theme_.base(), inset, /*wrap_content=*/false);
+                    break;
+                }
+                case entry_kind::output: {
+                    int const            inner = std::max(1, block_width - inset - 1);
+                    markdown_theme const md    = make_markdown_theme(theme_, theme_.base());
+                    auto                 lines = render_output(text, inner, md, theme_);
+                    push_inset(out, std::move(lines), block_width, theme_.base(), inset, /*wrap_content=*/false);
                     break;
                 }
                 case entry_kind::thought: {
@@ -1447,12 +1636,12 @@ namespace dana::tui {
 
         spinner_ = (spinner_ + 1) % 4;
 
-        int const header_h             = 1;
-        int const status_h             = 1;
-        int const composer_lines_count = static_cast<int>(split_newlines(composer_.text()).size());
-        int const composer_h           = std::clamp(composer_lines_count + 2, 3, 8);
-        int const script_h             = static_cast<int>(script_lines(width).size());
-        int const body_h               = std::max(0, height - header_h - status_h - script_h - composer_h);
+        int const header_h      = 1;
+        int const status_h      = 1;
+        auto      composer_view = composer_lines(width);
+        int const composer_h    = std::clamp(static_cast<int>(composer_view.size()), 3, 10);
+        int const script_h      = static_cast<int>(script_lines(width).size());
+        int const body_h        = std::max(0, height - header_h - status_h - script_h - composer_h);
 
         element header = text(header_lines(), header_h, 0);
         header.st      = theme_.panel_style();
@@ -1474,12 +1663,9 @@ namespace dana::tui {
         script_box.pad_x   = 2;
         script_box.st      = theme_.panel_style();
 
-        element composer     = text(composer_lines(width - 2), 0, 1);
-        element composer_box = box(direction::vertical, {std::move(composer)}, composer_h, 0);
-        composer_box.border  = true;
-        composer_box.title   = "message";
-        composer_box.pad_x   = 1;
-        composer_box.st      = theme_.surface_style();
+        element composer = text(std::move(composer_view), composer_h, 0);
+        composer.wrap    = false;
+        composer.st      = theme_.surface_style();
 
         element status = text(status_lines(), status_h, 0);
         status.st      = theme_.panel_style();
@@ -1490,7 +1676,7 @@ namespace dana::tui {
         if (script_h > 0) {
             children.push_back(std::move(script_box));
         }
-        children.push_back(std::move(composer_box));
+        children.push_back(std::move(composer));
         children.push_back(std::move(status));
 
         element root = box(direction::vertical, std::move(children), height, 1);
@@ -1498,20 +1684,14 @@ namespace dana::tui {
         layout(root, rect{0, 0, width, height});
         paint(root, target);
 
-        // The composer's left edge carries the accent that will later encode the
-        // active agent mode, lining up with the transcript's message bars.
-        int const composer_y = header_h + body_h + script_h;
-        for (int line_y = composer_y + 1; line_y < composer_y + composer_h - 1; ++line_y) {
-            target.put(0, line_y, U'│', theme_.accent_style().with_bg(theme_.surface));
-        }
-
-        // The composer box has a border and pad_x = 1, so its text starts at
-        // column 2 and is `width - 4` cells wide. The cursor must use the same
-        // origin and wrap width as the painted text, otherwise it trails the
-        // insertion point by a character.
-        int const composer_content_w = std::max(1, width - 4);
+        // The composer is painted as a chat block: the accent bar is column 0,
+        // the inset is two cells, so its text starts at column 3 and is
+        // `width - 3` cells wide. The cursor must use the same origin and wrap
+        // width as the painted text, otherwise it trails the insertion point.
+        int const composer_y         = header_h + body_h + script_h;
+        int const composer_content_w = std::max(1, width - 3);
         auto const [row, column]     = composer_.cursor_row_col(composer_content_w);
-        cursor_x                     = std::clamp(2 + column, 2, std::max(2, width - 3));
+        cursor_x                     = std::clamp(3 + column, 3, std::max(3, width - 1));
         cursor_y       = std::clamp(composer_y + 1 + row, composer_y + 1, std::max(composer_y + 1, height - 2));
         cursor_visible = overlay_ == overlay::none;
 

@@ -68,15 +68,15 @@ namespace {
         bool   cursor_visible = false;
 
         ui.render(frame, cursor_x, cursor_y, cursor_visible);
-        check(cursor_x == 2, "cursor sits at the composer text origin when empty");
+        check(cursor_x == 3, "cursor sits at the composer text origin when empty");
 
         ui.handle_key(character(U'a'));
         ui.render(frame, cursor_x, cursor_y, cursor_visible);
-        check(cursor_x == 3, "cursor advances one cell after one character");
+        check(cursor_x == 4, "cursor advances one cell after one character");
 
         ui.handle_key(character(U'b'));
         ui.render(frame, cursor_x, cursor_y, cursor_visible);
-        check(cursor_x == 4, "cursor advances with every character");
+        check(cursor_x == 5, "cursor advances with every character");
     }
 
     void test_slash_autocomplete_filters_and_applies() {
@@ -266,6 +266,46 @@ namespace {
         check(found, "markdown code block keeps its background colour");
     }
 
+    void test_chain_output_is_visible() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind = "chain_output";
+        update.text = "Output of command `echo hi`:\n\n```text\nhi\n```\n";
+        ui.on_update(update);
+
+        std::string const text = render_text(ui);
+        check(text.find("Output of command") != std::string::npos, "chain output is shown");
+        check(text.find("hi") != std::string::npos, "chain output keeps its body");
+    }
+
+    void test_list_output_renders_as_table() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind = "chain_output";
+        update.text =
+          "acp\tConnect to an external ACP agent.\n"
+          "agents\tFind and embed agent instruction files.\n"
+          "\n2 prompts\n";
+        ui.on_update(update);
+
+        std::string const text = render_text(ui);
+        check(text.find("Prompt") != std::string::npos, "list output gets a header");
+        check(text.find("acpConnect") == std::string::npos, "name and description are not glued");
+        check(text.find("Connect to an external ACP agent.") != std::string::npos, "list description is preserved");
+    }
+
     void test_user_message_renders_inline_markdown() {
         terminal_session term;
         term.set_size(80, 24);
@@ -296,6 +336,8 @@ int main() {
     test_dot_autocomplete_lists_tools();
     test_flag_autocomplete_for_a_prompt();
     test_markdown_code_keeps_its_background();
+    test_chain_output_is_visible();
+    test_list_output_renders_as_table();
     test_user_message_renders_inline_markdown();
     return failures == 0 ? 0 : 1;
 }
