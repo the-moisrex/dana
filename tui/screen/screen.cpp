@@ -3,7 +3,9 @@
 #include "../text.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
+#include <poll.h>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -11,6 +13,41 @@
 namespace dana::tui {
 
     namespace {
+
+        // Write every byte, waiting for the terminal to drain when the output
+        // buffer is full. stdout shares its open file description with stdin,
+        // which the terminal session puts in non-blocking mode, so a plain
+        // write() can return EAGAIN mid-frame. Dropping the rest of the frame
+        // leaves the bottom of the screen blank; block until it fits instead.
+        bool write_all(int fd, std::string_view bytes) {
+            std::size_t offset = 0;
+            while (offset < bytes.size()) {
+                ssize_t const count = ::write(fd, bytes.data() + offset, bytes.size() - offset);
+                if (count > 0) {
+                    offset += static_cast<std::size_t>(count);
+                    continue;
+                }
+                if (count == 0) {
+                    return false;
+                }
+                if (errno == EINTR) {
+                    continue;
+                }
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    pollfd descriptor{fd, POLLOUT, 0};
+                    int    ready = -1;
+                    do {
+                        ready = ::poll(&descriptor, 1, -1);
+                    } while (ready < 0 && errno == EINTR);
+                    if (ready < 0 || (descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+                        return false;
+                    }
+                    continue;
+                }
+                return false;
+            }
+            return true;
+        }
 
         int nearest_ansi256(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept {
             // 6x6x6 colour cube (16..231) plus the 24-step grey ramp (232..255).
@@ -282,6 +319,14 @@ namespace dana::tui {
                 if (next.cont) {
                     continue;
                 }
+                // Never write the bottom-right cell (or a wide glyph that would
+                // spill into it). Some terminals scroll the screen when the
+                // last cell of the last row is touched, even with autowrap
+                // disabled, which shifts every row up and desyncs the diff
+                // baseline (leaving the bottom of the view blank).
+                if (y == frame.height() - 1 && x + codepoint_width(next.ch) >= frame.width()) {
+                    continue;
+                }
                 if (!full) {
                     cell const& old = previous_.at(x, y);
                     if (old == next) {
@@ -315,25 +360,7 @@ namespace dana::tui {
 
         out += "\x1b[?7h";
 
-        bool written = true;
-        if (!out.empty()) {
-            std::size_t offset = 0;
-            while (offset < out.size()) {
-                ssize_t const count = ::write(fd, out.data() + offset, out.size() - offset);
-                if (count < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    written = false;
-                    break;
-                }
-                if (count == 0) {
-                    written = false;
-                    break;
-                }
-                offset += static_cast<std::size_t>(count);
-            }
-        }
+        bool const written = write_all(fd, out);
 
         if (written) {
             previous_           = frame;

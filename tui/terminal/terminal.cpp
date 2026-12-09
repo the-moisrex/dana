@@ -5,6 +5,7 @@
 #include <csignal>
 #include <cstring>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
@@ -35,16 +36,30 @@ namespace dana::tui {
             std::size_t offset = 0;
             while (offset < bytes.size()) {
                 ssize_t const count = ::write(fd, bytes.data() + offset, bytes.size() - offset);
-                if (count < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    return;
+                if (count > 0) {
+                    offset += static_cast<std::size_t>(count);
+                    continue;
                 }
                 if (count == 0) {
                     return;
                 }
-                offset += static_cast<std::size_t>(count);
+                if (errno == EINTR) {
+                    continue;
+                }
+                // stdout shares its description with the non-blocking stdin, so
+                // wait for room instead of dropping terminal mode changes.
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    pollfd descriptor{fd, POLLOUT, 0};
+                    int    ready = -1;
+                    do {
+                        ready = ::poll(&descriptor, 1, -1);
+                    } while (ready < 0 && errno == EINTR);
+                    if (ready < 0 || (descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+                        return;
+                    }
+                    continue;
+                }
+                return;
             }
         }
 

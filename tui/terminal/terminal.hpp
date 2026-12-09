@@ -35,6 +35,12 @@ namespace dana::tui {
         bool read_input(std::vector<key_event>& events);
         bool consume_resize();
 
+        // Re-read the window size. Cheap enough to call every frame, which keeps
+        // the view correct even if a SIGWINCH notification is missed.
+        void refresh_size() {
+            update_size();
+        }
+
         [[nodiscard]] int width() const {
             return width_;
         }

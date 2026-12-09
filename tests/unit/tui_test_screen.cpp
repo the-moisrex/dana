@@ -3,9 +3,14 @@
 #include "../../tui/text.hpp"
 #include "../../tui/ui/theme.hpp"
 
+#include <cerrno>
 #include <clocale>
+#include <cstring>
+#include <fcntl.h>
 #include <print>
 #include <string>
+#include <thread>
+#include <unistd.h>
 
 using namespace dana::tui;
 
@@ -57,6 +62,72 @@ namespace {
         check(wrapped.size() == 2, "wraps into two lines");
         check(wrapped.size() == 2 && wrapped[0].width() == 5, "first line is five columns");
         check(wrapped.size() == 2 && wrapped[1].width() == 5, "second line is five columns");
+    }
+
+    void test_renderer_skips_bottom_right() {
+        int fds[2] = {-1, -1};
+        check(::pipe(fds) == 0, "pipe for renderer output");
+        if (fds[0] < 0) {
+            return;
+        }
+
+        screen frame(10, 3);
+        frame.clear();
+        frame.put(0, 0, U'A', style{});
+        frame.put(9, 2, U'Z', style{});
+
+        renderer r(color_mode::ansi16);
+        r.flush(fds[1], frame, false, 0, 0);
+        ::close(fds[1]);
+
+        std::string out;
+        char        buffer[4096];
+        ssize_t     count = 0;
+        while ((count = ::read(fds[0], buffer, sizeof(buffer))) > 0) {
+            out.append(buffer, static_cast<std::size_t>(count));
+        }
+        ::close(fds[0]);
+
+        check(out.find('A') != std::string::npos, "ordinary cells are written");
+        check(out.find('Z') == std::string::npos, "the bottom-right cell is never written");
+    }
+
+    void test_renderer_waits_for_nonblocking_output() {
+        int fds[2] = {-1, -1};
+        check(::pipe(fds) == 0, "pipe for non-blocking renderer output");
+        if (fds[0] < 0) {
+            return;
+        }
+
+        int const flags = ::fcntl(fds[1], F_GETFL, 0);
+        check(flags >= 0 && ::fcntl(fds[1], F_SETFL, flags | O_NONBLOCK) == 0, "write end is non-blocking");
+
+        // Fill the pipe so the renderer's first write() must return EAGAIN.
+        char filler[4096];
+        std::memset(filler, 'F', sizeof(filler));
+        while (::write(fds[1], filler, sizeof(filler)) > 0) {}
+
+        std::string captured;
+        std::thread reader([&captured, fd = fds[0]] {
+            char    buffer[4096];
+            ssize_t count = 0;
+            while ((count = ::read(fd, buffer, sizeof(buffer))) > 0) {
+                captured.append(buffer, static_cast<std::size_t>(count));
+            }
+        });
+
+        screen frame(10, 3);
+        frame.clear();
+        frame.put(0, 0, U'A', style{});
+
+        renderer r(color_mode::ansi16);
+        r.flush(fds[1], frame, false, 0, 0);
+
+        ::close(fds[1]);
+        reader.join();
+        ::close(fds[0]);
+
+        check(captured.find('A') != std::string::npos, "flush drains a full non-blocking output buffer");
     }
 
     void test_markdown() {
@@ -158,6 +229,8 @@ int main() {
     test_fill_and_lines();
     test_utf8_roundtrip();
     test_wrap();
+    test_renderer_skips_bottom_right();
+    test_renderer_waits_for_nonblocking_output();
     test_markdown();
     test_markdown_blocks();
     return failures == 0 ? 0 : 1;

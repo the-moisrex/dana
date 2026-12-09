@@ -273,6 +273,10 @@ Keys:
 
         bool running = true;
         while (running) {
+            // Poll the size every frame: a missed SIGWINCH (or one delivered
+            // while we were blocked writing) must not leave the bottom of the
+            // view stale.
+            term.refresh_size();
             frame.resize(term.width(), term.height());
             int  cursor_x       = 0;
             int  cursor_y       = 0;
