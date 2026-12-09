@@ -115,7 +115,7 @@ namespace dana::tui {
             row.append(out, st);
         }
 
-        // Append one line of a chat block: a coloured bar in the first column, a
+        // Append one line of a chat block: a colored bar in the first column, a
         // left inset, the content, and a fill to the right edge.
         void push_block_line(
           std::vector<styled_line>& out,
@@ -160,9 +160,11 @@ namespace dana::tui {
             if (wrap_content) {
                 content = wrap_lines(content, inner);
             }
+            push_block_line(out, styled_line{}, width, background, bar, inset);
             for (auto const& line : content) {
                 push_block_line(out, line, width, background, bar, inset);
             }
+            push_block_line(out, styled_line{}, width, background, bar, inset);
         }
 
         // A wrapped line with a plain left inset and no block background. It is
@@ -217,16 +219,16 @@ namespace dana::tui {
             if (provider.empty()) {
                 // No provider: the agent builds a prompt chain and only runs
                 // `.ai.*`/`.chat.*` when the input names one.
-                argv.push_back("--chain");
+                argv.emplace_back("--chain");
             } else {
-                argv.push_back("--provider");
+                argv.emplace_back("--provider");
                 argv.push_back(provider);
             }
             if (yes) {
-                argv.push_back("--yes");
+                argv.emplace_back("--yes");
             }
             if (!model.empty()) {
-                argv.push_back("-m");
+                argv.emplace_back("-m");
                 argv.push_back(model);
             }
             for (auto const& argument : extra) {
@@ -1538,7 +1540,7 @@ namespace dana::tui {
             bool const answers_user = (item.kind == entry_kind::assistant || item.kind == entry_kind::output) &&
                                       previous_kind == entry_kind::user;
             if (!first_entry && (starts_turn || answers_user)) {
-                out.push_back(styled_line{});
+                out.emplace_back();
             }
             previous_kind          = item.kind;
             first_entry            = false;

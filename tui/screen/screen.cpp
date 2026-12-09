@@ -315,19 +315,36 @@ namespace dana::tui {
 
         out += "\x1b[?7h";
 
-        previous_           = frame;
-        has_previous_       = true;
-        previous_cursor_on_ = cursor_visible;
-
+        bool written = true;
         if (!out.empty()) {
             std::size_t offset = 0;
             while (offset < out.size()) {
                 ssize_t const count = ::write(fd, out.data() + offset, out.size() - offset);
-                if (count <= 0) {
+                if (count < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    written = false;
+                    break;
+                }
+                if (count == 0) {
+                    written = false;
                     break;
                 }
                 offset += static_cast<std::size_t>(count);
             }
+        }
+
+        if (written) {
+            previous_           = frame;
+            has_previous_       = true;
+            previous_cursor_on_ = cursor_visible;
+        } else {
+            // A partial write (e.g. interrupted by SIGWINCH/SIGCHLD) leaves the
+            // terminal out of sync with the cached frame. Drop the baseline so
+            // the next flush repaints everything instead of skipping the cells
+            // that never made it to the screen.
+            has_previous_ = false;
         }
     }
 
