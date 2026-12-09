@@ -51,6 +51,11 @@ namespace dana::tui {
 
         void write(std::string_view bytes);
 
+        // Mouse reporting is off by default so the terminal's own selection and
+        // copy keep working. Enabling it turns on wheel events (and captures
+        // clicks) until it is disabled again.
+        void set_mouse(bool enabled);
+
         // Set by SIGTERM/SIGHUP.
         [[nodiscard]] static bool quit_requested();
         static void               reset_quit();

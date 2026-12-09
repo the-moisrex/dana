@@ -41,7 +41,8 @@ binary. Both end up in `bin/` via the `prompt` install component.
 ```
 tui/types.hpp            colours, styles, cells, rects, key/mouse events
 tui/utf8.cpp             encode/decode/width helpers
-tui/text.{hpp,cpp}       styled spans/lines, wrap_lines, markdown_lines
+tui/text.{hpp,cpp}       styled spans/lines, wrap_lines
+tui/markdown/            Markdown block/inline renderer + themed palette
 tui/screen/              double-buffered cell grid + diffing renderer
 tui/ui/theme.{hpp,cpp}   palette + style helpers
 tui/ui/element.{hpp,cpp} box/text/fill/spacer layout tree, layout() + paint()
@@ -142,8 +143,18 @@ entry.
   words). It **drops leading spaces**, so a pre-padded block re-wrapped by
   `paint_text` loses its padding — that is why the transcript body sets
   `body.wrap = false` and does its own wrapping.
-- `markdown_lines` is a small forgiving renderer: fenced code, headings, inline
-  code, bold/italic. Unknown syntax passes through.
+- `markdown_lines` is gone; `tui/markdown/` owns Markdown. `render_markdown`
+  handles ATX/setext headings, fenced code (with a language label), unordered/
+  ordered/task lists, blockquotes, horizontal rules, tables and inline
+  code/emphasis/links. It returns lines already wrapped to the requested width;
+  callers must paint without re-wrapping so list/quote/code indentation survives.
+  `make_markdown_theme(theme, base)` maps the palette (headings use `accent`,
+  links use `link`, quotes use `quote`, code uses `code_fg`/`code_bg`).
+  `render_inline` formats only inline spans (code/emphasis/links) and leaves
+  block markers literal; user messages use it (chain commands starting with `.`
+  stay verbatim).
+- `push_block_line` preserves an explicit span background (so code blocks keep
+  `code_bg`); it only falls back to the block background when a span has none.
 - Theme (`ui/theme.*`): `bg`, `panel`, `surface`, `fg`, `muted`, `accent`,
   `user`, `assistant`, `tool`, `success`, `error`, `border`, `code_*`,
   `selection`, `thinking`. `surface_style()` is the raised chat/composer
@@ -188,6 +199,9 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
 - `@` → files (lazy `files_`, `files_loaded_`).
 - `.` → Dana tools (lazy `prompt list` via `popen`, `tools_`,
   `tools_loaded_`; `name<TAB>summary`).
+- `+`/`-` after a `.prompt` token (chain mode only) → that prompt's own flags
+  (lazy `flags_` cache, `load_flags` asks `prompt <name> --complete -` and
+  `--complete +`; panel title `options`).
 
 `build_completions` renders a full-width panel above the composer with aligned
 label/summary columns. Tab accepts, Up/Down move, Esc dismisses.
@@ -200,12 +214,13 @@ from `$XDG_STATE_HOME/prompt/acp/*.json`), models (`Ctrl+M`, via
 
 ## Input (`tui/terminal/*`)
 
-`terminal_session` saves termios, enters raw mode + alt screen, enables
-bracketed paste and SGR mouse (`?1000h`/`?1006h`), and restores all of it on
-`stop()`. A self-pipe carries SIGWINCH. The key parser decodes CSI/SS3,
+`terminal_session` saves termios, enters raw mode + alt screen, and enables
+bracketed paste. Mouse reporting is **off by default** so the terminal's own
+selection/copy keeps working; the palette's "Mouse capture" command toggles
+`?1000h`/`?1006h` at runtime for wheel scrolling (clicks are captured while it
+is on). A self-pipe carries SIGWINCH. The key parser decodes CSI/SS3,
 modifiers (`1;5A` = Ctrl+Up), bracketed paste, and SGR mouse (wheel is button
-64/65). Mouse tracking disables native text selection; terminals normally let
-Shift+drag bypass it.
+64/65).
 
 ## Testing
 

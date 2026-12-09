@@ -1,5 +1,6 @@
 #include "app.hpp"
 
+#include "../markdown/markdown.hpp"
 #include "../text.hpp"
 #include "../ui/fuzzy.hpp"
 
@@ -109,7 +110,13 @@ namespace dana::tui {
                 if (used >= inner) {
                     break;
                 }
-                row.append(span.text, span.st.with_bg(background.bg));
+                // Keep an explicit span background (code blocks, inline code);
+                // only fall back to the block background when the span has none.
+                style span_style = span.st;
+                if (span_style.bg.type == color::kind::def) {
+                    span_style.bg = background.bg;
+                }
+                row.append(span.text, span_style);
                 used += visible_width(span.text);
             }
             int const fill = std::max(0, inner - used);
@@ -123,9 +130,12 @@ namespace dana::tui {
           int                       width,
           style const&              background,
           style const&              bar,
-          int                       inset) {
+          int                       inset,
+          bool                      wrap_content = true) {
             int const inner = std::max(1, width - 1 - inset);
-            content         = wrap_lines(content, inner);
+            if (wrap_content) {
+                content = wrap_lines(content, inner);
+            }
             for (auto const& line : content) {
                 push_block_line(out, line, width, background, bar, inset);
             }
@@ -228,6 +238,12 @@ namespace dana::tui {
                                             (void) client_.cancel(session_id_, error);
                                         }
                                     }});
+        commands_.push_back(command{"Mouse capture", "wheel vs selection", [this] {
+                                        mouse_ = !mouse_;
+                                        term_.set_mouse(mouse_);
+                                        status_ = mouse_ ? "mouse capture on · wheel scrolls, Shift+drag selects"
+                                                         : "mouse capture off · native selection works";
+                                    }});
         commands_.push_back(command{"Quit", "Ctrl+D", [this] {
                                         quit_ = true;
                                     }});
@@ -270,12 +286,25 @@ namespace dana::tui {
     void app::seed_demo() {
         add_entry(entry_kind::info, "Dana TUI — snapshot mode.");
         add_entry(entry_kind::user, "Show me how the transcript renders.");
-        add_entry(entry_kind::assistant,
-                  "Here is a **styled** answer with `inline code` and a fenced block:\n"
-                  "```cpp\n"
-                  "int main() { return 0; }\n"
-                  "```\n"
-                  "The renderer wraps long lines, dims reasoning, and keeps tool calls compact.");
+        add_entry(
+          entry_kind::assistant,
+          "# Markdown\n"
+          "Here is a **styled** answer with `inline code`, a [link](https://example.com), and a list:\n"
+          "- first item\n"
+          "- second item\n"
+          "1. ordered\n"
+          "- [x] done\n"
+          "> quoted text\n"
+          "\n"
+          "| name | value |\n"
+          "| --- | ---: |\n"
+          "| alpha | 1 |\n"
+          "| beta | 2 |\n"
+          "\n"
+          "```cpp\n"
+          "int main() { return 0; }\n"
+          "```\n"
+          "The renderer wraps long lines, dims reasoning, and keeps tool calls compact.");
         add_entry(entry_kind::tool, {}, "read app/prompt/main.cpp", "completed", "demo-tool");
         add_entry(entry_kind::thought, "Considering the layout before drawing it.");
         status_ = "ready";
@@ -405,6 +434,43 @@ namespace dana::tui {
         });
     }
 
+    void app::load_flags(std::string const& prompt) {
+        if (flags_.contains(prompt)) {
+            return;
+        }
+
+        // A prompt's flags are whatever its own completion reports. Both `--`
+        // and `+` spellings are asked for so `.commit +appl<Tab>` works.
+        std::vector<std::pair<std::string, std::string>> items;
+        std::string const                                binary = shell_quote(acp::find_prompt_binary());
+        for (std::string_view const prefix : {"-", "+"}) {
+            std::string const cmdline = binary + " " + shell_quote(prompt) + " --complete " + shell_quote(prefix);
+            std::FILE* const  pipe    = ::popen(cmdline.c_str(), "r");
+            if (pipe == nullptr) {
+                continue;
+            }
+            char buffer[4096];
+            while (std::fgets(buffer, static_cast<int>(sizeof(buffer)), pipe) != nullptr) {
+                std::string line(buffer);
+                while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
+                    line.pop_back();
+                }
+                std::size_t const tab         = line.find('\t');
+                std::string       value       = tab == std::string::npos ? line : line.substr(0, tab);
+                std::string       description = tab == std::string::npos ? std::string{} : line.substr(tab + 1);
+                if (value.empty() || (value.front() != '-' && value.front() != '+')) {
+                    continue;
+                }
+                items.emplace_back(std::move(value), std::move(description));
+            }
+            (void) ::pclose(pipe);
+        }
+        std::sort(items.begin(), items.end(), [](auto const& lhs, auto const& rhs) {
+            return lhs.first < rhs.first;
+        });
+        flags_.emplace(prompt, std::move(items));
+    }
+
     void app::refresh_completions() {
         completions_.clear();
         completion_source_ = completion_source::none;
@@ -516,6 +582,48 @@ namespace dana::tui {
                     break;
                 }
             }
+        } else if (provider_.empty() && (token.front() == '+' || token.front() == '-')) {
+            // A flag belongs to the prompt token just before it, so `.commit
+            // +appl<Tab>` completes that prompt's own options.
+            std::size_t prompt_end = start;
+            while (prompt_end > 0 && (text[prompt_end - 1] == ' ' || text[prompt_end - 1] == '\t')) {
+                --prompt_end;
+            }
+            std::size_t prompt_start = prompt_end;
+            while (prompt_start > 0) {
+                char const c = text[prompt_start - 1];
+                if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+                    break;
+                }
+                --prompt_start;
+            }
+            std::string_view const prompt_token(text.data() + prompt_start, prompt_end - prompt_start);
+            if (prompt_token.size() > 1 && prompt_token.front() == '.') {
+                std::string const prompt(prompt_token.substr(1));
+                load_flags(prompt);
+                auto const flags = flags_.find(prompt);
+                if (flags != flags_.end()) {
+                    completion_source_ = completion_source::flag;
+                    std::vector<std::pair<int, completion_item>> ranked;
+                    for (auto const& [value, description] : flags->second) {
+                        auto const result = fuzzy_match(value, token);
+                        if (result.matched) {
+                            ranked.emplace_back(result.score,
+                                                completion_item{value, clip_to_width(description, 60), value});
+                        }
+                    }
+                    std::sort(ranked.begin(), ranked.end(), [](auto const& lhs, auto const& rhs) {
+                        return lhs.first > rhs.first;
+                    });
+                    for (auto const& [score, item] : ranked) {
+                        (void) score;
+                        completions_.push_back(item);
+                        if (completions_.size() >= 8) {
+                            break;
+                        }
+                    }
+                }
+            }
         }
 
         if (completions_.empty()) {
@@ -529,7 +637,9 @@ namespace dana::tui {
         }
         int const   index  = std::clamp(completion_index_, 0, static_cast<int>(completions_.size()) - 1);
         std::string insert = completions_[static_cast<std::size_t>(index)].insert;
-        if (completion_source_ == completion_source::command || completion_source_ == completion_source::tool) {
+        if (completion_source_ == completion_source::command || completion_source_ == completion_source::tool ||
+            completion_source_ == completion_source::flag)
+        {
             insert += ' ';
         }
         composer_.replace_range(completion_start_, completion_end_, insert);
@@ -1254,22 +1364,30 @@ namespace dana::tui {
             std::string const text = trim_trailing_newlines(item.text);
             switch (item.kind) {
                 case entry_kind::user: {
-                    std::vector<styled_line> content;
-                    for (auto const& raw : split_newlines(text)) {
-                        content.push_back(make_line(raw, theme_.base().with_fg(theme_.user).with_bg(theme_.surface)));
+                    style const user_style           = theme_.base().with_fg(theme_.user).with_bg(theme_.surface);
+                    // A chain command is a script and must stay verbatim; a bare
+                    // message is prose, so format its inline Markdown.
+                    std::string_view const trimmed   = trim(text);
+                    bool const             is_script = provider_.empty() && !trimmed.empty() && trimmed.front() == '.';
+                    if (is_script) {
+                        std::vector<styled_line> content;
+                        for (auto const& raw : split_newlines(text)) {
+                            content.push_back(make_line(raw, user_style));
+                        }
+                        push_block(out, std::move(content), block_width, surface, bar, inset);
+                    } else {
+                        int const            inner = std::max(1, block_width - inset - 1);
+                        markdown_theme const md    = make_markdown_theme(theme_, user_style);
+                        auto                 lines = render_inline(text, inner, md, user_style);
+                        push_block(out, std::move(lines), block_width, surface, bar, inset, /*wrap_content=*/false);
                     }
-                    push_block(out, std::move(content), block_width, surface, bar, inset);
                     break;
                 }
                 case entry_kind::assistant: {
-                    int const inner = std::max(1, block_width - inset - 1);
-                    auto      lines = markdown_lines(
-                      text,
-                      inner,
-                      theme_.base().with_bg(theme_.surface),
-                      theme_.code_style(),
-                      theme_.accent);
-                    push_block(out, std::move(lines), block_width, surface, bar, inset);
+                    int const            inner = std::max(1, block_width - inset - 1);
+                    markdown_theme const md    = make_markdown_theme(theme_, theme_.base().with_bg(theme_.surface));
+                    auto                 lines = render_markdown(text, inner, md);
+                    push_block(out, std::move(lines), block_width, surface, bar, inset, /*wrap_content=*/false);
                     break;
                 }
                 case entry_kind::thought: {
@@ -1499,6 +1617,7 @@ namespace dana::tui {
             case completion_source::command: panel.title = "commands"; break;
             case completion_source::file: panel.title = "files"; break;
             case completion_source::tool: panel.title = "tools"; break;
+            case completion_source::flag: panel.title = "options"; break;
             case completion_source::none: break;
         }
         panel.st = theme_.panel_style();
@@ -1550,24 +1669,23 @@ namespace dana::tui {
 
     void app::build_help(screen& target, int width, int height) {
         std::vector<std::pair<std::string, std::string>> rows{
-          {     "Ctrl+P",    "command palette"},
-          {     "Ctrl+N",        "new session"},
-          {     "Ctrl+O",           "sessions"},
-          {     "Ctrl+M",       "model picker"},
-          {     "Ctrl+L",   "clear transcript"},
-          {     "Ctrl+C", "cancel turn / quit"},
-          {     "Ctrl+D",               "quit"},
-          {      "Enter",               "send"},
-          {  "Alt+Enter",            "newline"},
-          {        "Tab",  "accept completion"},
-          {          "/",   "complete command"},
-          {          "@",      "complete file"},
-          {          ".",      "complete tool"},
-          {  "PgUp/PgDn",  "scroll transcript"},
-          {  "Ctrl+Home",      "scroll to top"},
-          {   "Ctrl+End",   "scroll to bottom"},
-          {"Mouse wheel",  "scroll transcript"},
-          {        "Esc",      "close overlay"},
+          {   "Ctrl+P",    "command palette"},
+          {   "Ctrl+N",        "new session"},
+          {   "Ctrl+O",           "sessions"},
+          {   "Ctrl+M",       "model picker"},
+          {   "Ctrl+L",   "clear transcript"},
+          {   "Ctrl+C", "cancel turn / quit"},
+          {   "Ctrl+D",               "quit"},
+          {    "Enter",               "send"},
+          {"Alt+Enter",            "newline"},
+          {      "Tab",  "accept completion"},
+          {        "/",   "complete command"},
+          {        "@",      "complete file"},
+          {        ".",      "complete tool"},
+          {"PgUp/PgDn",  "scroll transcript"},
+          {"Ctrl+Home",      "scroll to top"},
+          { "Ctrl+End",   "scroll to bottom"},
+          {      "Esc",      "close overlay"},
         };
 
         element content =

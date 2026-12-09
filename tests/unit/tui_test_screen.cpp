@@ -1,5 +1,7 @@
+#include "../../tui/markdown/markdown.hpp"
 #include "../../tui/screen/screen.hpp"
 #include "../../tui/text.hpp"
+#include "../../tui/ui/theme.hpp"
 
 #include <clocale>
 #include <print>
@@ -58,17 +60,93 @@ namespace {
     }
 
     void test_markdown() {
-        auto const lines = markdown_lines("# Title\n\n`code` and **bold**", 40, style{}, style{}, color::rgb(1, 2, 3));
+        auto const th    = make_theme();
+        auto const md    = make_markdown_theme(th, th.base());
+        auto const lines = render_markdown("# Title\n\n`code` and **bold**", 40, md);
         check(!lines.empty(), "markdown produced lines");
         bool saw_bold = false;
+        bool saw_code = false;
         for (auto const& line : lines) {
             for (auto const& span : line.spans) {
                 if ((span.st.attrs & attr_bold) != 0) {
                     saw_bold = true;
                 }
+                if (span.st.fg == th.code_fg) {
+                    saw_code = true;
+                }
             }
         }
         check(saw_bold, "markdown keeps bold styling");
+        check(saw_code, "markdown colours inline code");
+    }
+
+    std::string plain_text(std::vector<styled_line> const& lines) {
+        std::string out;
+        for (auto const& line : lines) {
+            for (auto const& span : line.spans) {
+                out += span.text;
+            }
+            out += '\n';
+        }
+        return out;
+    }
+
+    bool any_span(std::vector<styled_line> const& lines, color const& fg) {
+        for (auto const& line : lines) {
+            for (auto const& span : line.spans) {
+                if (span.st.fg == fg) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void test_markdown_blocks() {
+        auto const th = make_theme();
+        auto const md = make_markdown_theme(th, th.base());
+
+        auto const lists     = render_markdown("- one\n- two\n1. three\n- [x] done", 40, md);
+        auto const list_text = plain_text(lists);
+        check(list_text.find("• one") != std::string::npos, "unordered list gets a bullet");
+        check(list_text.find("1. three") != std::string::npos, "ordered list keeps its number");
+        check(list_text.find("☑ done") != std::string::npos, "task list gets a checkbox");
+        check(any_span(lists, th.accent), "list markers are accent coloured");
+
+        auto const code      = render_markdown("```cpp\nint main() {}\n```", 40, md);
+        auto const code_text = plain_text(code);
+        check(code_text.find("cpp") != std::string::npos, "fence shows the language");
+        check(code_text.find("int main() {}") != std::string::npos, "code line is preserved");
+        check(any_span(code, th.code_fg), "code block uses the code colour");
+
+        auto const quote      = render_markdown("> quoted **text**", 40, md);
+        auto const quote_text = plain_text(quote);
+        check(quote_text.find("│ quoted") != std::string::npos, "blockquote gets a bar");
+        check(any_span(quote, th.quote), "blockquote uses the quote colour");
+
+        auto const link      = render_markdown("see [docs](https://example.com)", 40, md);
+        auto const link_text = plain_text(link);
+        check(link_text.find("docs") != std::string::npos, "link label is rendered");
+        check(link_text.find("https://example.com") != std::string::npos, "link target is shown");
+        check(any_span(link, th.link), "link uses the link colour");
+
+        auto const rule = render_markdown("---", 20, md);
+        check(plain_text(rule).find("─") != std::string::npos, "horizontal rule is drawn");
+
+        auto const table      = render_markdown("| a | b |\n| --- | ---: |\n| 1 | 2 |", 40, md);
+        auto const table_text = plain_text(table);
+        check(table_text.find("┌") != std::string::npos, "table gets a top border");
+        check(table_text.find("a") != std::string::npos && table_text.find("2") != std::string::npos,
+              "table keeps header and body cells");
+
+        auto const inline_only = render_inline("- **x** and `y`", 40, md, th.base());
+        auto const inline_text = plain_text(inline_only);
+        check(inline_text.find("- ") != std::string::npos, "inline renderer leaves block markers literal");
+        check(inline_text.find("**") == std::string::npos, "inline renderer consumes emphasis markers");
+        check(any_span(inline_only, th.code_fg), "inline renderer colours code");
+
+        auto const bold_mid = render_markdown("**test**ing", 40, md);
+        check(plain_text(bold_mid).find("**") == std::string::npos, "bold markers inside a word are consumed");
     }
 
 } // namespace
@@ -81,5 +159,6 @@ int main() {
     test_utf8_roundtrip();
     test_wrap();
     test_markdown();
+    test_markdown_blocks();
     return failures == 0 ? 0 : 1;
 }

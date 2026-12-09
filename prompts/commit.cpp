@@ -72,6 +72,11 @@ namespace dana {
                         throw soft_error{"prompt commit: --exclude requires a path pattern.\n"};
                     }
                     opts.exclude.emplace_back(args[i]);
+                } else if (arg.size() > 1 && arg.front() == '+') {
+                    // A typo like `+apply_all` must not silently become a file
+                    // filter: it would look like the flag was accepted.
+                    throw soft_error{
+                      "prompt commit: unknown option '" + std::string(arg) + "'. Use +apply or +apply-all.\n"};
                 } else if (arg.size() > 1 && arg.front() == '-') {
                     // Preserve backward compatibility with unknown flags.
                     continue;

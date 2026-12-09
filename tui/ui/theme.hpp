@@ -22,6 +22,8 @@ namespace dana::tui {
         color border;
         color code_bg;
         color code_fg;
+        color link;
+        color quote;
         color selection;
         color thinking;
 

@@ -116,7 +116,7 @@ namespace dana::tui {
         ::sigaction(SIGHUP, &term, nullptr);
 
         update_size();
-        write_all(STDOUT_FILENO, "\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1006h\x1b[H\x1b[2J");
+        write_all(STDOUT_FILENO, "\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[H\x1b[2J");
         active_ = true;
         return true;
     }
@@ -192,6 +192,13 @@ namespace dana::tui {
 
     void terminal_session::write(std::string_view bytes) {
         write_all(STDOUT_FILENO, bytes);
+    }
+
+    void terminal_session::set_mouse(bool enabled) {
+        if (!active_) {
+            return;
+        }
+        write_all(STDOUT_FILENO, enabled ? "\x1b[?1000h\x1b[?1006h" : "\x1b[?1006l\x1b[?1000l");
     }
 
 } // namespace dana::tui

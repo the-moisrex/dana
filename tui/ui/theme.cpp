@@ -18,6 +18,8 @@ namespace dana::tui {
         value.border    = color::rgb(0x2A, 0x2F, 0x3A);
         value.code_bg   = color::rgb(0x16, 0x1B, 0x22);
         value.code_fg   = color::rgb(0x7D, 0xC7, 0xE0);
+        value.link      = color::rgb(0x6C, 0xB6, 0xF0);
+        value.quote     = color::rgb(0x9A, 0xA3, 0xB2);
         value.selection = color::rgb(0x1F, 0x2A, 0x3D);
         value.thinking  = color::rgb(0x56, 0x5F, 0x6E);
         return value;

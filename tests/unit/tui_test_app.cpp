@@ -2,6 +2,7 @@
 #include "../../tui/app/app.hpp"
 #include "../../tui/screen/screen.hpp"
 #include "../../tui/terminal/terminal.hpp"
+#include "../../tui/ui/theme.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -154,6 +155,54 @@ namespace {
         fs::remove_all(dir, ec);
     }
 
+    void test_flag_autocomplete_for_a_prompt() {
+        namespace fs = std::filesystem;
+
+        // `.commit +appl<Tab>` must ask `commit --complete +appl` for its own
+        // options instead of treating the token as a file path.
+        std::error_code ec;
+        fs::path const  dir = fs::temp_directory_path(ec) / ("dana_tui_flags_" + std::to_string(::getpid()));
+        fs::create_directories(dir, ec);
+        fs::path const script = dir / "prompt";
+        {
+            std::ofstream out(script);
+            out << "#!/bin/sh\n"
+                   "if [ \"$1\" = \"commit\" ] && [ \"$2\" = \"--complete\" ]; then\n"
+                   "  case \"$3\" in\n"
+                   "    +) printf '+apply\\tCommit tracked changes\\n+apply-all\\tCommit everything\\n' ;;\n"
+                   "    -) printf -- '--head\\tLimit context\\n' ;;\n"
+                   "  esac\n"
+                   "fi\n";
+        }
+        fs::permissions(script, fs::perms::owner_all, ec);
+
+        char const*       old_path = std::getenv("PATH");
+        std::string const saved    = old_path != nullptr ? old_path : "";
+        std::string const new_path = dir.string() + ":" + saved;
+        ::setenv("PATH", new_path.c_str(), 1);
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+        options.provider.clear();
+
+        app chain_ui(term, client, options);
+        for (char32_t const ch : {U'.', U'c', U'o', U'm', U'm', U'i', U't', U' ', U'+', U'a', U'p', U'p', U'l'}) {
+            chain_ui.handle_key(character(ch));
+        }
+        check(render_text(chain_ui).find("+apply-all") != std::string::npos, "flag popup lists the prompt's options");
+
+        chain_ui.handle_key(special(key_kind::tab));
+        std::string const after = render_text(chain_ui);
+        check(after.find(".commit +apply") != std::string::npos, "Tab inserts the flag");
+        check(after.find("options") == std::string::npos, "accepting a flag closes the popup");
+
+        ::setenv("PATH", saved.c_str(), 1);
+        fs::remove_all(dir, ec);
+    }
+
     void test_distinct_messages_stay_in_order() {
         terminal_session term;
         term.set_size(80, 24);
@@ -188,6 +237,54 @@ namespace {
         check(text.find("Hello") != std::string::npos, "streaming chunks merge into one message");
     }
 
+    void test_markdown_code_keeps_its_background() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        ui.on_update(chunk("```cpp\nint main() {}\n```", "m1"));
+
+        screen frame(80, 24);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+
+        auto const code_bg = make_theme().code_bg;
+        bool       found   = false;
+        for (int y = 0; y < frame.height() && !found; ++y) {
+            for (int x = 0; x < frame.width(); ++x) {
+                if (frame.at(x, y).st.bg == code_bg) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        check(found, "markdown code block keeps its background colour");
+    }
+
+    void test_user_message_renders_inline_markdown() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app                    ui(term, client, options);
+        std::string_view const message = "**test**ing";
+        for (char32_t const ch : decode_utf8(message)) {
+            ui.handle_key(character(ch));
+        }
+        ui.handle_key(special(key_kind::enter));
+
+        std::string const text = render_text(ui);
+        check(text.find("**") == std::string::npos, "user message inline markdown is rendered");
+        check(text.find("testing") != std::string::npos, "user message keeps the text without markers");
+    }
+
 } // namespace
 
 int main() {
@@ -197,5 +294,8 @@ int main() {
     test_slash_autocomplete_filters_and_applies();
     test_slash_command_executes();
     test_dot_autocomplete_lists_tools();
+    test_flag_autocomplete_for_a_prompt();
+    test_markdown_code_keeps_its_background();
+    test_user_message_renders_inline_markdown();
     return failures == 0 ? 0 : 1;
 }

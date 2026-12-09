@@ -35,66 +35,6 @@ namespace dana::tui {
             return out;
         }
 
-        // A tiny inline Markdown scanner: `code`, **bold**, *italic*, ~~strike~~.
-        void parse_inline(std::string_view text, style const& base, style const& code, styled_line& out) {
-            std::string buffer;
-            auto        flush = [&] {
-                if (!buffer.empty()) {
-                    out.append(buffer, base);
-                    buffer.clear();
-                }
-            };
-
-            std::size_t index = 0;
-            while (index < text.size()) {
-                char const current = text[index];
-                if (current == '\\' && index + 1 < text.size()) {
-                    buffer += text[index + 1];
-                    index  += 2;
-                    continue;
-                }
-                if (current == '`') {
-                    auto const close = text.find('`', index + 1);
-                    if (close != std::string_view::npos) {
-                        flush();
-                        out.append(text.substr(index + 1, close - index - 1), code);
-                        index = close + 1;
-                        continue;
-                    }
-                }
-                if (text.substr(index).starts_with("**")) {
-                    auto const close = text.find("**", index + 2);
-                    if (close != std::string_view::npos) {
-                        flush();
-                        out.append(text.substr(index + 2, close - index - 2), base.with_attrs(attr_bold));
-                        index = close + 2;
-                        continue;
-                    }
-                }
-                if (text.substr(index).starts_with("~~")) {
-                    auto const close = text.find("~~", index + 2);
-                    if (close != std::string_view::npos) {
-                        flush();
-                        out.append(text.substr(index + 2, close - index - 2), base.with_attrs(attr_strike));
-                        index = close + 2;
-                        continue;
-                    }
-                }
-                if (current == '*') {
-                    auto const close = text.find('*', index + 1);
-                    if (close != std::string_view::npos && close > index + 1) {
-                        flush();
-                        out.append(text.substr(index + 1, close - index - 1), base.with_attrs(attr_italic));
-                        index = close + 1;
-                        continue;
-                    }
-                }
-                buffer += current;
-                ++index;
-            }
-            flush();
-        }
-
     } // namespace
 
     int styled_line::width() const {
@@ -175,49 +115,6 @@ namespace dana::tui {
             out.push_back(from_cells(current));
         }
         return out;
-    }
-
-    std::vector<styled_line>
-    markdown_lines(std::string_view text, int width, style const& base, style const& code, color const& accent) {
-        std::vector<styled_line> lines;
-        bool                     in_code = false;
-
-        for (auto const& raw : split_newlines(text)) {
-            std::string_view line = raw;
-            if (line.starts_with("```") || line.starts_with("~~~")) {
-                in_code = !in_code;
-                styled_line fence;
-                fence.append(raw, base.with_attrs(attr_dim));
-                lines.push_back(std::move(fence));
-                continue;
-            }
-            if (in_code) {
-                styled_line out;
-                out.append(raw.empty() ? std::string_view{" "} : line, code);
-                lines.push_back(std::move(out));
-                continue;
-            }
-            if (!line.empty() && line.front() == '#') {
-                std::size_t level = 0;
-                while (level < line.size() && line[level] == '#') {
-                    ++level;
-                }
-                if (level < line.size() && line[level] == ' ') {
-                    line.remove_prefix(level + 1);
-                }
-                styled_line out;
-                out.append(line, base.with_attrs(attr_bold).with_fg(accent));
-                lines.push_back(std::move(out));
-                continue;
-            }
-            styled_line out;
-            parse_inline(line, base, code, out);
-            if (out.spans.empty()) {
-                out.append("", base);
-            }
-            lines.push_back(std::move(out));
-        }
-        return wrap_lines(lines, width);
     }
 
     std::vector<std::string> split_newlines(std::string_view text) {

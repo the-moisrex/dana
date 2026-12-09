@@ -1,0 +1,783 @@
+#include "markdown.hpp"
+
+#include "../ui/theme.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace dana::tui {
+
+    namespace {
+
+        bool is_space(char const c) {
+            return c == ' ' || c == '\t';
+        }
+
+        bool is_blank(std::string_view text) {
+            return text.find_first_not_of(" \t\r") == std::string_view::npos;
+        }
+
+        std::string_view trim_left(std::string_view text) {
+            std::size_t begin = 0;
+            while (begin < text.size() && is_space(text[begin])) {
+                ++begin;
+            }
+            return text.substr(begin);
+        }
+
+        std::string_view trim_right(std::string_view text) {
+            std::size_t end = text.size();
+            while (end > 0 && is_space(text[end - 1])) {
+                --end;
+            }
+            return text.substr(0, end);
+        }
+
+        std::string_view trim(std::string_view text) {
+            return trim_right(trim_left(text));
+        }
+
+        // Leading indentation in display columns (a tab counts as four).
+        int leading_columns(std::string_view text, std::size_t& offset) {
+            offset     = 0;
+            int column = 0;
+            while (offset < text.size()) {
+                if (text[offset] == ' ') {
+                    ++offset;
+                    ++column;
+                } else if (text[offset] == '\t') {
+                    ++offset;
+                    column += 4;
+                } else {
+                    break;
+                }
+            }
+            return column;
+        }
+
+        std::string spaces(int count) {
+            return std::string(static_cast<std::size_t>(std::max(0, count)), ' ');
+        }
+
+        std::string repeat(char32_t codepoint, int count) {
+            std::string const unit = encode_utf8(codepoint);
+            std::string       out;
+            for (int index = 0; index < count; ++index) {
+                out += unit;
+            }
+            return out;
+        }
+
+        std::string clip(std::string_view text, int width) {
+            std::string out;
+            int         column = 0;
+            for (char32_t const cp : decode_utf8(text)) {
+                int const w = codepoint_width(cp);
+                if (column + w > width) {
+                    break;
+                }
+                out    += encode_utf8(cp);
+                column += w;
+            }
+            return out;
+        }
+
+        // ---- block detection -------------------------------------------------
+
+        bool parse_fence(std::string_view line, std::string_view& info) {
+            auto const trimmed = trim_left(line);
+            if (trimmed.size() >= 3 && (trimmed.starts_with("```") || trimmed.starts_with("~~~"))) {
+                info = trim(trimmed.substr(3));
+                return true;
+            }
+            return false;
+        }
+
+        bool is_rule(std::string_view line) {
+            auto const trimmed = trim(line);
+            if (trimmed.size() < 3) {
+                return false;
+            }
+            char const marker = trimmed.front();
+            if (marker != '-' && marker != '*' && marker != '_') {
+                return false;
+            }
+            int count = 0;
+            for (char const c : trimmed) {
+                if (c == marker) {
+                    ++count;
+                } else if (!is_space(c)) {
+                    return false;
+                }
+            }
+            return count >= 3;
+        }
+
+        // A setext underline: `===` for an h1, `---` for an h2.
+        int setext_level(std::string_view line) {
+            auto const trimmed = trim_right(line);
+            if (trimmed.size() < 3) {
+                return 0;
+            }
+            char const marker = trimmed.front();
+            if (marker != '=' && marker != '-') {
+                return 0;
+            }
+            for (char const c : trimmed) {
+                if (c != marker) {
+                    return 0;
+                }
+            }
+            return marker == '=' ? 1 : 2;
+        }
+
+        int heading_level(std::string_view line) {
+            auto const  trimmed = trim_left(line);
+            std::size_t level   = 0;
+            while (level < trimmed.size() && trimmed[level] == '#') {
+                ++level;
+            }
+            if (level == 0 || level > 6) {
+                return 0;
+            }
+            if (level < trimmed.size() && trimmed[level] != ' ') {
+                return 0;
+            }
+            return static_cast<int>(level);
+        }
+
+        bool is_quote_line(std::string_view line) {
+            auto const trimmed = trim_left(line);
+            return !trimmed.empty() && trimmed.front() == '>';
+        }
+
+        std::string_view strip_quote(std::string_view line, int& depth) {
+            auto trimmed = trim_left(line);
+            depth        = 0;
+            while (!trimmed.empty() && trimmed.front() == '>') {
+                ++depth;
+                trimmed.remove_prefix(1);
+                if (!trimmed.empty() && trimmed.front() == ' ') {
+                    trimmed.remove_prefix(1);
+                }
+            }
+            return trimmed;
+        }
+
+        struct list_item {
+            bool             ordered = false;
+            int              number  = 0;
+            bool             task    = false;
+            bool             checked = false;
+            int              indent  = 0;
+            std::string_view content;
+        };
+
+        std::optional<list_item> parse_list(std::string_view line) {
+            std::size_t offset = 0;
+            int const   indent = leading_columns(line, offset);
+            auto const  text   = line.substr(offset);
+
+            if (text.size() >= 2 && (text[0] == '-' || text[0] == '*' || text[0] == '+') && is_space(text[1])) {
+                list_item item;
+                item.indent  = indent;
+                item.content = trim_left(text.substr(2));
+                if (item.content.starts_with("[ ] ")) {
+                    item.task    = true;
+                    item.checked = false;
+                    item.content = item.content.substr(4);
+                } else if (item.content.starts_with("[x] ") || item.content.starts_with("[X] ")) {
+                    item.task    = true;
+                    item.checked = true;
+                    item.content = item.content.substr(4);
+                }
+                return item;
+            }
+
+            std::size_t digits = 0;
+            while (digits < text.size() && std::isdigit(static_cast<unsigned char>(text[digits])) != 0) {
+                ++digits;
+            }
+            if (digits > 0 && digits < text.size() && (text[digits] == '.' || text[digits] == ')') &&
+                digits + 1 < text.size() && is_space(text[digits + 1]))
+            {
+                list_item item;
+                item.ordered = true;
+                item.indent  = indent;
+                for (std::size_t index = 0; index < digits; ++index) {
+                    item.number = item.number * 10 + (text[index] - '0');
+                }
+                item.content = trim_left(text.substr(digits + 2));
+                return item;
+            }
+            return std::nullopt;
+        }
+
+        bool has_pipe(std::string_view line) {
+            return line.find('|') != std::string_view::npos;
+        }
+
+        bool is_table_separator(std::string_view line) {
+            auto const trimmed = trim(line);
+            if (trimmed.find('|') == std::string_view::npos) {
+                return false;
+            }
+            bool saw_dash = false;
+            for (char const c : trimmed) {
+                if (c == '-') {
+                    saw_dash = true;
+                } else if (c != '|' && c != ':' && !is_space(c)) {
+                    return false;
+                }
+            }
+            return saw_dash;
+        }
+
+        std::vector<std::string_view> split_row(std::string_view line) {
+            auto trimmed = trim(line);
+            if (!trimmed.empty() && trimmed.front() == '|') {
+                trimmed.remove_prefix(1);
+            }
+            if (!trimmed.empty() && trimmed.back() == '|') {
+                trimmed.remove_suffix(1);
+            }
+            std::vector<std::string_view> cells;
+            std::size_t                   start = 0;
+            while (true) {
+                auto const pipe = trimmed.find('|', start);
+                if (pipe == std::string_view::npos) {
+                    cells.push_back(trim(trimmed.substr(start)));
+                    break;
+                }
+                cells.push_back(trim(trimmed.substr(start, pipe - start)));
+                start = pipe + 1;
+            }
+            return cells;
+        }
+
+        enum class align : unsigned char {
+            left,
+            center,
+            right
+        };
+
+        align cell_align(std::string_view cell) {
+            auto const trimmed = trim(cell);
+            bool const left    = !trimmed.empty() && trimmed.front() == ':';
+            bool const right   = !trimmed.empty() && trimmed.back() == ':';
+            if (left && right) {
+                return align::center;
+            }
+            if (right) {
+                return align::right;
+            }
+            return align::left;
+        }
+
+        bool is_block_start(std::vector<std::string> const& lines, std::size_t index) {
+            auto const       line = std::string_view(lines[index]);
+            std::string_view info;
+            if (parse_fence(line, info) || heading_level(line) > 0 || is_rule(line) || is_quote_line(line) ||
+                parse_list(line).has_value())
+            {
+                return true;
+            }
+            return has_pipe(line) && index + 1 < lines.size() && is_table_separator(lines[index + 1]);
+        }
+
+        // ---- inline ----------------------------------------------------------
+
+        void append_inline(std::string_view text, markdown_theme const& md, style const& base, styled_line& out) {
+            std::string buffer;
+            auto        flush = [&] {
+                if (!buffer.empty()) {
+                    out.append(buffer, base);
+                    buffer.clear();
+                }
+            };
+
+            std::size_t index = 0;
+            while (index < text.size()) {
+                char const current = text[index];
+                if (current == '\\' && index + 1 < text.size()) {
+                    buffer += text[index + 1];
+                    index  += 2;
+                    continue;
+                }
+                if (current == '`') {
+                    auto const close = text.find('`', index + 1);
+                    if (close != std::string_view::npos) {
+                        flush();
+                        out.append(text.substr(index + 1, close - index - 1), md.code);
+                        index = close + 1;
+                        continue;
+                    }
+                }
+                if (current == '!' && index + 1 < text.size() && text[index + 1] == '[') {
+                    auto const label_close = text.find(']', index + 2);
+                    if (label_close != std::string_view::npos && label_close + 1 < text.size() &&
+                        text[label_close + 1] == '(')
+                    {
+                        auto const url_close = text.find(')', label_close + 2);
+                        if (url_close != std::string_view::npos) {
+                            flush();
+                            auto const label = text.substr(index + 2, label_close - index - 2);
+                            auto const url   = text.substr(label_close + 2, url_close - label_close - 2);
+                            out.append(label.empty() ? std::string_view{"image"} : label, md.link);
+                            if (!url.empty()) {
+                                out.append(" (", md.link_url);
+                                out.append(url, md.link_url);
+                                out.append(")", md.link_url);
+                            }
+                            index = url_close + 1;
+                            continue;
+                        }
+                    }
+                }
+                if (current == '[') {
+                    auto const label_close = text.find(']', index + 1);
+                    if (label_close != std::string_view::npos && label_close + 1 < text.size() &&
+                        text[label_close + 1] == '(')
+                    {
+                        auto const url_close = text.find(')', label_close + 2);
+                        if (url_close != std::string_view::npos) {
+                            flush();
+                            auto const label = text.substr(index + 1, label_close - index - 1);
+                            auto const url   = text.substr(label_close + 2, url_close - label_close - 2);
+                            out.append(label, md.link);
+                            if (!url.empty() && url != label) {
+                                out.append(" (", md.link_url);
+                                out.append(url, md.link_url);
+                                out.append(")", md.link_url);
+                            }
+                            index = url_close + 1;
+                            continue;
+                        }
+                    }
+                }
+                if (current == '<') {
+                    auto const close = text.find('>', index + 1);
+                    if (close != std::string_view::npos) {
+                        auto const inner = text.substr(index + 1, close - index - 1);
+                        if (
+                          inner.starts_with("http://") || inner.starts_with("https://") || inner.starts_with("mailto:"))
+                        {
+                            flush();
+                            out.append(inner, md.link);
+                            index = close + 1;
+                            continue;
+                        }
+                    }
+                }
+                if (text.substr(index).starts_with("**")) {
+                    auto const close = text.find("**", index + 2);
+                    if (close != std::string_view::npos) {
+                        flush();
+                        out.append(text.substr(index + 2, close - index - 2), base.with_attrs(attr_bold));
+                        index = close + 2;
+                        continue;
+                    }
+                }
+                if (text.substr(index).starts_with("__")) {
+                    auto const close = text.find("__", index + 2);
+                    if (close != std::string_view::npos) {
+                        flush();
+                        out.append(text.substr(index + 2, close - index - 2), base.with_attrs(attr_bold));
+                        index = close + 2;
+                        continue;
+                    }
+                }
+                if (text.substr(index).starts_with("~~")) {
+                    auto const close = text.find("~~", index + 2);
+                    if (close != std::string_view::npos) {
+                        flush();
+                        out.append(text.substr(index + 2, close - index - 2), base.with_attrs(attr_strike));
+                        index = close + 2;
+                        continue;
+                    }
+                }
+                if (current == '*') {
+                    auto const close = text.find('*', index + 1);
+                    if (close != std::string_view::npos && close > index + 1 && text[index + 1] != ' ') {
+                        flush();
+                        out.append(text.substr(index + 1, close - index - 1), base.with_attrs(attr_italic));
+                        index = close + 1;
+                        continue;
+                    }
+                }
+                if (current == '_') {
+                    bool const left_ok = index == 0 || std::isalnum(static_cast<unsigned char>(text[index - 1])) == 0;
+                    auto const close   = text.find('_', index + 1);
+                    if (left_ok && close != std::string_view::npos && close > index + 1 &&
+                        (close + 1 >= text.size() || std::isalnum(static_cast<unsigned char>(text[close + 1])) == 0))
+                    {
+                        flush();
+                        out.append(text.substr(index + 1, close - index - 1), base.with_attrs(attr_italic));
+                        index = close + 1;
+                        continue;
+                    }
+                }
+                buffer += current;
+                ++index;
+            }
+            flush();
+        }
+
+        // ---- block painters --------------------------------------------------
+
+        void push_wrapped(
+          std::vector<styled_line>& out,
+          styled_line               content,
+          int                       width,
+          styled_line const&        first_prefix,
+          styled_line const&        continuation_prefix) {
+            int const prefix_width = first_prefix.width();
+            int const available    = std::max(1, width - prefix_width);
+            auto      wrapped      = wrap_lines({content}, available);
+            for (std::size_t index = 0; index < wrapped.size(); ++index) {
+                styled_line row;
+                auto const& prefix = index == 0 ? first_prefix : continuation_prefix;
+                for (auto const& span : prefix.spans) {
+                    row.append(span.text, span.st);
+                }
+                for (auto const& span : wrapped[index].spans) {
+                    row.append(span.text, span.st);
+                }
+                out.push_back(std::move(row));
+            }
+        }
+
+        void push_rule(std::vector<styled_line>& out, int width, markdown_theme const& md) {
+            styled_line row;
+            row.append(repeat(U'─', std::max(1, width)), md.rule);
+            out.push_back(std::move(row));
+        }
+
+        void push_fence(std::vector<styled_line>& out, std::string_view info, int width, markdown_theme const& md) {
+            std::string text;
+            if (info.empty()) {
+                text = repeat(U'─', std::max(1, width));
+            } else {
+                std::string head  = "─ ";
+                head             += info;
+                head             += ' ';
+                int const used    = visible_width(head);
+                int const fill    = std::max(0, width - used);
+                text              = head + repeat(U'─', fill);
+            }
+            styled_line row;
+            row.append(text, md.code_fence);
+            out.push_back(std::move(row));
+        }
+
+        void push_code_line(std::vector<styled_line>& out, std::string_view raw, int width, style const& st) {
+            int const   inner = std::max(1, width - 2);
+            std::string chunk;
+            int         column = 0;
+            auto        flush  = [&] {
+                styled_line row;
+                row.append(" ", st);
+                row.append(chunk, st);
+                int const used = 1 + column;
+                if (used < width) {
+                    row.append(spaces(width - used), st);
+                }
+                out.push_back(std::move(row));
+                chunk.clear();
+                column = 0;
+            };
+            for (char32_t const cp : decode_utf8(raw)) {
+                int const w = codepoint_width(cp);
+                if (column + w > inner && column > 0) {
+                    flush();
+                }
+                chunk  += encode_utf8(cp);
+                column += w;
+            }
+            flush();
+        }
+
+        void push_table(std::vector<styled_line>&                         out,
+                        std::vector<std::vector<std::string_view>> const& rows,
+                        std::vector<align> const&                         aligns,
+                        int                                               width,
+                        markdown_theme const&                             md) {
+            std::size_t columns = 0;
+            for (auto const& row : rows) {
+                columns = std::max(columns, row.size());
+            }
+            if (columns == 0) {
+                return;
+            }
+
+            std::vector<int> widths(columns, 1);
+            for (auto const& row : rows) {
+                for (std::size_t column = 0; column < row.size(); ++column) {
+                    widths[column] = std::max(widths[column], visible_width(row[column]));
+                }
+            }
+
+            auto total_width = [&] {
+                int total = 1;
+                for (int const value : widths) {
+                    total += value + 3;
+                }
+                return total;
+            };
+            while (total_width() > width) {
+                std::size_t widest = 0;
+                for (std::size_t column = 1; column < columns; ++column) {
+                    if (widths[column] > widths[widest]) {
+                        widest = column;
+                    }
+                }
+                if (widths[widest] <= 1) {
+                    break;
+                }
+                --widths[widest];
+            }
+
+            auto border = [&](char32_t left, char32_t middle, char32_t right) {
+                styled_line row;
+                row.append(encode_utf8(left), md.table_border);
+                for (std::size_t column = 0; column < columns; ++column) {
+                    row.append(repeat(U'─', widths[column] + 2), md.table_border);
+                    row.append(encode_utf8(column + 1 == columns ? right : middle), md.table_border);
+                }
+                out.push_back(std::move(row));
+            };
+
+            auto render_row = [&](std::vector<std::string_view> const& row, bool header) {
+                styled_line line;
+                line.append("│", md.table_border);
+                for (std::size_t column = 0; column < columns; ++column) {
+                    std::string_view const cell  = column < row.size() ? row[column] : std::string_view{};
+                    int const              room  = widths[column];
+                    int const              used  = visible_width(cell);
+                    int const              slack = std::max(0, room - used);
+                    align const            mode  = column < aligns.size() ? aligns[column] : align::left;
+                    int                    left  = 0;
+                    int                    right = 0;
+                    if (mode == align::right) {
+                        left = slack;
+                    } else if (mode == align::center) {
+                        left  = slack / 2;
+                        right = slack - left;
+                    } else {
+                        right = slack;
+                    }
+                    style const& st = header ? md.table_header : md.base;
+                    line.append(" ", md.table_border);
+                    line.append(spaces(left), st);
+                    line.append(clip(cell, room), st);
+                    line.append(spaces(right), st);
+                    line.append(" ", md.table_border);
+                    line.append("│", md.table_border);
+                }
+                out.push_back(std::move(line));
+            };
+
+            border(U'┌', U'┬', U'┐');
+            render_row(rows.front(), true);
+            border(U'├', U'┼', U'┤');
+            for (std::size_t index = 1; index < rows.size(); ++index) {
+                render_row(rows[index], false);
+            }
+            border(U'└', U'┴', U'┘');
+        }
+
+    } // namespace
+
+    markdown_theme make_markdown_theme(theme const& t, style const& base) {
+        markdown_theme md;
+        md.base = base;
+        for (auto& heading : md.heading) {
+            heading = base.with_fg(t.accent).with_attrs(attr_bold);
+        }
+        // Deeper headings are less shouty: bold in the normal foreground.
+        for (std::size_t level = 2; level < 6; ++level) {
+            md.heading[level] = base.with_attrs(attr_bold);
+        }
+        md.code         = t.code_style();
+        md.code_block   = t.code_style();
+        md.code_fence   = base.with_fg(t.muted).with_attrs(attr_dim);
+        md.link         = base.with_fg(t.link).with_attrs(attr_underline);
+        md.link_url     = base.with_fg(t.muted).with_attrs(attr_underline);
+        md.quote        = base.with_fg(t.quote).with_attrs(attr_italic);
+        md.quote_bar    = base.with_fg(t.accent);
+        md.bullet       = base.with_fg(t.accent).with_attrs(attr_bold);
+        md.rule         = base.with_fg(t.border);
+        md.table_border = base.with_fg(t.border);
+        md.table_header = base.with_fg(t.accent).with_attrs(attr_bold);
+        return md;
+    }
+
+    std::vector<styled_line> render_markdown(std::string_view text, int width, markdown_theme const& md) {
+        std::vector<styled_line> out;
+        auto const               lines = split_newlines(text);
+        int const                w     = std::max(1, width);
+
+        bool        in_code = false;
+        std::size_t index   = 0;
+        while (index < lines.size()) {
+            auto const line = std::string_view(lines[index]);
+
+            if (in_code) {
+                std::string_view info;
+                if (parse_fence(line, info)) {
+                    push_fence(out, {}, w, md);
+                    in_code = false;
+                } else {
+                    push_code_line(out, line, w, md.code_block);
+                }
+                ++index;
+                continue;
+            }
+
+            if (is_blank(line)) {
+                if (!out.empty() && !out.back().spans.empty()) {
+                    out.push_back(styled_line{});
+                }
+                ++index;
+                continue;
+            }
+
+            std::string_view fence_info;
+            if (parse_fence(line, fence_info)) {
+                push_fence(out, fence_info, w, md);
+                in_code = true;
+                ++index;
+                continue;
+            }
+
+            // Setext heading: a text line followed by `===` or `---`.
+            if (index + 1 < lines.size() && setext_level(lines[index + 1]) > 0 && heading_level(line) == 0 &&
+                !is_block_start(lines, index))
+            {
+                int const   level = setext_level(lines[index + 1]);
+                styled_line content;
+                append_inline(trim(line), md, md.heading[level - 1], content);
+                auto wrapped = wrap_lines({content}, w);
+                for (auto& wrapped_line : wrapped) {
+                    out.push_back(std::move(wrapped_line));
+                }
+                index += 2;
+                continue;
+            }
+
+            if (is_rule(line)) {
+                push_rule(out, w, md);
+                ++index;
+                continue;
+            }
+
+            if (int const level = heading_level(line); level > 0) {
+                auto const  trimmed = trim_left(line);
+                styled_line content;
+                append_inline(trim_left(trimmed.substr(static_cast<std::size_t>(level))),
+                              md,
+                              md.heading[level - 1],
+                              content);
+                auto wrapped = wrap_lines({content}, w);
+                for (auto& wrapped_line : wrapped) {
+                    out.push_back(std::move(wrapped_line));
+                }
+                ++index;
+                continue;
+            }
+
+            if (is_quote_line(line)) {
+                int         depth        = 0;
+                auto const  content_text = strip_quote(line, depth);
+                styled_line prefix;
+                for (int level = 0; level < depth; ++level) {
+                    prefix.append("│ ", md.quote_bar);
+                }
+                styled_line content;
+                append_inline(content_text, md, md.quote, content);
+                push_wrapped(out, std::move(content), w, prefix, prefix);
+                ++index;
+                continue;
+            }
+
+            if (auto const item = parse_list(line); item.has_value()) {
+                int const   level = std::max(0, item->indent / 2);
+                std::string marker;
+                if (item->task) {
+                    marker = item->checked ? "☑ " : "☐ ";
+                } else if (item->ordered) {
+                    marker = std::to_string(item->number) + ". ";
+                } else {
+                    marker = "• ";
+                }
+                styled_line first;
+                first.append(spaces(level * 2), md.base);
+                first.append(marker, md.bullet);
+                styled_line continuation;
+                continuation.append(spaces(level * 2 + visible_width(marker)), md.base);
+
+                styled_line content;
+                append_inline(item->content, md, md.base, content);
+                push_wrapped(out, std::move(content), w, first, continuation);
+                ++index;
+                continue;
+            }
+
+            if (has_pipe(line) && index + 1 < lines.size() && is_table_separator(lines[index + 1])) {
+                std::vector<std::vector<std::string_view>> rows;
+                rows.push_back(split_row(line));
+                std::vector<align> aligns;
+                for (auto const cell : split_row(lines[index + 1])) {
+                    aligns.push_back(cell_align(cell));
+                }
+                index += 2;
+                while (index < lines.size() && !is_blank(lines[index]) && has_pipe(lines[index])) {
+                    rows.push_back(split_row(lines[index]));
+                    ++index;
+                }
+                push_table(out, rows, aligns, w, md);
+                continue;
+            }
+
+            // Paragraph: join consecutive plain lines, then wrap.
+            std::string paragraph;
+            while (index < lines.size() && !is_blank(lines[index]) && !is_block_start(lines, index)) {
+                if (!paragraph.empty()) {
+                    paragraph += ' ';
+                }
+                paragraph += std::string(trim(lines[index]));
+                ++index;
+            }
+            if (paragraph.empty()) {
+                ++index;
+                continue;
+            }
+            styled_line content;
+            append_inline(paragraph, md, md.base, content);
+            auto wrapped = wrap_lines({content}, w);
+            for (auto& wrapped_line : wrapped) {
+                out.push_back(std::move(wrapped_line));
+            }
+        }
+        return out;
+    }
+
+    std::vector<styled_line>
+    render_inline(std::string_view text, int width, markdown_theme const& md, style const& base) {
+        std::vector<styled_line> out;
+        int const                w = std::max(1, width);
+        for (auto const& raw : split_newlines(text)) {
+            styled_line content;
+            append_inline(raw, md, base, content);
+            auto wrapped = wrap_lines({content}, w);
+            for (auto& line : wrapped) {
+                out.push_back(std::move(line));
+            }
+        }
+        return out;
+    }
+
+} // namespace dana::tui

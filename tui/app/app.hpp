@@ -99,7 +99,8 @@ namespace dana::tui {
             none,
             command,
             file,
-            tool
+            tool,
+            flag
         };
 
         struct completion_item {
@@ -133,6 +134,7 @@ namespace dana::tui {
         void dismiss_completions();
         void load_files();
         void load_tools();
+        void load_flags(std::string const& prompt);
         void build_completions(screen& target, int width, int height, int composer_y);
 
         [[nodiscard]] std::vector<styled_line> transcript_lines(int width) const;
@@ -179,6 +181,7 @@ namespace dana::tui {
         bool                                             files_loaded_ = false;
         std::vector<std::pair<std::string, std::string>> tools_;
         bool                                             tools_loaded_ = false;
+        std::unordered_map<std::string, std::vector<std::pair<std::string, std::string>>> flags_;
 
         overlay     overlay_ = overlay::none;
         std::string palette_query_;
@@ -197,6 +200,7 @@ namespace dana::tui {
 
         bool busy_       = false;
         bool quit_       = false;
+        bool mouse_      = false;
         int  scroll_     = 0;
         int  max_scroll_ = 0;
         int  spinner_    = 0;
