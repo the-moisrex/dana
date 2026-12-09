@@ -254,6 +254,11 @@ namespace dana::tui {
     void renderer::flush(int fd, screen const& frame, bool cursor_visible, int cursor_x, int cursor_y) {
         std::string out;
 
+        // Disable autowrap while painting: writing the bottom-right cell must not
+        // scroll the terminal, which would desynchronise the diff baseline and
+        // leave stale lines behind.
+        out += "\x1b[?7l";
+
         bool const full = !has_previous_ || previous_.width() != frame.width() || previous_.height() != frame.height();
         if (full) {
             out += "\x1b[0m\x1b[H\x1b[2J";
@@ -307,6 +312,8 @@ namespace dana::tui {
         } else if (previous_cursor_on_) {
             out += "\x1b[?25l";
         }
+
+        out += "\x1b[?7h";
 
         previous_           = frame;
         has_previous_       = true;

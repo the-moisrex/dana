@@ -52,6 +52,14 @@ namespace dana::tui {
 
         void render(screen& target, int& cursor_x, int& cursor_y, bool& cursor_visible);
 
+        // True once after the view scrolled; the caller should invalidate the
+        // renderer's diff baseline before flushing.
+        [[nodiscard]] bool consume_redraw() {
+            bool const value = redraw_;
+            redraw_          = false;
+            return value;
+        }
+
         // Populate a representative transcript for --snapshot / golden tests.
         void seed_demo();
 
@@ -199,12 +207,14 @@ namespace dana::tui {
         std::string model_;
         std::string script_;
 
-        bool busy_       = false;
-        bool quit_       = false;
-        bool mouse_      = true;
-        int  scroll_     = 0;
-        int  max_scroll_ = 0;
-        int  spinner_    = 0;
+        bool busy_        = false;
+        bool quit_        = false;
+        bool mouse_       = true;
+        bool redraw_      = false;
+        int  scroll_      = 0;
+        int  last_scroll_ = 0;
+        int  max_scroll_  = 0;
+        int  spinner_     = 0;
     };
 
 } // namespace dana::tui

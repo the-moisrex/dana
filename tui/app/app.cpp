@@ -1649,6 +1649,10 @@ namespace dana::tui {
         auto transcript = transcript_lines(width);
         max_scroll_     = std::max(0, static_cast<int>(transcript.size()) - body_h);
         scroll_         = std::clamp(scroll_, 0, max_scroll_);
+        if (scroll_ != last_scroll_) {
+            redraw_      = true;
+            last_scroll_ = scroll_;
+        }
 
         element body     = text(std::move(transcript), 0, 1);
         body.scroll      = scroll_;

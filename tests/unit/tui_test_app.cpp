@@ -306,6 +306,34 @@ namespace {
         check(text.find("Connect to an external ACP agent.") != std::string::npos, "list description is preserved");
     }
 
+    void test_scrolling_requests_full_redraw() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        for (int index = 0; index < 40; ++index) {
+            ui.on_update(chunk("line " + std::to_string(index) + "\n", "m" + std::to_string(index)));
+        }
+
+        screen frame(80, 24);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+        (void) ui.consume_redraw();
+
+        key_event event;
+        event.kind            = key_kind::mouse;
+        event.mouse.wheel     = true;
+        event.mouse.wheel_dir = -1;
+        ui.handle_key(event);
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+        check(ui.consume_redraw(), "scrolling invalidates the renderer baseline");
+    }
+
     void test_user_message_renders_inline_markdown() {
         terminal_session term;
         term.set_size(80, 24);
@@ -338,6 +366,7 @@ int main() {
     test_markdown_code_keeps_its_background();
     test_chain_output_is_visible();
     test_list_output_renders_as_table();
+    test_scrolling_requests_full_redraw();
     test_user_message_renders_inline_markdown();
     return failures == 0 ? 0 : 1;
 }

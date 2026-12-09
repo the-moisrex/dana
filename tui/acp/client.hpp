@@ -45,8 +45,7 @@ namespace dana::tui::acp {
         std::vector<permission_option> options;
     };
 
-    class client {
-      public:
+    struct [[nodiscard]] client {
         client() = default;
         ~client();
 

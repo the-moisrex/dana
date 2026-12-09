@@ -278,6 +278,9 @@ Keys:
             int  cursor_y       = 0;
             bool cursor_visible = false;
             ui.render(frame, cursor_x, cursor_y, cursor_visible);
+            if (ui.consume_redraw()) {
+                renderer.invalidate();
+            }
             renderer.flush(STDOUT_FILENO, frame, cursor_visible, cursor_x, cursor_y);
 
             std::array<pollfd, 3> descriptors{

@@ -140,7 +140,11 @@ entry.
 
 - `screen` is a `width*height` cell grid. `renderer::flush` diffs against the
   previous frame and emits only changed cells; `detect_color_mode()` picks
-  truecolor/256/16.
+  truecolor/256/16. Flush disables terminal autowrap (`?7l`/`?7h`) so writing
+  the bottom-right cell never scrolls the terminal and desyncs the diff.
+  `renderer::invalidate()` drops the baseline; the app sets `redraw_` whenever
+  `scroll_` changes and `main` invalidates before flushing, so a scrolled view
+  is repainted from scratch (no stale lines).
 - `element` is a layout tree. `height > 0` / `width > 0` is fixed; `0` is flex.
   `layout()` assigns rects, `paint()` draws. `text` nodes carry
   `std::vector<styled_line>`.

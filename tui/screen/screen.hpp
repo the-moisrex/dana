@@ -58,6 +58,13 @@ namespace dana::tui {
 
         void flush(int fd, screen const& frame, bool cursor_visible, int cursor_x, int cursor_y);
 
+        // Throw away the diff baseline so the next flush repaints every cell.
+        // Used when the view scrolled, where terminal-side shifts can leave
+        // stale cells behind a pure diff.
+        void invalidate() {
+            has_previous_ = false;
+        }
+
       private:
         color_mode mode_;
         screen     previous_;
