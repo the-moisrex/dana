@@ -116,7 +116,7 @@ namespace dana::tui {
         ::sigaction(SIGHUP, &term, nullptr);
 
         update_size();
-        write_all(STDOUT_FILENO, "\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[H\x1b[2J");
+        write_all(STDOUT_FILENO, "\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1006h\x1b[H\x1b[2J");
         active_ = true;
         return true;
     }
@@ -125,7 +125,7 @@ namespace dana::tui {
         if (!active_) {
             return;
         }
-        write_all(STDOUT_FILENO, "\x1b[0m\x1b[?2004l\x1b[?25h\x1b[?1049l");
+        write_all(STDOUT_FILENO, "\x1b[0m\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[?25h\x1b[?1049l");
         if (g_saved_valid) {
             (void) ::tcsetattr(STDIN_FILENO, TCSAFLUSH, &g_saved);
             g_saved_valid = false;

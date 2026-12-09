@@ -6,6 +6,7 @@ namespace dana::tui {
         theme value;
         value.bg        = color::rgb(0x0B, 0x0E, 0x14);
         value.panel     = color::rgb(0x11, 0x15, 0x1C);
+        value.surface   = color::rgb(0x1B, 0x21, 0x2A);
         value.fg        = color::rgb(0xC7, 0xCC, 0xD6);
         value.muted     = color::rgb(0x6B, 0x72, 0x80);
         value.accent    = color::rgb(0x7A, 0xA2, 0xF7);

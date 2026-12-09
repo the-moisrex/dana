@@ -10,6 +10,7 @@ namespace dana::tui {
     struct [[nodiscard]] theme {
         color bg;
         color panel;
+        color surface;
         color fg;
         color muted;
         color accent;
@@ -24,27 +25,32 @@ namespace dana::tui {
         color selection;
         color thinking;
 
-        [[nodiscard]] style base() const {
+        [[nodiscard]] style base() const noexcept {
             return style{fg, bg, 0};
         }
 
-        [[nodiscard]] style panel_style() const {
+        [[nodiscard]] style panel_style() const noexcept {
             return style{fg, panel, 0};
         }
 
-        [[nodiscard]] style dim() const {
+        // The raised block a chat message (or the composer) sits on.
+        [[nodiscard]] style surface_style() const noexcept {
+            return style{fg, surface, 0};
+        }
+
+        [[nodiscard]] style dim() const noexcept {
             return style{muted, bg, 0};
         }
 
-        [[nodiscard]] style border_style() const {
+        [[nodiscard]] style border_style() const noexcept {
             return style{border, bg, 0};
         }
 
-        [[nodiscard]] style accent_style() const {
+        [[nodiscard]] style accent_style() const noexcept {
             return style{accent, bg, attr_bold};
         }
 
-        [[nodiscard]] style code_style() const {
+        [[nodiscard]] style code_style() const noexcept {
             return style{code_fg, code_bg, 0};
         }
     };

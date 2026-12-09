@@ -165,14 +165,14 @@ message, updates = prompt(3, "hello context")
 assert message["result"]["stopReason"] == "end_turn", message
 scripts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_script"]
 contexts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_context"]
-assert scripts and scripts[-1] == "note hello context\n", scripts
+assert scripts and scripts[-1] == '.note "hello context"\n', scripts
 assert contexts and contexts[-1] == "hello context\n", contexts
 
 message, updates = prompt(4, ".note second")
 assert message["result"]["stopReason"] == "end_turn", message
 scripts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_script"]
 contexts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_context"]
-assert scripts and scripts[-1] == "note hello context\n.note second\n", scripts
+assert scripts and scripts[-1] == '.note "hello context"\n.note second\n', scripts
 assert contexts and contexts[-1] == "second\n", contexts
 
 message, _ = prompt(5, ".reply")

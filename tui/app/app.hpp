@@ -195,10 +195,11 @@ namespace dana::tui {
         std::string model_;
         std::string script_;
 
-        bool busy_    = false;
-        bool quit_    = false;
-        int  scroll_  = 0;
-        int  spinner_ = 0;
+        bool busy_       = false;
+        bool quit_       = false;
+        int  scroll_     = 0;
+        int  max_scroll_ = 0;
+        int  spinner_    = 0;
     };
 
 } // namespace dana::tui

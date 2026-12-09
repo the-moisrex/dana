@@ -253,6 +253,52 @@ namespace dana::acp {
             return tokens;
         }
 
+        // Render one chain token back into script form, quoting it when it holds
+        // whitespace or quotes so the displayed script stays unambiguous.
+        [[nodiscard]] std::string quote_token(std::string const& token) {
+            bool needs_quotes = token.empty();
+            for (char const c : token) {
+                if (std::isspace(static_cast<unsigned char>(c)) != 0 || c == '"') {
+                    needs_quotes = true;
+                    break;
+                }
+            }
+            if (!needs_quotes) {
+                return token;
+            }
+            std::string out = "\"";
+            for (char const c : token) {
+                if (c == '"' || c == '\\') {
+                    out += '\\';
+                }
+                out += c;
+            }
+            out += '"';
+            return out;
+        }
+
+        // The script line the TUI shows for a submission. A bare message becomes
+        // an explicit `.note "..."`; a real chain keeps its own tokens.
+        [[nodiscard]] std::string display_chain_line(std::string_view user_text) {
+            std::vector<std::string> const tokens = tokenize_chain(user_text);
+            bool                           chain  = false;
+            if (!tokens.empty() && tokens.front().size() > 1 && tokens.front().front() == '.') {
+                std::string_view const name(tokens.front().data() + 1, tokens.front().size() - 1);
+                chain = name == "reply" || find_prompt(name) != nullptr;
+            }
+            if (!chain) {
+                return ".note " + quote_token(std::string(user_text));
+            }
+            std::string line;
+            for (auto const& token : tokens) {
+                if (!line.empty()) {
+                    line += ' ';
+                }
+                line += quote_token(token);
+            }
+            return line;
+        }
+
         [[nodiscard]] std::string self_binary() {
             char          buffer[4096];
             ssize_t const length = ::readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
@@ -970,7 +1016,7 @@ namespace dana::acp {
                     std::string const role = turn.value("role", "");
                     std::string const text = turn.value("text", "");
                     if (role == "user") {
-                        session.chain_script.push_back(text);
+                        session.chain_script.push_back(display_chain_line(text));
                         turn_acted = false;
                         for (auto const& token : tokenize_chain(text)) {
                             if (token.size() > 1 && token.front() == '.') {
@@ -1046,13 +1092,7 @@ namespace dana::acp {
                 if (!has_reply) {
                     reply_answer.clear();
                 }
-                std::string command_line;
-                for (auto const& token : tokens) {
-                    if (!command_line.empty()) {
-                        command_line += ' ';
-                    }
-                    command_line += token;
-                }
+                std::string const command_line = display_chain_line(user_text);
 
                 std::string const previous = session.chain_context;
                 std::string       output;
