@@ -1,0 +1,233 @@
+---
+name: TUI
+description: Work on dana-tui, the native C++ terminal UI under tui/. Covers the ACP client/agent split, chain mode (.note/.reply), the cell screen and element layout, the app model/view, input handling, autocomplete, and the snapshot/selftest/test workflow.
+---
+
+# TUI — `dana-tui`
+
+`dana-tui` is a native C++ terminal UI for the Dana agent. It lives entirely in
+`tui/` and never includes engine headers: it spawns `prompt --acp-agent` as a
+child and speaks newline-delimited JSON-RPC 2.0 (ACP) over its stdio. That
+isolation is the main design rule — the UI links only `dana_acp_proto` and
+`nlohmann_json`, not `dana_lib`.
+
+Companion skills: `prompt-development` (build/lint/prompt registration),
+`chain-contract` (view/result/facts), `sinks`, `tool-calling`, `agent-loop`.
+
+## Build, run, test
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 16
+cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug && cmake --build build-debug -j 16
+ctest --test-dir build-debug -R 'tui|acp' --output-on-failure   # fast subset
+ctest --test-dir build-debug                                    # full suite
+clang-format -i $(git diff --name-only -- '*.cpp' '*.hpp')
+```
+
+Run it:
+
+```bash
+./build/dana-tui                      # chain mode (default)
+./build/dana-tui --provider gap       # drive a provider directly
+./build/dana-tui --snapshot 100x30    # render a demo frame and exit
+./build/dana-tui --selftest           # spawn --acp-agent --echo, one round-trip
+```
+
+`prompt --tui` is the installed entry point; `dana-tui` is the standalone
+binary. Both end up in `bin/` via the `prompt` install component.
+
+## Source layout (dependency order)
+
+```
+tui/types.hpp            colours, styles, cells, rects, key/mouse events
+tui/utf8.cpp             encode/decode/width helpers
+tui/text.{hpp,cpp}       styled spans/lines, wrap_lines, markdown_lines
+tui/screen/              double-buffered cell grid + diffing renderer
+tui/ui/theme.{hpp,cpp}   palette + style helpers
+tui/ui/element.{hpp,cpp} box/text/fill/spacer layout tree, layout() + paint()
+tui/ui/input.{hpp,cpp}   composer buffer: cursor, word motion, history
+tui/ui/fuzzy.{hpp,cpp}   subsequence matcher for autocomplete/palette
+tui/terminal/            raw mode, alt screen, resize pipe, key parser
+tui/acp/client.{hpp,cpp} spawn `prompt --acp-agent`, JSON-RPC, callbacks
+tui/app/app.{hpp,cpp}    model + update + view (the whole UI)
+tui/main.cpp             CLI parsing, poll loop, snapshot/selftest
+```
+
+`types.hpp` is the bottom of the graph; nothing there knows about the engine.
+
+## Two modes
+
+- **Chain mode** (default, `--chain` passed to the agent). The composer is a
+  Dana prompt script. `.ai.*` / `.chat.*` / `.reply` act; any other line is
+  treated as `.note "<text>"` (context only). Nothing is sent to a provider
+  unless an actor runs.
+- **Provider mode** (`--provider NAME`). The composer is a normal chat message
+  and the agent drives that provider; native tools are available.
+
+`app_options.provider.empty()` is what distinguishes them in the UI.
+
+## Main loop (`tui/main.cpp`)
+
+Single-threaded `poll()` over three fds: stdin, the ACP child's stdout, and the
+resize pipe. Each iteration: `ui.render(frame, ...)` then
+`renderer.flush(...)`, then block up to ~33 ms. Input events go to
+`ui.handle_key`; ACP bytes go to `client.poll(0)`; resize calls
+`ui.on_resize()`. The loop exits on `Ctrl+C`/`Ctrl+D`, SIGTERM/SIGHUP, or the
+child dying.
+
+`render` is a pure view over the model; `handle_key`/`on_update` are the
+update. Keep that split — don't paint from update code.
+
+## ACP client (`tui/acp/client.*`)
+
+- `spawn(argv, cwd, error)` → `initialize()` → `new_session()` /
+  `load_session()`.
+- `send_prompt(session, text, error)` starts a turn; `cancel()` stops it.
+- `poll(timeout_ms)` drains stdout and dispatches callbacks.
+- Callbacks: `set_on_update`, `set_on_permission`, `set_on_prompt_done`,
+  `set_on_log`.
+- `find_prompt_binary()` looks next to the executable, then on `PATH`.
+
+`acp::update` is a flattened view of a `session/update` notification: `kind`,
+`text`, `message_id`, `tool_call_id`, `title`, `name`, `status`, `raw`.
+
+Update kinds the UI handles (`app::on_update`):
+
+| kind | meaning |
+| --- | --- |
+| `agent_message_chunk` | streamed assistant text, merged by `message_id` |
+| `agent_thought_chunk` | streamed reasoning, merged by `message_id` |
+| `tool_call` / `tool_call_update` | tool entry + status/detail |
+| `chain_script` | full accumulated prompt script (chain mode) |
+| `chain_context` | newly added context delta (chain mode) |
+
+Streaming ids are only valid within the current prompt; `message_index_` and
+`thought_index_` are cleared per turn so a reused id never merges into an old
+entry.
+
+## Chain mode (agent side, `acp/agent.cpp`)
+
+- `tokenize_chain` splits a line respecting quotes.
+- `display_chain_line` renders a submission for the script panel: a real chain
+  keeps its tokens (quoted when needed); a bare message becomes
+  `.note "<quoted>"`.
+- `run_chain`:
+  - If the first token is not a known `.prompt`, rewrite the whole line as
+    `{"note", user_text}`.
+  - Scan tokens in order. `.ai.*`/`.chat.*` set the last actor; `.reply`
+    resolves it to the reply variant. `.reply` with no prior actor is a soft
+    error.
+  - Run `prompt <tokens>` as a subprocess with the previous context on stdin.
+    Export `DANA_REPLY_ACTOR` and `DANA_REPLY_ANSWER_FILE` so `.reply` can
+    continue the last chat with only the new text.
+  - Append the script line and the full output to session state, emit
+    `chain_script` (whole script) and `chain_context` (delta, only when nothing
+    acted).
+  - Persist user/assistant turns to history.
+- `restore_chain` rebuilds context, script, `last_actor`, `last_answer` from the
+  durable session record on `session/load`.
+
+`prompts/reply.cpp` is the sink that maps `DANA_REPLY_ACTOR` to
+`ai.reply`/`chat.reply`; see the `sinks` skill.
+
+## Rendering
+
+- `screen` is a `width*height` cell grid. `renderer::flush` diffs against the
+  previous frame and emits only changed cells; `detect_color_mode()` picks
+  truecolor/256/16.
+- `element` is a layout tree. `height > 0` / `width > 0` is fixed; `0` is flex.
+  `layout()` assigns rects, `paint()` draws. `text` nodes carry
+  `std::vector<styled_line>`.
+- `wrap_lines` splits on display columns at the last space (hard-splits long
+  words). It **drops leading spaces**, so a pre-padded block re-wrapped by
+  `paint_text` loses its padding — that is why the transcript body sets
+  `body.wrap = false` and does its own wrapping.
+- `markdown_lines` is a small forgiving renderer: fenced code, headings, inline
+  code, bold/italic. Unknown syntax passes through.
+- Theme (`ui/theme.*`): `bg`, `panel`, `surface`, `fg`, `muted`, `accent`,
+  `user`, `assistant`, `tool`, `success`, `error`, `border`, `code_*`,
+  `selection`, `thinking`. `surface_style()` is the raised chat/composer
+  background.
+
+### Transcript look
+
+- Each chat block is full-width with the accent bar `▌` on the **left**, a
+  2-cell inset, and a `surface` fill (`push_block_line`/`push_block`).
+- Thought/tool/info/error entries use `push_inset` so they line up past the bar
+  column, with no block background.
+- A blank line is inserted only before each new `user` entry (turn separator),
+  not between every entry.
+- The composer is a bordered box with a `surface` background and the accent on
+  its **left** edge, aligned with the transcript bars. That accent is intended
+  to encode the active agent mode later.
+- The script panel is only added when non-empty (a zero-height box would
+  become flex and eat body space). Its lines use a 2-cell pad, no marker.
+
+## App layer (`tui/app/app.*`)
+
+Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
+`session_id_`, `provider_`, `model_`, `status_`, `busy_`, `scroll_`,
+`max_scroll_`, completion state, overlays.
+
+- `handle_key` → `handle_overlay_key` when an overlay is open, else
+  `handle_chat_key`.
+- `handle_chat_key`: mouse wheel, `Ctrl+Home/End`, completion navigation,
+  `Ctrl+P/N/O/M/L/C/D`, editing keys, Enter send, Alt+Enter newline, Tab accept.
+- `submit()`: a `/command` runs a palette command; otherwise `send_prompt`.
+- `on_update`: merges chunks into entries, updates tool entries, stores
+  `chain_script`, ignores `chain_context` (the script panel already shows it).
+- `render`: computes `max_scroll_`, clamps `scroll_`, lays out
+  header/body/script/composer/status, paints, then draws overlays and the
+  cursor.
+
+### Autocomplete
+
+`refresh_completions` picks a source from the token before the cursor:
+
+- `/` at line start → palette commands.
+- `@` → files (lazy `files_`, `files_loaded_`).
+- `.` → Dana tools (lazy `prompt list` via `popen`, `tools_`,
+  `tools_loaded_`; `name<TAB>summary`).
+
+`build_completions` renders a full-width panel above the composer with aligned
+label/summary columns. Tab accepts, Up/Down move, Esc dismisses.
+
+### Overlays
+
+Palette (`Ctrl+P`), help (`?`), permission request, sessions (`Ctrl+O`, scanned
+from `$XDG_STATE_HOME/prompt/acp/*.json`), models (`Ctrl+M`, via
+`prompt ai.<provider> --list`). `build_*` methods paint them centered.
+
+## Input (`tui/terminal/*`)
+
+`terminal_session` saves termios, enters raw mode + alt screen, enables
+bracketed paste and SGR mouse (`?1000h`/`?1006h`), and restores all of it on
+`stop()`. A self-pipe carries SIGWINCH. The key parser decodes CSI/SS3,
+modifiers (`1;5A` = Ctrl+Up), bracketed paste, and SGR mouse (wheel is button
+64/65). Mouse tracking disables native text selection; terminals normally let
+Shift+drag bypass it.
+
+## Testing
+
+- `--snapshot WxH` renders `seed_demo()` headlessly and prints `screen::to_text()`.
+  Use it to eyeball layout/alignment without a terminal.
+- `--selftest` spawns `prompt --acp-agent --echo`, opens a session, sends a
+  prompt, and checks the echoed answer.
+- `tests/unit/tui_test_*.cpp` link `dana_tui_lib`. `tui_test_app.cpp` puts a
+  fake `prompt` script on `PATH` so `prompt list` and the agent stay hermetic.
+- `tests/integration/test_acp.sh` drives the real `prompt --acp-agent` over
+  JSON-RPC, including chain mode (`.note` accumulation, `.reply` with no actor,
+  context forwarding) and the `.note "..."` script format.
+
+When you change a `session/update` shape, update `acp/protocol.cpp`, the client
+parsing in `tui/acp/client.cpp`, `app::on_update`, and both test layers.
+
+## Conventions and gotchas
+
+- Keep `tui/` free of engine headers; everything crosses the ACP boundary.
+- `height == 0` means flex, not "empty" — conditionally add zero-height boxes.
+- `wrap_lines` strips leading spaces; pre-padded blocks must set `wrap = false`.
+- Chat blocks pad to the full width themselves, so the body must not re-wrap.
+- The script panel and transcript are separate; `chain_context` is not echoed.
+- Both GCC and clang must stay warning-free; `clang-format` the changed files.
+- Do not commit unless the user asks.
