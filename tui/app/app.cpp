@@ -580,7 +580,7 @@ namespace dana::tui {
         // selection.
         term_.set_mouse(mouse_);
 
-        add_entry(entry_kind::info, "Dana TUI — type a message, or press Ctrl+P for commands. Esc closes overlays.");
+        add_entry(entry_kind::info, "");
         status_.clear();
         return true;
     }
@@ -1572,7 +1572,7 @@ namespace dana::tui {
 
     std::vector<styled_line> app::header_lines() const {
         styled_line line;
-        line.append(" Dana ", theme_.accent_style().with_bg(theme_.panel));
+        // line.append(" Dana ", theme_.accent_style().with_bg(theme_.panel));
         // line.append("  " + short_path(options_.cwd, 48) , theme_.dim().with_bg(theme_.panel));
         line.append("  " + (model_.empty() ? "" : "/" + model_), theme_.dim().with_bg(theme_.panel));
         return {line};
@@ -1592,7 +1592,7 @@ namespace dana::tui {
         } else if (!status_.empty()) {
             right = status_ + "  ";
         } else {
-            right = "Ctrl+P commands · Enter send · Ctrl+C cancel  ";
+            right = "Ctrl+P commands · Ctrl+C cancel  ";
         }
 
         int const   padding = std::max(0, term_.width() - visible_width(left) - visible_width(right));
@@ -1612,10 +1612,8 @@ namespace dana::tui {
 
         std::vector<styled_line> content;
         if (composer_.empty()) {
-            content.push_back(
-              make_line(provider_.empty() ? "Write a prompt (.note, .ai.*, .reply)…  (Ctrl+P for commands)"
-                                          : "Ask anything…  (Ctrl+P for commands)",
-                        theme_.dim().with_bg(theme_.surface)));
+            content.push_back(make_line(provider_.empty() ? "Write a prompt (.note, .ai.*, .reply)…" : "Ask anything…",
+                                        theme_.dim().with_bg(theme_.surface)));
         } else {
             for (auto const& raw : split_newlines(composer_.text())) {
                 content.push_back(make_line(raw, theme_.base().with_bg(theme_.surface)));
