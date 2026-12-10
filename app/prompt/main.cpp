@@ -10,6 +10,7 @@
 #include "runtime/chain_state.hpp"
 #include "runtime/chaining.hpp"
 #include "runtime/completion.hpp"
+#include "runtime/embed.hpp"
 #include "runtime/finalize.hpp"
 #include "runtime/function.hpp"
 #include "runtime/history.hpp"
@@ -28,6 +29,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <optional>
@@ -653,6 +655,21 @@ Notes:
     // The process-wide environment: built once, never written again.
     dana::environment env = dana::make_environment();
 
+    // Chain-mode clients (the TUI) run each submission as a separate process, so
+    // they can hand a seed set of facts in and read the effective set back out.
+    // The files hold `facts::encode` blobs. Inner children (`.each`) inherit the
+    // environment but must not read or clobber the outer chain's facts.
+    dana::facts           inherited_facts;
+    std::filesystem::path facts_out_path;
+    if (!inner_process) {
+        if (char const* path = std::getenv("DANA_CHAIN_FACTS_IN"); path != nullptr && *path != '\0') {
+            inherited_facts = dana::facts::decode(dana::read_file(path));
+        }
+        if (char const* path = std::getenv("DANA_CHAIN_FACTS_OUT"); path != nullptr && *path != '\0') {
+            facts_out_path = path;
+        }
+    }
+
     // Read stdin if available: anything that is not a terminal counts as a
     // pipe, so an empty pipe still yields (empty) piped stdin.
     dana::stdin_source stdin;
@@ -840,10 +857,25 @@ Notes:
     auto merge_prior = [&](dana::facts const& artifacts) {
         dana::facts prior = artifacts;
         prior.merge(declared, false);
+        // Inherited facts are the weakest: this chain's declarations and
+        // artifacts both win, so an explicit argument always overrides state
+        // carried over from an earlier TUI submission.
+        prior.merge(inherited_facts, false);
         return prior;
     };
     auto const prior_for_batch = [&] {
         return merge_prior({});
+    };
+    auto const write_chain_facts = [&](dana::facts const& artifacts) {
+        if (facts_out_path.empty()) {
+            return;
+        }
+        dana::facts const effective = merge_prior(artifacts);
+        std::string const blob      = effective.encode();
+        std::ofstream     out(facts_out_path, std::ios::binary | std::ios::trunc);
+        if (out) {
+            out.write(blob.data(), static_cast<std::streamsize>(blob.size()));
+        }
     };
 
     // One helper builds the read-only view, so preflights, parallel children and
@@ -963,6 +995,7 @@ Notes:
                 final_known.merge(outcome.published, true);
             }
         }
+        write_chain_facts(final_known);
         if (int const hook_code = dana::run_finalizers(finalize_targets, env, final_known, {}, false);
             hook_code != 0 && exit_code == 0)
         {
@@ -1313,6 +1346,8 @@ Notes:
             }
         }
     }
+
+    write_chain_facts(state.known);
 
     // The post-chain hooks: `.commit +apply` stages and commits the AI answer
     // that a later sink produced. Commit-specific work lives in `commit.cpp`.

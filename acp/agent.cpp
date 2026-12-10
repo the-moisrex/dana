@@ -9,6 +9,7 @@
 #include "../core/fs.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/catalog_context.hpp"
+#include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/policy.hpp"
@@ -20,6 +21,7 @@
 #include "protocol.hpp"
 #include "session.hpp"
 
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <charconv>
@@ -154,6 +156,10 @@ namespace dana::acp {
             std::vector<std::string> chain_script;
             std::string              last_actor;
             std::string              last_answer;
+            // Facts a later submission needs to continue the chain (currently
+            // the `.spp` symbol list and the ranges it emitted). Each chain
+            // child reads this set and returns the updated one.
+            facts chain_facts;
 
             void bind() {
                 ctx = catalog_context{
@@ -172,6 +178,45 @@ namespace dana::acp {
                 });
             }
         };
+
+        // Facts that make sense across separate TUI chain submissions. Everything
+        // else (turn-local answers, `no_changes`, save targets, ...) must not leak
+        // into the next submission.
+        constexpr std::array<keys, 3> kChainFactKeys = {
+          keys::symbol_names,
+          keys::symbol_files,
+          keys::symbol_ranges,
+        };
+
+        void merge_chain_facts(facts& target, facts const& source) {
+            for (auto const key : kChainFactKeys) {
+                if (auto const value = source.get(key)) {
+                    target.set(key, *value);
+                }
+            }
+        }
+
+        [[nodiscard]] json chain_facts_to_json(facts const& value) {
+            json out = json::object();
+            for (auto const& entry : value.entries()) {
+                out[std::string(to_string(entry.key))] = entry.value;
+            }
+            return out;
+        }
+
+        [[nodiscard]] facts chain_facts_from_json(json const& value) {
+            facts out;
+            if (!value.is_object()) {
+                return out;
+            }
+            for (auto const key : kChainFactKeys) {
+                auto const item = value.find(std::string(to_string(key)));
+                if (item != value.end() && item->is_string()) {
+                    out.set(key, item->get<std::string>());
+                }
+            }
+            return out;
+        }
 
         [[nodiscard]] std::string kind_for(std::string_view name) {
             if (name == "read" || name == "files") {
@@ -319,6 +364,8 @@ namespace dana::acp {
           std::string const&                           stdin_text,
           std::string const&                           reply_actor,
           std::string const&                           reply_answer,
+          facts const&                                 facts_in,
+          facts&                                       facts_out,
           std::function<void(std::string_view)> const& on_stdout,
           std::string&                                 stderr_text) {
             // A large context would block a pipe, so stage stdin in an unlinked
@@ -367,12 +414,51 @@ namespace dana::acp {
                 }
             }
 
+            // Facts cross the process boundary through temp files: the child
+            // reads a seed file and writes the effective facts back out.
+            std::string facts_in_path;
+            if (!facts_in.empty()) {
+                char      ftempl[] = "/tmp/dana-facts-in-XXXXXX";
+                int const facts_fd = ::mkstemp(ftempl);
+                if (facts_fd >= 0) {
+                    std::string const blob   = facts_in.encode();
+                    std::size_t       offset = 0;
+                    while (offset < blob.size()) {
+                        ssize_t const n = ::write(facts_fd, blob.data() + offset, blob.size() - offset);
+                        if (n < 0) {
+                            if (errno == EINTR) {
+                                continue;
+                            }
+                            break;
+                        }
+                        offset += static_cast<std::size_t>(n);
+                    }
+                    ::close(facts_fd);
+                    facts_in_path = ftempl;
+                }
+            }
+            std::string facts_out_path;
+            {
+                char      ftempl[] = "/tmp/dana-facts-out-XXXXXX";
+                int const facts_fd = ::mkstemp(ftempl);
+                if (facts_fd >= 0) {
+                    ::close(facts_fd);
+                    facts_out_path = ftempl;
+                }
+            }
+
             int out_pipe[2] = {-1, -1};
             int err_pipe[2] = {-1, -1};
             if (::pipe(out_pipe) != 0 || ::pipe(err_pipe) != 0) {
                 ::close(input_fd);
                 if (!answer_path.empty()) {
                     ::unlink(answer_path.c_str());
+                }
+                if (!facts_in_path.empty()) {
+                    ::unlink(facts_in_path.c_str());
+                }
+                if (!facts_out_path.empty()) {
+                    ::unlink(facts_out_path.c_str());
                 }
                 stderr_text = std::string("chain: pipe: ") + std::strerror(errno);
                 return -1;
@@ -383,6 +469,12 @@ namespace dana::acp {
                 ::close(input_fd);
                 if (!answer_path.empty()) {
                     ::unlink(answer_path.c_str());
+                }
+                if (!facts_in_path.empty()) {
+                    ::unlink(facts_in_path.c_str());
+                }
+                if (!facts_out_path.empty()) {
+                    ::unlink(facts_out_path.c_str());
                 }
                 ::close(out_pipe[0]);
                 ::close(out_pipe[1]);
@@ -406,6 +498,12 @@ namespace dana::acp {
                 }
                 if (!answer_path.empty()) {
                     ::setenv("DANA_REPLY_ANSWER_FILE", answer_path.c_str(), 1);
+                }
+                if (!facts_in_path.empty()) {
+                    ::setenv("DANA_CHAIN_FACTS_IN", facts_in_path.c_str(), 1);
+                }
+                if (!facts_out_path.empty()) {
+                    ::setenv("DANA_CHAIN_FACTS_OUT", facts_out_path.c_str(), 1);
                 }
 
                 std::vector<std::string> storage;
@@ -463,6 +561,13 @@ namespace dana::acp {
             while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
             if (!answer_path.empty()) {
                 ::unlink(answer_path.c_str());
+            }
+            if (!facts_out_path.empty()) {
+                facts_out = facts::decode(read_file(facts_out_path));
+                ::unlink(facts_out_path.c_str());
+            }
+            if (!facts_in_path.empty()) {
+                ::unlink(facts_in_path.c_str());
             }
             if (WIFEXITED(status)) {
                 return WEXITSTATUS(status);
@@ -579,6 +684,7 @@ namespace dana::acp {
                 session.record.messages            = session.chat->messages();
                 session.record.catalog_fingerprint = session.chat->catalog_fingerprint();
             }
+            session.record.chain_facts = chain_facts_to_json(session.chain_facts);
             session.record.updated =
               std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
             std::string ignored;
@@ -726,6 +832,7 @@ namespace dana::acp {
                     session.chain_script.clear();
                     session.last_actor.clear();
                     session.last_answer.clear();
+                    session.chain_facts.clear();
                     if (session.chat == nullptr) {
                         session.record.history  = json::array();
                         session.record.messages = json::array();
@@ -1028,7 +1135,8 @@ namespace dana::acp {
                 session.chain_script.clear();
                 session.last_actor.clear();
                 session.last_answer.clear();
-                bool turn_acted = false;
+                session.chain_facts = chain_facts_from_json(session.record.chain_facts);
+                bool turn_acted     = false;
                 for (auto const& turn : session.record.history) {
                     if (!turn.is_object()) {
                         continue;
@@ -1125,7 +1233,16 @@ namespace dana::acp {
                     }
                 };
 
-                int const status = run_chain_process(tokens, previous, reply_actor, reply_answer, on_stdout, errors);
+                facts     next_facts;
+                int const status = run_chain_process(
+                  tokens,
+                  previous,
+                  reply_actor,
+                  reply_answer,
+                  session.chain_facts,
+                  next_facts,
+                  on_stdout,
+                  errors);
                 if (status != 0) {
                     std::string message = errors;
                     if (message.empty()) {
@@ -1133,6 +1250,7 @@ namespace dana::acp {
                     }
                     throw soft_error{message};
                 }
+                merge_chain_facts(session.chain_facts, next_facts);
                 session.chain_context = output;
                 session.chain_script.push_back(command_line);
                 if (!actor.empty()) {

@@ -109,6 +109,7 @@ python3 "$tmp/agent_peer.py" "$prompt" "$tmp" || fail "agent round trip failed"
 # Without a provider the agent builds a prompt script: a plain message becomes a
 # note that only grows the context, `.reply` needs an earlier `.ai.*`/`.chat.*`,
 # and the TUI is told the script and the newly added context.
+printf 'struct dep { int x; };\nstruct foo { dep d; };\n' >"$tmp/sym.cpp"
 cat >"$tmp/chain_peer.py" <<'PY'
 import json
 import os
@@ -116,8 +117,8 @@ import subprocess
 import sys
 
 prompt, cwd = sys.argv[1], sys.argv[2]
-proc = subprocess.Popen([prompt, "--acp-agent", "--chain"], stdin=subprocess.PIPE,
-                        stdout=subprocess.PIPE, text=True)
+proc = subprocess.Popen([prompt, "--acp-agent", "--chain"], cwd=cwd,
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
 
 def send(message):
@@ -178,6 +179,18 @@ assert contexts and contexts[-1] == "second\n", contexts
 message, updates = prompt(5, '.cli "printf hello-cli"')
 outputs = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_output"]
 assert outputs and "hello-cli" in outputs[-1], outputs
+
+# A modifier-only `.spp` continues the symbols from an earlier submission, and
+# the carried facts survive a session reload.
+message, _ = prompt(9, ".spp foo")
+assert message["result"]["stopReason"] == "end_turn", message
+send({"jsonrpc": "2.0", "id": 10, "method": "session/load",
+      "params": {"sessionId": session_id, "cwd": cwd, "mcpServers": []}})
+response_for(10)
+message, updates = prompt(11, ".spp +deps.all")
+assert message["result"]["stopReason"] == "end_turn", message
+outputs = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_output"]
+assert outputs and "Dependencies" in outputs[-1], outputs
 
 message, _ = prompt(6, ".reply")
 assert "error" in message, message

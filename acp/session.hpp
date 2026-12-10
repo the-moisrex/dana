@@ -19,9 +19,12 @@ namespace dana::acp {
         std::string           model;
         nlohmann::json        history  = nlohmann::json::array();
         nlohmann::json        messages = nlohmann::json::array();
-        std::string           catalog_fingerprint;
-        double                created = 0;
-        double                updated = 0;
+        // Chain-mode facts that must survive a `session/load` (currently the
+        // `.spp` symbol list and emitted ranges), as a key/value object.
+        nlohmann::json chain_facts     = nlohmann::json::object();
+        std::string    catalog_fingerprint;
+        double         created = 0;
+        double         updated = 0;
     };
 
     // `$XDG_STATE_HOME/prompt/acp`, or `~/.local/state/prompt/acp`.

@@ -122,14 +122,18 @@ entry.
     error.
   - Run `prompt <tokens>` as a subprocess with the previous context on stdin.
     Export `DANA_REPLY_ACTOR` and `DANA_REPLY_ANSWER_FILE` so `.reply` can
-    continue the last chat with only the new text.
+    continue the last chat with only the new text. Pass the chain facts through
+    `DANA_CHAIN_FACTS_IN`/`DANA_CHAIN_FACTS_OUT` files so a later submission can
+    continue an earlier step (`.spp +deps` reuses the previous `.spp` symbols).
+    Only the symbol facts (`symbol.names`, `symbol.files`, `symbol.ranges`) are
+    carried; turn-local facts such as `changes.none` must not leak.
   - Append the script line and the full output to session state, emit
     `chain_script` (whole script) and, when nothing acted, either
     `chain_context` (a note's delta, silent) or `chain_output` (`.cli`/`.list`
     output, shown as an assistant entry).
   - Persist user/assistant turns to history.
-- `restore_chain` rebuilds context, script, `last_actor`, `last_answer` from the
-  durable session record on `session/load`.
+- `restore_chain` rebuilds context, script, `last_actor`, `last_answer` and the
+  carried chain facts from the durable session record on `session/load`.
 - `session/reset` (custom ACP method) clears chain state and, in chain mode, the
   recorded history. The TUI calls it on `Ctrl+L` so a cleared transcript does
   not replay the old script on the next submission.

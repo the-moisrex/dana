@@ -69,6 +69,7 @@ namespace dana::acp {
           {              "model",               record.model},
           {            "history",             record.history},
           {           "messages",            record.messages},
+          {        "chain_facts",         record.chain_facts},
           {"catalog_fingerprint", record.catalog_fingerprint},
           {            "created",             record.created},
           {            "updated",             record.updated},
@@ -114,6 +115,7 @@ namespace dana::acp {
         record.model               = data.value("model", std::string{});
         record.history             = data.contains("history") ? data["history"] : nlohmann::json::array();
         record.messages            = data.contains("messages") ? data["messages"] : nlohmann::json::array();
+        record.chain_facts         = data.contains("chain_facts") ? data["chain_facts"] : nlohmann::json::object();
         record.catalog_fingerprint = data.value("catalog_fingerprint", std::string{});
         record.created             = data.value("created", 0.0);
         record.updated             = data.value("updated", 0.0);
