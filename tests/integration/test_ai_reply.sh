@@ -91,7 +91,7 @@ make_stub ai.dseek
 
 export AI_TEST_BIN="$root/bin"
 export AI_TEST_LOG="$tmp/log"
-export XDG_STATE_HOME="$tmp/state"
+export PROMPT_STATE_DIR="$tmp/state"
 : >"$AI_TEST_LOG"
 
 term_a() { PROMPT_TERMINAL_SID=1111 PROMPT_TERMINAL_TTY=/dev/pts/11 "$@"; }
@@ -161,8 +161,8 @@ grep -q 'no AI chat' "$tmp/no-chat.err" || fail "missing chat message: $(cat "$t
 term_a bash -c 'cd "$1" && ./prompt .note hi .chat.gap .ai.reply' _ "$tmp" >/dev/null 2>"$tmp/nothing.err" || true
 grep -q 'nothing new to send' "$tmp/nothing.err" || fail "empty reply message: $(cat "$tmp/nothing.err")"
 
-mkdir -p "$XDG_STATE_HOME/ai/terminals/sid-9999_tty--dev-pts-99"
-echo debate >"$XDG_STATE_HOME/ai/terminals/sid-9999_tty--dev-pts-99/last"
+db="$PROMPT_STATE_DIR/dana.db"
+sqlite3 "$db" "INSERT INTO kv(key, value, time_created, time_updated) VALUES('ai/last/terminal/sid-9999_tty--dev-pts-99', 'debate', strftime('%s','now'), strftime('%s','now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value, time_updated=excluded.time_updated;"
 set +e
 term_d bash -c 'cd "$1" && ./prompt .note hi .ai.reply' _ "$tmp" >/dev/null 2>"$tmp/debate.err"
 status=$?

@@ -101,7 +101,7 @@ namespace {
     void test_state() {
         using namespace dana::ai;
         auto const dir = temp_dir("state");
-        ::setenv("XDG_STATE_HOME", dir.string().c_str(), 1);
+        ::setenv("PROMPT_STATE_DIR", dir.string().c_str(), 1);
 
         state::conversation_record record;
         record.conversation_id = "conv-1";
@@ -132,19 +132,6 @@ namespace {
         check(terminal.has_value(), "state terminal mirror");
         check_equal(terminal->conversation_id, "conv-1", "state terminal id");
 
-        // A pre-Phase-5 record has no `messages` field; it must still load and
-        // simply carry no structured transcript (migration is additive).
-        {
-            auto const legacy = state::path("legacy");
-            std::filesystem::create_directories(legacy.parent_path());
-            std::ofstream(legacy) << R"({"conversation_id":"old","model":"m","updated":0,)"
-                                     R"("history":[{"role":"user","text":"hi"}]})";
-            auto const old = state::load("legacy");
-            check(old.has_value(), "legacy record loads");
-            check(old->messages.is_array() && old->messages.empty(), "legacy record has no structured messages");
-            state::clear("legacy", "scope-test");
-        }
-
         state::clear("openrouter", "scope-test");
         check(!state::load("openrouter").has_value(), "state clear global");
         check(!state::load_terminal("openrouter", "scope-test").has_value(), "state clear terminal");
@@ -158,7 +145,7 @@ namespace {
         check(!state::load_debate({"openai", "openrouter"}).has_value(), "debate clear");
 
         std::filesystem::remove_all(dir);
-        ::unsetenv("XDG_STATE_HOME");
+        ::unsetenv("PROMPT_STATE_DIR");
     }
 
     // A minimal concrete conversation so the base constructor's transcript

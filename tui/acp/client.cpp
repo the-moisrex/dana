@@ -466,6 +466,16 @@ namespace dana::tui::acp {
           .has_value();
     }
 
+    bool client::resume_session(std::string const& id, std::string const& cwd, std::string& error) {
+        return request_sync("session/resume",
+                            nlohmann::json{
+                              {"sessionId",  id},
+                              {      "cwd", cwd}
+        },
+                            error)
+          .has_value();
+    }
+
     bool client::close_session(std::string const& id, std::string& error) {
         return request_sync("session/close",
                             nlohmann::json{

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end `.stash`/`.stashed`: append/replace, scope shadowing, fact and flag
 # restoration, the management subcommands and completion. Everything runs
-# against a scratch PROMPT_STASH_DIR, so the real store is never touched.
+# against a scratch PROMPT_STATE_DIR, so the real store is never touched.
 set -euo pipefail
 
 prompt=$1
@@ -14,7 +14,7 @@ exec </dev/null
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-stash.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-export PROMPT_STASH_DIR="$tmp/stashes"
+export PROMPT_STATE_DIR="$tmp/state"
 export PROMPT_TERMINAL_KEY=test-terminal
 export PROMPT_HISTORY=0
 
@@ -135,9 +135,9 @@ rm -f "$tmp/mail.md"
 grep -q 'EMAIL_ADDRESS' "$tmp/mail.md" || fail "the redacted placeholder was lost"
 grep -q 'redacted by the prompt pipeline' "$tmp/mail.md" || fail "the redaction legend was lost"
 
-# --- malformed files are reported, not fatal ------------------------------
-mkdir -p "$PROMPT_STASH_DIR"
-printf '{not json' >"$PROMPT_STASH_DIR/broken.json"
+# --- malformed rows are reported, not fatal -------------------------------
+db="$PROMPT_STATE_DIR/dana.db"
+sqlite3 "$db" "INSERT INTO stash(id, name, scope, directory, data, time_created, time_updated) VALUES('broken', 'broken', 'global', '', '{not json', strftime('%s','now'), strftime('%s','now'));"
 if "$prompt" .stashed broken >/dev/null 2>"$tmp/broken.err"; then
     fail "a malformed stash loaded"
 fi

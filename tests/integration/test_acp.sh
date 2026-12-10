@@ -12,7 +12,7 @@ exec </dev/null
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-acp.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-export XDG_STATE_HOME="$tmp/state"
+export PROMPT_STATE_DIR="$tmp/state"
 export XDG_CONFIG_HOME="$tmp/config"
 
 fail() {

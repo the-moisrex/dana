@@ -32,8 +32,10 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <print>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -878,6 +880,37 @@ Notes:
         }
     };
 
+    // The turn's facts delta: what this invocation changed relative to the facts
+    // it inherited, so the session can replay the timeline without storing a
+    // full snapshot per turn.
+    auto const facts_delta_json = [&](dana::facts const& artifacts) {
+        dana::facts const     effective = merge_prior(artifacts);
+        nlohmann::json        set       = nlohmann::json::object();
+        std::set<std::string> present;
+        for (auto const& item : effective.entries()) {
+            std::string key(dana::to_string(item.key));
+            if (key.empty()) {
+                continue;
+            }
+            present.insert(key);
+            auto const before = inherited_facts.get(item.key);
+            if (!before || *before != item.value) {
+                set[key] = item.value;
+            }
+        }
+        nlohmann::json unset = nlohmann::json::array();
+        for (auto const& item : inherited_facts.entries()) {
+            std::string key(dana::to_string(item.key));
+            if (!key.empty() && !present.contains(key)) {
+                unset.push_back(key);
+            }
+        }
+        nlohmann::json delta;
+        delta["set"]   = std::move(set);
+        delta["unset"] = std::move(unset);
+        return delta.dump();
+    };
+
     // One helper builds the read-only view, so preflights, parallel children and
     // sequential segments all see exactly the same shape.
     auto make_view = [&](std::string_view const         name,
@@ -1016,6 +1049,7 @@ Notes:
             dana::clipboard::copy(clip);
         }
 
+        history.set_facts(facts_delta_json(final_known));
         history.finish(exit_code, false);
         return exit_code;
     }
@@ -1361,6 +1395,7 @@ Notes:
     if (!inner_process && !clip.empty()) {
         dana::clipboard::copy(clip);
     }
+    history.set_facts(facts_delta_json(state.known));
     history.finish(exit_code, state.incomplete);
     return exit_code;
 }

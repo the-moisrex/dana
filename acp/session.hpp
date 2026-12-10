@@ -27,17 +27,11 @@ namespace dana::acp {
         double         updated = 0;
     };
 
-    // `$XDG_STATE_HOME/prompt/acp`, or `~/.local/state/prompt/acp`.
-    [[nodiscard]] std::filesystem::path state_dir();
-
     // A session id is an opaque token from the client; reject separators and
-    // dot-dot so a load can never escape the state directory.
+    // dot-dot so a load can never escape the store.
     [[nodiscard]] bool valid_session_id(std::string_view id);
 
-    [[nodiscard]] std::filesystem::path session_path(std::string_view id);
-
-    // Atomic save (write a temporary, then rename). Returns false with `error`
-    // when the record cannot be written.
+    // Persist the whole record into the unified session store (dana.db).
     [[nodiscard]] bool save(session_record const& record, std::string& error);
 
     // Nullopt with an empty `error` means the session does not exist.

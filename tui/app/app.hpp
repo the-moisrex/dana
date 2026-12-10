@@ -100,6 +100,14 @@ namespace dana::tui {
             bool        expanded = false;
         };
 
+        // One open conversation tab. Only the active tab is live in the agent;
+        // the others keep their rendered transcript so switching is instant.
+        struct tab {
+            std::string        session_id;
+            std::vector<entry> transcript;
+            int                scroll = 0;
+        };
+
         struct command {
             std::string           label;
             std::string           hint;
@@ -129,7 +137,23 @@ namespace dana::tui {
         void load_session(std::string const& id);
         void restart_agent(std::string const& model);
         void refresh_sessions();
-        void refresh_models();
+        // Live preview of the session under the sessions-overlay cursor: its
+        // stored messages are rendered in the main transcript behind the overlay.
+        void preview_session(std::string const& id);
+        void clear_preview();
+
+        // Tabs: each open conversation is a tab. Only the active tab is live in
+        // the agent; switching snapshots the current view and restores the target.
+        void                      save_active_tab();
+        void                      activate_tab(int index);
+        void                      open_tab(std::string const& id);
+        void                      close_tab(int index);
+        void                      next_tab();
+        void                      previous_tab();
+        void                      persist_workspace();
+        void                      restore_workspace();
+        [[nodiscard]] std::string tab_title(tab const& value) const;
+        void                      refresh_models();
 
         void   add_entry(entry_kind  kind,
                          std::string text,
@@ -166,11 +190,10 @@ namespace dana::tui {
         void                                                    build_context(screen& target, int width, int height);
         [[nodiscard]] std::vector<std::pair<std::string, bool>> context_items() const;
 
-        // Composer history: loaded from the state file at start, saved on every
-        // submit, and searched fuzzily from the Ctrl+R overlay.
+        // Composer history: derived from the stored turns for this directory and
+        // searched fuzzily from the Ctrl+R overlay.
         void record_history(std::string const& text);
         void load_history();
-        void save_history();
         void open_history_search();
         void refresh_history_matches();
         void apply_history_match();
@@ -204,6 +227,16 @@ namespace dana::tui {
         std::vector<session_entry> sessions_;
         std::vector<std::string>   models_;
         std::vector<command>       commands_;
+
+        // Sessions-overlay live preview: when active, the main transcript renders
+        // this instead of the live conversation.
+        std::vector<entry> preview_transcript_;
+        bool               preview_active_ = false;
+        std::string        preview_id_;
+
+        std::vector<tab> tabs_;
+        int              active_tab_   = -1;
+        bool             needs_resume_ = false;
 
         // Streaming chunks are merged by message id, but only within the
         // current prompt: the agent may reuse ids across turns, and stale ids
@@ -269,8 +302,7 @@ namespace dana::tui {
         // composer's history, newest/highest score first.
         std::string              history_query_;
         std::vector<std::size_t> history_matches_;
-        int                      history_cursor_  = 0;
-        bool                     persist_history_ = false;
+        int                      history_cursor_ = 0;
     };
 
 } // namespace dana::tui

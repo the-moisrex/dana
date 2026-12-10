@@ -7,6 +7,7 @@
 #include "../ai/uuid.hpp"
 #include "../core/environment.hpp"
 #include "../core/fs.hpp"
+#include "../core/state.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/catalog_context.hpp"
 #include "../runtime/embed.hpp"
@@ -49,6 +50,43 @@ namespace dana::acp {
         // The web/chat loop keeps a conservative turn cap; native API loops are
         // unlimited and rely on compaction.
         constexpr int kChatMaxTurns = 25;
+
+        // A chat submission is a turn too: it gives the TUI a command history
+        // and keeps the session's timeline uniform with chain runs.
+        std::string begin_chat_turn(std::string const& session_id, std::string const& input) {
+            std::string error;
+            auto const  turns = state::session_turns(session_id, error);
+            auto const  ts    = state::now_seconds();
+
+            state::turn_record turn;
+            turn.id           = state::make_id("turn_");
+            turn.session_id   = session_id;
+            turn.parent_id    = turns.empty() ? std::string{} : turns.back().id;
+            turn.seq          = static_cast<std::int64_t>(turns.size()) + 1;
+            turn.ts           = ts;
+            turn.kind         = "chat";
+            turn.input        = input;
+            turn.finished     = false;
+            turn.time_created = ts;
+            turn.time_updated = ts;
+            (void) state::append_turn(turn, error);
+            return turn.id;
+        }
+
+        void finish_chat_turn(std::string const& turn_id, int exit_code) {
+            if (turn_id.empty()) {
+                return;
+            }
+            std::string error;
+            auto        turn = state::load_turn(turn_id, error);
+            if (!turn) {
+                return;
+            }
+            turn->exit_code    = exit_code;
+            turn->finished     = true;
+            turn->time_updated = state::now_seconds();
+            (void) state::append_turn(*turn, error);
+        }
 
         // ---- stdio transport -------------------------------------------------
 
@@ -160,6 +198,9 @@ namespace dana::acp {
             // the `.spp` symbol list and the ranges it emitted). Each chain
             // child reads this set and returns the updated one.
             facts chain_facts;
+            // The turn currently being produced, so a tool call can snapshot the
+            // facts it saw into that turn's delta.
+            std::string current_turn;
 
             void bind() {
                 ctx = catalog_context{
@@ -366,6 +407,7 @@ namespace dana::acp {
           std::string const&                           reply_answer,
           facts const&                                 facts_in,
           facts&                                       facts_out,
+          std::string const&                           session_id,
           std::function<void(std::string_view)> const& on_stdout,
           std::string&                                 stderr_text) {
             // A large context would block a pipe, so stage stdin in an unlinked
@@ -504,6 +546,9 @@ namespace dana::acp {
                 }
                 if (!facts_out_path.empty()) {
                     ::setenv("DANA_CHAIN_FACTS_OUT", facts_out_path.c_str(), 1);
+                }
+                if (!session_id.empty()) {
+                    ::setenv("PROMPT_SESSION", session_id.c_str(), 1);
                 }
 
                 std::vector<std::string> storage;
@@ -1116,6 +1161,16 @@ namespace dana::acp {
                   tool_call_status_update(call.id,
                                           ok(executed) ? "completed" : "failed",
                                           tool_content(executed.content))));
+
+                // Snapshot the facts the turn has accumulated so far, so the
+                // timeline records a point after every tool call.
+                if (!session.current_turn.empty()) {
+                    nlohmann::json delta;
+                    delta["set"]   = chain_facts_to_json(session.chain_facts);
+                    delta["unset"] = nlohmann::json::array();
+                    std::string facts_error;
+                    (void) state::set_facts_delta(session.record.id, session.current_turn, delta.dump(), facts_error);
+                }
                 return executed;
             }
 
@@ -1241,6 +1296,7 @@ namespace dana::acp {
                   reply_answer,
                   session.chain_facts,
                   next_facts,
+                  session.record.id,
                   on_stdout,
                   errors);
                 if (status != 0) {
@@ -1301,6 +1357,8 @@ namespace dana::acp {
             std::string run_prompt(session_state& session, std::string const& user_text) {
                 bool const        resumed = !session.record.history.empty() || !session.record.messages.empty();
                 std::string const initial = initial_message(session, user_text, resumed);
+                std::string const turn_id = begin_chat_turn(session.record.id, user_text);
+                session.current_turn      = turn_id;
 
                 ai::agent_loop_options loop;
                 bool const             native_transport = session.chat->native_tools();
@@ -1399,17 +1457,23 @@ namespace dana::acp {
                     return blocks;
                 };
 
-                auto const result = ai::run_agent_loop(initial, loop, io);
+                auto const  result = ai::run_agent_loop(initial, loop, io);
+                std::string reason;
+                int         exit_code = 0;
                 if (session.cancelled) {
-                    return "cancelled";
+                    reason    = "cancelled";
+                    exit_code = 130;
+                } else if (result.exhausted) {
+                    reason = "max_turn_requests";
+                } else if (result.status != 0) {
+                    reason    = "refusal";
+                    exit_code = result.status;
+                } else {
+                    reason = "end_turn";
                 }
-                if (result.exhausted) {
-                    return "max_turn_requests";
-                }
-                if (result.status != 0) {
-                    return "refusal";
-                }
-                return "end_turn";
+                finish_chat_turn(turn_id, exit_code);
+                session.current_turn.clear();
+                return reason;
             }
 
             agent_options                                                   m_options;

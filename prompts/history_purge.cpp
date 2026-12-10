@@ -1,3 +1,4 @@
+#include "../core/state.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/history.hpp"
@@ -83,28 +84,24 @@ namespace dana {
         void execute_purge(view const& v, result& r) {
             purge_options const opts = parse_purge(v);
 
-            auto const files = run_files(); // newest first
-            if (files.empty()) {
+            auto const runs = load_all(); // newest first
+            if (runs.empty()) {
                 throw soft_error{"prompt history.purge: nothing recorded yet\n"};
             }
 
             // --keep is a floor; the run being written (exported by the dispatcher) is
             // never a candidate.
-            std::size_t const     protect_count = opts.keep.value_or(0);
-            std::filesystem::path current;
+            std::size_t const protect_count = opts.keep.value_or(0);
+            std::string       current_id;
             if (char const* id = std::getenv("PROMPT_HISTORY_CURRENT"); id != nullptr && *id != '\0') {
-                current = runs_dir() / (std::string(id) + ".md");
+                current_id = id;
             }
 
-            std::vector<std::uintmax_t> sizes(files.size(), 0);
+            std::vector<std::uintmax_t> sizes(runs.size(), 0);
             std::uintmax_t              total = 0;
-            for (std::size_t i = 0; i < files.size(); ++i) {
-                std::error_code ec;
-                sizes[i] = std::filesystem::file_size(files[i], ec);
-                if (ec) {
-                    sizes[i] = 0;
-                }
-                total += sizes[i];
+            for (std::size_t i = 0; i < runs.size(); ++i) {
+                sizes[i]  = runs[i].bytes;
+                total    += sizes[i];
             }
 
             // No selector means "apply the configured retention", exactly what the
@@ -112,29 +109,27 @@ namespace dana {
             bool const           defaults     = !opts.older_than && !opts.max_size && !opts.all;
             std::size_t const    default_keep = defaults ? keep_runs() : 0;
             std::uintmax_t const default_size = defaults ? keep_bytes() : 0;
+            auto const           now          = std::chrono::system_clock::now();
 
             std::vector<std::size_t> victims;
-            for (std::size_t rank = 0; rank < files.size(); ++rank) {
+            for (std::size_t rank = 0; rank < runs.size(); ++rank) {
                 if (rank < protect_count) {
                     continue;
                 }
-                if (!current.empty() && files[rank] == current) {
+                if (!current_id.empty() && runs[rank].id == current_id) {
                     continue;
                 }
                 bool selected = false;
                 if (defaults) {
-                    selected = (default_keep != 0 && files.size() - rank > default_keep) ||
+                    selected = (default_keep != 0 && runs.size() - rank > default_keep) ||
                                (default_size != 0 && total > default_size);
                 } else {
                     selected = opts.all;
                     if (opts.older_than) {
-                        std::error_code ec;
-                        auto const      written = std::filesystem::last_write_time(files[rank], ec);
-                        if (!ec) {
-                            auto const age = std::chrono::duration_cast<std::chrono::seconds>(
-                              std::filesystem::file_time_type::clock::now() - written);
-                            selected = selected || age > *opts.older_than;
-                        }
+                        auto const written =
+                          std::chrono::system_clock::from_time_t(static_cast<std::time_t>(runs[rank].ts));
+                        auto const age = std::chrono::duration_cast<std::chrono::seconds>(now - written);
+                        selected       = selected || age > *opts.older_than;
                     }
                     if (opts.max_size) {
                         selected = selected || total > *opts.max_size;
@@ -149,7 +144,7 @@ namespace dana {
 
             if (victims.empty()) {
                 r.out          = std::format("prompt history.purge: nothing to remove ({} runs, {})\n",
-                                             files.size(),
+                                             runs.size(),
                                              human_bytes(total));
                 r.no_clipboard = true;
                 return;
@@ -169,8 +164,8 @@ namespace dana {
                                    human_bytes(victim_total));
             } else {
                 for (auto const rank : victims) {
-                    std::error_code ec;
-                    if (std::filesystem::remove(files[rank], ec) && !ec) {
+                    std::string error;
+                    if (state::remove_turn(runs[rank].id, error)) {
                         ++removed;
                         removed_bytes += sizes[rank];
                     }
@@ -178,9 +173,9 @@ namespace dana {
                 out += std::format("prompt history.purge: removed {} runs ({})\n", removed, human_bytes(removed_bytes));
             }
             for (auto const rank : victims) {
-                out += std::format("  {}\n", files[rank].filename().string());
+                out += std::format("  {}\n", runs[rank].id);
             }
-            out            += std::format("kept {} runs ({})\n", files.size() - victims.size(), human_bytes(total));
+            out            += std::format("kept {} runs ({})\n", runs.size() - victims.size(), human_bytes(total));
             out             = trim_context(out, opts.head);
             r.out           = std::move(out);
             r.no_clipboard  = true;

@@ -115,6 +115,7 @@ add_library(dana_lib SHARED
         core/lsp/uri.cpp
         core/process.cpp
         core/sanitize.cpp
+        core/state.cpp
         core/strings.cpp
         core/environment.cpp
         runtime/agent.cpp

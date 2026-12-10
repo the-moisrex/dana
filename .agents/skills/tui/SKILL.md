@@ -83,7 +83,8 @@ update. Keep that split — don't paint from update code.
 ## ACP client (`tui/acp/client.*`)
 
 - `spawn(argv, cwd, error)` → `initialize()` → `new_session()` /
-  `load_session()`.
+  `load_session()` / `resume_session()` (restore state without replaying the
+  transcript the TUI already rendered).
 - `send_prompt(session, text, error)` starts a turn; `cancel()` stops it.
 - `poll(timeout_ms)` drains stdout and dispatches callbacks.
 - Callbacks: `set_on_update`, `set_on_permission`, `set_on_prompt_done`,
@@ -131,7 +132,7 @@ entry.
     `chain_script` (whole script) and, when nothing acted, either
     `chain_context` (a note's delta, silent) or `chain_output` (`.cli`/`.list`
     output, shown as an assistant entry).
-  - Persist user/assistant turns to history.
+  - Persist user/assistant messages (and the chain turn) to the unified store.
 - `restore_chain` rebuilds context, script, `last_actor`, `last_answer` and the
   carried chain facts from the durable session record on `session/load`.
 - `session/reset` (custom ACP method) clears chain state and, in chain mode, the
@@ -250,19 +251,32 @@ candidate keeps the path open instead of appending a space.
 
 ### Overlays
 
-Palette (`Ctrl+P`), help (`?`), permission request, sessions (`Ctrl+O`, scanned
-from `$XDG_STATE_HOME/prompt/acp/*.json`), models (`Ctrl+M`, via
+Palette (`Ctrl+P`), help (`?`), permission request, sessions (`Ctrl+O`, read
+from the unified `dana.db` session store and filtered to interactive sessions in
+the current directory), models (`Ctrl+M`, via
 `prompt ai.<provider> --list`), history (`Ctrl+R`). `build_*` methods paint
-them centered.
+them centered. Moving the sessions cursor previews that session's stored
+messages in the main transcript behind the overlay; Enter opens it as a tab.
+
+### Tabs and workspace
+
+Each open conversation is a tab (`app::tab`): the live session id, its rendered
+transcript and scroll offset. `Ctrl+T`/`Ctrl+N` opens a new session tab, `Ctrl+W`
+closes the active tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle, and the header draws a
+tab bar when more than one is open. Only the active tab is live in the agent;
+switching snapshots the current view and restores the target (marking
+`needs_resume_` so the next prompt calls `session/resume`). The open tab ids and
+the active one are stored per directory in `workspace` and restored on start.
 
 ### History
 
-`input` keeps the composer history in memory; `app::start` loads it from
-`$XDG_STATE_HOME/prompt/tui/history` (one escaped entry per line, newest last,
-capped at 500) and `record_history` rewrites it on every submit. The `Ctrl+R`
-overlay fuzzy-searches the entries (`fuzzy_match`), collapsing repeated commands
-to their newest occurrence, Up/Down move, Enter inserts the selected entry into
-the composer, Esc closes, and Ctrl+R again cycles to the next match.
+`input` keeps the composer history in memory. `app::start` derives it from the
+stored turns for the current directory (`state::list_turns` filtered by
+`directory`, newest 500, reversed to oldest-first); `record_history` only adds
+the just-submitted text in memory. The `Ctrl+R` overlay fuzzy-searches the
+entries (`fuzzy_match`), collapsing repeated commands to their newest
+occurrence, Up/Down move, Enter inserts the selected entry into the composer,
+Esc closes, and Ctrl+R again cycles to the next match.
 
 ## Input (`tui/terminal/*`)
 

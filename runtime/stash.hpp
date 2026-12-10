@@ -13,11 +13,11 @@ namespace dana::stash {
 
     // A saved chain snapshot: the accumulated text, the effective facts, the
     // redaction/failure flags and the provenance needed to explain it later. The
-    // store is one JSON file per stash, written atomically.
+    // store is the unified dana.db (core/state), one row per stash.
     //
-    // The scope is either global (`<root>/<name>.json`) or terminal-scoped
-    // (`<root>/terminals/<scope>/<name>.json`). A lookup with no explicit scope
-    // checks the terminal store first, so a `--here` stash shadows a global one.
+    // The scope is either global or terminal-scoped. A lookup with no explicit
+    // scope checks the terminal store first, so a `--here` stash shadows a
+    // global one.
     struct record {
         std::string  name;
         std::string  created;
@@ -39,14 +39,14 @@ namespace dana::stash {
         bool                  here = false;
     };
 
-    // The store root: $PROMPT_STASH_DIR, else $XDG_STATE_HOME/prompt/stashes, else
-    // $HOME/.local/state/prompt/stashes. Empty when none can be determined.
+    // The virtual store root used for display and error messages:
+    // <state root>/stashes. Empty when no state root can be determined.
     std::filesystem::path root();
 
-    // The directory for one scope (global or terminal-scoped).
+    // The virtual directory for one scope (global or terminal-scoped).
     std::filesystem::path directory(bool here);
 
-    // The file a stash would use in one scope.
+    // The virtual file a stash would have used in one scope (display only).
     std::filesystem::path path_for(std::string_view name, bool here);
 
     // A stash name is a single path component: non-empty, at most 200 bytes, not
@@ -62,6 +62,9 @@ namespace dana::stash {
     // Load one stash. `here`: nullopt = effective (terminal first, then global),
     // true = terminal, false = global. On failure `error` is a one-line message.
     std::optional<record> load(std::string_view name, std::optional<bool> here, std::string& error);
+
+    // True when a stash exists in the selected scope.
+    bool exists(std::string_view name, bool here);
 
     // Write `value` atomically. `append` merges into an existing stash (text
     // appended, facts current-wins, flags OR, `created` kept); `no_clobber` refuses

@@ -1,6 +1,7 @@
 #include "app.hpp"
 
 #include "../../core/fs.hpp"
+#include "../../core/state.hpp"
 #include "../markdown/markdown.hpp"
 #include "../text.hpp"
 #include "../ui/fuzzy.hpp"
@@ -11,7 +12,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -41,61 +41,6 @@ namespace dana::tui {
             std::string out(label.substr(0, end));
             for (char& c : out) {
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
-
-        std::filesystem::path prompt_state_dir() {
-            char const* xdg = std::getenv("XDG_STATE_HOME");
-            if (xdg != nullptr && *xdg != '\0') {
-                return std::filesystem::path(xdg) / "prompt";
-            }
-            char const* home = std::getenv("HOME");
-            return std::filesystem::path(home == nullptr || *home == '\0' ? "/" : home) / ".local" / "state" / "prompt";
-        }
-
-        std::filesystem::path acp_state_dir() {
-            return prompt_state_dir() / "acp";
-        }
-
-        std::filesystem::path history_file() {
-            return prompt_state_dir() / "tui" / "history";
-        }
-
-        // The history file is one entry per line; escape newlines so a
-        // multi-line prompt stays a single record.
-        std::string escape_history(std::string_view text) {
-            std::string out;
-            out.reserve(text.size());
-            for (char const c : text) {
-                switch (c) {
-                    case '\\': out += "\\\\"; break;
-                    case '\n': out += "\\n"; break;
-                    case '\r': out += "\\r"; break;
-                    default: out += c; break;
-                }
-            }
-            return out;
-        }
-
-        std::string unescape_history(std::string_view line) {
-            std::string out;
-            out.reserve(line.size());
-            for (std::size_t index = 0; index < line.size(); ++index) {
-                if (line[index] != '\\' || index + 1 >= line.size()) {
-                    out += line[index];
-                    continue;
-                }
-                char const next = line[++index];
-                switch (next) {
-                    case 'n': out += '\n'; break;
-                    case 'r': out += '\r'; break;
-                    case '\\': out += '\\'; break;
-                    default:
-                        out += '\\';
-                        out += next;
-                        break;
-                }
             }
             return out;
         }
@@ -609,9 +554,8 @@ namespace dana::tui {
     }
 
     bool app::start(std::string& error) {
-        // Only the real interactive session owns the on-disk history; tests and
-        // snapshots build an app without calling start().
-        persist_history_ = true;
+        // Command history is derived from the stored turns, so there is no
+        // separate history file to load or save.
         load_history();
 
         client_.set_on_update([this](acp::update const& update) {
@@ -627,13 +571,22 @@ namespace dana::tui {
             on_log(text);
         });
 
-        auto const id = client_.new_session(options_.cwd, error);
-        if (!id) {
-            add_entry(entry_kind::error, error);
-            status_ = "no session";
-            return true;
+        restore_workspace();
+        if (tabs_.empty()) {
+            auto const id = client_.new_session(options_.cwd, error);
+            if (!id) {
+                add_entry(entry_kind::error, error);
+                status_ = "no session";
+                return true;
+            }
+            session_id_ = *id;
+            tab value;
+            value.session_id = *id;
+            tabs_.push_back(std::move(value));
+            active_tab_   = 0;
+            needs_resume_ = false;
+            persist_workspace();
         }
-        session_id_ = *id;
 
         // Mouse reporting drives wheel scrolling and in-app drag selection; the
         // palette can turn capture off to fall back to the terminal's own
@@ -796,9 +749,9 @@ namespace dana::tui {
             while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
                 line.pop_back();
             }
-            std::size_t const tab         = line.find('\t');
-            std::string       value       = tab == std::string::npos ? line : line.substr(0, tab);
-            std::string       description = tab == std::string::npos ? std::string{} : line.substr(tab + 1);
+            std::size_t const separator   = line.find('\t');
+            std::string       value       = separator == std::string::npos ? line : line.substr(0, separator);
+            std::string       description = separator == std::string::npos ? std::string{} : line.substr(separator + 1);
             if (value.empty()) {
                 continue;
             }
@@ -986,6 +939,7 @@ namespace dana::tui {
                 client_.respond_permission(permission_.id, "reject-once");
                 has_permission_ = false;
             }
+            clear_preview();
             overlay_ = overlay::none;
             return true;
         }
@@ -1055,14 +1009,21 @@ namespace dana::tui {
             case overlay::sessions: {
                 if (event.kind == key_kind::up) {
                     overlay_index_ = std::max(0, overlay_index_ - 1);
+                    if (!sessions_.empty()) {
+                        preview_session(sessions_[static_cast<std::size_t>(overlay_index_)].id);
+                    }
                     return true;
                 }
                 if (event.kind == key_kind::down) {
-                    overlay_index_ += 1;
+                    overlay_index_ = std::min(std::max(0, static_cast<int>(sessions_.size()) - 1), overlay_index_ + 1);
+                    if (!sessions_.empty()) {
+                        preview_session(sessions_[static_cast<std::size_t>(overlay_index_)].id);
+                    }
                     return true;
                 }
                 if (event.kind == key_kind::character && event.ch == U'n') {
                     overlay_ = overlay::none;
+                    clear_preview();
                     new_session();
                     return true;
                 }
@@ -1070,6 +1031,7 @@ namespace dana::tui {
                     if (overlay_index_ >= 0 && overlay_index_ < static_cast<int>(sessions_.size())) {
                         auto const id = sessions_[static_cast<std::size_t>(overlay_index_)].id;
                         overlay_      = overlay::none;
+                        clear_preview();
                         load_session(id);
                     }
                     return true;
@@ -1183,10 +1145,21 @@ namespace dana::tui {
         bool const ctrl = (event.mods & mod_ctrl) != 0;
         bool const alt  = (event.mods & mod_alt) != 0;
 
+        if (ctrl && event.kind == key_kind::tab) {
+            next_tab();
+            return true;
+        }
+        if (ctrl && event.kind == key_kind::backtab) {
+            previous_tab();
+            return true;
+        }
+
         if (ctrl) {
             switch (event.ch) {
                 case U'p': open_palette(); return true;
                 case U'n': new_session(); return true;
+                case U't': new_session(); return true;
+                case U'w': close_tab(active_tab_); return true;
                 case U'o': open_sessions(); return true;
                 case U'm': open_models(); return true;
                 case U'r': open_history_search(); return true;
@@ -1407,6 +1380,13 @@ namespace dana::tui {
         }
 
         std::string error;
+        if (needs_resume_) {
+            if (!client_.resume_session(session_id_, options_.cwd, error)) {
+                add_entry(entry_kind::error, error);
+                return;
+            }
+            needs_resume_ = false;
+        }
         if (!client_.send_prompt(session_id_, text, error)) {
             add_entry(entry_kind::error, error);
             return;
@@ -1416,38 +1396,25 @@ namespace dana::tui {
     }
 
     void app::record_history(std::string const& text) {
+        // The durable copy is the turn the agent stores; this only keeps the
+        // in-session completion list current.
         composer_.history_add(text);
-        save_history();
     }
 
     void app::load_history() {
-        std::ifstream file(history_file());
-        if (!file) {
+        if (options_.cwd.empty()) {
             return;
         }
-        std::string line;
-        while (std::getline(file, line)) {
-            if (!line.empty()) {
-                composer_.history_add(unescape_history(line));
+        state::turn_filter filter;
+        filter.directory = options_.cwd;
+        filter.limit     = 500;
+        std::string error;
+        auto        turns = state::list_turns(filter, error);
+        // Newest first from the store; the composer wants oldest first.
+        for (auto it = turns.rbegin(); it != turns.rend(); ++it) {
+            if (!it->input.empty()) {
+                composer_.history_add(it->input);
             }
-        }
-    }
-
-    void app::save_history() {
-        if (!persist_history_) {
-            return;
-        }
-        auto const      path = history_file();
-        std::error_code ec;
-        std::filesystem::create_directories(path.parent_path(), ec);
-        std::ofstream out(path, std::ios::trunc);
-        if (!out) {
-            return;
-        }
-        auto const&       entries = composer_.history();
-        std::size_t const start   = entries.size() > 500 ? entries.size() - 500 : 0;
-        for (std::size_t index = start; index < entries.size(); ++index) {
-            out << escape_history(entries[index]) << '\n';
         }
     }
 
@@ -1601,6 +1568,8 @@ namespace dana::tui {
 
     void app::on_prompt_done(bool ok, std::string const& reason, std::string const& error) {
         busy_ = false;
+        save_active_tab();
+        persist_workspace();
         if (!ok) {
             add_entry(entry_kind::error, error.empty() ? "the turn failed" : error);
             status_ = "failed";
@@ -1650,6 +1619,9 @@ namespace dana::tui {
         refresh_sessions();
         overlay_       = overlay::sessions;
         overlay_index_ = 0;
+        if (!sessions_.empty()) {
+            preview_session(sessions_.front().id);
+        }
     }
 
     void app::open_models() {
@@ -1661,34 +1633,270 @@ namespace dana::tui {
 
     void app::refresh_sessions() {
         sessions_.clear();
-        std::error_code ec;
-        auto const      directory = acp_state_dir();
-        if (!std::filesystem::is_directory(directory, ec)) {
-            return;
+        state::session_filter filter;
+        filter.kind = "tui";
+        if (!options_.cwd.empty()) {
+            filter.directory = options_.cwd;
         }
-        for (auto const& item : std::filesystem::directory_iterator(directory, ec)) {
-            if (!item.is_regular_file() || item.path().extension() != ".json") {
-                continue;
-            }
-            std::ifstream stream(item.path(), std::ios::binary);
-            if (!stream) {
-                continue;
-            }
-            auto data = nlohmann::json::parse(stream, nullptr, false);
-            if (data.is_discarded() || !data.is_object()) {
-                continue;
-            }
+        std::string error;
+        for (auto const& summary : state::list_sessions(filter, error)) {
             session_entry record;
-            record.id       = data.value("id", item.path().stem().string());
-            record.cwd      = data.value("cwd", std::string{});
-            record.model    = data.value("model", std::string{});
-            record.provider = data.value("provider", std::string{});
-            record.updated  = data.value("updated", 0.0);
+            record.id       = summary.id;
+            record.cwd      = summary.directory;
+            record.model    = summary.model;
+            record.provider = summary.provider;
+            record.updated  = static_cast<double>(summary.time_updated);
             sessions_.push_back(std::move(record));
         }
-        std::sort(sessions_.begin(), sessions_.end(), [](session_entry const& lhs, session_entry const& rhs) {
-            return lhs.updated > rhs.updated;
-        });
+    }
+
+    void app::preview_session(std::string const& id) {
+        if (id == preview_id_ && preview_active_) {
+            return;
+        }
+        preview_transcript_.clear();
+        preview_id_     = id;
+        preview_active_ = true;
+
+        std::string error;
+        auto        session = state::load_session(id, error);
+        if (!session) {
+            entry item;
+            item.kind = entry_kind::error;
+            item.text = "Could not load session " + id;
+            preview_transcript_.push_back(std::move(item));
+            return;
+        }
+        auto const messages = state::session_messages(id, error);
+        if (messages.empty()) {
+            entry item;
+            item.kind = entry_kind::info;
+            item.text = "Empty session.";
+            preview_transcript_.push_back(std::move(item));
+            return;
+        }
+        for (auto const& message : messages) {
+            auto const  data = nlohmann::json::parse(message.data, nullptr, false);
+            std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
+            if (text.empty()) {
+                continue;
+            }
+            entry item;
+            item.text = std::move(text);
+            if (message.role == "user") {
+                item.kind = entry_kind::user;
+            } else if (message.role == "assistant") {
+                item.kind = entry_kind::assistant;
+            } else {
+                item.kind = entry_kind::info;
+            }
+            preview_transcript_.push_back(std::move(item));
+        }
+        if (preview_transcript_.empty()) {
+            entry item;
+            item.kind = entry_kind::info;
+            item.text = "Empty session.";
+            preview_transcript_.push_back(std::move(item));
+        }
+    }
+
+    void app::clear_preview() {
+        preview_active_ = false;
+        preview_id_.clear();
+        preview_transcript_.clear();
+    }
+
+    std::string app::tab_title(tab const& value) const {
+        for (auto const& item : value.transcript) {
+            if (item.kind != entry_kind::user) {
+                continue;
+            }
+            std::string text = std::string(trim(item.text));
+            if (text.empty()) {
+                continue;
+            }
+            auto const newline = text.find('\n');
+            if (newline != std::string::npos) {
+                text.resize(newline);
+            }
+            if (text.size() > 24) {
+                text.resize(24);
+                text += "…";
+            }
+            return text;
+        }
+        return value.session_id.empty() ? std::string("new") : value.session_id.substr(0, 12);
+    }
+
+    void app::save_active_tab() {
+        if (active_tab_ < 0 || active_tab_ >= static_cast<int>(tabs_.size())) {
+            return;
+        }
+        tab& value       = tabs_[static_cast<std::size_t>(active_tab_)];
+        value.session_id = session_id_;
+        value.transcript = transcript_;
+        value.scroll     = scroll_;
+    }
+
+    void app::activate_tab(int index) {
+        if (busy_ || index < 0 || index >= static_cast<int>(tabs_.size()) || index == active_tab_) {
+            return;
+        }
+        save_active_tab();
+        active_tab_ = index;
+        session_id_ = tabs_[static_cast<std::size_t>(index)].session_id;
+        transcript_ = tabs_[static_cast<std::size_t>(index)].transcript;
+        scroll_     = tabs_[static_cast<std::size_t>(index)].scroll;
+        message_index_.clear();
+        thought_index_.clear();
+        needs_resume_ = true;
+        persist_workspace();
+    }
+
+    void app::open_tab(std::string const& id) {
+        save_active_tab();
+
+        tab value;
+        value.session_id = id;
+        std::string error;
+        auto const  messages = state::session_messages(id, error);
+        for (auto const& message : messages) {
+            auto const  data = nlohmann::json::parse(message.data, nullptr, false);
+            std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
+            if (text.empty()) {
+                continue;
+            }
+            entry item;
+            item.text = std::move(text);
+            if (message.role == "user") {
+                item.kind = entry_kind::user;
+            } else if (message.role == "assistant") {
+                item.kind = entry_kind::assistant;
+            } else {
+                item.kind = entry_kind::info;
+            }
+            value.transcript.push_back(std::move(item));
+        }
+
+        tabs_.push_back(std::move(value));
+        active_tab_ = static_cast<int>(tabs_.size()) - 1;
+        session_id_ = id;
+        transcript_ = tabs_.back().transcript;
+        scroll_     = 0;
+        message_index_.clear();
+        thought_index_.clear();
+        needs_resume_ = true;
+        persist_workspace();
+    }
+
+    void app::close_tab(int index) {
+        if (busy_ || index < 0 || index >= static_cast<int>(tabs_.size())) {
+            return;
+        }
+        if (index == active_tab_) {
+            if (!session_id_.empty()) {
+                std::string error;
+                (void) client_.close_session(session_id_, error);
+            }
+        }
+        tabs_.erase(tabs_.begin() + index);
+        if (tabs_.empty()) {
+            active_tab_ = -1;
+            session_id_.clear();
+            new_session();
+            return;
+        }
+        if (active_tab_ > index) {
+            --active_tab_;
+        } else if (active_tab_ == index) {
+            active_tab_ = std::min(index, static_cast<int>(tabs_.size()) - 1);
+            session_id_ = tabs_[static_cast<std::size_t>(active_tab_)].session_id;
+            transcript_ = tabs_[static_cast<std::size_t>(active_tab_)].transcript;
+            scroll_     = tabs_[static_cast<std::size_t>(active_tab_)].scroll;
+            message_index_.clear();
+            thought_index_.clear();
+            needs_resume_ = true;
+        }
+        persist_workspace();
+    }
+
+    void app::next_tab() {
+        if (tabs_.size() < 2) {
+            return;
+        }
+        activate_tab((active_tab_ + 1) % static_cast<int>(tabs_.size()));
+    }
+
+    void app::previous_tab() {
+        if (tabs_.size() < 2) {
+            return;
+        }
+        activate_tab((active_tab_ - 1 + static_cast<int>(tabs_.size())) % static_cast<int>(tabs_.size()));
+    }
+
+    void app::persist_workspace() {
+        if (options_.cwd.empty()) {
+            return;
+        }
+        save_active_tab();
+        state::workspace_record record;
+        record.directory = options_.cwd;
+        for (auto const& value : tabs_) {
+            if (!value.session_id.empty()) {
+                record.open.push_back(value.session_id);
+            }
+        }
+        record.active = session_id_;
+        std::string error;
+        (void) state::set_workspace(record, error);
+    }
+
+    void app::restore_workspace() {
+        std::string error;
+        auto        record = state::workspace(options_.cwd, error);
+        if (!record || record->open.empty()) {
+            return;
+        }
+        for (auto const& id : record->open) {
+            if (id.empty()) {
+                continue;
+            }
+            tab value;
+            value.session_id    = id;
+            auto const messages = state::session_messages(id, error);
+            for (auto const& message : messages) {
+                auto const  data = nlohmann::json::parse(message.data, nullptr, false);
+                std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
+                if (text.empty()) {
+                    continue;
+                }
+                entry item;
+                item.text = std::move(text);
+                if (message.role == "user") {
+                    item.kind = entry_kind::user;
+                } else if (message.role == "assistant") {
+                    item.kind = entry_kind::assistant;
+                } else {
+                    item.kind = entry_kind::info;
+                }
+                value.transcript.push_back(std::move(item));
+            }
+            tabs_.push_back(std::move(value));
+        }
+        if (tabs_.empty()) {
+            return;
+        }
+        int active = 0;
+        for (std::size_t i = 0; i < tabs_.size(); ++i) {
+            if (tabs_[i].session_id == record->active) {
+                active = static_cast<int>(i);
+            }
+        }
+        active_tab_   = active;
+        session_id_   = tabs_[static_cast<std::size_t>(active)].session_id;
+        transcript_   = tabs_[static_cast<std::size_t>(active)].transcript;
+        scroll_       = tabs_[static_cast<std::size_t>(active)].scroll;
+        needs_resume_ = true;
     }
 
     void app::refresh_models() {
@@ -1719,20 +1927,23 @@ namespace dana::tui {
             return;
         }
         dismiss_completions();
-        if (!session_id_.empty()) {
-            std::string error;
-            (void) client_.close_session(session_id_, error);
-        }
         std::string error;
         auto const  id = client_.new_session(options_.cwd, error);
         if (!id) {
             add_entry(entry_kind::error, error);
             return;
         }
-        session_id_ = *id;
+        save_active_tab();
+        tab value;
+        value.session_id = *id;
+        tabs_.push_back(std::move(value));
+        active_tab_   = static_cast<int>(tabs_.size()) - 1;
+        session_id_   = *id;
+        needs_resume_ = false;
         clear_transcript();
         scroll_ = 0;
         add_entry(entry_kind::info, "New session.");
+        persist_workspace();
     }
 
     void app::load_session(std::string const& id) {
@@ -1740,15 +1951,13 @@ namespace dana::tui {
             return;
         }
         dismiss_completions();
-        std::string error;
-        if (!client_.load_session(id, options_.cwd, error)) {
-            add_entry(entry_kind::error, error);
-            return;
+        for (std::size_t i = 0; i < tabs_.size(); ++i) {
+            if (tabs_[i].session_id == id) {
+                activate_tab(static_cast<int>(i));
+                return;
+            }
         }
-        session_id_ = id;
-        clear_transcript();
-        scroll_ = 0;
-        add_entry(entry_kind::info, "Loaded session " + id + ".");
+        open_tab(id);
     }
 
     void app::restart_agent(std::string const& model) {
@@ -1770,9 +1979,16 @@ namespace dana::tui {
         }
         session_id_ = *id;
         model_      = model;
+        tabs_.clear();
+        tab value;
+        value.session_id = *id;
+        tabs_.push_back(std::move(value));
+        active_tab_   = 0;
+        needs_resume_ = false;
         clear_transcript();
         scroll_ = 0;
         add_entry(entry_kind::info, "Model set to " + model + ".");
+        persist_workspace();
     }
 
     void app::execute_command(std::string const& label) {
@@ -1811,7 +2027,29 @@ namespace dana::tui {
         // line.append(" Dana ", theme_.accent_style().with_bg(theme_.panel));
         // line.append("  " + short_path(options_.cwd, 48) , theme_.dim().with_bg(theme_.panel));
         line.append("  " + (model_.empty() ? "" : "/" + model_), theme_.dim().with_bg(theme_.panel));
-        return {line};
+        std::vector<styled_line> out{std::move(line)};
+
+        if (tabs_.size() > 1) {
+            styled_line bar;
+            bar.append(" ", theme_.dim().with_bg(theme_.panel));
+            for (std::size_t i = 0; i < tabs_.size(); ++i) {
+                tab const&  value = tabs_[i];
+                std::string label = tab_title(value);
+                if (static_cast<int>(i) == active_tab_) {
+                    // The active tab's snapshot may lag behind the live view.
+                    tab live        = value;
+                    live.transcript = transcript_;
+                    label           = tab_title(live);
+                }
+                bool const  active = static_cast<int>(i) == active_tab_;
+                style const st =
+                  active ? theme_.accent_style().with_bg(theme_.panel) : theme_.dim().with_bg(theme_.panel);
+                bar.append(" " + label + " ", st);
+                bar.append("│", theme_.dim().with_bg(theme_.panel));
+            }
+            out.push_back(std::move(bar));
+        }
+        return out;
     }
 
     std::vector<styled_line> app::status_lines() const {
@@ -1895,9 +2133,10 @@ namespace dana::tui {
         style const              surface     = theme_.surface_style();
         style const              bar         = theme_.accent_style().with_bg(theme_.surface);
 
-        entry_kind previous_kind = entry_kind::info;
-        bool       first_entry   = true;
-        for (auto const& item : transcript_) {
+        entry_kind  previous_kind = entry_kind::info;
+        bool        first_entry   = true;
+        auto const& items         = preview_active_ ? preview_transcript_ : transcript_;
+        for (auto const& item : items) {
             // A blank line starts each new turn (a user message) and separates a
             // reply from the message it answers, so agent output never looks like
             // part of the user's own block.
@@ -2319,14 +2558,15 @@ namespace dana::tui {
 
         spinner_ = (spinner_ + 1) % 4;
 
-        int const header_h      = 1;
+        auto      header_view   = header_lines();
+        int const header_h      = static_cast<int>(header_view.size());
         int const status_h      = 1;
         auto      composer_view = composer_lines(width);
         int const composer_h    = std::clamp(static_cast<int>(composer_view.size()), 3, 10);
         int const script_h      = static_cast<int>(script_lines(width).size());
         int const body_h        = std::max(0, height - header_h - status_h - script_h - composer_h);
 
-        element header = text(header_lines(), header_h, 0);
+        element header = text(std::move(header_view), header_h, 0);
         header.st      = theme_.panel_style();
 
         auto transcript = transcript_lines(width);

@@ -3,7 +3,6 @@
 #include "../diagnostics.hpp"
 #include "../http.hpp"
 #include "../models.hpp"
-#include "../state.hpp"
 #include "openai_compat.hpp"
 #include "registry.hpp"
 
@@ -54,6 +53,18 @@ namespace dana::ai {
             return std::string(value.substr(first, last - first + 1));
         }
 
+        // The probed endpoint is a regenerable cache, so it lives under the
+        // cache dir, not the durable state store.
+        std::filesystem::path cache_path() {
+            std::string const xdg = env_value("XDG_CACHE_HOME");
+            if (!xdg.empty()) {
+                return std::filesystem::path(xdg) / "prompt" / (std::string(kCacheName) + ".json");
+            }
+            std::string const home = env_value("HOME");
+            return std::filesystem::path(home.empty() ? "/" : home) / ".cache" / "prompt" /
+                   (std::string(kCacheName) + ".json");
+        }
+
         std::string lowercase(std::string_view value) {
             std::string lowered(value);
             std::ranges::transform(lowered, lowered.begin(), [](unsigned char byte) {
@@ -73,7 +84,7 @@ namespace dana::ai {
         }
 
         std::string cached_endpoint() {
-            std::ifstream stream(state::path(kCacheName));
+            std::ifstream stream(cache_path());
             if (!stream) {
                 return {};
             }
@@ -86,8 +97,8 @@ namespace dana::ai {
 
         void remember_endpoint(std::string_view base) {
             std::error_code error;
-            std::filesystem::create_directories(state::path(kCacheName).parent_path(), error);
-            std::filesystem::path const path      = state::path(kCacheName);
+            std::filesystem::create_directories(cache_path().parent_path(), error);
+            std::filesystem::path const path      = cache_path();
             std::filesystem::path const temporary = path.string() + ".tmp";
             {
                 std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);

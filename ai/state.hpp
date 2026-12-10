@@ -1,14 +1,13 @@
 #pragma once
 
-// Saved conversations for -c / -i / --reply.  Every provider keeps the id of
+// Saved conversations for -c / -i / --reply. Every provider keeps the id of
 // its most recent conversation (plus an opaque resume object) and a trimmed
-// transcript under $XDG_STATE_HOME/ai/<provider>.json.  The same record is
-// mirrored per terminal under .../terminals/<scope>/<provider>.json, and a
-// plain-text `last` file names the provider that talked most recently there.
+// transcript in the unified dana.db store (core/state), under the
+// `ai_conversation` table. The same record is mirrored per terminal scope, and
+// a key/value entry names the provider that talked most recently there.
 
 #include "../core/strings.hpp"
 
-#include <filesystem>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -43,12 +42,6 @@ namespace dana::ai::state {
         std::string catalog;
     };
 
-    std::filesystem::path directory();
-    std::filesystem::path path(std::string_view provider);
-    std::filesystem::path terminals_dir();
-    std::filesystem::path terminal_path(std::string_view provider, std::string_view scope = {});
-    std::filesystem::path last_path(std::string_view scope = {});
-
     // The current terminal's state scope (see dana::terminal::scope).
     std::string terminal_scope();
 
@@ -62,8 +55,7 @@ namespace dana::ai::state {
     // Forget a provider's conversation (global and this terminal).
     void clear(std::string_view provider, std::string_view scope = {});
 
-    // The state file for the last debate between `names` (order-insensitive).
-    std::filesystem::path                                     debate_path(std::vector<std::string> names);
+    // The stored debate between `names` (order-insensitive).
     std::optional<std::map<std::string, conversation_record>> load_debate(
       text::string_views names,
       double             max_age = kMaxAge);

@@ -1,6 +1,7 @@
 // The stash store: name validation, scope paths, the JSON round-trip, append
-// merging, shadowing, sanitization, malformed files and the cross-process
-// append lock. Everything runs against a scratch PROMPT_STASH_DIR.
+// merging, shadowing, sanitization, malformed rows and the cross-process
+// append lock. Everything runs against a scratch PROMPT_STATE_DIR.
+#include "../../core/state.hpp"
 #include "../../runtime/stash.hpp"
 #include "../../runtime/terminal.hpp"
 
@@ -46,8 +47,9 @@ namespace {
     }
 
     std::filesystem::path scratch() {
+        static int counter = 0;
         return std::filesystem::temp_directory_path() /
-               std::format("prompt-stash-test-{}", static_cast<std::int64_t>(::getpid()));
+               std::format("prompt-stash-test-{}-{}", static_cast<std::int64_t>(::getpid()), counter++);
     }
 
     // A fresh store per case; the terminal key keeps the `--here` directory stable.
@@ -55,7 +57,7 @@ namespace {
         auto const      dir = scratch();
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
-        ::setenv("PROMPT_STASH_DIR", dir.c_str(), 1);
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
         ::setenv("PROMPT_TERMINAL_KEY", "test-terminal", 1);
     }
 
@@ -215,19 +217,21 @@ namespace {
 
     void test_malformed() {
         reset_store();
-        auto const      dir = stash::directory(false);
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        std::ofstream(dir / "broken.json") << "{not json";
+        state::stash_record stored;
+        stored.name  = "broken";
+        stored.scope = "global";
+        stored.data  = "{not json";
         std::string error;
-        auto        loaded = stash::load("broken", false, error);
-        check(!loaded.has_value(), "a malformed file does not load");
-        check(!error.empty(), "a malformed file reports an error");
+        check(state::stash_put(stored, error), "insert a malformed stash row");
+
+        auto loaded = stash::load("broken", false, error);
+        check(!loaded.has_value(), "a malformed row does not load");
+        check(!error.empty(), "a malformed row reports an error");
 
         std::vector<std::string> errors;
         auto                     records = stash::list(std::nullopt, errors);
-        check(records.empty(), "list skips the malformed file");
-        check(errors.size() == 1, "list reports the malformed file");
+        check(records.empty(), "list skips the malformed row");
+        check(errors.size() == 1, "list reports the malformed row");
     }
 
     // void test_sanitize() {

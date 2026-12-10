@@ -1,25 +1,17 @@
 #include "stash.hpp"
 
 #include "../core/sanitize.hpp"
+#include "../core/state.hpp"
 #include "../core/strings.hpp"
 
 #include <algorithm>
 #include <array>
-#include <atomic>
-#include <cerrno>
 #include <chrono>
-#include <cstdlib>
-#include <cstring>
 #include <ctime>
-#include <fcntl.h>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <sys/file.h>
 #include <system_error>
-#include <unistd.h>
 
 namespace dana::stash {
 
@@ -29,73 +21,15 @@ namespace dana::stash {
 
         constexpr int kFormat = 1;
 
-        std::string env_value(char const* name) {
-            char const* raw = std::getenv(name);
-            return raw == nullptr ? std::string{} : std::string(raw);
+        // The store keeps one scope key per stash: "global" or
+        // "here/<terminal scope>". The split mirrors the old file layout so a
+        // terminal-scoped stash still shadows a global one.
+        std::string scope_key(bool here) {
+            if (!here) {
+                return "global";
+            }
+            return "here/" + terminal::scope(terminal::current());
         }
-
-        std::optional<std::string> read_all(std::filesystem::path const& file) {
-            std::ifstream in(file, std::ios::binary);
-            if (!in) {
-                return std::nullopt;
-            }
-            return std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-        }
-
-        bool write_all(int fd, std::string_view bytes) {
-            std::size_t offset = 0;
-            while (offset < bytes.size()) {
-                auto const n = ::write(fd, bytes.data() + offset, bytes.size() - offset);
-                if (n < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    return false;
-                }
-                if (n == 0) {
-                    return false;
-                }
-                offset += static_cast<std::size_t>(n);
-            }
-            return true;
-        }
-
-        // An exclusive advisory lock around a read-modify-write append. The lock file
-        // lives beside the stash and is never removed, so two processes always meet on
-        // the same inode.
-        class file_lock {
-          public:
-            file_lock(std::filesystem::path const& path, std::string& error) {
-                fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-                if (fd_ < 0) {
-                    error = std::format("cannot open lock {}: {}", path.string(), std::strerror(errno));
-                    return;
-                }
-                if (::flock(fd_, LOCK_EX) != 0) {
-                    error = std::format("cannot lock {}: {}", path.string(), std::strerror(errno));
-                    ::close(fd_);
-                    fd_ = -1;
-                }
-            }
-
-            file_lock(file_lock const&)            = delete;
-            file_lock& operator=(file_lock const&) = delete;
-
-            ~file_lock() {
-                if (fd_ < 0) {
-                    return;
-                }
-                ::flock(fd_, LOCK_UN);
-                ::close(fd_);
-            }
-
-            [[nodiscard]] bool ok() const {
-                return fd_ >= 0;
-            }
-
-          private:
-            int fd_ = -1;
-        };
 
         json to_json(record const& value, bool runtime) {
             json j;
@@ -134,24 +68,19 @@ namespace dana::stash {
             return j;
         }
 
-        std::optional<record> load_file(std::filesystem::path const& path, std::string& error) {
-            auto data = read_all(path);
-            if (!data) {
-                error = std::format("cannot read {}", path.string());
-                return std::nullopt;
-            }
-            auto parsed = json::parse(*data, nullptr, false);
+        std::optional<record> from_json(std::string const& data, std::string_view fallback_name, std::string& error) {
+            auto parsed = json::parse(data, nullptr, false);
             if (parsed.is_discarded() || !parsed.is_object()) {
-                error = std::format("{} is not a valid stash file", path.string());
+                error = "not a valid stash file";
                 return std::nullopt;
             }
             if (parsed.value("format", 0) != kFormat) {
-                error = std::format("{} uses an unsupported stash format", path.string());
+                error = "uses an unsupported stash format";
                 return std::nullopt;
             }
 
             record value;
-            value.name       = parsed.value("name", path.stem().string());
+            value.name       = parsed.value("name", std::string(fallback_name));
             value.created    = parsed.value("created", std::string{});
             value.created_ts = parsed.value("created_ts", 0LL);
             value.updated    = parsed.value("updated", std::string{});
@@ -176,7 +105,6 @@ namespace dana::stash {
                     }
                 }
             }
-            value.path = path;
 
             // Defence in depth: a hand-edited stash must not inject unsanitized state
             // into the chain. The writer already sanitizes facts, and the dispatcher
@@ -218,7 +146,7 @@ namespace dana::stash {
             return existing;
         }
 
-        // Sanitize every fact value before it reaches the disk, recording whether any
+        // Sanitize every fact value before it reaches the store, recording whether any
         // value changed so `--facts` can say so.
         facts sanitize_facts(facts const& source, bool& facts_redacted) {
             facts clean;
@@ -232,41 +160,18 @@ namespace dana::stash {
             return clean;
         }
 
-        bool write_atomic(std::filesystem::path const& path, std::string_view bytes, std::string& error) {
-            std::error_code                  ec;
-            auto                             temp = path;
-            static std::atomic<unsigned int> counter{0};
-            temp += ".tmp." + std::to_string(static_cast<std::int64_t>(::getpid())) + "." +
-                    std::to_string(counter.fetch_add(1));
-            for (unsigned int attempt = 0; std::filesystem::exists(temp, ec) && attempt < 100; ++attempt) {
-                temp  = path;
-                temp += ".tmp." + std::to_string(static_cast<std::int64_t>(::getpid())) + "." +
-                        std::to_string(counter.fetch_add(1));
+        std::optional<record> load_scope(std::string_view name, bool here, std::string& error) {
+            auto stored = state::stash_get(scope_key(here), name, error);
+            if (!stored) {
+                return std::nullopt;
             }
-
-            int const fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-            if (fd < 0) {
-                error = std::format("cannot write {}: {}", temp.string(), std::strerror(errno));
-                return false;
+            auto value = from_json(stored->data, name, error);
+            if (!value) {
+                return std::nullopt;
             }
-            if (!write_all(fd, bytes)) {
-                int const write_error = errno;
-                ::close(fd);
-                std::error_code ignored;
-                std::filesystem::remove(temp, ignored);
-                error = std::format("cannot write {}: {}", temp.string(), std::strerror(write_error));
-                return false;
-            }
-            ::close(fd);
-
-            std::filesystem::rename(temp, path, ec);
-            if (ec) {
-                std::error_code ignored;
-                std::filesystem::remove(temp, ignored);
-                error = std::format("cannot write {}: {}", path.string(), ec.message());
-                return false;
-            }
-            return true;
+            value->here = here;
+            value->path = path_for(name, here);
+            return value;
         }
 
     } // namespace
@@ -286,19 +191,11 @@ namespace dana::stash {
     }
 
     std::filesystem::path root() {
-        auto raw = env_value("PROMPT_STASH_DIR");
-        if (!raw.empty()) {
-            return raw;
-        }
-        std::string base;
-        if (auto const xdg = env_value("XDG_STATE_HOME"); !xdg.empty()) {
-            base = xdg;
-        } else if (auto const home = env_value("HOME"); !home.empty()) {
-            base = home + "/.local/state";
-        } else {
+        auto base = state::root();
+        if (base.empty()) {
             return {};
         }
-        return std::filesystem::path(base) / "prompt" / "stashes";
+        return base / "stashes";
     }
 
     std::filesystem::path directory(bool here) {
@@ -340,12 +237,16 @@ namespace dana::stash {
         if (here) {
             return path_for(name, *here);
         }
-        auto            local = path_for(name, true);
-        std::error_code ec;
-        if (!local.empty() && std::filesystem::exists(local, ec)) {
-            return local;
+        std::string error;
+        if (state::stash_get(scope_key(true), name, error)) {
+            return path_for(name, true);
         }
         return path_for(name, false);
+    }
+
+    bool exists(std::string_view name, bool here) {
+        std::string error;
+        return state::stash_get(scope_key(here), name, error).has_value();
     }
 
     std::optional<record> load(std::string_view name, std::optional<bool> here, std::string& error) {
@@ -353,18 +254,23 @@ namespace dana::stash {
             error = std::format("invalid stash name: {}", name);
             return std::nullopt;
         }
-        auto const      path = resolve_path(name, here);
-        std::error_code ec;
-        if (path.empty() || !std::filesystem::exists(path, ec)) {
-            error = std::format("no stash named '{}'", name);
-            return std::nullopt;
+
+        if (here) {
+            if (!exists(name, *here)) {
+                error = std::format("no stash named '{}'", name);
+                return std::nullopt;
+            }
+            return load_scope(name, *here, error);
         }
-        auto value = load_file(path, error);
-        if (!value) {
-            return std::nullopt;
+
+        if (exists(name, true)) {
+            return load_scope(name, true, error);
         }
-        value->here = (path == path_for(name, true));
-        return value;
+        if (exists(name, false)) {
+            return load_scope(name, false, error);
+        }
+        error = std::format("no stash named '{}'", name);
+        return std::nullopt;
     }
 
     bool save(record const& value, bool here, bool append, bool no_clobber, std::string& error) {
@@ -372,91 +278,74 @@ namespace dana::stash {
             error = std::format("invalid stash name: {}", value.name);
             return false;
         }
-        auto const dir = directory(here);
-        if (dir.empty()) {
-            error = "cannot determine the stash directory";
-            return false;
+
+        auto sanitize_record = [](record merged) {
+            auto clean_text = sanitize::sanitize(merged.text);
+            merged.text     = std::move(clean_text.text);
+            merged.redacted = merged.redacted || clean_text.redacted;
+
+            bool facts_redacted   = merged.facts_redacted;
+            merged.known          = sanitize_facts(merged.known, facts_redacted);
+            merged.facts_redacted = facts_redacted;
+            return merged;
+        };
+
+        if (append || no_clobber) {
+            bool        refused = false;
+            std::string scope   = scope_key(here);
+            std::string dir     = here ? terminal::scope(terminal::current()) : std::string{};
+            bool const  ok      = state::stash_update(
+              scope,
+              value.name,
+              dir,
+              [&](std::string const* existing) -> std::optional<std::string> {
+                  record merged = value;
+                  if (existing != nullptr) {
+                      if (no_clobber) {
+                          error   = std::format("{} already exists (pass --replace to overwrite)",
+                                                path_for(value.name, here).string());
+                          refused = true;
+                          return std::nullopt;
+                      }
+                      std::string parse_error;
+                      auto        prior = from_json(*existing, value.name, parse_error);
+                      if (!prior) {
+                          error   = parse_error;
+                          refused = true;
+                          return std::nullopt;
+                      }
+                      merged = append_record(std::move(*prior), value);
+                  }
+                  return encode(sanitize_record(std::move(merged)));
+              },
+              error);
+            return ok && !refused;
         }
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        if (ec) {
-            error = std::format("cannot create {}: {}", dir.string(), ec.message());
-            return false;
-        }
-        std::filesystem::permissions(
-          dir,
-          std::filesystem::perms::owner_all,
-          std::filesystem::perm_options::replace,
-          ec);
 
-        auto const path = dir / (value.name + ".json");
-        file_lock  lock(path.string() + ".lock", error);
-        if (!lock.ok()) {
-            return false;
-        }
+        record merged = sanitize_record(value);
 
-        record merged = value;
-        if (append) {
-            std::error_code exists_ec;
-            if (std::filesystem::exists(path, exists_ec)) {
-                std::string load_error;
-                auto        existing = load_file(path, load_error);
-                if (!existing) {
-                    error = load_error;
-                    return false;
-                }
-                merged = append_record(std::move(*existing), value);
-            }
-        } else if (no_clobber) {
-            std::error_code exists_ec;
-            if (std::filesystem::exists(path, exists_ec)) {
-                error = std::format("{} already exists (pass --replace to overwrite)", path.string());
-                return false;
-            }
-        }
-
-        auto clean_text = sanitize::sanitize(merged.text);
-        merged.text     = std::move(clean_text.text);
-        merged.redacted = merged.redacted || clean_text.redacted;
-
-        bool facts_redacted   = merged.facts_redacted;
-        merged.known          = sanitize_facts(merged.known, facts_redacted);
-        merged.facts_redacted = facts_redacted;
-
-        std::string bytes  = encode(merged);
-        bytes             += '\n';
-        return write_atomic(path, bytes, error);
+        state::stash_record stored;
+        stored.name         = merged.name;
+        stored.scope        = scope_key(here);
+        stored.directory    = here ? terminal::scope(terminal::current()) : std::string{};
+        stored.data         = encode(merged);
+        stored.time_created = merged.created_ts;
+        stored.time_updated = merged.updated_ts == 0 ? now_ts() : merged.updated_ts;
+        return state::stash_put(stored, error);
     }
 
     std::vector<record> list(std::optional<bool> here, std::vector<std::string>& errors) {
         std::vector<record> out;
         auto                scan = [&](bool scope) {
-            auto const dir = directory(scope);
-            if (dir.empty()) {
-                return;
-            }
-            std::error_code ec;
-            if (!std::filesystem::is_directory(dir, ec)) {
-                return;
-            }
-            for (auto const& entry : std::filesystem::directory_iterator(dir, ec)) {
-                if (ec) {
-                    break;
-                }
-                if (!entry.is_regular_file(ec)) {
-                    continue;
-                }
-                auto const& path = entry.path();
-                if (path.extension() != ".json") {
-                    continue;
-                }
-                std::string error;
-                auto        value = load_file(path, error);
+            std::string error;
+            for (auto const& stored : state::stash_list(scope_key(scope), error)) {
+                auto value = from_json(stored.data, stored.name, error);
                 if (!value) {
                     errors.push_back(std::move(error));
                     continue;
                 }
                 value->here = scope;
+                value->path = path_for(stored.name, scope);
                 out.push_back(std::move(*value));
             }
         };
@@ -484,49 +373,39 @@ namespace dana::stash {
             error = std::format("invalid stash name: {}", name);
             return false;
         }
-        auto const      path = resolve_path(name, here);
-        std::error_code ec;
-        if (path.empty() || !std::filesystem::exists(path, ec)) {
-            error = std::format("no stash named '{}'", name);
-            return false;
+
+        auto remove_scope = [&](bool scope) {
+            std::string probe;
+            if (!state::stash_get(scope_key(scope), name, probe)) {
+                return false;
+            }
+            return state::stash_remove(scope_key(scope), name, error);
+        };
+
+        if (here) {
+            if (!remove_scope(*here)) {
+                error = std::format("no stash named '{}'", name);
+                return false;
+            }
+            return true;
         }
-        if (!std::filesystem::remove(path, ec) || ec) {
-            error = std::format("cannot remove {}: {}", path.string(), ec.message());
-            return false;
+        if (remove_scope(true)) {
+            return true;
         }
-        return true;
+        if (remove_scope(false)) {
+            return true;
+        }
+        error = std::format("no stash named '{}'", name);
+        return false;
     }
 
-    bool ensure_directory(bool here, std::string& error) {
-        auto const dir = directory(here);
-        if (dir.empty()) {
-            error = "cannot determine the stash directory";
+    bool ensure_directory(bool /*here*/, std::string& error) {
+        // The stash store now lives in dana.db; the preflight just proves the
+        // database can be opened and written.
+        if (!state::open(error)) {
             return false;
         }
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        if (ec) {
-            error = std::format("cannot create {}: {}", dir.string(), ec.message());
-            return false;
-        }
-        std::filesystem::permissions(
-          dir,
-          std::filesystem::perms::owner_all,
-          std::filesystem::perm_options::replace,
-          ec);
-
-        static std::atomic<unsigned int> counter{0};
-        auto      probe = dir / (".prompt-stash-check-" + std::to_string(static_cast<std::int64_t>(::getpid())) + "." +
-                                 std::to_string(counter.fetch_add(1)));
-        int const fd    = ::open(probe.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-        if (fd < 0) {
-            error = std::format("cannot write in {}: {}", dir.string(), std::strerror(errno));
-            return false;
-        }
-        ::close(fd);
-        std::error_code ignored;
-        std::filesystem::remove(probe, ignored);
-        return true;
+        return state::available();
     }
 
     std::string encode(record const& value) {

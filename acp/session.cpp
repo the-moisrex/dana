@@ -1,19 +1,16 @@
 #include "session.hpp"
 
-#include <cstdlib>
-#include <fstream>
+#include "../core/state.hpp"
+
+#include <nlohmann/json.hpp>
 #include <string>
-#include <system_error>
 #include <utility>
 
 namespace dana::acp {
 
     namespace {
 
-        std::string env_value(char const* name) {
-            char const* value = std::getenv(name);
-            return (value == nullptr) ? std::string{} : std::string{value};
-        }
+        using nlohmann::json;
 
         bool has_id_character(char const character) {
             return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
@@ -21,15 +18,6 @@ namespace dana::acp {
         }
 
     } // namespace
-
-    std::filesystem::path state_dir() {
-        std::string const base = env_value("XDG_STATE_HOME");
-        if (!base.empty()) {
-            return std::filesystem::path(base) / "prompt" / "acp";
-        }
-        std::string const home = env_value("HOME");
-        return std::filesystem::path(home.empty() ? "/" : home) / ".local" / "state" / "prompt" / "acp";
-    }
 
     bool valid_session_id(std::string_view id) {
         if (id.empty() || id.size() > 128) {
@@ -43,53 +31,59 @@ namespace dana::acp {
         return true;
     }
 
-    std::filesystem::path session_path(std::string_view id) {
-        return state_dir() / (std::string(id) + ".json");
-    }
-
     bool save(session_record const& record, std::string& error) {
         if (!valid_session_id(record.id)) {
             error = "ACP: invalid session id";
             return false;
         }
 
-        std::error_code ec;
-        auto const      path = session_path(record.id);
-        std::filesystem::create_directories(path.parent_path(), ec);
-        if (ec) {
-            error = "ACP: could not create the session directory: " + ec.message();
-            return false;
-        }
-
-        nlohmann::json data{
-          {            "version",                          1},
-          {                 "id",                  record.id},
-          {                "cwd",        record.cwd.string()},
-          {           "provider",            record.provider},
-          {              "model",               record.model},
-          {            "history",             record.history},
-          {           "messages",            record.messages},
-          {        "chain_facts",         record.chain_facts},
+        // The provider transcript and chain facts are opaque to the rest of the
+        // store, so they live in the session metadata; the user/assistant history
+        // is projected into `message` rows so the TUI can list and preview it.
+        json metadata{
           {"catalog_fingerprint", record.catalog_fingerprint},
           {            "created",             record.created},
           {            "updated",             record.updated},
+          {        "chain_facts",         record.chain_facts},
+          {           "messages",            record.messages},
         };
 
-        auto const temporary = path.string() + ".tmp";
-        {
-            std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-            if (!stream) {
-                error = "ACP: could not write the session file";
-                return false;
-            }
-            stream << data.dump();
-        }
-        std::filesystem::rename(temporary, path, ec);
-        if (ec) {
-            error = "ACP: could not save the session: " + ec.message();
+        state::session_record session;
+        session.id           = record.id;
+        session.kind         = "tui";
+        session.directory    = record.cwd.string();
+        session.provider     = record.provider;
+        session.model        = record.model;
+        session.metadata     = metadata.dump();
+        session.time_created = static_cast<std::int64_t>(record.created);
+        session.time_updated = static_cast<std::int64_t>(record.updated);
+        if (!state::create_session(session, error)) {
             return false;
         }
-        return true;
+
+        std::vector<state::message_record> messages;
+        messages.reserve(record.history.size());
+        std::size_t index = 0;
+        for (auto const& turn : record.history) {
+            if (!turn.is_object()) {
+                continue;
+            }
+            state::message_record message;
+            message.id         = record.id + "-m" + std::to_string(index);
+            message.session_id = record.id;
+            message.role       = turn.value("role", std::string{});
+            message.seq        = static_cast<std::int64_t>(index);
+            message.data =
+              json{
+                {"text", turn.value("text", std::string{})}
+            }
+                .dump();
+            message.time_created = session.time_updated;
+            message.time_updated = session.time_updated;
+            messages.push_back(std::move(message));
+            ++index;
+        }
+        return state::replace_messages(record.id, messages, error);
     }
 
     std::optional<session_record> load(std::string_view id, std::string& error) {
@@ -98,30 +92,41 @@ namespace dana::acp {
             return std::nullopt;
         }
 
-        std::ifstream stream(session_path(id), std::ios::binary);
-        if (!stream) {
-            return std::nullopt;
-        }
-        nlohmann::json data = nlohmann::json::parse(stream, nullptr, false);
-        if (data.is_discarded() || !data.is_object()) {
-            error = "ACP: malformed session file";
+        auto session = state::load_session(id, error);
+        if (!session) {
             return std::nullopt;
         }
 
+        json metadata = json::parse(session->metadata, nullptr, false);
+        if (metadata.is_discarded() || !metadata.is_object()) {
+            metadata = json::object();
+        }
+
         session_record record;
-        record.id                  = data.value("id", std::string(id));
-        record.cwd                 = data.value("cwd", std::string{});
-        record.provider            = data.value("provider", std::string{});
-        record.model               = data.value("model", std::string{});
-        record.history             = data.contains("history") ? data["history"] : nlohmann::json::array();
-        record.messages            = data.contains("messages") ? data["messages"] : nlohmann::json::array();
-        record.chain_facts         = data.contains("chain_facts") ? data["chain_facts"] : nlohmann::json::object();
-        record.catalog_fingerprint = data.value("catalog_fingerprint", std::string{});
-        record.created             = data.value("created", 0.0);
-        record.updated             = data.value("updated", 0.0);
-        if (!record.history.is_array() || !record.messages.is_array()) {
-            error = "ACP: malformed session transcript";
-            return std::nullopt;
+        record.id                  = session->id;
+        record.cwd                 = session->directory;
+        record.provider            = session->provider;
+        record.model               = session->model;
+        record.catalog_fingerprint = metadata.value("catalog_fingerprint", std::string{});
+        record.created             = metadata.value("created", 0.0);
+        record.updated             = metadata.value("updated", 0.0);
+        record.chain_facts         = metadata.contains("chain_facts") && metadata["chain_facts"].is_object()
+                                       ? metadata["chain_facts"]
+                                       : json::object();
+        record.messages =
+          metadata.contains("messages") && metadata["messages"].is_array() ? metadata["messages"] : json::array();
+
+        auto const messages = state::session_messages(id, error);
+        record.history      = json::array();
+        for (auto const& message : messages) {
+            json data = json::parse(message.data, nullptr, false);
+            if (data.is_discarded() || !data.is_object()) {
+                data = json::object();
+            }
+            record.history.push_back(json{
+              {"role", message.role},
+              {"text", data.value("text", std::string{})}
+            });
         }
         return record;
     }
@@ -130,8 +135,8 @@ namespace dana::acp {
         if (!valid_session_id(id)) {
             return false;
         }
-        std::error_code ec;
-        return std::filesystem::remove(session_path(id), ec);
+        std::string error;
+        return state::remove_session(id, error);
     }
 
 } // namespace dana::acp

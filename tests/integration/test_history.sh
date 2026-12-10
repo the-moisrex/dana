@@ -13,24 +13,30 @@ trap 'rm -rf "$tmp"' EXIT
 
 # Every case writes into a scratch store, never the user's real one.
 export PROMPT_HISTORY_DIR="$tmp/store"
-runs="$PROMPT_HISTORY_DIR/runs"
+db="$PROMPT_HISTORY_DIR/dana.db"
 
 fail() {
     echo "test_history: $*" >&2
     exit 1
 }
 
+q() {
+    sqlite3 "$db" "$1"
+}
+
 run_count() {
-    find "$runs" -maxdepth 1 -name '*.md' 2>/dev/null | wc -l | tr -d ' '
+    q "SELECT count(*) FROM turn;" 2>/dev/null || echo 0
+}
+
+newest_id() {
+    q "SELECT id FROM turn ORDER BY ts DESC, id DESC LIMIT 1;"
 }
 
 # 1. A plain chain is recorded, and `.history` reproduces its stdout exactly.
 "$prompt" .note "hello world" >"$tmp/plain.out" 2>/dev/null
 [ "$(run_count)" -eq 1 ] || fail "a plain chain did not record exactly one run"
-grep -q '<!-- history:run ' "$runs"/*.md || fail "the run marker is missing"
-grep -q '<!-- history:segment ' "$runs"/*.md || fail "the segment marker is missing"
-grep -q '<!-- history:end ' "$runs"/*.md || fail "the end marker is missing"
-grep -q '"\.note"' "$runs"/*.md || fail "the command line was not recorded"
+[ "$(q "SELECT count(*) FROM segment;")" -ge 1 ] || fail "the segment was not recorded"
+q "SELECT argv FROM turn;" | grep -q '\.note' || fail "the command line was not recorded"
 
 "$prompt" .history >"$tmp/hist.out" 2>/dev/null
 cmp -s "$tmp/plain.out" "$tmp/hist.out" || fail ".history does not reproduce stdout"
@@ -50,7 +56,7 @@ grep -q 'one' "$tmp/input.out" || fail "--input lost the barrier context"
 "$prompt" .history 1 >"$tmp/rank.out" 2>/dev/null
 cmp -s "$tmp/sink-hist.out" "$tmp/rank.out" || fail "rank 1 is not the newest run"
 
-id=$(basename "$(find "$runs" -name '*.md' | sort | tail -1)" .md)
+id=$(newest_id)
 "$prompt" .history "$id" >"$tmp/id.out" 2>/dev/null
 cmp -s "$tmp/sink-hist.out" "$tmp/id.out" || fail "an explicit id does not resolve"
 "$prompt" .history "${id:0:8}" >"$tmp/prefix.out" 2>/dev/null
@@ -110,9 +116,9 @@ PROMPT_HISTORY=0 "$prompt" .note ignored >/dev/null 2>&1
 [ "$(run_count)" -eq "$before" ] || fail "PROMPT_HISTORY=0 still recorded"
 
 # 7. Inner runs record, tagged with their parent, and can be silenced.
-parent=$(basename "$(find "$runs" -name '*.md' | sort | tail -1)" .md)
+parent=$(newest_id)
 PROMPT_INNER=1 PROMPT_HISTORY_PARENT="$parent" "$prompt" .note child >/dev/null 2>&1
-grep -q "\"parent\":\"$parent\"" "$runs"/*.md || fail "an inner run was not tagged with its parent"
+q "SELECT parent_id FROM turn WHERE parent_id IS NOT NULL;" | grep -qx "$parent" || fail "an inner run was not tagged with its parent"
 before=$(run_count)
 PROMPT_INNER=1 PROMPT_HISTORY_PARENT="$parent" PROMPT_HISTORY_INNER=0 "$prompt" .note quiet >/dev/null 2>&1
 [ "$(run_count)" -eq "$before" ] || fail "PROMPT_HISTORY_INNER=0 still recorded"
@@ -122,10 +128,10 @@ PROMPT_INNER=1 PROMPT_HISTORY_PARENT="$parent" PROMPT_HISTORY_INNER=0 "$prompt" 
 | --- |
 | a |
 | b |' .each .length 10 .end >/dev/null 2>&1
-parents=$(grep -ho '"parent":"[^"]*"' "$runs"/*.md | sed 's/.*:"//;s/"$//' | sort -u)
+parents=$(q "SELECT DISTINCT parent_id FROM turn WHERE parent_id IS NOT NULL;")
 [ -n "$parents" ] || fail ".each did not tag its children"
 for parent in $parents; do
-    [ -f "$runs/$parent.md" ] || fail "a parent id has no run file: $parent"
+    [ "$(q "SELECT count(*) FROM turn WHERE id = '$parent';")" -ge 1 ] || fail "a parent id has no run: $parent"
 done
 
 # 8. `.history.purge`: the dry run reports, `--all --keep 1` prunes, and the run
@@ -137,14 +143,14 @@ grep -q 'nothing to remove' "$tmp/purge.out" || fail "the default purge had some
 "$prompt" .history.purge --all --keep 1 --dry-run >"$tmp/purge-dry.out" 2>&1
 [ "$(run_count)" -eq 1 ] || fail "the dry run deleted a run"
 "$prompt" .note keepme .history.purge --all >/dev/null 2>&1
-grep -q 'keepme' "$runs"/*.md || fail ".history.purge removed the run being written"
+q "SELECT text FROM segment;" | grep -q 'keepme' || fail ".history.purge removed the run being written"
 
 # 9. Help and completion.
 "$prompt" .history --help | grep -q 'recorded run' || fail ".history help"
 "$prompt" .history.list --help | grep -q 'newest first' || fail ".history.list help"
 "$prompt" .history.find --help | grep -q -- '--regex' || fail ".history.find help"
 "$prompt" .history.purge --help | grep -q -- '--dry-run' || fail ".history.purge help"
-newest=$(basename "$(find "$runs" -name '*.md' | sort | tail -1)" .md)
+newest=$(newest_id)
 "$prompt" .history --complete "" | grep -qx "$newest" || fail ".history completion omits a run id"
 "$prompt" history.find --complete -- | grep -q -- '--context' || fail ".history.find flag completion"
 "$prompt" history.find --complete "" --name | grep -qx 'chat.dseek' || fail ".history.find --name completion"

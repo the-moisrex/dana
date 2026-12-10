@@ -21,7 +21,8 @@ location for OpenCode and other agent tools, so no config file is needed.
 | `sinks` | Sink barriers, shared flags, streaming, passthrough/clear/save hints, stash, path transforms, and the `ai.*` providers with network resilience. |
 | `agentic-chains` | `.expect`, `.extract`, `.exec`, `.each`, body parsing, permissions, and the Markdown extractor engine. |
 | `compression` | `compress/`, `.compress`, `.compress.list`, `.project`, `.compress.delegate`. |
-| `history` | The history store, `.history` family, `.last`, `.history.find`, `.history.purge`, env knobs. |
+| `session` | The unified SQLite state store (`dana.db`): sessions/turns/segments, facts timeline, forking/branching, workspaces/tabs, blobs, migrations. **Start here for any state work.** |
+| `history` | The history query layer over the session store: `.history` family, `.last`, `.history.find`, `.history.purge`, env knobs. |
 | `runtime-helpers` | Reference for every `runtime/` helper so prompts reuse them instead of re-open-coding loops. |
 | `completion` | `--complete` / `--complete-line`, flag auto-completion, positional callbacks, function/prompt-file candidates. |
 | `tool-calling` | The tool-calling harness: typed schemas, `schema::parse`, `.tools`, `.tools.run`, extractors, canonical call/result, the shared executor, native vs text transports, sessions/transcript, the policy engine, compaction, MCP and ACP. |

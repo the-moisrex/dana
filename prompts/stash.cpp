@@ -282,11 +282,10 @@ namespace dana {
             }
             rec.known = cfg.artifacts_only ? v.chain->known : v.prior;
 
-            bool const      here = cfg.here.value_or(false);
-            auto const      path = stash::path_for(cfg.name, here);
-            std::error_code exists_ec;
-            bool const      existed = !path.empty() && std::filesystem::exists(path, exists_ec);
-            bool const      append  = !cfg.replace && !cfg.no_clobber;
+            bool const here    = cfg.here.value_or(false);
+            auto const path    = stash::path_for(cfg.name, here);
+            bool const existed = stash::exists(cfg.name, here);
+            bool const append  = !cfg.replace && !cfg.no_clobber;
 
             std::string error;
             if (!stash::save(rec, here, append, cfg.no_clobber, error)) {
@@ -436,13 +435,13 @@ namespace dana {
 
             auto drop_one = [&](std::string_view name, std::optional<bool> here) {
                 if (cfg.dry_run) {
-                    auto const      path = stash::resolve_path(name, here);
-                    std::error_code ec;
-                    if (path.empty() || !std::filesystem::exists(path, ec)) {
+                    bool const present =
+                      here ? stash::exists(name, *here) : (stash::exists(name, true) || stash::exists(name, false));
+                    if (!present) {
                         errors.push_back(std::format("no stash named '{}'", name));
                         return;
                     }
-                    removed.push_back(path.string());
+                    removed.push_back(stash::path_for(name, here.value_or(false)).string());
                     return;
                 }
                 std::string error;
@@ -457,9 +456,7 @@ namespace dana {
             // or `--global` it drops only that one. A missing copy is not an error.
             auto drop_both = [&](std::string_view name) {
                 for (bool const scope : {true, false}) {
-                    auto const      path = stash::path_for(name, scope);
-                    std::error_code ec;
-                    if (path.empty() || !std::filesystem::exists(path, ec)) {
+                    if (!stash::exists(name, scope)) {
                         continue;
                     }
                     drop_one(name, scope);

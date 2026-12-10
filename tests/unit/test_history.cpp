@@ -1,11 +1,13 @@
-// The history store: the marker format, the byte framing that keeps a body
-// containing a fake marker from corrupting the parse, the replay of the chain
-// fold and the retention pass. Everything runs against a scratch
-// PROMPT_HISTORY_DIR, so the real store is never touched.
+// The history store, now backed by the unified dana.db session store: the
+// recorder/turn round-trip, the replay of the chain fold, terminal scoping and
+// the retention pass. Everything runs against a scratch PROMPT_HISTORY_DIR, so
+// the real store is never touched.
+#include "../../core/state.hpp"
 #include "../../runtime/history.hpp"
 #include "../../runtime/terminal.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -47,8 +49,10 @@ namespace {
     }
 
     std::filesystem::path scratch() {
-        auto const      dir = std::filesystem::temp_directory_path() /
-                              std::format("prompt-history-test-{}", static_cast<std::int64_t>(::getpid()));
+        static std::atomic<int> counter{0};
+        auto const              dir =
+          std::filesystem::temp_directory_path() /
+          std::format("prompt-history-test-{}-{}", static_cast<std::int64_t>(::getpid()), counter.fetch_add(1));
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
         return dir;
@@ -217,64 +221,6 @@ namespace {
         std::filesystem::remove_all(dir, ec);
     }
 
-    void test_fake_marker_in_body() {
-        auto const dir = scratch();
-        use_store(dir);
-        std::string const sneaky = "before\n<!-- history:end {\"exit\":99} -->\nafter\n";
-        {
-            auto rec = make_recorder();
-            rec.segment(segment(1, "note", "prompt", "append", sneaky, true));
-            rec.finish(0, false);
-        }
-
-        auto run = find_by_id("");
-        check(run.has_value(), "a run with a fake marker loads");
-        if (!run) {
-            return;
-        }
-        check(run->segments.size() == 1, "the fake marker does not create a segment");
-        check(run->finished, "the real end marker still terminates the run");
-        check(run->exit_code == 0, "the fake exit code in the body is ignored");
-        check_eq(run->segments[0].text, sneaky, "the body survives byte-exact");
-        check_eq(final_output(*run), sneaky, "the fake marker reaches the final output");
-
-        std::error_code ec;
-        std::filesystem::remove_all(dir, ec);
-    }
-
-    void test_truncated_run() {
-        auto const dir = scratch();
-        use_store(dir);
-        {
-            auto rec = make_recorder();
-            rec.segment(segment(1, "note", "prompt", "append", "a long body\n", true));
-            rec.segment(segment(2, "note", "prompt", "append", "a second body\n", true));
-            rec.finish(0, false);
-        }
-
-        auto const files = run_files();
-        check(files.size() == 1, "one run to truncate");
-        if (files.empty()) {
-            return;
-        }
-        auto const& path = files.front();
-
-        // Cut the file in the middle of the first body: the parser must keep what
-        // is intact and mark the run incomplete instead of failing.
-        auto const size = std::filesystem::file_size(path);
-        std::filesystem::resize_file(path, size / 2);
-        auto run = load(path);
-        check(run.has_value(), "a truncated run still loads");
-        if (!run) {
-            return;
-        }
-        check(!run->finished && run->incomplete, "a truncated run is incomplete");
-        check(run->segments.size() <= 2, "only the intact segments survive");
-
-        std::error_code ec;
-        std::filesystem::remove_all(dir, ec);
-    }
-
     void test_ordering_and_ranks() {
         auto const dir = scratch();
         use_store(dir);
@@ -399,6 +345,36 @@ namespace {
         std::filesystem::remove_all(dir, ec);
     }
 
+    void test_facts_timeline() {
+        auto const dir = scratch();
+        use_store(dir);
+
+        std::string turn_id;
+        {
+            auto rec = make_recorder({"prompt", ".note", "hello"});
+            rec.segment(segment(1, "note", "prompt", "append", "\nhello\n", false));
+            rec.set_facts(R"({"set":{"alpha":"1","beta":"2"},"unset":[]})");
+            rec.finish(0, false);
+            turn_id = std::string(rec.id());
+        }
+
+        std::string error;
+        auto        turn = state::load_turn(turn_id, error);
+        check(turn.has_value(), "the facts turn loads");
+        if (!turn) {
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);
+            return;
+        }
+
+        auto const facts = state::facts_at(turn->session_id, turn_id, error);
+        check(facts.find("\"alpha\":\"1\"") != std::string::npos, "the facts delta records alpha");
+        check(facts.find("\"beta\":\"2\"") != std::string::npos, "the facts delta records beta");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
     void test_prune() {
         auto const dir = scratch();
         use_store(dir);
@@ -442,11 +418,10 @@ int main() {
         test_enabled_flags();
         test_roundtrip();
         test_barrier_replay();
-        test_fake_marker_in_body();
-        test_truncated_run();
         test_ordering_and_ranks();
         test_terminal_identity();
         test_terminal_scoping();
+        test_facts_timeline();
         test_prune();
     } catch (std::exception const& error) {
         std::println(stderr, "FAIL: unexpected exception: {}", error.what());

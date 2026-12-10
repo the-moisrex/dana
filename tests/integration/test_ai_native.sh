@@ -14,7 +14,7 @@ cli=$2
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-ai-native.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 # Keep conversation state out of the real user state directory.
-export XDG_STATE_HOME="$tmp/state"
+export PROMPT_STATE_DIR="$tmp/state"
 
 fail() {
     echo "test_ai_native: $*" >&2
@@ -218,10 +218,12 @@ grep -q '"content":"glob"' "$tmp/bodies.log" && fail "native loop replayed the c
 # --- native resume: the structured transcript survives a fresh process -----
 # The previous loop persisted the assistant `tool_calls` and the `role: tool`
 # result. A new process with -c must replay them, not lose the turn or re-run it.
-state_file="$XDG_STATE_HOME/ai/openai.json"
-[[ -s "$state_file" ]] || fail "native loop did not persist conversation state"
-grep -q '"messages"' "$state_file" || fail "state has no structured transcript: $(cat "$state_file")"
-grep -q '"tool_call_id":"call_1"' "$state_file" || fail "state lost the tool result: $(cat "$state_file")"
+db="$PROMPT_STATE_DIR/dana.db"
+[[ -s "$db" ]] || fail "native loop did not persist conversation state"
+state_data=$(sqlite3 "$db" "SELECT data FROM ai_conversation WHERE provider='openai' AND scope='global' AND kind='conversation';")
+[[ -n "$state_data" ]] || fail "native loop did not persist conversation state"
+[[ $state_data == *'"messages"'* ]] || fail "state has no structured transcript: $state_data"
+[[ $state_data == *'"tool_call_id":"call_1"'* ]] || fail "state lost the tool result: $state_data"
 : >"$tmp/bodies.log"
 resumed=$(printf 'continue' | "$prompt" .note "continue" .ai.openai.loop \
     --base-url "$base" --api-key test -m stub-model --no-thinking --max-turns 2 -c 2>"$tmp/resume.err")

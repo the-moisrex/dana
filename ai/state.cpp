@@ -1,13 +1,12 @@
 #include "state.hpp"
 
+#include "../core/state.hpp"
 #include "../runtime/terminal.hpp"
 #include "diagnostics.hpp"
 #include "transcript.hpp"
 
 #include <algorithm>
 #include <chrono>
-#include <cstdlib>
-#include <fstream>
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -15,17 +14,23 @@ namespace dana::ai::state {
 
     namespace {
 
-        namespace fs = std::filesystem;
         using nlohmann::json;
-
-        std::string env_value(std::string_view name) {
-            std::string key(name);
-            char const* raw = std::getenv(key.c_str());
-            return raw == nullptr ? std::string{} : std::string(raw);
-        }
 
         double now_seconds() {
             return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+        }
+
+        // "global" or "terminal/<scope>". The split mirrors the old file layout
+        // so a terminal conversation still shadows the global one.
+        std::string scope_key(std::string_view scope) {
+            if (scope.empty() || scope == "global") {
+                return "global";
+            }
+            return "terminal/" + std::string(scope);
+        }
+
+        std::string last_key(std::string_view scope) {
+            return "ai/last/" + scope_key(scope);
         }
 
         json record_to_json(conversation_record const& record) {
@@ -64,51 +69,19 @@ namespace dana::ai::state {
             return record;
         }
 
-        bool write_json(fs::path const& file_path, json const& data) {
-            std::error_code ec;
-            fs::create_directories(file_path.parent_path(), ec);
-            fs::path const temporary = file_path.string() + ".tmp";
-            {
-                std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-                if (!stream) {
-                    warn("could not save " + file_path.filename().string() +
-                         "; the conversation will not be available to -c/--continue");
-                    return false;
-                }
-                stream << data.dump();
-            }
-            fs::rename(temporary, file_path, ec);
-            if (ec) {
-                warn("could not save " + file_path.filename().string() + ": " + ec.message());
-                return false;
-            }
-            return true;
+        void store(std::string_view provider, std::string_view scope, json const& data) {
+            std::string error;
+            (void) dana::state::ai_set(provider, scope_key(scope), "conversation", data.dump(), error);
         }
 
-        void write_text(fs::path const& file_path, std::string_view text) {
-            std::error_code ec;
-            fs::create_directories(file_path.parent_path(), ec);
-            fs::path const temporary = file_path.string() + ".tmp";
-            {
-                std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-                if (!stream) {
-                    warn("could not save " + file_path.filename().string());
-                    return;
-                }
-                stream << text << '\n';
-            }
-            fs::rename(temporary, file_path, ec);
-            if (ec) {
-                warn("could not save " + file_path.filename().string() + ": " + ec.message());
-            }
-        }
-
-        std::optional<conversation_record> read_record(fs::path const& file_path, double max_age) {
-            std::ifstream stream(file_path);
-            if (!stream) {
+        std::optional<conversation_record>
+        read_record(std::string_view provider, std::string_view scope, double max_age) {
+            std::string error;
+            auto        raw = dana::state::ai_get(provider, scope_key(scope), "conversation", error);
+            if (!raw) {
                 return std::nullopt;
             }
-            json data = json::parse(stream, nullptr, false);
+            json data = json::parse(*raw, nullptr, false);
             if (data.is_discarded() || !data.is_object()) {
                 return std::nullopt;
             }
@@ -117,6 +90,12 @@ namespace dana::ai::state {
                 return std::nullopt;
             }
             return record;
+        }
+
+        void remember_last(std::string_view provider, std::string_view scope) {
+            std::string error;
+            (void) dana::state::kv_set(last_key("global"), provider, error);
+            (void) dana::state::kv_set(last_key(scope), provider, error);
         }
 
         std::string debate_key(text::string_views names) {
@@ -132,75 +111,42 @@ namespace dana::ai::state {
 
     } // namespace
 
-    fs::path directory() {
-        std::string const base = env_value("XDG_STATE_HOME");
-        if (!base.empty()) {
-            return fs::path(base) / "ai";
-        }
-        std::string const home = env_value("HOME");
-        return fs::path(home.empty() ? "/" : home) / ".local" / "state" / "ai";
-    }
-
-    fs::path path(std::string_view provider) {
-        return directory() / (std::string(provider) + ".json");
-    }
-
-    fs::path terminals_dir() {
-        return directory() / "terminals";
-    }
-
-    fs::path terminal_path(std::string_view provider, std::string_view scope) {
-        return terminals_dir() / std::string(scope.empty() ? terminal_scope() : scope) /
-               (std::string(provider) + ".json");
-    }
-
-    fs::path last_path(std::string_view scope) {
-        if (scope.empty()) {
-            return directory() / "last";
-        }
-        return terminals_dir() / std::string(scope) / "last";
-    }
-
     std::string terminal_scope() {
         return dana::terminal::scope(dana::terminal::current());
     }
 
     std::optional<conversation_record> load(std::string_view provider, double max_age) {
-        return read_record(path(provider), max_age);
+        return read_record(provider, "global", max_age);
     }
 
     std::optional<conversation_record>
     load_terminal(std::string_view provider, std::string_view scope, double max_age) {
-        return read_record(terminal_path(provider, scope), max_age);
+        return read_record(provider, scope.empty() ? terminal_scope() : scope, max_age);
     }
 
     conversation_record save(std::string_view provider, conversation_record const& record, std::string_view scope) {
         std::string const actual_scope = scope.empty() ? terminal_scope() : std::string(scope);
         json const        data         = record_to_json(record);
-        write_json(path(provider), data);
-        write_json(terminal_path(provider, actual_scope), data);
-        write_text(last_path(actual_scope), provider);
-        write_text(last_path(), provider);
+        store(provider, "global", data);
+        store(provider, actual_scope, data);
+        remember_last(provider, actual_scope);
         return record_from_json(data);
     }
 
     void clear(std::string_view provider, std::string_view scope) {
         std::string const actual_scope = scope.empty() ? terminal_scope() : std::string(scope);
-        std::error_code   ec;
-        fs::remove(path(provider), ec);
-        fs::remove(terminal_path(provider, actual_scope), ec);
-    }
-
-    fs::path debate_path(text::string_views names) {
-        return directory() / (debate_key(names) + ".json");
+        std::string       error;
+        (void) dana::state::ai_remove(provider, "global", "conversation", error);
+        (void) dana::state::ai_remove(provider, scope_key(actual_scope), "conversation", error);
     }
 
     std::optional<std::map<std::string, conversation_record>> load_debate(text::string_views names, double max_age) {
-        std::ifstream stream(debate_path(names));
-        if (!stream) {
+        std::string error;
+        auto        raw = dana::state::ai_get("debate", "global", debate_key(names), error);
+        if (!raw) {
             return std::nullopt;
         }
-        json data = json::parse(stream, nullptr, false);
+        json data = json::parse(*raw, nullptr, false);
         if (data.is_discarded() || !data.is_object()) {
             return std::nullopt;
         }
@@ -233,20 +179,21 @@ namespace dana::ai::state {
           {   "providers", names | std::ranges::to<std::vector>()},
           {"participants",                     std::move(records)},
         };
-        write_json(debate_path(names), data);
+
+        std::string error;
+        (void) dana::state::ai_set("debate", "global", debate_key(names), data.dump(), error);
         for (auto const& [name, record] : participants) {
-            write_json(terminal_path(name, actual_scope), record_to_json(record));
+            store(name, actual_scope, record_to_json(record));
         }
-        write_text(last_path(actual_scope), "debate");
-        write_text(last_path(), "debate");
+        remember_last("debate", actual_scope);
     }
 
     void clear_debate(text::string_views names, std::string_view scope) {
         std::string const actual_scope = scope.empty() ? terminal_scope() : std::string(scope);
-        std::error_code   ec;
-        fs::remove(debate_path(names), ec);
+        std::string       error;
+        (void) dana::state::ai_remove("debate", "global", debate_key(names), error);
         for (auto const& name : names) {
-            fs::remove(terminal_path(name, actual_scope), ec);
+            (void) dana::state::ai_remove(name, scope_key(actual_scope), "conversation", error);
         }
     }
 

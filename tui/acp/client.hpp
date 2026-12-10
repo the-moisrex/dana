@@ -57,8 +57,11 @@ namespace dana::tui::acp {
         bool                       initialize(std::string& error);
         std::optional<std::string> new_session(std::string const& cwd, std::string& error);
         bool                       load_session(std::string const& id, std::string const& cwd, std::string& error);
-        bool                       close_session(std::string const& id, std::string& error);
-        bool                       reset_session(std::string const& id, std::string& error);
+        // Restore a session's state without replaying its history (the TUI already
+        // rendered it from the store).
+        bool resume_session(std::string const& id, std::string const& cwd, std::string& error);
+        bool close_session(std::string const& id, std::string& error);
+        bool reset_session(std::string const& id, std::string& error);
 
         bool send_prompt(std::string const& session, std::string const& text, std::string& error);
         bool cancel(std::string const& session, std::string& error);

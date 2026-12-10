@@ -13,13 +13,15 @@
 
 namespace dana {
 
-    // The per-user record of `prompt` invocations. One run is one append-only
-    // Markdown file under <root>/runs, with HTML-comment markers framing every
-    // segment, so the store stays greppable, crash-safe and rewrite-free.
+    // The per-user record of `prompt` invocations. One run is one turn in the
+    // unified dana.db session store (core/state); a turn owns its segment rows.
+    // The store keeps the data greppable through SQL and crash-safe through
+    // SQLite's WAL.
     //
-    // The root is $PROMPT_HISTORY_DIR, else $XDG_STATE_HOME/prompt, else
-    // $HOME/.local/state/prompt (XDG state, not cache: the history is meant to
-    // survive a cache cleanup and is bounded by the retention caps instead).
+    // The root is $PROMPT_STATE_DIR, else $PROMPT_HISTORY_DIR, else
+    // $XDG_STATE_HOME/prompt, else $HOME/.local/state/prompt (XDG state, not
+    // cache: the history is meant to survive a cache cleanup and is bounded by
+    // the retention caps instead).
 
     struct [[nodiscard]] stored_segment {
         std::size_t              index = 0;              // 1-based chain position
@@ -52,7 +54,7 @@ namespace dana {
         bool                        incomplete   = false;
         std::size_t                 output_bytes = 0;
         std::vector<stored_segment> segments;
-        std::size_t                 bytes = 0; // file size on disk
+        std::size_t                 bytes = 0; // approximate stored size
     };
 
     // The directory rules (see above).
@@ -140,7 +142,7 @@ namespace dana {
         }
 
         [[nodiscard]] bool active() const {
-            return fd_ >= 0;
+            return opened_;
         }
 
         [[nodiscard]] std::string_view id() const {
@@ -151,20 +153,20 @@ namespace dana {
         // received; it is stored only when it differs from the recorded replay
         // (piped stdin, `--head`, redaction), so the usual case costs no bytes.
         void segment(stored_segment record, std::string_view barrier_input = {});
-        // Write the `end` marker, close the file and prune. Idempotent.
+        // Store the turn's facts delta (JSON {"set":{...},"unset":[...]}), so the
+        // session can reconstruct the facts timeline at any turn.
+        void set_facts(std::string_view delta_json);
+        // Mark the turn finished and prune. Idempotent.
         void finish(int exit_code, bool incomplete);
 
       private:
-        void open();
-        void write(std::string_view bytes) const;
-        void frame(std::string_view kind, std::string_view payload, std::string_view first, std::string_view second);
+        void                      open();
         [[nodiscard]] std::string replay(std::size_t count, bool& redacted_out) const;
 
         info                                  info_;
         bool                                  active_ = false;
-        int                                   fd_     = -1;
+        bool                                  opened_ = false;
         std::string                           id_;
-        std::filesystem::path                 path_;
         std::vector<stored_segment>           recorded_;
         std::chrono::system_clock::time_point started_;
         bool                                  finished_ = false;
