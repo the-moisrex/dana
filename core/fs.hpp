@@ -27,4 +27,7 @@ namespace dana::fs {
                                    std::filesystem::path const&                exe_path,
                                    std::optional<std::filesystem::path> const& git_root);
 
+
+    [[nodiscard]] std::string short_path(std::string_view path, std::size_t limit);
+
 } // namespace dana::fs

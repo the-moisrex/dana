@@ -82,8 +82,9 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
   `DANA_PROMPT` expands to an anonymous-namespace `bool const` whose initializer
   calls `dana::register_prompt(prompt_descriptor)`, so there is no variable to
   name and no `[[maybe_unused]]` to remember. CMake globs `prompts/*.cpp`, so no
-  other file changes; registration runs at static-init time, which is why
-  `dana_lib` must stay an OBJECT library.
+  other file changes; registration runs at static-init time when `dana_lib` (a
+  shared library) is loaded, and every executable references its symbols so the
+  linker keeps the `DT_NEEDED` entry.
   The registry is a fixed array of `prompt_registry_capacity` (250) slots; a
   build that registers more aborts at startup (`register_prompt` prints and
   calls `std::abort`) rather than silently dropping a prompt, and

@@ -5,11 +5,12 @@ description: Work on dana-tui, the native C++ terminal UI under tui/. Covers the
 
 # TUI — `dana-tui`
 
-`dana-tui` is a native C++ terminal UI for the Dana agent. It lives entirely in
-`tui/` and never includes engine headers: it spawns `prompt --acp-agent` as a
-child and speaks newline-delimited JSON-RPC 2.0 (ACP) over its stdio. That
-isolation is the main design rule — the UI links only `dana_acp_proto` and
-`nlohmann_json`, not `dana_lib`.
+`dana-tui` is a native C++ terminal UI for the Dana agent. It lives mostly in
+`tui/` and spawns `prompt --acp-agent` as a child, speaking newline-delimited
+JSON-RPC 2.0 (ACP) over its stdio. The UI links the shared `dana_lib` engine like
+the other executables (it uses core helpers such as `fs::short_path` and the ACP
+protocol types); the session itself still goes through the child process, so the
+UI never drives the engine in-process.
 
 Companion skills: `prompt-development` (build/lint/prompt registration),
 `chain-contract` (view/result/facts), `sinks`, `tool-calling`, `agent-loop`.

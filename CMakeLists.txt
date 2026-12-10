@@ -21,11 +21,15 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     if (IS_GCC)
         set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -g3 -Wall -Wpedantic -Wextra -Wconversion -Wshadow -fsanitize=address")
         set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} -fsanitize=address")
+        set(CMAKE_SHARED_LINKER_FLAGS_DEBUG "${CMAKE_SHARED_LINKER_FLAGS_DEBUG} -fsanitize=address")
     elseif (IS_CLANG)
         set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -g3 -Wall -Wpedantic -Wextra -Wconversion -Wshadow -fsanitize=address -fno-omit-frame-pointer")
         set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} -fsanitize=address")
+        set(CMAKE_SHARED_LINKER_FLAGS_DEBUG "${CMAKE_SHARED_LINKER_FLAGS_DEBUG} -fsanitize=address")
     endif()
 endif()
+
+include(GNUInstallDirs)
 
 # Always: clangd and the code-spanning tools read the build directory.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -88,8 +92,12 @@ add_custom_command(
         VERBATIM
 )
 
-# OBJECT library for all internal components
-add_library(dana_lib OBJECT
+# Shared library for all internal components. Every executable links it, so the
+# engine (prompts, AI, MCP, ACP, extractors, compressors) lives in one copy on
+# disk and in memory. Prompt registration still happens at static-init time when
+# the library is loaded; the executables reference its symbols, so it is never
+# dropped by `--as-needed`.
+add_library(dana_lib SHARED
         core/clipboard.cpp
         core/fs.cpp
         core/fuzzy.cpp
@@ -151,6 +159,7 @@ add_library(dana_lib OBJECT
         ${PROMPT_SRCS}
 )
 target_sources(dana_lib PRIVATE ${PROMPT_ASSET_HPP})
+set_target_properties(dana_lib PROPERTIES OUTPUT_NAME dana)
 
 target_compile_features(dana_lib PUBLIC cxx_std_26)
 target_include_directories(dana_lib PUBLIC
@@ -206,18 +215,13 @@ add_executable(prompt app/prompt/main.cpp)
 target_link_libraries(prompt PRIVATE dana_lib)
 target_compile_definitions(prompt PRIVATE PROMPT_VERSION="${PROMPT_VERSION}")
 
-# The TUI is a separate executable. It links only the ACP protocol helpers (not
-# the engine) and speaks to `prompt --acp-agent` over stdio, so the UI stays
-# isolated behind the protocol.
-add_library(dana_acp_proto STATIC acp/protocol.cpp)
-target_include_directories(dana_acp_proto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(dana_acp_proto PUBLIC nlohmann_json::nlohmann_json)
-target_compile_features(dana_acp_proto PUBLIC cxx_std_26)
-
+# The TUI is its own executable, but it links the shared engine library like the
+# other binaries (it uses core helpers such as `fs::short_path`). It still talks
+# to `prompt --acp-agent` over stdio for the actual session.
 file(GLOB_RECURSE TUI_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tui/*.cpp")
 list(REMOVE_ITEM TUI_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/tui/main.cpp")
 add_library(dana_tui_lib OBJECT ${TUI_SRCS})
-target_link_libraries(dana_tui_lib PUBLIC dana_acp_proto)
+target_link_libraries(dana_tui_lib PUBLIC dana_lib)
 target_compile_definitions(dana_tui_lib PUBLIC PROMPT_VERSION="${PROMPT_VERSION}")
 
 add_executable(dana-tui tui/main.cpp)
@@ -235,7 +239,19 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_subdirectory(tests)
 endif()
 
-install(TARGETS prompt md.extract ai.cli dana-tui RUNTIME DESTINATION bin COMPONENT prompt)
+# The shared engine library is installed next to the binaries, and every
+# executable gets an $ORIGIN-relative RPATH so it finds libdana.so without
+# LD_LIBRARY_PATH.
+set(DANA_EXECUTABLES prompt md.extract ai.cli dana-tui)
+set_target_properties(${DANA_EXECUTABLES} PROPERTIES
+        INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+
+install(TARGETS dana_lib
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        COMPONENT prompt)
+install(TARGETS ${DANA_EXECUTABLES}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        COMPONENT prompt)
 
 set(PROMPT_AI_COMMANDS
         ai.lms ai.openai ai.openrouter ai.claude ai.kimi ai.perplexity ai.avalai ai.gemini ai.dseek ai.chatgpt ai.grok
@@ -244,6 +260,6 @@ set(PROMPT_AI_COMMANDS
 install(CODE "
     foreach(command IN ITEMS ${PROMPT_AI_COMMANDS})
         execute_process(COMMAND \"${CMAKE_COMMAND}\" -E create_symlink ai.cli
-            \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin/\${command}\")
+            \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/\${command}\")
     endforeach()
 " COMPONENT prompt)

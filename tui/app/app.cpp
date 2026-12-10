@@ -1,5 +1,6 @@
 #include "app.hpp"
 
+#include "../../core/fs.hpp"
 #include "../markdown/markdown.hpp"
 #include "../text.hpp"
 #include "../ui/fuzzy.hpp"
@@ -51,13 +52,6 @@ namespace dana::tui {
             char const* home = std::getenv("HOME");
             return std::filesystem::path(home == nullptr || *home == '\0' ? "/" : home) / ".local" / "state" /
                    "prompt" / "acp";
-        }
-
-        std::string short_path(std::string const& path, std::size_t limit) {
-            if (path.size() <= limit) {
-                return path;
-            }
-            return "…" + path.substr(path.size() - (limit - 1));
         }
 
         // Clip a UTF-8 string to `columns` display columns, appending an ellipsis
@@ -1578,24 +1572,23 @@ namespace dana::tui {
 
     std::vector<styled_line> app::header_lines() const {
         styled_line line;
-        line.append(" dana ", theme_.accent_style().with_bg(theme_.panel));
-        line.append("  " + short_path(options_.cwd, 48) + "  ", theme_.dim().with_bg(theme_.panel));
-        line.append(provider_.empty() ? "chain" : provider_ + (model_.empty() ? "" : "/" + model_),
-                    theme_.dim().with_bg(theme_.panel));
+        line.append(" Dana ", theme_.accent_style().with_bg(theme_.panel));
+        // line.append("  " + short_path(options_.cwd, 48) , theme_.dim().with_bg(theme_.panel));
+        line.append("  " + (model_.empty() ? "" : "/" + model_), theme_.dim().with_bg(theme_.panel));
         return {line};
     }
 
     std::vector<styled_line> app::status_lines() const {
-        std::string left = " " + (provider_.empty() ? std::string("chain") : provider_);
+        std::string left = " " + (provider_.empty() ? std::string("Chain Mode") : provider_);
         if (!model_.empty()) {
             left += "/" + model_;
         }
-        left += "  ·  " + short_path(options_.cwd, 40);
+        left += "  ·  " + fs::short_path(options_.cwd, 40);
 
         std::string right;
         if (busy_) {
-            static constexpr char frames[] = "|/-\\";
-            right = std::string("working ") + frames[static_cast<std::size_t>(spinner_ % 4)] + "  ";
+            static constexpr std::string_view frames = "|/-\\";
+            right = std::string("working ") + frames.at(static_cast<std::size_t>(spinner_ % 4)) + "  ";
         } else if (!status_.empty()) {
             right = status_ + "  ";
         } else {
@@ -2207,7 +2200,7 @@ namespace dana::tui {
             if (hint.empty()) {
                 hint = item.provider;
             }
-            rows.emplace_back(short_path(item.cwd, 34), hint);
+            rows.emplace_back(fs::short_path(item.cwd, 34), hint);
         }
         if (rows.empty()) {
             rows.emplace_back("(no saved sessions)", "");

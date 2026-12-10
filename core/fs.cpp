@@ -121,4 +121,93 @@ namespace dana::fs {
         return bare;
     }
 
+    namespace {
+
+        // Helper to retrieve the current user's home directory path
+        std::string_view get_home_dir() noexcept {
+            static std::string const home = []() -> std::string {
+#if defined(_WIN32)
+                if (char const* userprofile = std::getenv("USERPROFILE"); userprofile && *userprofile) {
+                    return userprofile;
+                }
+                char const* drive = std::getenv("HOMEDRIVE");
+                char const* path  = std::getenv("HOMEPATH");
+                if (drive && path) {
+                    return std::string(drive) + path;
+                }
+                return {};
+#else
+                if (char const* home_env = std::getenv("HOME"); home_env && *home_env) {
+                    return home_env;
+                }
+                return {};
+#endif
+            }();
+
+            return home;
+        }
+
+        // Adjusts index forward so we never slice in the middle of a UTF-8 multi-byte sequence
+        // (UTF-8 continuation bytes have bits: 10xxxxxx)
+        constexpr std::size_t align_utf8(std::string_view s, std::size_t idx) noexcept {
+            while (idx < s.size() && (static_cast<unsigned char>(s[idx]) & 0xC0) == 0x80) {
+                ++idx;
+            }
+            return idx;
+        }
+
+    } // namespace
+
+    std::string short_path(std::string_view const path, std::size_t const limit) {
+        if (limit == 0) {
+            return {};
+        }
+
+        // 1. Replace home directory prefix with '~' if applicable
+        std::string      replaced_path;
+        std::string_view effective_path = path;
+
+        if (std::string_view const home = get_home_dir(); !home.empty() && effective_path.starts_with(home)) {
+            // Ensure exact boundary match: e.g. /home/user or /home/user/...
+            if (effective_path.size() == home.size()) {
+                effective_path = "~";
+            } else if (effective_path[home.size()] == '/'
+#if defined(_WIN32)
+                       || effective_path[home.size()] == '\\'
+#endif
+            )
+            {
+                replaced_path.reserve(1 + (effective_path.size() - home.size()));
+                replaced_path.push_back('~');
+                replaced_path.append(effective_path.substr(home.size()));
+                effective_path = replaced_path;
+            }
+        }
+
+        // 2. If it already fits the limit, return as-is
+        if (effective_path.size() <= limit) {
+            return std::string(effective_path);
+        }
+
+        // 3. Truncate with ellipsis "…" (U+2026, 3 bytes in UTF-8)
+        // If limit == 1, there is only enough space for the ellipsis character.
+        constexpr std::string_view kEllipsis = "…"; // UTF-8: "\342\200\246"
+        if (limit <= 1) {
+            return std::string(kEllipsis);
+        }
+
+        // Ellipsis counts as 1 visual character width
+        std::size_t const suffix_len = limit - 1;
+        std::size_t       start_idx  = effective_path.size() - suffix_len;
+        start_idx                    = align_utf8(effective_path, start_idx);
+
+        std::string result;
+        result.reserve(kEllipsis.size() + (effective_path.size() - start_idx));
+        result.append(kEllipsis);
+        result.append(effective_path.substr(start_idx));
+
+        return result;
+    }
+
+
 } // namespace dana::fs
