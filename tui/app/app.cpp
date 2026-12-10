@@ -1035,6 +1035,46 @@ namespace dana::tui {
                 }
                 return true;
             }
+            case overlay::context: {
+                if (event.kind == key_kind::mouse) {
+                    auto const& mouse = event.mouse;
+                    if (!mouse.press) {
+                        return true;
+                    }
+                    if (mouse.button == 2) {
+                        overlay_ = overlay::none;
+                        return true;
+                    }
+                    if (mouse.button == 0) {
+                        bool const inside = mouse.x >= context_x_ && mouse.x < context_x_ + context_w_ &&
+                                            mouse.y >= context_y_ && mouse.y < context_y_ + context_h_;
+                        if (inside) {
+                            int const row = mouse.y - context_y_ - 1;
+                            if (row >= 0 && row < static_cast<int>(context_items().size())) {
+                                overlay_index_ = row;
+                                activate_context_item();
+                            }
+                        } else {
+                            overlay_ = overlay::none;
+                        }
+                    }
+                    return true;
+                }
+                int const count = static_cast<int>(context_items().size());
+                if (event.kind == key_kind::up) {
+                    overlay_index_ = std::max(0, overlay_index_ - 1);
+                    return true;
+                }
+                if (event.kind == key_kind::down) {
+                    overlay_index_ = std::min(std::max(0, count - 1), overlay_index_ + 1);
+                    return true;
+                }
+                if (event.kind == key_kind::enter) {
+                    activate_context_item();
+                    return true;
+                }
+                return true;
+            }
             case overlay::none: return false;
         }
         return true;
@@ -1082,6 +1122,10 @@ namespace dana::tui {
                 int const step = 3;
                 scroll_        = std::clamp(scroll_ - mouse.wheel_dir * step, 0, max_scroll_);
                 clear_selection();
+                return true;
+            }
+            if (mouse.button == 2 && mouse.press) {
+                open_context_menu(mouse.x, mouse.y);
                 return true;
             }
             if (mouse.button == 0) {
@@ -1803,11 +1847,44 @@ namespace dana::tui {
             clear_selection();
             return;
         }
+        copy_text(text);
+    }
+
+    void app::copy_text(std::string const& text) {
+        if (text.empty()) {
+            return;
+        }
         // OSC 52: ask the terminal to put the text on the system clipboard. It
         // works over SSH and needs no external helper, which keeps the TUI free
         // of engine/clipboard dependencies.
         term_.write("\x1b]52;c;" + base64_encode(text) + "\x07");
         status_ = "copied " + std::to_string(text.size()) + " bytes";
+    }
+
+    void app::copy_all() {
+        copy_text(transcript_text());
+    }
+
+    std::string app::transcript_text() const {
+        std::string out;
+        for (std::size_t index = 0; index < last_transcript_.size(); ++index) {
+            std::string text;
+            for (auto const& span : last_transcript_[index].spans) {
+                text += span.text;
+            }
+            std::string piece = slice_columns(text, 3, term_.width());
+            while (!piece.empty() && (piece.back() == ' ' || piece.back() == '\t')) {
+                piece.pop_back();
+            }
+            out += piece;
+            if (index + 1 != last_transcript_.size()) {
+                out += '\n';
+            }
+        }
+        while (!out.empty() && out.back() == '\n') {
+            out.pop_back();
+        }
+        return out;
     }
 
     std::string app::selected_text() const {
@@ -1886,6 +1963,96 @@ namespace dana::tui {
         }
     }
 
+    std::vector<std::pair<std::string, bool>> app::context_items() const {
+        return {
+          { "Copy selection",            has_selection_},
+          {       "Copy all", !last_transcript_.empty()},
+          {"Clear selection",            has_selection_},
+        };
+    }
+
+    void app::open_context_menu(int x, int y) {
+        // A right-click ends any in-progress drag but keeps its highlight.
+        selecting_       = false;
+        overlay_         = overlay::context;
+        context_x_       = x;
+        context_y_       = y;
+        auto const items = context_items();
+        overlay_index_   = 0;
+        while (
+          overlay_index_ < static_cast<int>(items.size()) && !items[static_cast<std::size_t>(overlay_index_)].second)
+        {
+            ++overlay_index_;
+        }
+        if (overlay_index_ >= static_cast<int>(items.size())) {
+            overlay_index_ = 0;
+        }
+    }
+
+    void app::activate_context_item() {
+        auto const items = context_items();
+        if (overlay_index_ < 0 || overlay_index_ >= static_cast<int>(items.size())) {
+            return;
+        }
+        if (!items[static_cast<std::size_t>(overlay_index_)].second) {
+            return;
+        }
+        switch (overlay_index_) {
+            case 0: copy_selection(); break;
+            case 1: copy_all(); break;
+            case 2: clear_selection(); break;
+            default: break;
+        }
+        overlay_ = overlay::none;
+    }
+
+    void app::build_context(screen& target, int width, int height) {
+        auto const items = context_items();
+        int const  w     = std::min(24, std::max(1, width));
+        int const  h     = static_cast<int>(items.size()) + 2;
+
+        int x = std::clamp(context_x_, 0, std::max(0, width - w));
+        int y = context_y_;
+        if (y + h > height) {
+            y = context_y_ - h;
+        }
+        y = std::clamp(y, 0, std::max(0, height - h));
+
+        // Remember the painted rectangle so a click can be mapped to its rows.
+        context_x_ = x;
+        context_y_ = y;
+        context_w_ = w;
+        context_h_ = h;
+
+        int const                content_w = std::max(1, w - 2);
+        std::vector<styled_line> lines;
+        for (std::size_t index = 0; index < items.size(); ++index) {
+            style st = theme_.panel_style();
+            if (!items[index].second) {
+                st = theme_.dim().with_bg(theme_.panel);
+            } else if (static_cast<int>(index) == overlay_index_) {
+                st = theme_.base().with_bg(theme_.selection);
+            }
+
+            std::string label = " " + items[index].first;
+            int const   used  = visible_width(label);
+            if (used < content_w) {
+                label.append(static_cast<std::size_t>(content_w - used), ' ');
+            }
+            styled_line line;
+            line.append(label, st);
+            lines.push_back(std::move(line));
+        }
+
+        element content = text(std::move(lines), 0, 1);
+        element panel   = box(direction::vertical, {std::move(content)}, 0, 1);
+        panel.border    = true;
+        panel.title     = "Selection";
+        panel.st        = theme_.panel_style();
+        layout(panel, rect{x, y, w, h});
+        paint(panel, target);
+    }
+
     void app::render(screen& target, int& cursor_x, int& cursor_y, bool& cursor_visible) {
         int const width  = target.width();
         int const height = target.height();
@@ -1908,7 +2075,27 @@ namespace dana::tui {
 
         auto transcript = transcript_lines(width);
         max_scroll_     = std::max(0, static_cast<int>(transcript.size()) - body_h);
-        scroll_         = std::clamp(scroll_, 0, max_scroll_);
+
+        // A drag held above or below the transcript scrolls it a few rows per
+        // frame. The anchor moves with the text, so the selection keeps starting
+        // at the same line while the view slides underneath it.
+        if (selecting_ && overlay_ == overlay::none && body_h > 0) {
+            int const top    = header_h;
+            int const bottom = header_h + body_h - 1;
+            int       delta  = 0;
+            if (selection_focus_y_ < top) {
+                delta = std::clamp(top - selection_focus_y_, 1, 4);
+            } else if (selection_focus_y_ > bottom) {
+                delta = -std::clamp(selection_focus_y_ - bottom, 1, 4);
+            }
+            if (delta != 0) {
+                int const before     = scroll_;
+                scroll_              = std::clamp(scroll_ + delta, 0, max_scroll_);
+                selection_anchor_y_ += scroll_ - before;
+            }
+        }
+
+        scroll_ = std::clamp(scroll_, 0, max_scroll_);
         if (scroll_ != last_scroll_) {
             redraw_      = true;
             last_scroll_ = scroll_;
@@ -1978,6 +2165,7 @@ namespace dana::tui {
             case overlay::permission: build_permission(target, width, height); return;
             case overlay::sessions: build_sessions(target, width, height); return;
             case overlay::models: build_models(target, width, height); return;
+            case overlay::context: build_context(target, width, height); return;
             case overlay::none: return;
         }
     }
@@ -2115,24 +2303,26 @@ namespace dana::tui {
 
     void app::build_help(screen& target, int width, int height) {
         std::vector<std::pair<std::string, std::string>> rows{
-          {   "Ctrl+P",    "command palette"},
-          {   "Ctrl+N",        "new session"},
-          {   "Ctrl+O",           "sessions"},
-          {   "Ctrl+M",       "model picker"},
-          {   "Ctrl+L",   "clear transcript"},
-          {   "Ctrl+C", "cancel turn / quit"},
-          {   "Ctrl+D",               "quit"},
-          {    "Enter",               "send"},
-          {"Alt+Enter",            "newline"},
-          {      "Tab",  "accept completion"},
-          {        "/",   "complete command"},
-          {        "@",      "complete file"},
-          {        ".",      "complete tool"},
-          {"PgUp/PgDn",  "scroll transcript"},
-          {"Ctrl+Home",      "scroll to top"},
-          { "Ctrl+End",   "scroll to bottom"},
-          {     "Drag", "select + copy text"},
-          {      "Esc",      "close overlay"},
+          {     "Ctrl+P",     "command palette"},
+          {     "Ctrl+N",         "new session"},
+          {     "Ctrl+O",            "sessions"},
+          {     "Ctrl+M",        "model picker"},
+          {     "Ctrl+L",    "clear transcript"},
+          {     "Ctrl+C",  "cancel turn / quit"},
+          {     "Ctrl+D",                "quit"},
+          {      "Enter",                "send"},
+          {  "Alt+Enter",             "newline"},
+          {        "Tab",   "accept completion"},
+          {          "/",    "complete command"},
+          {          "@",       "complete file"},
+          {          ".",       "complete tool"},
+          {  "PgUp/PgDn",   "scroll transcript"},
+          {  "Ctrl+Home",       "scroll to top"},
+          {   "Ctrl+End",    "scroll to bottom"},
+          {       "Drag",  "select + copy text"},
+          {       "Edge", "drag to auto-scroll"},
+          {"Right-click",      "selection menu"},
+          {        "Esc",       "close overlay"},
         };
 
         element content =

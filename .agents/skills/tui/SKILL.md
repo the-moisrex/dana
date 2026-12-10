@@ -254,12 +254,14 @@ from `$XDG_STATE_HOME/prompt/acp/*.json`), models (`Ctrl+M`, via
 `terminal_session` saves termios, enters raw mode + alt screen, and enables
 bracketed paste. Mouse reporting is **on by default** (`app::start` calls
 `set_mouse`) so the wheel scrolls and a left-button drag selects transcript
-text; on release the selection is copied with OSC 52, so it works without an
-external clipboard helper. The palette's "Mouse capture" command toggles
-`?1002h`/`?1006h` at runtime to fall back to the terminal's own selection. A
-self-pipe carries SIGWINCH. The key parser decodes CSI/SS3, modifiers
-(`1;5A` = Ctrl+Up), bracketed paste, and SGR mouse (wheel is button 64/65,
-bit 32 marks a drag).
+text; holding the drag above/below the body auto-scrolls a few rows per frame,
+and on release the selection is copied with OSC 52, so it works without an
+external clipboard helper. A right-click opens a small Copy selection / Copy
+all / Clear selection menu at the pointer. The palette's "Mouse capture"
+command toggles `?1002h`/`?1006h` at runtime to fall back to the terminal's own
+selection. A self-pipe carries SIGWINCH. The key parser decodes CSI/SS3,
+modifiers (`1;5A` = Ctrl+Up), bracketed paste, and SGR mouse (wheel is button
+64/65, bit 32 marks a drag, button 2 is the right button).
 
 ## Testing
 

@@ -76,7 +76,8 @@ namespace dana::tui {
             help,
             permission,
             sessions,
-            models
+            models,
+            context
         };
         enum class entry_kind : unsigned char {
             user,
@@ -152,8 +153,17 @@ namespace dana::tui {
         void                      finish_selection();
         void                      clear_selection();
         void                      copy_selection();
+        void                      copy_text(std::string const& text);
+        void                      copy_all();
         void                      paint_selection(screen& target);
         [[nodiscard]] std::string selected_text() const;
+        [[nodiscard]] std::string transcript_text() const;
+
+        // Right-click menu over the transcript.
+        void                                                    open_context_menu(int x, int y);
+        void                                                    activate_context_item();
+        void                                                    build_context(screen& target, int width, int height);
+        [[nodiscard]] std::vector<std::pair<std::string, bool>> context_items() const;
 
         [[nodiscard]] std::vector<styled_line> transcript_lines(int width) const;
         [[nodiscard]] std::vector<styled_line> header_lines() const;
@@ -236,6 +246,13 @@ namespace dana::tui {
         int                      last_body_top_         = 0;
         int                      last_body_height_      = 0;
         int                      last_transcript_start_ = 0;
+
+        // Last painted context-menu rectangle (screen coordinates), so a click
+        // can be mapped back to its rows.
+        int context_x_ = 0;
+        int context_y_ = 0;
+        int context_w_ = 0;
+        int context_h_ = 0;
     };
 
 } // namespace dana::tui

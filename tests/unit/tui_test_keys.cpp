@@ -74,6 +74,10 @@ namespace {
         events = decoder.feed("\x1b[<0;9;3m");
         check(events.size() == 1 && !events[0].mouse.press, "lowercase m is release");
         check(events.size() == 1 && !events[0].mouse.motion, "release is not motion");
+
+        events = decoder.feed("\x1b[<2;4;4M");
+        check(events.size() == 1 && events[0].mouse.button == 2, "button 2 is the right button");
+        check(events.size() == 1 && events[0].mouse.press, "right button press");
     }
 
     void test_utf8() {

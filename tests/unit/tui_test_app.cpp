@@ -54,12 +54,12 @@ namespace {
         return event;
     }
 
-    key_event mouse(int x, int y, bool press, bool motion) {
+    key_event mouse(int x, int y, bool press, bool motion, int button = 0) {
         key_event event;
         event.kind         = key_kind::mouse;
         event.mouse.x      = x;
         event.mouse.y      = y;
-        event.mouse.button = 0;
+        event.mouse.button = button;
         event.mouse.press  = press;
         event.mouse.motion = motion;
         return event;
@@ -420,6 +420,67 @@ namespace {
         check((frame.at(2, 3).st.attrs & attr_reverse) == 0, "highlight does not spill past the focus row");
     }
 
+    void test_drag_autoscrolls_at_body_edges() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        std::string text;
+        for (int index = 0; index < 40; ++index) {
+            text += "line " + std::to_string(index) + "\n";
+        }
+        acp::update update;
+        update.kind = "chain_output";
+        update.text = text;
+        ui.on_update(update);
+
+        (void) render_text(ui); // establish max_scroll_
+        key_event home;
+        home.kind = key_kind::home;
+        home.mods = mod_ctrl;
+        ui.handle_key(home);
+        check(render_text(ui).find("line 0") != std::string::npos, "Ctrl+Home shows the top");
+
+        // Hold the button below the body; the view must keep scrolling toward
+        // the bottom on its own while the drag stays active.
+        ui.handle_key(mouse(2, 1, true, false));
+        ui.handle_key(mouse(2, 23, true, true));
+        std::string scrolled;
+        for (int frame = 0; frame < 12; ++frame) {
+            scrolled = render_text(ui);
+        }
+        check(scrolled.find("line 39") != std::string::npos, "dragging below the body auto-scrolls down");
+    }
+
+    void test_right_click_opens_selection_menu() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind = "chain_output";
+        update.text = "hello world\nsecond line\n";
+        ui.on_update(update);
+        (void) render_text(ui);
+
+        ui.handle_key(mouse(2, 1, true, false));
+        ui.handle_key(mouse(8, 2, true, true));
+        ui.handle_key(mouse(10, 10, true, false, /*button=*/2));
+
+        std::string const menu = render_text(ui);
+        check(menu.find("Copy selection") != std::string::npos, "right-click opens the selection menu");
+        check(menu.find("Copy all") != std::string::npos, "the menu offers copy all");
+
+        ui.handle_key(special(key_kind::escape));
+        check(render_text(ui).find("Copy selection") == std::string::npos, "Esc closes the menu");
+    }
+
     void test_scrolling_requests_full_redraw() {
         terminal_session term;
         term.set_size(80, 24);
@@ -483,6 +544,8 @@ int main() {
     test_list_output_renders_as_table();
     test_numbered_listing_keeps_line_breaks();
     test_drag_highlights_transcript_selection();
+    test_drag_autoscrolls_at_body_edges();
+    test_right_click_opens_selection_menu();
     test_scrolling_requests_full_redraw();
     test_user_message_renders_inline_markdown();
     return failures == 0 ? 0 : 1;
