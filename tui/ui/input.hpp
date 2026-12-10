@@ -46,8 +46,19 @@ namespace dana::tui {
         void history_add(std::string value);
         bool history_prev();
         bool history_next();
+        void history_jump(std::size_t index);
+
+        // True while Up/Down is walking the history rather than the buffer.
+        [[nodiscard]] bool history_active() const {
+            return history_index_ >= 0;
+        }
+
+        [[nodiscard]] std::vector<std::string> const& history() const {
+            return history_;
+        }
 
         [[nodiscard]] std::pair<int, int> cursor_row_col(int width) const;
+        [[nodiscard]] int                 row_count(int width) const;
 
       private:
         [[nodiscard]] std::size_t offset_at(int row, int column, int width) const;

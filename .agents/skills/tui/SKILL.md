@@ -210,8 +210,9 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
 - `handle_key` → `handle_overlay_key` when an overlay is open, else
   `handle_chat_key`.
 - `handle_chat_key`: mouse wheel, drag-select (copies on release), `Ctrl+Home/End`,
-  completion navigation, `Ctrl+P/N/O/M/L/C/D`, editing keys, Enter send,
-  Alt+Enter newline, Tab accept.
+  completion navigation, `Ctrl+P/N/O/M/L/C/D`, `Ctrl+R` history search, editing
+  keys, Enter send, Alt+Enter newline, Tab accept. Up on the first visual row
+  recalls history (saving the draft); Down on the last row walks forward.
 - `submit()`: a `/command` runs a palette command; otherwise `send_prompt`.
 - `on_update`: merges chunks into entries, updates tool entries, stores
   `chain_script`, ignores `chain_context`, and adds `chain_output` as an
@@ -247,7 +248,17 @@ candidate keeps the path open instead of appending a space.
 
 Palette (`Ctrl+P`), help (`?`), permission request, sessions (`Ctrl+O`, scanned
 from `$XDG_STATE_HOME/prompt/acp/*.json`), models (`Ctrl+M`, via
-`prompt ai.<provider> --list`). `build_*` methods paint them centered.
+`prompt ai.<provider> --list`), history (`Ctrl+R`). `build_*` methods paint
+them centered.
+
+### History
+
+`input` keeps the composer history in memory; `app::start` loads it from
+`$XDG_STATE_HOME/prompt/tui/history` (one escaped entry per line, newest last,
+capped at 500) and `record_history` rewrites it on every submit. The `Ctrl+R`
+overlay fuzzy-searches the entries (`fuzzy_match`), Up/Down move, Enter inserts
+the selected entry into the composer, Esc closes, and Ctrl+R again cycles to the
+next match.
 
 ## Input (`tui/terminal/*`)
 

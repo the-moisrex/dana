@@ -159,6 +159,18 @@ namespace dana::tui {
         return true;
     }
 
+    void input::history_jump(std::size_t index) {
+        if (index >= history_.size()) {
+            return;
+        }
+        if (history_index_ < 0) {
+            draft_ = text_;
+        }
+        history_index_ = static_cast<int>(index);
+        text_          = history_[index];
+        cursor_        = text_.size();
+    }
+
     bool input::history_next() {
         if (history_index_ < 0) {
             return false;
@@ -200,6 +212,34 @@ namespace dana::tui {
             index = next;
         }
         return {row, column};
+    }
+
+    int input::row_count(int width) const {
+        if (width <= 0) {
+            width = 1;
+        }
+        int         row    = 0;
+        int         column = 0;
+        std::size_t index  = 0;
+        while (index < text_.size()) {
+            std::size_t const      next = next_codepoint(text_, index);
+            std::string_view const chunk(text_.data() + index, next - index);
+            auto const             codepoints = decode_utf8(chunk);
+            char32_t const         cp         = codepoints.empty() ? U' ' : codepoints.front();
+            if (cp == U'\n') {
+                ++row;
+                column = 0;
+            } else {
+                int const w = codepoint_width(cp);
+                if (column + w > width && column > 0) {
+                    ++row;
+                    column = 0;
+                }
+                column += w;
+            }
+            index = next;
+        }
+        return row + 1;
     }
 
     std::size_t input::offset_at(int target_row, int target_column, int width) const {

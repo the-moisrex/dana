@@ -481,6 +481,74 @@ namespace {
         check(render_text(ui).find("Copy selection") == std::string::npos, "Esc closes the menu");
     }
 
+    void type_text(app& ui, std::string_view text) {
+        for (char32_t const ch : decode_utf8(text)) {
+            ui.handle_key(character(ch));
+        }
+    }
+
+    key_event ctrl_key(char32_t ch) {
+        key_event event;
+        event.kind = key_kind::character;
+        event.ch   = ch;
+        event.mods = mod_ctrl;
+        return event;
+    }
+
+    void test_up_recalls_history_with_a_draft() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        type_text(ui, "first command");
+        ui.handle_key(special(key_kind::enter));
+        type_text(ui, "second command");
+        ui.handle_key(special(key_kind::enter));
+
+        type_text(ui, "draft");
+        ui.handle_key(special(key_kind::up));
+        check(render_text(ui).find("second command") != std::string::npos, "Up recalls history even with a draft");
+        ui.handle_key(special(key_kind::up));
+        check(render_text(ui).find("first command") != std::string::npos, "Up walks back through history");
+        ui.handle_key(special(key_kind::down));
+        ui.handle_key(special(key_kind::down));
+        check(render_text(ui).find("draft") != std::string::npos, "Down restores the draft past the newest entry");
+    }
+
+    void test_ctrl_r_searches_history_fuzzily() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        for (std::string_view const message : {"git status", "git commit -m fix", "read file"}) {
+            type_text(ui, message);
+            ui.handle_key(special(key_kind::enter));
+        }
+
+        // Clear the transcript so only the composer can show the applied entry.
+        ui.handle_key(ctrl_key(U'l'));
+        check(render_text(ui).find("git commit") == std::string::npos, "transcript cleared before the search");
+
+        ui.handle_key(ctrl_key(U'r'));
+        check(render_text(ui).find("History") != std::string::npos, "Ctrl+R opens the history overlay");
+
+        type_text(ui, "commit");
+        std::string const filtered = render_text(ui);
+        check(filtered.find("git commit -m fix") != std::string::npos, "fuzzy query keeps the matching entry");
+        check(filtered.find("read file") == std::string::npos, "fuzzy query drops non-matching entries");
+
+        ui.handle_key(special(key_kind::enter));
+        std::string const applied = render_text(ui);
+        check(applied.find("History") == std::string::npos, "Enter closes the history overlay");
+        check(applied.find("git commit -m fix") != std::string::npos, "Enter inserts the match into the composer");
+    }
+
     void test_scrolling_requests_full_redraw() {
         terminal_session term;
         term.set_size(80, 24);
@@ -546,6 +614,8 @@ int main() {
     test_drag_highlights_transcript_selection();
     test_drag_autoscrolls_at_body_edges();
     test_right_click_opens_selection_menu();
+    test_up_recalls_history_with_a_draft();
+    test_ctrl_r_searches_history_fuzzily();
     test_scrolling_requests_full_redraw();
     test_user_message_renders_inline_markdown();
     return failures == 0 ? 0 : 1;

@@ -44,14 +44,68 @@ namespace dana::tui {
             return out;
         }
 
-        std::filesystem::path acp_state_dir() {
+        std::filesystem::path prompt_state_dir() {
             char const* xdg = std::getenv("XDG_STATE_HOME");
             if (xdg != nullptr && *xdg != '\0') {
-                return std::filesystem::path(xdg) / "prompt" / "acp";
+                return std::filesystem::path(xdg) / "prompt";
             }
             char const* home = std::getenv("HOME");
-            return std::filesystem::path(home == nullptr || *home == '\0' ? "/" : home) / ".local" / "state" /
-                   "prompt" / "acp";
+            return std::filesystem::path(home == nullptr || *home == '\0' ? "/" : home) / ".local" / "state" / "prompt";
+        }
+
+        std::filesystem::path acp_state_dir() {
+            return prompt_state_dir() / "acp";
+        }
+
+        std::filesystem::path history_file() {
+            return prompt_state_dir() / "tui" / "history";
+        }
+
+        // The history file is one entry per line; escape newlines so a
+        // multi-line prompt stays a single record.
+        std::string escape_history(std::string_view text) {
+            std::string out;
+            out.reserve(text.size());
+            for (char const c : text) {
+                switch (c) {
+                    case '\\': out += "\\\\"; break;
+                    case '\n': out += "\\n"; break;
+                    case '\r': out += "\\r"; break;
+                    default: out += c; break;
+                }
+            }
+            return out;
+        }
+
+        std::string unescape_history(std::string_view line) {
+            std::string out;
+            out.reserve(line.size());
+            for (std::size_t index = 0; index < line.size(); ++index) {
+                if (line[index] != '\\' || index + 1 >= line.size()) {
+                    out += line[index];
+                    continue;
+                }
+                char const next = line[++index];
+                switch (next) {
+                    case 'n': out += '\n'; break;
+                    case 'r': out += '\r'; break;
+                    case '\\': out += '\\'; break;
+                    default:
+                        out += '\\';
+                        out += next;
+                        break;
+                }
+            }
+            return out;
+        }
+
+        // A history entry is shown on one row: keep its first line.
+        std::string history_label(std::string const& text) {
+            std::size_t const newline = text.find('\n');
+            if (newline == std::string::npos) {
+                return text;
+            }
+            return text.substr(0, newline) + " …";
         }
 
         // Clip a UTF-8 string to `columns` display columns, appending an ellipsis
@@ -554,6 +608,11 @@ namespace dana::tui {
     }
 
     bool app::start(std::string& error) {
+        // Only the real interactive session owns the on-disk history; tests and
+        // snapshots build an app without calling start().
+        persist_history_ = true;
+        load_history();
+
         client_.set_on_update([this](acp::update const& update) {
             on_update(update);
         });
@@ -1075,6 +1134,45 @@ namespace dana::tui {
                 }
                 return true;
             }
+            case overlay::history: {
+                int const count = static_cast<int>(history_matches_.size());
+                if (event.kind == key_kind::up) {
+                    history_cursor_ = std::max(0, history_cursor_ - 1);
+                    return true;
+                }
+                if (event.kind == key_kind::down) {
+                    history_cursor_ = std::min(std::max(0, count - 1), history_cursor_ + 1);
+                    return true;
+                }
+                if (event.kind == key_kind::enter) {
+                    apply_history_match();
+                    return true;
+                }
+                if (event.kind == key_kind::backspace) {
+                    if (!history_query_.empty()) {
+                        history_query_.pop_back();
+                        history_cursor_ = 0;
+                        refresh_history_matches();
+                    }
+                    return true;
+                }
+                // Ctrl+R again walks to the next match, like a shell.
+                if (event.kind == key_kind::character && (event.mods & mod_ctrl) != 0 &&
+                    (event.ch == U'r' || event.ch == U'R'))
+                {
+                    if (count > 0) {
+                        history_cursor_ = (history_cursor_ + 1) % count;
+                    }
+                    return true;
+                }
+                if (event.kind == key_kind::character && event.mods == 0) {
+                    history_query_  += encode_utf8(event.ch);
+                    history_cursor_  = 0;
+                    refresh_history_matches();
+                    return true;
+                }
+                return true;
+            }
             case overlay::none: return false;
         }
         return true;
@@ -1090,6 +1188,7 @@ namespace dana::tui {
                 case U'n': new_session(); return true;
                 case U'o': open_sessions(); return true;
                 case U'm': open_models(); return true;
+                case U'r': open_history_search(); return true;
                 case U'l':
                     if (!busy_ && !session_id_.empty()) {
                         std::string error;
@@ -1226,20 +1325,26 @@ namespace dana::tui {
                 refresh_completions();
                 return true;
             case key_kind::up:
-                if (composer_.empty()) {
+                // On the first visual row Up recalls history; deeper in a
+                // multi-line draft it moves the cursor.
+                if (composer_.history_active() || composer_.cursor_row_col(composer_width).first == 0) {
                     (void) composer_.history_prev();
+                    dismiss_completions();
                 } else {
                     composer_.move_up(composer_width);
+                    refresh_completions();
                 }
-                refresh_completions();
                 return true;
             case key_kind::down:
-                if (composer_.empty()) {
+                if (composer_.history_active() ||
+                    composer_.cursor_row_col(composer_width).first + 1 >= composer_.row_count(composer_width))
+                {
                     (void) composer_.history_next();
+                    dismiss_completions();
                 } else {
                     composer_.move_down(composer_width);
+                    refresh_completions();
                 }
-                refresh_completions();
                 return true;
             case key_kind::page_up: scroll_ = std::min(max_scroll_, scroll_ + 5); return true;
             case key_kind::page_down: scroll_ = std::max(0, scroll_ - 5); return true;
@@ -1273,7 +1378,7 @@ namespace dana::tui {
             std::string const slug = command_slug(trim(text.substr(1)));
             for (auto const& item : commands_) {
                 if (command_slug(item.label) == slug) {
-                    composer_.history_add(text);
+                    record_history(text);
                     composer_.clear();
                     dismiss_completions();
                     scroll_ = 0;
@@ -1283,7 +1388,7 @@ namespace dana::tui {
             }
         }
 
-        composer_.history_add(text);
+        record_history(text);
         composer_.clear();
         dismiss_completions();
         scroll_ = 0;
@@ -1307,6 +1412,85 @@ namespace dana::tui {
         }
         busy_   = true;
         status_ = "thinking…";
+    }
+
+    void app::record_history(std::string const& text) {
+        composer_.history_add(text);
+        save_history();
+    }
+
+    void app::load_history() {
+        std::ifstream file(history_file());
+        if (!file) {
+            return;
+        }
+        std::string line;
+        while (std::getline(file, line)) {
+            if (!line.empty()) {
+                composer_.history_add(unescape_history(line));
+            }
+        }
+    }
+
+    void app::save_history() {
+        if (!persist_history_) {
+            return;
+        }
+        auto const      path = history_file();
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        std::ofstream out(path, std::ios::trunc);
+        if (!out) {
+            return;
+        }
+        auto const&       entries = composer_.history();
+        std::size_t const start   = entries.size() > 500 ? entries.size() - 500 : 0;
+        for (std::size_t index = start; index < entries.size(); ++index) {
+            out << escape_history(entries[index]) << '\n';
+        }
+    }
+
+    void app::open_history_search() {
+        dismiss_completions();
+        overlay_ = overlay::history;
+        history_query_.clear();
+        history_cursor_ = 0;
+        refresh_history_matches();
+    }
+
+    void app::refresh_history_matches() {
+        history_matches_.clear();
+        auto const&                              entries = composer_.history();
+        std::vector<std::pair<int, std::size_t>> scored;
+        scored.reserve(entries.size());
+        for (std::size_t index = 0; index < entries.size(); ++index) {
+            auto const result = fuzzy_match(entries[index], history_query_);
+            if (result.matched) {
+                scored.emplace_back(result.score, index);
+            }
+        }
+        std::sort(scored.begin(), scored.end(), [](auto const& lhs, auto const& rhs) {
+            if (lhs.first != rhs.first) {
+                return lhs.first > rhs.first;
+            }
+            return lhs.second > rhs.second;
+        });
+        history_matches_.reserve(scored.size());
+        for (auto const& match : scored) {
+            history_matches_.push_back(match.second);
+        }
+        history_cursor_ = std::clamp(history_cursor_, 0, std::max(0, static_cast<int>(history_matches_.size()) - 1));
+    }
+
+    void app::apply_history_match() {
+        if (history_matches_.empty()) {
+            overlay_ = overlay::none;
+            return;
+        }
+        std::size_t const index = history_matches_[static_cast<std::size_t>(history_cursor_)];
+        composer_.history_jump(index);
+        dismiss_completions();
+        overlay_ = overlay::none;
     }
 
     void app::on_update(acp::update const& update) {
@@ -2053,6 +2237,70 @@ namespace dana::tui {
         paint(panel, target);
     }
 
+    void app::build_history(screen& target, int width, int height) {
+        int const panel_w   = std::min(70, std::max(1, width - 4));
+        int const content_w = std::max(1, panel_w - 4);
+
+        styled_line query;
+        query.append("> ", theme_.accent_style().with_bg(theme_.panel));
+        query.append(history_query_.empty() ? "search history" : history_query_,
+                     history_query_.empty() ? theme_.dim().with_bg(theme_.panel) : theme_.base().with_bg(theme_.panel));
+
+        auto const&              entries = composer_.history();
+        std::vector<std::string> labels;
+        labels.reserve(history_matches_.size());
+        for (std::size_t const index : history_matches_) {
+            labels.push_back(history_label(entries[index]));
+        }
+
+        int const max_rows = 10;
+        int const count    = std::min<int>(static_cast<int>(labels.size()), max_rows);
+        int       offset   = 0;
+        if (history_cursor_ >= count) {
+            offset = history_cursor_ - count + 1;
+        }
+
+        std::vector<styled_line> rows;
+        if (labels.empty()) {
+            std::string label = "(no matching history)";
+            int const   used  = visible_width(label);
+            if (used < content_w) {
+                label.append(static_cast<std::size_t>(content_w - used), ' ');
+            }
+            styled_line line;
+            line.append(label, theme_.dim().with_bg(theme_.panel));
+            rows.push_back(std::move(line));
+        } else {
+            for (int row = 0; row < count; ++row) {
+                std::string label = clip_to_width(labels[static_cast<std::size_t>(offset + row)], content_w);
+                int const   used  = visible_width(label);
+                if (used < content_w) {
+                    label.append(static_cast<std::size_t>(content_w - used), ' ');
+                }
+                style const st =
+                  offset + row == history_cursor_ ? theme_.base().with_bg(theme_.selection) : theme_.panel_style();
+                styled_line line;
+                line.append(label, st);
+                rows.push_back(std::move(line));
+            }
+        }
+
+        element content = box(direction::vertical, {text({query}, 1, 0), text(std::move(rows), 0, 1)}, 0, 1);
+        content.pad_x   = 1;
+        content.pad_y   = 1;
+
+        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
+        panel.border  = true;
+        panel.title   = "History";
+        panel.st      = theme_.panel_style();
+
+        int const panel_h = std::min(18, std::max(1, height - 4));
+        int const x       = (width - panel_w) / 2;
+        int const y       = (height - panel_h) / 2;
+        layout(panel, rect{x, y, panel_w, panel_h});
+        paint(panel, target);
+    }
+
     void app::render(screen& target, int& cursor_x, int& cursor_y, bool& cursor_visible) {
         int const width  = target.width();
         int const height = target.height();
@@ -2166,6 +2414,7 @@ namespace dana::tui {
             case overlay::sessions: build_sessions(target, width, height); return;
             case overlay::models: build_models(target, width, height); return;
             case overlay::context_menu: build_context(target, width, height); return;
+            case overlay::history: build_history(target, width, height); return;
             case overlay::none: return;
         }
     }
@@ -2303,26 +2552,22 @@ namespace dana::tui {
 
     void app::build_help(screen& target, int width, int height) {
         std::vector<std::pair<std::string, std::string>> rows{
-          {     "Ctrl+P",     "command palette"},
-          {     "Ctrl+N",         "new session"},
-          {     "Ctrl+O",            "sessions"},
-          {     "Ctrl+M",        "model picker"},
-          {     "Ctrl+L",    "clear transcript"},
-          {     "Ctrl+C",  "cancel turn / quit"},
-          {     "Ctrl+D",                "quit"},
-          {      "Enter",                "send"},
-          {  "Alt+Enter",             "newline"},
-          {        "Tab",   "accept completion"},
-          {          "/",    "complete command"},
-          {          "@",       "complete file"},
-          {          ".",       "complete tool"},
-          {  "PgUp/PgDn",   "scroll transcript"},
-          {  "Ctrl+Home",       "scroll to top"},
-          {   "Ctrl+End",    "scroll to bottom"},
-          {       "Drag",  "select + copy text"},
-          {       "Edge", "drag to auto-scroll"},
-          {"Right-click",      "selection menu"},
-          {        "Esc",       "close overlay"},
+          {         "Ctrl+P",            "command palette"},
+          {         "Ctrl+R",             "search history"},
+          {         "Ctrl+N",                "new session"},
+          {         "Ctrl+O",                   "sessions"},
+          {         "Ctrl+M",               "model picker"},
+          {         "Ctrl+L",           "clear transcript"},
+          {       "Ctrl+C/D",              "cancel / quit"},
+          {"Enter/Alt+Enter",             "send / newline"},
+          {            "Tab",          "accept completion"},
+          {          "/ @ .", "complete command/file/tool"},
+          {      "PgUp/PgDn",          "scroll transcript"},
+          {  "Ctrl+Home/End",               "top / bottom"},
+          {           "Drag",         "select + copy text"},
+          {           "Edge",           "drag auto-scroll"},
+          {    "Right-click",             "selection menu"},
+          {            "Esc",              "close overlay"},
         };
 
         element content =

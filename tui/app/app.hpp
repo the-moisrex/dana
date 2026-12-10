@@ -78,6 +78,7 @@ namespace dana::tui {
             sessions,
             models,
             context_menu,
+            history,
         };
         enum struct [[nodiscard]] entry_kind : unsigned char {
             user,
@@ -164,6 +165,16 @@ namespace dana::tui {
         void                                                    activate_context_item();
         void                                                    build_context(screen& target, int width, int height);
         [[nodiscard]] std::vector<std::pair<std::string, bool>> context_items() const;
+
+        // Composer history: loaded from the state file at start, saved on every
+        // submit, and searched fuzzily from the Ctrl+R overlay.
+        void record_history(std::string const& text);
+        void load_history();
+        void save_history();
+        void open_history_search();
+        void refresh_history_matches();
+        void apply_history_match();
+        void build_history(screen& target, int width, int height);
 
         [[nodiscard]] std::vector<styled_line> transcript_lines(int width) const;
         [[nodiscard]] std::vector<styled_line> header_lines() const;
@@ -253,6 +264,13 @@ namespace dana::tui {
         int context_y_ = 0;
         int context_w_ = 0;
         int context_h_ = 0;
+
+        // Ctrl+R history search. `history_matches_` holds indices into the
+        // composer's history, newest/highest score first.
+        std::string              history_query_;
+        std::vector<std::size_t> history_matches_;
+        int                      history_cursor_  = 0;
+        bool                     persist_history_ = false;
     };
 
 } // namespace dana::tui
