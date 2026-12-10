@@ -108,8 +108,7 @@ namespace dana::tui {
             none,
             command,
             file,
-            tool,
-            flag
+            line
         };
 
         struct completion_item {
@@ -142,9 +141,19 @@ namespace dana::tui {
         void apply_completion();
         void dismiss_completions();
         void load_files();
-        void load_tools();
-        void load_flags(std::string const& prompt);
+        void load_line_completions(std::string const& current, std::vector<std::string> const& prior);
         void build_completions(screen& target, int width, int height, int composer_y);
+
+        // Mouse text selection over the transcript. The anchor/focus are screen
+        // coordinates; the last render's body geometry maps them back to the
+        // transcript lines for the clipboard copy.
+        void                      begin_selection(int x, int y);
+        void                      update_selection(int x, int y);
+        void                      finish_selection();
+        void                      clear_selection();
+        void                      copy_selection();
+        void                      paint_selection(screen& target);
+        [[nodiscard]] std::string selected_text() const;
 
         [[nodiscard]] std::vector<styled_line> transcript_lines(int width) const;
         [[nodiscard]] std::vector<styled_line> header_lines() const;
@@ -181,16 +190,14 @@ namespace dana::tui {
         std::unordered_map<std::string, std::size_t> message_index_;
         std::unordered_map<std::string, std::size_t> thought_index_;
 
-        completion_source                                completion_source_ = completion_source::none;
-        std::vector<completion_item>                     completions_;
-        int                                              completion_index_ = 0;
-        std::size_t                                      completion_start_ = 0;
-        std::size_t                                      completion_end_   = 0;
-        std::vector<std::string>                         files_;
-        bool                                             files_loaded_ = false;
-        std::vector<std::pair<std::string, std::string>> tools_;
-        bool                                             tools_loaded_ = false;
-        std::unordered_map<std::string, std::vector<std::pair<std::string, std::string>>> flags_;
+        completion_source            completion_source_ = completion_source::none;
+        std::string                  completion_title_;
+        std::vector<completion_item> completions_;
+        int                          completion_index_ = 0;
+        std::size_t                  completion_start_ = 0;
+        std::size_t                  completion_end_   = 0;
+        std::vector<std::string>     files_;
+        bool                         files_loaded_ = false;
 
         overlay     overlay_ = overlay::none;
         std::string palette_query_;
@@ -215,6 +222,20 @@ namespace dana::tui {
         int  last_scroll_ = 0;
         int  max_scroll_  = 0;
         int  spinner_     = 0;
+
+        // Selection state (screen coordinates) and the last painted transcript
+        // geometry, so a drag can be turned back into text.
+        bool selecting_          = false;
+        bool has_selection_      = false;
+        int  selection_anchor_x_ = 0;
+        int  selection_anchor_y_ = 0;
+        int  selection_focus_x_  = 0;
+        int  selection_focus_y_  = 0;
+
+        std::vector<styled_line> last_transcript_;
+        int                      last_body_top_         = 0;
+        int                      last_body_height_      = 0;
+        int                      last_transcript_start_ = 0;
     };
 
 } // namespace dana::tui

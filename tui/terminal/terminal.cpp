@@ -140,7 +140,7 @@ namespace dana::tui {
         if (!active_) {
             return;
         }
-        write_all(STDOUT_FILENO, "\x1b[0m\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[?1049l");
+        write_all(STDOUT_FILENO, "\x1b[0m\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l\x1b[?7h\x1b[?25h\x1b[?1049l");
         if (g_saved_valid) {
             (void) ::tcsetattr(STDIN_FILENO, TCSAFLUSH, &g_saved);
             g_saved_valid = false;
@@ -213,7 +213,9 @@ namespace dana::tui {
         if (!active_) {
             return;
         }
-        write_all(STDOUT_FILENO, enabled ? "\x1b[?1000h\x1b[?1006h" : "\x1b[?1006l\x1b[?1000l");
+        // 1002 tracks drags (needed for in-app text selection); 1000 only
+        // reports clicks and the wheel.
+        write_all(STDOUT_FILENO, enabled ? "\x1b[?1002h\x1b[?1006h" : "\x1b[?1006l\x1b[?1002l\x1b[?1000l");
     }
 
 } // namespace dana::tui

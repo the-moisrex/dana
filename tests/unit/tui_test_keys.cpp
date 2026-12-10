@@ -65,6 +65,15 @@ namespace {
         check(events.size() == 1 && events[0].kind == key_kind::mouse, "SGR mouse event");
         check(events.size() == 1 && events[0].mouse.x == 4 && events[0].mouse.y == 6, "mouse is 0-based");
         check(events.size() == 1 && events[0].mouse.press, "mouse press");
+        check(events.size() == 1 && !events[0].mouse.motion, "a press is not motion");
+
+        events = decoder.feed("\x1b[<32;9;3M");
+        check(events.size() == 1 && events[0].mouse.motion, "button bit 32 marks a drag");
+        check(events.size() == 1 && events[0].mouse.button == 0, "drag carries the left button");
+
+        events = decoder.feed("\x1b[<0;9;3m");
+        check(events.size() == 1 && !events[0].mouse.press, "lowercase m is release");
+        check(events.size() == 1 && !events[0].mouse.motion, "release is not motion");
     }
 
     void test_utf8() {

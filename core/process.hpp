@@ -106,6 +106,17 @@ namespace dana::process {
       text::string_views        env        = {},
       std::chrono::milliseconds timeout    = std::chrono::seconds(30));
 
+    // True when stdin is an interactive terminal. The dispatcher already treats
+    // a non-terminal stdin as piped input; interactive pickers (fzf) use the
+    // same signal so they never run under the ACP agent/TUI, whose stdin is a
+    // pipe or a staged context file.
+    [[nodiscard]] bool stdin_is_terminal();
+
+    // True when an interactive picker may run: stdin is a terminal, or the
+    // caller explicitly forced it with PROMPT_FORCE_PICKER (used by tests and
+    // by wrappers that open their own pty).
+    [[nodiscard]] bool picker_available();
+
     struct [[nodiscard]] snippet_result {
         // stdout and stderr merged, exactly like `$(... 2>&1)`.
         std::string output;

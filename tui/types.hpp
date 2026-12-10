@@ -149,8 +149,9 @@ namespace dana::tui {
         int  y         = 0;
         int  button    = 0;
         bool press     = false;
+        bool motion    = false; // drag while a button is held
         bool wheel     = false;
-        int  wheel_dir = 0; // -1 up, +1 down
+        int  wheel_dir = 0;     // -1 up, +1 down
     };
 
     struct [[nodiscard]] key_event {

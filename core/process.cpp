@@ -8,6 +8,7 @@
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <fcntl.h>
 #include <future>
 #include <memory>
@@ -389,6 +390,14 @@ namespace dana::process {
         cmd.timeout(timeout);
         cmd.inherit_stderr();
         return cmd.run();
+    }
+
+    bool stdin_is_terminal() {
+        return ::isatty(STDIN_FILENO) != 0;
+    }
+
+    bool picker_available() {
+        return std::getenv("PROMPT_FORCE_PICKER") != nullptr || stdin_is_terminal();
     }
 
     // command_result run_command(

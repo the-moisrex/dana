@@ -208,8 +208,9 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
 
 - `handle_key` → `handle_overlay_key` when an overlay is open, else
   `handle_chat_key`.
-- `handle_chat_key`: mouse wheel, `Ctrl+Home/End`, completion navigation,
-  `Ctrl+P/N/O/M/L/C/D`, editing keys, Enter send, Alt+Enter newline, Tab accept.
+- `handle_chat_key`: mouse wheel, drag-select (copies on release), `Ctrl+Home/End`,
+  completion navigation, `Ctrl+P/N/O/M/L/C/D`, editing keys, Enter send,
+  Alt+Enter newline, Tab accept.
 - `submit()`: a `/command` runs a palette command; otherwise `send_prompt`.
 - `on_update`: merges chunks into entries, updates tool entries, stores
   `chain_script`, ignores `chain_context`, and adds `chain_output` as an
@@ -224,14 +225,22 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
 
 - `/` at line start → palette commands.
 - `@` → files (lazy `files_`, `files_loaded_`).
-- `.` → Dana tools (lazy `prompt list` via `popen`, `tools_`,
-  `tools_loaded_`; `name<TAB>summary`).
-- `+`/`-` after a `.prompt` token (chain mode only) → that prompt's own flags
-  (lazy `flags_` cache, `load_flags` asks `prompt <name> --complete -` and
-  `--complete +`; panel title `options`).
+- Anything else in chain mode (a `.`/`-`/`+` token, or an argument of an open
+  step) → the engine's whole-line completion, the same
+  `prompt --complete-line <current> [prior…]` the shell calls. This covers
+  prompt names, a prompt's own flags and its positional operands (`.skill tu`
+  → skills, `.read tui/ma` → files, `.commit +appl` → options). The TUI has no
+  engine headers, so `load_line_completions` asks the binary and parses
+  `value<TAB>description`; the panel title follows the token (`prompts`,
+  `options`, `arguments`).
+- Provider mode has no chain completion; only `/command` and `@file` apply.
+
+Ordinary prose (no explicit step token) is not sent to the engine, so typing a
+note does not spawn `prompt` on every keystroke.
 
 `build_completions` renders a full-width panel above the composer with aligned
-label/summary columns. Tab accepts, Up/Down move, Esc dismisses.
+label/summary columns. Tab accepts, Up/Down move, Esc dismisses. A `directory`
+candidate keeps the path open instead of appending a space.
 
 ### Overlays
 
@@ -243,11 +252,13 @@ from `$XDG_STATE_HOME/prompt/acp/*.json`), models (`Ctrl+M`, via
 
 `terminal_session` saves termios, enters raw mode + alt screen, and enables
 bracketed paste. Mouse reporting is **on by default** (`app::start` calls
-`set_mouse`) so the wheel scrolls; Shift+drag still selects text in most
-terminals, and the palette's "Mouse capture" command toggles
-`?1000h`/`?1006h` at runtime. A self-pipe carries SIGWINCH. The key parser
-decodes CSI/SS3, modifiers (`1;5A` = Ctrl+Up), bracketed paste, and SGR mouse
-(wheel is button 64/65).
+`set_mouse`) so the wheel scrolls and a left-button drag selects transcript
+text; on release the selection is copied with OSC 52, so it works without an
+external clipboard helper. The palette's "Mouse capture" command toggles
+`?1002h`/`?1006h` at runtime to fall back to the terminal's own selection. A
+self-pipe carries SIGWINCH. The key parser decodes CSI/SS3, modifiers
+(`1;5A` = Ctrl+Up), bracketed paste, and SGR mouse (wheel is button 64/65,
+bit 32 marks a drag).
 
 ## Testing
 

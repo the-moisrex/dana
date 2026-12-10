@@ -136,6 +136,7 @@ namespace dana::tui {
             out.x            = values[1] - 1;
             out.y            = values[2] - 1;
             out.press        = press;
+            out.motion       = (button & 32) != 0;
             out.button       = button & 3;
             out.wheel        = (button & 64) != 0;
             out.wheel_dir    = out.wheel ? ((button & 1) != 0 ? 1 : -1) : 0;

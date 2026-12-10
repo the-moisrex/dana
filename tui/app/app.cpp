@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -209,6 +210,57 @@ namespace dana::tui {
             return out;
         }
 
+        // Split composer text into the argument tokens the engine's chain parser
+        // would see: whitespace separated, with single/double quotes grouping and
+        // backslash escapes inside double quotes. Mirrors the ACP agent's own
+        // tokenizer so the `prior` arguments handed to `--complete-line` line up
+        // with the run the user is about to submit.
+        std::vector<std::string> chain_tokens(std::string_view text) {
+            std::vector<std::string> tokens;
+            std::string              current;
+            bool                     in_single = false;
+            bool                     in_double = false;
+            bool                     escaped   = false;
+            bool                     have      = false;
+            auto const               flush     = [&] {
+                if (have) {
+                    tokens.push_back(std::move(current));
+                    current.clear();
+                    have = false;
+                }
+            };
+            for (char const c : text) {
+                if (escaped) {
+                    current += c;
+                    escaped  = false;
+                    have     = true;
+                    continue;
+                }
+                if (in_double && c == '\\') {
+                    escaped = true;
+                    continue;
+                }
+                if (!in_double && c == '\'') {
+                    in_single = !in_single;
+                    have      = true;
+                    continue;
+                }
+                if (!in_single && c == '"') {
+                    in_double = !in_double;
+                    have      = true;
+                    continue;
+                }
+                if (!in_single && !in_double && std::isspace(static_cast<unsigned char>(c)) != 0) {
+                    flush();
+                    continue;
+                }
+                current += c;
+                have     = true;
+            }
+            flush();
+            return tokens;
+        }
+
         std::vector<std::string> agent_argv(
           std::string const&              prompt_binary,
           std::string const&              provider,
@@ -252,6 +304,59 @@ namespace dana::tui {
             return out;
         }
 
+        // Base64 for the OSC 52 clipboard escape. The TUI deliberately does not
+        // link the engine's clipboard helper, so it lets the terminal own the
+        // selection (which also works over SSH).
+        std::string base64_encode(std::string_view data) {
+            static constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            std::string           out;
+            out.reserve(((data.size() + 2) / 3) * 4);
+            std::size_t index = 0;
+            while (index + 3 <= data.size()) {
+                std::uint32_t const value =
+                  (static_cast<std::uint8_t>(data[index]) << 16U) | (static_cast<std::uint8_t>(data[index + 1]) << 8U) |
+                  static_cast<std::uint8_t>(data[index + 2]);
+                out   += alphabet[(value >> 18U) & 63U];
+                out   += alphabet[(value >> 12U) & 63U];
+                out   += alphabet[(value >> 6U) & 63U];
+                out   += alphabet[value & 63U];
+                index += 3;
+            }
+            std::size_t const remaining = data.size() - index;
+            if (remaining == 1) {
+                std::uint32_t const value  = static_cast<std::uint8_t>(data[index]) << 16U;
+                out                       += alphabet[(value >> 18U) & 63U];
+                out                       += alphabet[(value >> 12U) & 63U];
+                out                       += "==";
+            } else if (remaining == 2) {
+                std::uint32_t const value =
+                  (static_cast<std::uint8_t>(data[index]) << 16U) | (static_cast<std::uint8_t>(data[index + 1]) << 8U);
+                out += alphabet[(value >> 18U) & 63U];
+                out += alphabet[(value >> 12U) & 63U];
+                out += alphabet[(value >> 6U) & 63U];
+                out += '=';
+            }
+            return out;
+        }
+
+        // Slice a UTF-8 string by display columns: [start, end). A wide glyph is
+        // kept when any of its cells falls inside the range.
+        std::string slice_columns(std::string_view text, int start_column, int end_column) {
+            std::string out;
+            int         column = 0;
+            for (char32_t const codepoint : decode_utf8(text)) {
+                int const width = codepoint_width(codepoint);
+                if (column + width > start_column && column < end_column) {
+                    out += encode_utf8(codepoint);
+                }
+                column += width;
+                if (column >= end_column) {
+                    break;
+                }
+            }
+            return out;
+        }
+
         std::string pad_to_width(std::string const& text, int columns) {
             int const width = visible_width(text);
             if (width >= columns) {
@@ -260,12 +365,74 @@ namespace dana::tui {
             return text + std::string(static_cast<std::size_t>(columns - width), ' ');
         }
 
+        // A `.read` listing is a header followed by `N: content` rows. Markdown
+        // would join those rows into one paragraph, so detect the shape and
+        // render the body preformatted instead.
+        bool is_numbered_line(std::string_view line) {
+            std::size_t index = 0;
+            while (index < line.size() && line[index] == ' ') {
+                ++index;
+            }
+            std::size_t const digits = index;
+            while (index < line.size() && std::isdigit(static_cast<unsigned char>(line[index])) != 0) {
+                ++index;
+            }
+            return index > digits && index < line.size() && line[index] == ':';
+        }
+
+        bool is_numbered_listing(std::vector<std::string> const& raw) {
+            std::size_t numbered = 0;
+            std::size_t nonblank = 0;
+            for (auto const& line : raw) {
+                std::string_view const trimmed = trim(line);
+                if (trimmed.empty()) {
+                    continue;
+                }
+                // A fenced block (`.cli` wraps arbitrary output in ```text) is
+                // already Markdown; never reinterpret its body here.
+                if (trimmed.starts_with("```")) {
+                    return false;
+                }
+                ++nonblank;
+                if (is_numbered_line(line)) {
+                    ++numbered;
+                }
+            }
+            return numbered >= 2 && numbered * 2 >= nonblank;
+        }
+
+        std::vector<styled_line>
+        render_numbered_listing(std::vector<std::string> const& raw, int width, markdown_theme const& md) {
+            std::vector<styled_line> out;
+            std::size_t              first = 0;
+            while (first < raw.size() && !is_numbered_line(raw[first])) {
+                if (!trim(raw[first]).empty()) {
+                    auto header = render_markdown(raw[first], width, md);
+                    out.insert(out.end(), header.begin(), header.end());
+                }
+                ++first;
+            }
+            std::string body;
+            for (std::size_t index = first; index < raw.size(); ++index) {
+                body += raw[index];
+                body += '\n';
+            }
+            auto rendered = render_preformatted(body, width, md);
+            out.insert(out.end(), rendered.begin(), rendered.end());
+            return out;
+        }
+
         // Command output (`.list`, `.cli`, ...) is not AI prose. Tab-separated
         // rows (what `prompt list` prints when piped) become a two-column table
-        // with wrapped descriptions; anything else is rendered as Markdown.
+        // with wrapped descriptions; a numbered listing keeps its line breaks;
+        // anything else is rendered as Markdown.
         std::vector<styled_line>
         render_output(std::string const& text, int width, markdown_theme const& md, theme const& th) {
             auto const raw = split_newlines(text);
+
+            if (is_numbered_listing(raw)) {
+                return render_numbered_listing(raw, width, md);
+            }
 
             // Only treat the output as tabular when its first real row is
             // tab-separated (`.list`). `.cli` wraps arbitrary command output in a
@@ -381,10 +548,10 @@ namespace dana::tui {
                                             (void) client_.cancel(session_id_, error);
                                         }
                                     }});
-        commands_.push_back(command{"Mouse capture", "wheel vs selection", [this] {
+        commands_.push_back(command{"Mouse capture", "wheel + drag-select", [this] {
                                         mouse_ = !mouse_;
                                         term_.set_mouse(mouse_);
-                                        status_ = mouse_ ? "mouse capture on · wheel scrolls, Shift+drag selects"
+                                        status_ = mouse_ ? "mouse capture on · wheel scrolls, drag selects + copies"
                                                          : "mouse capture off · native selection works";
                                     }});
         commands_.push_back(command{"Quit", "Ctrl+D", [this] {
@@ -414,8 +581,9 @@ namespace dana::tui {
         }
         session_id_ = *id;
 
-        // Wheel scrolling needs mouse reporting; Shift+drag still selects text in
-        // most terminals, and the palette can turn capture off entirely.
+        // Mouse reporting drives wheel scrolling and in-app drag selection; the
+        // palette can turn capture off to fall back to the terminal's own
+        // selection.
         term_.set_mouse(mouse_);
 
         add_entry(entry_kind::info, "Dana TUI — type a message, or press Ctrl+P for commands. Esc closes overlays.");
@@ -550,16 +718,20 @@ namespace dana::tui {
         files_ = std::move(out);
     }
 
-    void app::load_tools() {
-        if (tools_loaded_) {
-            return;
+    void app::load_line_completions(std::string const& current, std::vector<std::string> const& prior) {
+        // Chain completion is answered by the engine's whole-line mode, the same
+        // `prompt --complete-line` the shell calls. Prompt names, a prompt's own
+        // flags and its positional operands (skills, files, …) all come from one
+        // place, so the TUI and the shell can never drift apart. The TUI has no
+        // engine headers, so it asks the binary.
+        std::string cmdline = shell_quote(acp::find_prompt_binary()) + " --complete-line " + shell_quote(current);
+        for (auto const& token : prior) {
+            cmdline += ' ';
+            cmdline += shell_quote(token);
         }
-        tools_loaded_ = true;
+        cmdline += " 2>/dev/null";
 
-        // `prompt list` prints one `name<TAB>summary` line per registered
-        // prompt. The TUI has no engine headers, so it asks the binary.
-        std::string const list_command = shell_quote(acp::find_prompt_binary()) + " list";
-        std::FILE* const  pipe         = ::popen(list_command.c_str(), "r");
+        std::FILE* const pipe = ::popen(cmdline.c_str(), "r");
         if (pipe == nullptr) {
             return;
         }
@@ -570,62 +742,34 @@ namespace dana::tui {
             while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
                 line.pop_back();
             }
-            std::size_t const tab = line.find('\t');
-            if (tab == std::string::npos || tab == 0) {
+            std::size_t const tab         = line.find('\t');
+            std::string       value       = tab == std::string::npos ? line : line.substr(0, tab);
+            std::string       description = tab == std::string::npos ? std::string{} : line.substr(tab + 1);
+            if (value.empty()) {
                 continue;
             }
-            std::string name    = line.substr(0, tab);
-            std::string summary = line.substr(tab + 1);
-            tools_.emplace_back(std::move(name), std::move(summary));
+            completions_.push_back(completion_item{std::move(value), clip_to_width(description, 60), {}});
+            completions_.back().insert = completions_.back().label;
         }
         (void) ::pclose(pipe);
 
-        std::sort(tools_.begin(), tools_.end(), [](auto const& lhs, auto const& rhs) {
-            return lhs.first < rhs.first;
-        });
-    }
-
-    void app::load_flags(std::string const& prompt) {
-        if (flags_.contains(prompt)) {
-            return;
-        }
-
-        // A prompt's flags are whatever its own completion reports. Both `--`
-        // and `+` spellings are asked for so `.commit +appl<Tab>` works.
-        std::vector<std::pair<std::string, std::string>> items;
-        std::string const                                binary = shell_quote(acp::find_prompt_binary());
-        for (std::string_view const prefix : {"-", "+"}) {
-            std::string const cmdline = binary + " " + shell_quote(prompt) + " --complete " + shell_quote(prefix);
-            std::FILE* const  pipe    = ::popen(cmdline.c_str(), "r");
-            if (pipe == nullptr) {
-                continue;
+        if (!completions_.empty()) {
+            completion_source_ = completion_source::line;
+            if (!current.empty() && current.front() == '.') {
+                completion_title_ = "prompts";
+            } else if (!current.empty() && (current.front() == '+' || current.front() == '-')) {
+                completion_title_ = "options";
+            } else {
+                completion_title_ = "arguments";
             }
-            char buffer[4096];
-            while (std::fgets(buffer, static_cast<int>(sizeof(buffer)), pipe) != nullptr) {
-                std::string line(buffer);
-                while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) {
-                    line.pop_back();
-                }
-                std::size_t const tab         = line.find('\t');
-                std::string       value       = tab == std::string::npos ? line : line.substr(0, tab);
-                std::string       description = tab == std::string::npos ? std::string{} : line.substr(tab + 1);
-                if (value.empty() || (value.front() != '-' && value.front() != '+')) {
-                    continue;
-                }
-                items.emplace_back(std::move(value), std::move(description));
-            }
-            (void) ::pclose(pipe);
         }
-        std::sort(items.begin(), items.end(), [](auto const& lhs, auto const& rhs) {
-            return lhs.first < rhs.first;
-        });
-        flags_.emplace(prompt, std::move(items));
     }
 
     void app::refresh_completions() {
         completions_.clear();
         completion_source_ = completion_source::none;
-        completion_index_  = 0;
+        completion_title_.clear();
+        completion_index_ = 0;
 
         std::string const& text   = composer_.text();
         std::size_t const  cursor = composer_.cursor();
@@ -652,15 +796,12 @@ namespace dana::tui {
             ++end;
         }
 
-        std::string const token = text.substr(start, cursor - start);
-        if (token.empty()) {
-            return;
-        }
-
         completion_start_ = start;
         completion_end_   = end;
 
-        if (token.front() == '/') {
+        std::string const token = text.substr(start, cursor - start);
+
+        if (!token.empty() && token.front() == '/') {
             // Slash commands only make sense at the start of a line.
             std::size_t p = start;
             while (p > 0 && (text[p - 1] == ' ' || text[p - 1] == '\t')) {
@@ -672,6 +813,7 @@ namespace dana::tui {
             }
 
             completion_source_                                 = completion_source::command;
+            completion_title_                                  = "commands";
             std::string const                            query = token.substr(1);
             std::vector<std::pair<int, completion_item>> ranked;
             for (auto const& cmd : commands_) {
@@ -691,9 +833,14 @@ namespace dana::tui {
                     break;
                 }
             }
-        } else if (token.front() == '@') {
+            return;
+        }
+
+        if (!token.empty() && token.front() == '@') {
+            // `@file` is a TUI affordance, not part of the chain grammar.
             load_files();
             completion_source_                                 = completion_source::file;
+            completion_title_                                  = "files";
             std::string const                            query = token.substr(1);
             std::vector<std::pair<int, completion_item>> ranked;
             for (auto const& file : files_) {
@@ -712,73 +859,35 @@ namespace dana::tui {
                     break;
                 }
             }
-        } else if (token.front() == '.') {
-            load_tools();
-            completion_source_                                 = completion_source::tool;
-            std::string const                            query = token.substr(1);
-            std::vector<std::pair<int, completion_item>> ranked;
-            for (auto const& [name, summary] : tools_) {
-                auto const result = fuzzy_match(name, query);
-                if (result.matched) {
-                    ranked.emplace_back(result.score, completion_item{name, clip_to_width(summary, 60), "." + name});
-                }
-            }
-            std::sort(ranked.begin(), ranked.end(), [](auto const& lhs, auto const& rhs) {
-                return lhs.first > rhs.first;
-            });
-            for (auto const& [score, item] : ranked) {
-                (void) score;
-                completions_.push_back(item);
-                if (completions_.size() >= 8) {
-                    break;
-                }
-            }
-        } else if (provider_.empty() && (token.front() == '+' || token.front() == '-')) {
-            // A flag belongs to the prompt token just before it, so `.commit
-            // +appl<Tab>` completes that prompt's own options.
-            std::size_t prompt_end = start;
-            while (prompt_end > 0 && (text[prompt_end - 1] == ' ' || text[prompt_end - 1] == '\t')) {
-                --prompt_end;
-            }
-            std::size_t prompt_start = prompt_end;
-            while (prompt_start > 0) {
-                char const c = text[prompt_start - 1];
-                if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-                    break;
-                }
-                --prompt_start;
-            }
-            std::string_view const prompt_token(text.data() + prompt_start, prompt_end - prompt_start);
-            if (prompt_token.size() > 1 && prompt_token.front() == '.') {
-                std::string const prompt(prompt_token.substr(1));
-                load_flags(prompt);
-                auto const flags = flags_.find(prompt);
-                if (flags != flags_.end()) {
-                    completion_source_ = completion_source::flag;
-                    std::vector<std::pair<int, completion_item>> ranked;
-                    for (auto const& [value, description] : flags->second) {
-                        auto const result = fuzzy_match(value, token);
-                        if (result.matched) {
-                            ranked.emplace_back(result.score,
-                                                completion_item{value, clip_to_width(description, 60), value});
-                        }
-                    }
-                    std::sort(ranked.begin(), ranked.end(), [](auto const& lhs, auto const& rhs) {
-                        return lhs.first > rhs.first;
-                    });
-                    for (auto const& [score, item] : ranked) {
-                        (void) score;
-                        completions_.push_back(item);
-                        if (completions_.size() >= 8) {
-                            break;
-                        }
-                    }
-                }
-            }
+            return;
         }
+
+        // Provider mode composes a chat message, not a chain: only the TUI's own
+        // `/command` and `@file` shortcuts apply.
+        if (!provider_.empty()) {
+            return;
+        }
+
+        // Every other position is a chain position. Hand the engine the tokens
+        // typed before the cursor and let it decide whether this is a step name,
+        // a flag or an operand of the open prompt — exactly as the shell does.
+        std::vector<std::string> const prior = chain_tokens(std::string_view(text).substr(0, start));
+
+        // Only ask the engine when the line really is a chain. Spawning it for
+        // every keystroke of an ordinary note would make the composer lag; an
+        // explicit step (`.name`/`-name`) or a flag/step token is the signal.
+        bool const chain_position =
+          (!token.empty() && (token.front() == '.' || token.front() == '-' || token.front() == '+')) ||
+          (!prior.empty() && !prior.front().empty() && (prior.front().front() == '.' || prior.front().front() == '-'));
+        if (!chain_position) {
+            return;
+        }
+
+        load_line_completions(token, prior);
 
         if (completions_.empty()) {
             completion_source_ = completion_source::none;
+            completion_title_.clear();
         }
     }
 
@@ -788,10 +897,13 @@ namespace dana::tui {
         }
         int const   index  = std::clamp(completion_index_, 0, static_cast<int>(completions_.size()) - 1);
         std::string insert = completions_[static_cast<std::size_t>(index)].insert;
-        if (completion_source_ == completion_source::command || completion_source_ == completion_source::tool ||
-            completion_source_ == completion_source::flag)
-        {
-            insert += ' ';
+        if (completion_source_ == completion_source::command || completion_source_ == completion_source::line) {
+            // A directory candidate keeps the path open for the next segment.
+            bool const directory = completion_source_ == completion_source::line &&
+                                   completions_[static_cast<std::size_t>(index)].detail == "directory";
+            if (!directory) {
+                insert += ' ';
+            }
         }
         composer_.replace_range(completion_start_, completion_end_, insert);
         dismiss_completions();
@@ -800,7 +912,8 @@ namespace dana::tui {
     void app::dismiss_completions() {
         completions_.clear();
         completion_source_ = completion_source::none;
-        completion_index_  = 0;
+        completion_title_.clear();
+        completion_index_ = 0;
     }
 
     bool app::handle_key(key_event const& event) {
@@ -966,14 +1079,39 @@ namespace dana::tui {
             }
         }
 
-        // Mouse wheel scrolls the transcript. The agent/composer never needs the
-        // raw mouse event, so consume it here.
+        // Mouse wheel scrolls the transcript; a left-button drag selects text
+        // and copies it on release. The agent/composer never needs the raw
+        // mouse event, so consume it here.
         if (event.kind == key_kind::mouse) {
-            if (event.mouse.wheel) {
+            auto const& mouse = event.mouse;
+            if (mouse.wheel) {
                 int const step = 3;
-                scroll_        = std::clamp(scroll_ - event.mouse.wheel_dir * step, 0, max_scroll_);
+                scroll_        = std::clamp(scroll_ - mouse.wheel_dir * step, 0, max_scroll_);
+                clear_selection();
+                return true;
+            }
+            if (mouse.button == 0) {
+                if (mouse.motion) {
+                    update_selection(mouse.x, mouse.y);
+                } else if (mouse.press) {
+                    // Only the transcript is selectable; a click elsewhere just
+                    // drops any old highlight.
+                    if (mouse.y >= last_body_top_ && mouse.y < last_body_top_ + last_body_height_) {
+                        begin_selection(mouse.x, mouse.y);
+                    } else {
+                        clear_selection();
+                    }
+                } else {
+                    update_selection(mouse.x, mouse.y);
+                    finish_selection();
+                }
             }
             return true;
+        }
+
+        // Any key dismisses a finished selection highlight.
+        if (has_selection_) {
+            clear_selection();
         }
 
         if (ctrl && event.kind == key_kind::home) {
@@ -1628,6 +1766,135 @@ namespace dana::tui {
         return out;
     }
 
+    void app::clear_selection() {
+        selecting_          = false;
+        has_selection_      = false;
+        selection_anchor_x_ = 0;
+        selection_anchor_y_ = 0;
+        selection_focus_x_  = 0;
+        selection_focus_y_  = 0;
+    }
+
+    void app::begin_selection(int x, int y) {
+        selecting_          = true;
+        has_selection_      = true;
+        selection_anchor_x_ = x;
+        selection_anchor_y_ = y;
+        selection_focus_x_  = x;
+        selection_focus_y_  = y;
+    }
+
+    void app::update_selection(int x, int y) {
+        if (!selecting_) {
+            return;
+        }
+        selection_focus_x_ = x;
+        selection_focus_y_ = y;
+        has_selection_     = true;
+    }
+
+    void app::finish_selection() {
+        if (!selecting_) {
+            return;
+        }
+        selecting_ = false;
+        // A click without a drag is not a selection.
+        if (selection_anchor_x_ == selection_focus_x_ && selection_anchor_y_ == selection_focus_y_) {
+            clear_selection();
+            return;
+        }
+        copy_selection();
+    }
+
+    void app::copy_selection() {
+        std::string text = selected_text();
+        if (text.empty()) {
+            clear_selection();
+            return;
+        }
+        // OSC 52: ask the terminal to put the text on the system clipboard. It
+        // works over SSH and needs no external helper, which keeps the TUI free
+        // of engine/clipboard dependencies.
+        term_.write("\x1b]52;c;" + base64_encode(text) + "\x07");
+        status_ = "copied " + std::to_string(text.size()) + " bytes";
+    }
+
+    std::string app::selected_text() const {
+        if (!has_selection_ || last_body_height_ <= 0) {
+            return {};
+        }
+
+        int x1 = selection_anchor_x_;
+        int y1 = selection_anchor_y_;
+        int x2 = selection_focus_x_;
+        int y2 = selection_focus_y_;
+        if (y1 > y2 || (y1 == y2 && x1 > x2)) {
+            std::swap(x1, x2);
+            std::swap(y1, y2);
+        }
+
+        int const body_begin = last_body_top_;
+        int const body_end   = last_body_top_ + last_body_height_ - 1;
+        y1                   = std::clamp(y1, body_begin, body_end);
+        y2                   = std::clamp(y2, body_begin, body_end);
+
+        auto const& lines = last_transcript_;
+        std::string out;
+        for (int y = y1; y <= y2; ++y) {
+            int const index = last_transcript_start_ + (y - last_body_top_);
+            if (index < 0 || index >= static_cast<int>(lines.size())) {
+                continue;
+            }
+            std::string text;
+            for (auto const& span : lines[static_cast<std::size_t>(index)].spans) {
+                text += span.text;
+            }
+
+            // Every transcript row starts with a three-cell gutter (the accent
+            // bar plus its inset, or plain spaces), so a selection that starts
+            // at the left edge copies the content without the decoration.
+            int const   start_column = std::max(y == y1 ? x1 : 0, 3);
+            int const   end_column   = y == y2 ? x2 + 1 : std::max(start_column, term_.width());
+            std::string piece        = slice_columns(text, start_column, end_column);
+            while (!piece.empty() && (piece.back() == ' ' || piece.back() == '\t')) {
+                piece.pop_back();
+            }
+            out += piece;
+            if (y != y2) {
+                out += '\n';
+            }
+        }
+        return out;
+    }
+
+    void app::paint_selection(screen& target) {
+        if (!has_selection_ || last_body_height_ <= 0) {
+            return;
+        }
+
+        int x1 = selection_anchor_x_;
+        int y1 = selection_anchor_y_;
+        int x2 = selection_focus_x_;
+        int y2 = selection_focus_y_;
+        if (y1 > y2 || (y1 == y2 && x1 > x2)) {
+            std::swap(x1, x2);
+            std::swap(y1, y2);
+        }
+
+        int const body_begin = last_body_top_;
+        int const body_end   = last_body_top_ + last_body_height_ - 1;
+        y1                   = std::clamp(y1, body_begin, body_end);
+        y2                   = std::clamp(y2, body_begin, body_end);
+
+        for (int y = y1; y <= y2; ++y) {
+            int const begin = y == y1 ? x1 : 0;
+            int const end   = y == y2 ? x2 : target.width() - 1;
+            for (int x = std::max(0, begin); x <= end && x < target.width(); ++x) {
+                target.at(x, y).st.attrs |= attr_reverse;
+            }
+        }
+    }
+
     void app::render(screen& target, int& cursor_x, int& cursor_y, bool& cursor_visible) {
         int const width  = target.width();
         int const height = target.height();
@@ -1655,6 +1922,13 @@ namespace dana::tui {
             redraw_      = true;
             last_scroll_ = scroll_;
         }
+
+        // Remember where the transcript landed so a mouse selection can be
+        // mapped back to its lines when the button is released.
+        last_body_top_         = header_h;
+        last_body_height_      = body_h;
+        last_transcript_start_ = std::max(0, static_cast<int>(transcript.size()) - body_h - scroll_);
+        last_transcript_       = transcript;
 
         element body     = text(std::move(transcript), 0, 1);
         body.scroll      = scroll_;
@@ -1689,6 +1963,7 @@ namespace dana::tui {
         root.st      = theme_.base();
         layout(root, rect{0, 0, width, height});
         paint(root, target);
+        paint_selection(target);
 
         // The composer is painted as a chat block: the accent bar is column 0,
         // the inset is two cells, so its text starts at column 3 and is
@@ -1799,14 +2074,8 @@ namespace dana::tui {
 
         element panel = box(direction::vertical, {std::move(content)}, panel_h, 0);
         panel.border  = true;
-        switch (completion_source_) {
-            case completion_source::command: panel.title = "commands"; break;
-            case completion_source::file: panel.title = "files"; break;
-            case completion_source::tool: panel.title = "tools"; break;
-            case completion_source::flag: panel.title = "options"; break;
-            case completion_source::none: break;
-        }
-        panel.st = theme_.panel_style();
+        panel.title   = completion_title_;
+        panel.st      = theme_.panel_style();
 
         int y = composer_y - panel_h;
         if (y < 1) {
@@ -1871,6 +2140,7 @@ namespace dana::tui {
           {"PgUp/PgDn",  "scroll transcript"},
           {"Ctrl+Home",      "scroll to top"},
           { "Ctrl+End",   "scroll to bottom"},
+          {     "Drag", "select + copy text"},
           {      "Esc",      "close overlay"},
         };
 

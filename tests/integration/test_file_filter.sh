@@ -65,8 +65,9 @@ printf 'int c;\n' >> src/a.cpp
 check "git-dirty excludes the only change" 1 "$("$prompt" .files.exclude src/a.cpp .git-dirty 2>&1 | grep -c 'No changes found')"
 check "git.diff excludes the only change" 1 "$("$prompt" .files.exclude src/a.cpp .git.diff 2>&1 | grep -c 'No changes found')"
 
-# The fzf picker: the first candidate (README.md) is excluded.
-out=$(PATH="$stub:$PATH" "$prompt" .files.exclude .files . 2>/dev/null)
+# The fzf picker: the first candidate (README.md) is excluded. The test has no
+# tty, so force the picker explicitly.
+out=$(PROMPT_FORCE_PICKER=1 PATH="$stub:$PATH" "$prompt" .files.exclude .files . 2>/dev/null)
 check "fzf pick excludes README" 0 "$(printf '%s\n' "$out" | grep -c '^File README[.]md$')"
 check "fzf pick keeps the rest" 3 "$(printf '%s\n' "$out" | grep -c '^File')"
 
@@ -83,6 +84,14 @@ check "exclude after file prompt: dropped b.test.cpp" 0 "$(printf '%s\n' "$out" 
 out=$("$prompt" .files src/a.cpp .files.scope tests .glob '*.cpp' 2>/dev/null)
 check "scope after file prompt: glob under tests" 1 "$(printf '%s\n' "$out" | grep -c '^/.*tests/t[.]cpp$')"
 check "scope after file prompt: glob not src" 0 "$(printf '%s\n' "$out" | grep -c '^/.*src/a[.]cpp$')"
+
+# Without a tty (and without the force override) the picker must not run: the
+# ACP agent/TUI has a piped stdin, where fzf would take over or hang.
+marker="$stub/fzf-ran"
+printf '#!/bin/sh\ntouch "%s"\nhead -1\n' "$marker" > "$stub/fzf"
+chmod +x "$stub/fzf"
+out=$(PATH="$stub:$PATH" "$prompt" .files 2>/dev/null)
+check "picker skipped without a tty" 0 "$(test -e "$marker" && echo 1 || echo 0)"
 
 rm -rf "$stub"
 if [ "$fail" -ne 0 ]; then

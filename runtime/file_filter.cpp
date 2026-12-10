@@ -520,6 +520,13 @@ namespace dana {
     }
 
     std::vector<fs_std::path> select_files(environment const& env, file_filter const& filter) {
+        // No interactive picker when stdin is not a terminal: the ACP agent/TUI
+        // stages its context on stdin, so fzf would either hang or scribble over
+        // the TUI. The caller then reports "no files selected".
+        if (!process::picker_available()) {
+            return {};
+        }
+
         auto const  base = !env.git_root.empty() ? env.git_root : fs_std::current_path();
         std::string input;
         for (auto const& file : filter.candidates()) {
@@ -532,6 +539,10 @@ namespace dana {
     }
 
     std::vector<fs_std::path> select_directories(environment const& env, file_filter const& filter) {
+        if (!process::picker_available()) {
+            return {};
+        }
+
         auto const  base = !env.git_root.empty() ? env.git_root : fs_std::current_path();
         std::string input;
         for (auto const& dir : filter.directories()) {

@@ -258,7 +258,25 @@ namespace dana {
             for (std::string_view const arg : args) {
                 display_args.emplace_back(arg);
             }
-            run_args = file_args;
+            // A bare basename (`.clang-tidy input.cpp`) is resolved the same way
+            // `.read` resolves it: exact path first, then a repository-wide
+            // fuzzy match. Without this, clang-tidy would be handed a path that
+            // does not exist relative to the cwd and report nothing.
+            run_args.reserve(file_args.size());
+            for (auto const& arg : file_args) {
+                std::error_code ec;
+                if (fs::exists(arg, ec)) {
+                    run_args.push_back(arg);
+                    continue;
+                }
+                if (auto const resolved = filter.resolve(v.env, arg)) {
+                    std::error_code rel_ec;
+                    auto const      relative = fs::relative(*resolved, fs::current_path(), rel_ec);
+                    run_args.push_back(rel_ec ? resolved->string() : relative.string());
+                } else {
+                    run_args.push_back(arg);
+                }
+            }
         } else {
             // No FILE arguments: reuse the files the chain already mentioned
             // (`.read a.cpp b.hpp .clang-tidy`), so they need not be repeated.

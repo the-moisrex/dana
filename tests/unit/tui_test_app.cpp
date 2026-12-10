@@ -54,6 +54,17 @@ namespace {
         return event;
     }
 
+    key_event mouse(int x, int y, bool press, bool motion) {
+        key_event event;
+        event.kind         = key_kind::mouse;
+        event.mouse.x      = x;
+        event.mouse.y      = y;
+        event.mouse.button = 0;
+        event.mouse.press  = press;
+        event.mouse.motion = motion;
+        return event;
+    }
+
     void test_cursor_tracks_insertion_point() {
         terminal_session term;
         term.set_size(80, 24);
@@ -116,8 +127,9 @@ namespace {
     void test_dot_autocomplete_lists_tools() {
         namespace fs = std::filesystem;
 
-        // A fake `prompt` on PATH keeps the test hermetic: `prompt list` just
-        // has to print `name<TAB>summary` lines.
+        // A fake `prompt` on PATH keeps the test hermetic: the TUI asks the
+        // engine's whole-line completion (`--complete-line <current> ...`) for
+        // prompt names, the same call the shell uses.
         std::error_code ec;
         fs::path const  dir = fs::temp_directory_path(ec) / ("dana_tui_tools_" + std::to_string(::getpid()));
         fs::create_directories(dir, ec);
@@ -125,8 +137,10 @@ namespace {
         {
             std::ofstream out(script);
             out << "#!/bin/sh\n"
-                   "if [ \"$1\" = \"list\" ]; then\n"
-                   "  printf 'files\\tEmbed files\\nread.grep\\tGrep files\\n'\n"
+                   "if [ \"$1\" = \"--complete-line\" ]; then\n"
+                   "  case \"$2\" in\n"
+                   "    .f*) printf '.files\\tEmbed files\\n.read.grep\\tGrep files\\n' ;;\n"
+                   "  esac\n"
                    "fi\n";
         }
         fs::permissions(script, fs::perms::owner_all, ec);
@@ -141,6 +155,7 @@ namespace {
         acp::client client;
         app_options options;
         options.cwd = "/tmp";
+        options.provider.clear();
 
         app ui(term, client, options);
         ui.handle_key(character(U'.'));
@@ -155,11 +170,56 @@ namespace {
         fs::remove_all(dir, ec);
     }
 
+    void test_argument_autocomplete_uses_line_engine() {
+        namespace fs = std::filesystem;
+
+        // `.skill tu<Tab>` must ask the engine's whole-line completion (the same
+        // one the shell uses), not just the TUI's local tool list.
+        std::error_code ec;
+        fs::path const  dir = fs::temp_directory_path(ec) / ("dana_tui_args_" + std::to_string(::getpid()));
+        fs::create_directories(dir, ec);
+        fs::path const script = dir / "prompt";
+        {
+            std::ofstream out(script);
+            out << "#!/bin/sh\n"
+                   "if [ \"$1\" = \"--complete-line\" ]; then\n"
+                   "  case \"$2\" in\n"
+                   "    tu) printf 'tui\\tThe TUI skill\\n' ;;\n"
+                   "  esac\n"
+                   "fi\n";
+        }
+        fs::permissions(script, fs::perms::owner_all, ec);
+
+        char const*       old_path = std::getenv("PATH");
+        std::string const saved    = old_path != nullptr ? old_path : "";
+        std::string const new_path = dir.string() + ":" + saved;
+        ::setenv("PATH", new_path.c_str(), 1);
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+        options.provider.clear();
+
+        app ui(term, client, options);
+        for (char32_t const ch : {U'.', U's', U'k', U'i', U'l', U'l', U' ', U't', U'u'}) {
+            ui.handle_key(character(ch));
+        }
+        check(render_text(ui).find("The TUI skill") != std::string::npos, "argument popup uses the engine");
+
+        ui.handle_key(special(key_kind::tab));
+        check(render_text(ui).find(".skill tui") != std::string::npos, "Tab inserts the positional argument");
+
+        ::setenv("PATH", saved.c_str(), 1);
+        fs::remove_all(dir, ec);
+    }
+
     void test_flag_autocomplete_for_a_prompt() {
         namespace fs = std::filesystem;
 
-        // `.commit +appl<Tab>` must ask `commit --complete +appl` for its own
-        // options instead of treating the token as a file path.
+        // `.commit +appl<Tab>` must ask the engine's whole-line completion for
+        // the prompt's own options instead of treating the token as a file path.
         std::error_code ec;
         fs::path const  dir = fs::temp_directory_path(ec) / ("dana_tui_flags_" + std::to_string(::getpid()));
         fs::create_directories(dir, ec);
@@ -167,10 +227,9 @@ namespace {
         {
             std::ofstream out(script);
             out << "#!/bin/sh\n"
-                   "if [ \"$1\" = \"commit\" ] && [ \"$2\" = \"--complete\" ]; then\n"
-                   "  case \"$3\" in\n"
-                   "    +) printf '+apply\\tCommit tracked changes\\n+apply-all\\tCommit everything\\n' ;;\n"
-                   "    -) printf -- '--head\\tLimit context\\n' ;;\n"
+                   "if [ \"$1\" = \"--complete-line\" ]; then\n"
+                   "  case \"$2\" in\n"
+                   "    +appl*) printf '+apply\\tCommit tracked changes\\n+apply-all\\tCommit everything\\n' ;;\n"
                    "  esac\n"
                    "fi\n";
         }
@@ -306,6 +365,61 @@ namespace {
         check(text.find("Connect to an external ACP agent.") != std::string::npos, "list description is preserved");
     }
 
+    void test_numbered_listing_keeps_line_breaks() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind = "chain_output";
+        update.text =
+          "Read file input.cpp, lines 1-3\n"
+          "1: #include \"input.hpp\"\n"
+          "2: \n"
+          "3: int main() {}\n";
+        ui.on_update(update);
+
+        std::string const text = render_text(ui);
+        check(text.find("Read file input.cpp") != std::string::npos, "read header is shown");
+        check(text.find("1: #include") != std::string::npos, "first source line is shown");
+        check(text.find("3: int main") != std::string::npos, "last source line is shown");
+        check(text.find("1: #include \"input.hpp\" 2:") == std::string::npos,
+              "source lines are not joined into a paragraph");
+    }
+
+    void test_drag_highlights_transcript_selection() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind = "chain_output";
+        update.text = "alpha beta gamma\nsecond line here\n";
+        ui.on_update(update);
+
+        screen frame(80, 24);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+
+        // Press on the first body row, then drag to the second.
+        ui.handle_key(mouse(2, 1, true, false));
+        ui.handle_key(mouse(8, 2, true, true));
+        frame.clear();
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+
+        check((frame.at(2, 1).st.attrs & attr_reverse) != 0, "drag highlights the anchor row");
+        check((frame.at(5, 2).st.attrs & attr_reverse) != 0, "drag extends the highlight to the focus row");
+        check((frame.at(2, 3).st.attrs & attr_reverse) == 0, "highlight does not spill past the focus row");
+    }
+
     void test_scrolling_requests_full_redraw() {
         terminal_session term;
         term.set_size(80, 24);
@@ -362,10 +476,13 @@ int main() {
     test_slash_autocomplete_filters_and_applies();
     test_slash_command_executes();
     test_dot_autocomplete_lists_tools();
+    test_argument_autocomplete_uses_line_engine();
     test_flag_autocomplete_for_a_prompt();
     test_markdown_code_keeps_its_background();
     test_chain_output_is_visible();
     test_list_output_renders_as_table();
+    test_numbered_listing_keeps_line_breaks();
+    test_drag_highlights_transcript_selection();
     test_scrolling_requests_full_redraw();
     test_user_message_renders_inline_markdown();
     return failures == 0 ? 0 : 1;

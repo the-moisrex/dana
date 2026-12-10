@@ -42,6 +42,14 @@ namespace dana::tui {
     // Render Markdown to styled lines wrapped to `width` display columns.
     [[nodiscard]] std::vector<styled_line> render_markdown(std::string_view text, int width, markdown_theme const& md);
 
+    // Render text as preformatted lines: every source line stays on its own
+    // row, indentation is preserved, and long lines hard-wrap. This is the
+    // right shape for command output that is not Markdown (for example the
+    // line-numbered listing `.read` prints), where paragraph joining would
+    // destroy the line structure.
+    [[nodiscard]] std::vector<styled_line>
+    render_preformatted(std::string_view text, int width, markdown_theme const& md);
+
     // Render only inline Markdown (code, emphasis, strike, links). Block markers
     // like `#`, `-` or `>` stay literal, which is what a user message wants: its
     // wording is formatted but its syntax is not reinterpreted.

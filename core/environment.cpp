@@ -23,6 +23,12 @@ namespace dana {
         // `fzf -m` over whatever the caller pipes in: the file prompts' interactive
         // picker, used when a prompt is invoked with no FILE arguments.
         std::vector<std::filesystem::path> select_files_with_fzf() {
+            // Interactive only: the ACP agent/TUI has a piped stdin, so fzf
+            // cannot prompt there and must not take over the terminal.
+            if (!process::picker_available()) {
+                return {};
+            }
+
             auto                               result = process::run_command({"fzf", "-m"});
             std::vector<std::filesystem::path> files;
             std::string                        line;

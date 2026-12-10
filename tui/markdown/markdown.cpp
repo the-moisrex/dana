@@ -765,6 +765,15 @@ namespace dana::tui {
         return out;
     }
 
+    std::vector<styled_line> render_preformatted(std::string_view text, int width, markdown_theme const& md) {
+        std::vector<styled_line> out;
+        int const                w = std::max(1, width);
+        for (auto const& raw : split_newlines(text)) {
+            push_code_line(out, raw, w, md.code_block);
+        }
+        return out;
+    }
+
     std::vector<styled_line>
     render_inline(std::string_view text, int width, markdown_theme const& md, style const& base) {
         std::vector<styled_line> out;
