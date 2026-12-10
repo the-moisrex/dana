@@ -13,13 +13,13 @@
 
 namespace dana::tui {
 
-    enum class [[nodiscard]] direction : std::uint8_t {
+    enum struct [[nodiscard]] direction : std::uint8_t {
         vertical,
         horizontal
     };
 
     struct [[nodiscard]] element {
-        enum class kind : std::uint8_t {
+        enum struct [[nodiscard]] kind : std::uint8_t {
             box,
             text,
             fill,

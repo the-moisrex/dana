@@ -24,11 +24,7 @@ namespace {
 
     void check_contains(std::string const& haystack, std::string_view needle, char const* what) {
         if (haystack.find(needle) == std::string::npos) {
-            std::println(stderr,
-                         "FAIL: {} (missing '{}' in:\n{})",
-                         what,
-                         std::string(needle),
-                         haystack);
+            std::println(stderr, "FAIL: {} (missing '{}' in:\n{})", what, std::string(needle), haystack);
             ++failures;
         }
     }

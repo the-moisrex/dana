@@ -14,7 +14,7 @@ namespace dana::tui {
     // A terminal colour. `def` means "the terminal's own default" (SGR 39/49),
     // so a theme can leave the background alone when it wants to.
     struct [[nodiscard]] color {
-        enum class kind : std::uint8_t {
+        enum struct kind : std::uint8_t {
             def,
             indexed,
             rgb
@@ -103,7 +103,7 @@ namespace dana::tui {
         }
     };
 
-    enum class [[nodiscard]] key_kind : std::uint8_t {
+    enum struct [[nodiscard]] key_kind : std::uint8_t {
         character,
         enter,
         tab,

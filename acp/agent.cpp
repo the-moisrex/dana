@@ -585,7 +585,7 @@ namespace dana::acp {
             (void) save(session.record, ignored);
         }
 
-        enum class permission_result : unsigned char {
+        enum struct permission_result : unsigned char {
             allow_once,
             allow_always,
             reject,

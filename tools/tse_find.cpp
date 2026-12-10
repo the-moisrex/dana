@@ -2259,7 +2259,7 @@ namespace dana::tools::tse {
         // ------------------------------------------------------------------ shell words
 
         [[nodiscard]] std::vector<std::string> shlex_split(std::string_view text) {
-            enum class state : std::uint8_t {
+            enum struct [[nodiscard]] state : std::uint8_t {
                 space,
                 token,
                 quoted,

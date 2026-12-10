@@ -138,7 +138,7 @@ namespace dana {
         // preserving every byte offset and newline, exactly like the script's
         // strip_comments_and_strings().
         std::string strip_comments_and_strings(std::string_view text) {
-            enum class state : std::uint8_t {
+            enum struct [[nodiscard]] state : std::uint8_t {
                 code,
                 line_comment,
                 block_comment,

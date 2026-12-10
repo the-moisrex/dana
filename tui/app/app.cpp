@@ -1035,7 +1035,7 @@ namespace dana::tui {
                 }
                 return true;
             }
-            case overlay::context: {
+            case overlay::context_menu: {
                 if (event.kind == key_kind::mouse) {
                     auto const& mouse = event.mouse;
                     if (!mouse.press) {
@@ -1974,7 +1974,7 @@ namespace dana::tui {
     void app::open_context_menu(int x, int y) {
         // A right-click ends any in-progress drag but keeps its highlight.
         selecting_       = false;
-        overlay_         = overlay::context;
+        overlay_         = overlay::context_menu;
         context_x_       = x;
         context_y_       = y;
         auto const items = context_items();
@@ -2165,7 +2165,7 @@ namespace dana::tui {
             case overlay::permission: build_permission(target, width, height); return;
             case overlay::sessions: build_sessions(target, width, height); return;
             case overlay::models: build_models(target, width, height); return;
-            case overlay::context: build_context(target, width, height); return;
+            case overlay::context_menu: build_context(target, width, height); return;
             case overlay::none: return;
         }
     }

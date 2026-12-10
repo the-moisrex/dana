@@ -70,23 +70,23 @@ namespace dana::tui {
         void shutdown();
 
       private:
-        enum class overlay : unsigned char {
+        enum struct [[nodiscard]] overlay : unsigned char {
             none,
             palette,
             help,
             permission,
             sessions,
             models,
-            context
+            context_menu,
         };
-        enum class entry_kind : unsigned char {
+        enum struct [[nodiscard]] entry_kind : unsigned char {
             user,
             assistant,
             output,
             thought,
             tool,
             error,
-            info
+            info,
         };
 
         struct entry {
@@ -105,11 +105,11 @@ namespace dana::tui {
             std::function<void()> action;
         };
 
-        enum class completion_source : unsigned char {
+        enum struct [[nodiscard]] completion_source : unsigned char {
             none,
             command,
             file,
-            line
+            line,
         };
 
         struct completion_item {

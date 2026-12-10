@@ -12,7 +12,7 @@
 
 namespace dana::tui {
 
-    enum class [[nodiscard]] color_mode : std::uint8_t {
+    enum struct [[nodiscard]] color_mode : std::uint8_t {
         truecolor,
         ansi256,
         ansi16

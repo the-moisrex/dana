@@ -18,7 +18,7 @@
 
 namespace dana::lsp {
 
-    enum class [[nodiscard]] io_status : std::uint8_t {
+    enum struct [[nodiscard]] io_status : std::uint8_t {
         ok,
         timeout,
         eof,
@@ -26,7 +26,7 @@ namespace dana::lsp {
     };
 
     struct [[nodiscard]] transport_options {
-        enum class [[nodiscard]] kind : std::uint8_t {
+        enum struct [[nodiscard]] kind : std::uint8_t {
             stdio,
             unix_socket,
             tcp,

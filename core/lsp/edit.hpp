@@ -38,7 +38,7 @@ namespace dana::lsp {
     };
 
     struct [[nodiscard]] workspace_operation {
-        enum class [[nodiscard]] kind : std::uint8_t {
+        enum struct [[nodiscard]] kind : std::uint8_t {
             text_edits,
             create,
             rename,

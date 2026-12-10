@@ -258,7 +258,7 @@ namespace dana::tui {
             return cells;
         }
 
-        enum class align : unsigned char {
+        enum struct [[nodiscard]] align : unsigned char {
             left,
             center,
             right
