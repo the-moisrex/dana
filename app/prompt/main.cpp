@@ -262,14 +262,15 @@ namespace {
         dana::text::string_views       body;
     };
 
-    // A batch containing a file source or a file-filter step must run in argv
-    // order: each file prompt publishes the files it emitted (`keys::files`) and a
-    // later one skips them, and `.files.only`/`.files.exclude`/`.files.scope`
-    // publish the filter a later file prompt reads. Other batches keep the
-    // parallel path.
+    // A batch containing a file source, a file-filter step or a prompt that reads
+    // a fact an earlier segment publishes must run in argv order: each file prompt
+    // publishes the files it emitted (`keys::files`) and a later one skips them,
+    // `.files.only`/`.files.exclude`/`.files.scope` publish the filter a later
+    // file prompt reads, and a modifier-only `.spp` continues the previous `.spp`
+    // symbol list (`keys::symbol_names`). Other batches keep the parallel path.
     bool any_sequential(std::span<segment const> segs) {
         return std::ranges::any_of(segs, [](segment const& seg) {
-            return seg.desc->files != dana::file_effect::none;
+            return seg.desc->files != dana::file_effect::none || seg.desc->sequential;
         });
     }
 

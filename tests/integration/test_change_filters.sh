@@ -139,6 +139,11 @@ if command -v clang >/dev/null 2>&1; then
     check "verify after .spp: target change" 1 "$(printf '%s\n' "$out" | grep -c '^+    return 10;')"
     check "verify after .spp: neighbor change excluded" 0 "$(printf '%s\n' "$out" | grep -c '^+    return 20;')"
 
+    # A modifier-only `.spp` continues the previous symbol step.
+    out_inherit=$("$prompt" .spp target_fn .spp +deps.all 2>/dev/null)
+    out_explicit=$("$prompt" .spp target_fn .spp target_fn +deps.all 2>/dev/null)
+    check "spp modifier-only continues previous symbols" "$out_explicit" "$out_inherit"
+
     out=$("$prompt" .spp target_fn .verify +file 2>/dev/null)
     check "verify +file after .spp: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
     check "verify +file after .spp: no other.cpp" 0 "$(printf '%s\n' "$out" | grep -c 'other[.]cpp')"

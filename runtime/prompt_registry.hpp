@@ -109,6 +109,10 @@ namespace dana {
         bool            append_context   = false;
         file_effect     files            = file_effect::none;
         file_completion files_completion = file_completion::all;
+        // Reads a fact an earlier segment publishes (`.spp` continuing a symbol
+        // list), so a batch containing it runs in argv order even without a file
+        // effect.
+        bool sequential                  = false;
 
         // The prompt's optional typed input declaration. A prompt that declares one
         // is a *callable tool*: `.tools --for chat` advertises it and `.tools.run`

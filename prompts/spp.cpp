@@ -376,8 +376,15 @@ namespace dana {
 
     static void execute_spp(view const& v, result& r) {
         auto const head_lines = head_lines_or_throw(v);
-        auto const request    = parse_spp_args(v.args);
+        auto       request    = parse_spp_args(v.args);
 
+        // A modifier-only step (`.spp +deps.all`) continues the previous symbol
+        // step instead of failing, so `.spp X .spp +deps` means `.spp X .spp X +deps`.
+        if (request.symbols.empty()) {
+            if (auto const prior = v.prior.get(keys::symbol_names)) {
+                request.symbols = text::split_lines(*prior);
+            }
+        }
         if (request.symbols.empty()) {
             throw usage_error{"Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]\n"};
         }
@@ -545,6 +552,14 @@ namespace dana {
             add_range(path, 1, std::numeric_limits<std::size_t>::max());
         }
 
+        // Remember the symbols so a later modifier-only `.spp` can continue them.
+        std::string symbol_fact;
+        for (auto const& symbol : request.symbols) {
+            symbol_fact += symbol;
+            symbol_fact.push_back('\n');
+        }
+        r.published.set(keys::symbol_names, symbol_fact);
+
         if (!scope_paths.empty()) {
             std::string fact;
             for (auto const& path : scope_paths) {
@@ -573,6 +588,10 @@ namespace dana {
 Builds a C++ debugging prompt and expands the given symbols through `spp`.
 The symbol's declaration file and line are printed before each expansion, and
 the expanded lines are numbered from that declaration line.
+
+A step with only modifiers (for example `.spp +deps.all`) reuses the symbols
+expanded by the previous `.spp`, so `.spp X .spp +deps` equals
+`.spp X .spp X +deps`.
 
 Modifiers (order-independent, apply to every symbol on the line):
   +file                 Compressed outline of the file(s) defining the symbol
@@ -603,6 +622,8 @@ Options:
       .execute_fn     = &execute_spp,
       .render_help_fn = &render_help_spp,
       .complete_fn    = &complete_spp,
+      // A modifier-only step reads the symbols the previous `.spp` published.
+      .sequential     = true,
     });
 
 } // namespace dana

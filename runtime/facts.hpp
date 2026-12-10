@@ -66,6 +66,13 @@ namespace dana {
         // `.read.grep X .files.grep X .files X .read X` embeds each file once.
         files,
 
+        // The symbols a symbol prompt (`.spp`) expanded, as newline-separated
+        // names. A `.spp` step with only modifiers (`.spp +deps`) reuses this list
+        // instead of failing with a usage error, so it continues the previous
+        // symbol step. `.spp` publishes the names it expanded, so the nearest
+        // successful symbol step wins.
+        symbol_names,
+
         // The files a symbol prompt (`.spp`) emitted, as newline-separated
         // repository-relative paths. Unlike `files`, this is a scope hint rather
         // than a dedup record: `.verify` narrows its change context to it (plus
