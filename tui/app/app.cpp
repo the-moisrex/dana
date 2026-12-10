@@ -14,6 +14,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -1463,7 +1464,14 @@ namespace dana::tui {
         auto const&                              entries = composer_.history();
         std::vector<std::pair<int, std::size_t>> scored;
         scored.reserve(entries.size());
-        for (std::size_t index = 0; index < entries.size(); ++index) {
+        // Walk newest to oldest and keep only the first (newest) occurrence of
+        // each distinct entry, so repeated commands appear once in the box.
+        std::unordered_set<std::string_view> seen;
+        for (std::size_t offset = entries.size(); offset > 0; --offset) {
+            std::size_t const index = offset - 1;
+            if (!seen.insert(entries[index]).second) {
+                continue;
+            }
             auto const result = fuzzy_match(entries[index], history_query_);
             if (result.matched) {
                 scored.emplace_back(result.score, index);

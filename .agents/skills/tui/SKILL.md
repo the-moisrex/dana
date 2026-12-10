@@ -260,9 +260,9 @@ them centered.
 `input` keeps the composer history in memory; `app::start` loads it from
 `$XDG_STATE_HOME/prompt/tui/history` (one escaped entry per line, newest last,
 capped at 500) and `record_history` rewrites it on every submit. The `Ctrl+R`
-overlay fuzzy-searches the entries (`fuzzy_match`), Up/Down move, Enter inserts
-the selected entry into the composer, Esc closes, and Ctrl+R again cycles to the
-next match.
+overlay fuzzy-searches the entries (`fuzzy_match`), collapsing repeated commands
+to their newest occurrence, Up/Down move, Enter inserts the selected entry into
+the composer, Esc closes, and Ctrl+R again cycles to the next match.
 
 ## Input (`tui/terminal/*`)
 

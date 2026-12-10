@@ -549,6 +549,35 @@ namespace {
         check(applied.find("git commit -m fix") != std::string::npos, "Enter inserts the match into the composer");
     }
 
+    void test_history_search_hides_duplicates() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        // Non-consecutive repeats survive the composer's consecutive dedupe, so
+        // the overlay is what has to collapse them.
+        for (std::string_view const message : {"alpha", "repeat me", "beta", "repeat me"}) {
+            type_text(ui, message);
+            ui.handle_key(special(key_kind::enter));
+        }
+
+        ui.handle_key(ctrl_key(U'l'));
+        ui.handle_key(ctrl_key(U'r'));
+        type_text(ui, "repeat");
+
+        std::string const rendered = render_text(ui);
+        std::size_t       count    = 0;
+        for (std::size_t pos = rendered.find("repeat me"); pos != std::string::npos;
+             pos             = rendered.find("repeat me", pos + 1))
+        {
+            ++count;
+        }
+        check(count == 1, "the history box shows each duplicate once");
+    }
+
     void test_scrolling_requests_full_redraw() {
         terminal_session term;
         term.set_size(80, 24);
@@ -616,6 +645,7 @@ int main() {
     test_right_click_opens_selection_menu();
     test_up_recalls_history_with_a_draft();
     test_ctrl_r_searches_history_fuzzily();
+    test_history_search_hides_duplicates();
     test_scrolling_requests_full_redraw();
     test_user_message_renders_inline_markdown();
     return failures == 0 ? 0 : 1;
