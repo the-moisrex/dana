@@ -131,10 +131,11 @@ namespace dana::tui {
         ::sigaction(SIGHUP, &term, nullptr);
 
         update_size();
+        write_all(STDOUT_FILENO, "\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[H\x1b[2J");
         // Ask for extended key reporting so Shift+Enter is distinguishable from
         // Enter: xterm modifyOtherKeys level 2 plus the kitty keyboard protocol
         // (flag 1). Terminals that do not know a sequence simply ignore it.
-        write_all(STDOUT_FILENO, "\x1b[>4;2m\x1b[>1u\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[H\x1b[2J");
+        write_all(STDOUT_FILENO, "\x1b[>4;2m\x1b[>1u");
         active_ = true;
         return true;
     }

@@ -10,17 +10,22 @@ namespace dana::tui {
 
     namespace {
 
+        // Both the kitty and xterm extended-key protocols encode modifiers as
+        // `1 + bitmask`. The bitmask also carries caps/num lock (64/128), so a
+        // switch on the raw value drops every modifier when Num Lock is on.
         std::uint8_t modifier_from_param(int value) {
-            switch (value) {
-                case 2: return mod_shift;
-                case 3: return mod_alt;
-                case 4: return mod_shift | mod_alt;
-                case 5: return mod_ctrl;
-                case 6: return mod_shift | mod_ctrl;
-                case 7: return mod_alt | mod_ctrl;
-                case 8: return mod_shift | mod_alt | mod_ctrl;
-                default: return 0;
+            int const    bits = value > 0 ? value - 1 : 0;
+            std::uint8_t mods = 0;
+            if ((bits & 1) != 0) {
+                mods |= mod_shift;
             }
+            if ((bits & 2) != 0) {
+                mods |= mod_alt;
+            }
+            if ((bits & 4) != 0) {
+                mods |= mod_ctrl;
+            }
+            return mods;
         }
 
         key_kind letter_kind(char final) {
@@ -347,6 +352,15 @@ namespace dana::tui {
                 }
             }
 
+            // Alt+Enter arrives as ESC followed by CR/LF when the terminal does
+            // not report modifiers itself (the default legacy encoding).
+            if (buffer_[1] == 0x0D || buffer_[1] == 0x0A) {
+                consumed   = 2;
+                event.kind = key_kind::enter;
+                event.mods = mod_alt;
+                return true;
+            }
+
             // Alt+<codepoint>.
             std::size_t    length = 0;
             char32_t const cp     = decode_one(buffer_, 1, length);
@@ -365,9 +379,17 @@ namespace dana::tui {
             event.kind = key_kind::backspace;
             return true;
         }
-        if (first == 0x0D || first == 0x0A) {
+        if (first == 0x0D) {
             consumed   = 1;
             event.kind = key_kind::enter;
+            return true;
+        }
+        if (first == 0x0A) {
+            // Ctrl+J is the universal newline fallback: Enter itself sends CR,
+            // but Ctrl+J sends LF even on terminals without extended keys.
+            consumed   = 1;
+            event.kind = key_kind::enter;
+            event.mods = mod_ctrl;
             return true;
         }
         if (first == 0x09) {

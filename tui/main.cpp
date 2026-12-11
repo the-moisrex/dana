@@ -50,7 +50,7 @@ Options:
 
 Keys:
   Ctrl+P palette   Ctrl+N new      Ctrl+O sessions  Ctrl+M model
-  Enter send       Alt/Shift+Enter newline
+  Enter send       Alt/Shift+Enter/Ctrl+J newline
   Ctrl+C cancel    Ctrl+D quit     PgUp/PgDn scroll
 )";
     }

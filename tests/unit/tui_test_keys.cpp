@@ -59,6 +59,42 @@ namespace {
         events = decoder.feed("\x1b[97u");
         check(events.size() == 1 && events[0].kind == key_kind::character, "CSI 97u is a character");
         check(events.size() == 1 && events[0].ch == U'a', "CSI u keeps the codepoint");
+
+        // Legacy fallbacks: Alt+Enter is ESC CR, and Ctrl+J is LF.
+        events = decoder.feed("\x1b\r");
+        check(events.size() == 1 && events[0].kind == key_kind::enter, "ESC CR is Alt+Enter");
+        check(events.size() == 1 && events[0].mods == mod_alt, "ESC CR carries Alt");
+
+        events = decoder.feed("\n");
+        check(events.size() == 1 && events[0].kind == key_kind::enter, "LF is an enter event");
+        check(events.size() == 1 && events[0].mods == mod_ctrl, "LF carries Ctrl (Ctrl+J)");
+
+        events = decoder.feed("\r");
+        check(events.size() == 1 && events[0].kind == key_kind::enter, "CR is plain Enter");
+        check(events.size() == 1 && events[0].mods == 0, "plain Enter has no modifiers");
+
+        // Ctrl+letter must survive both extended encodings.
+        events = decoder.feed("\x1b[112;5u");
+        check(events.size() == 1 && events[0].kind == key_kind::character, "CSI u Ctrl+P is a character");
+        check(events.size() == 1 && events[0].ch == U'p' && events[0].mods == mod_ctrl, "CSI u Ctrl+P keeps Ctrl");
+
+        events = decoder.feed("\x1b[27;5;112~");
+        check(events.size() == 1 && events[0].kind == key_kind::character, "modifyOtherKeys Ctrl+P is a character");
+        check(events.size() == 1 && events[0].ch == U'p' && events[0].mods == mod_ctrl,
+              "modifyOtherKeys Ctrl+P keeps Ctrl");
+
+        // Kitty adds caps/num lock bits to the modifier bitmask (128 = Num Lock).
+        events = decoder.feed("\x1b[112;133u");
+        check(events.size() == 1 && events[0].ch == U'p' && events[0].mods == mod_ctrl,
+              "Ctrl+P survives the Num Lock bit");
+
+        events = decoder.feed("\x1b[13;130u");
+        check(events.size() == 1 && events[0].kind == key_kind::enter && events[0].mods == mod_shift,
+              "Shift+Enter survives the Num Lock bit");
+
+        events = decoder.feed("\x1b[13;131u");
+        check(events.size() == 1 && events[0].kind == key_kind::enter && events[0].mods == mod_alt,
+              "Alt+Enter survives the Num Lock bit");
     }
 
     void test_incomplete_sequence() {
