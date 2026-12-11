@@ -1,5 +1,5 @@
 ---
-name: Runtime Helpers
+name: runtime-helpers
 description: Reference for the dana runtime/ helpers (args, file_scope, file_filter, glob, embed, stage, facts, wire, chain_state, terminal, agent, alias, extract, policy, schema, tool_call, sink, process) so prompts reuse them instead of re-open-coding loops.
 ---
 

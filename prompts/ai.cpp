@@ -1,3 +1,4 @@
+#include "../agents/agent.hpp"
 #include "../ai/agent_loop.hpp"
 #include "../ai/cli.hpp"
 #include "../ai/models.hpp"
@@ -588,6 +589,7 @@ namespace {
         std::size_t                   tool_preview  = 12;
         std::string                   tools;
         std::string                   provider;
+        std::string                   agent = "build";
         std::string                   fallback_model;
         std::string                   verify_command;
         std::vector<std::string_view> forward;
@@ -702,6 +704,10 @@ namespace {
                 cli.tools = std::string(*value);
                 continue;
             }
+            if (auto value = match_value("--agent")) {
+                cli.agent = std::string(*value);
+                continue;
+            }
             if (auto value = match_value("--provider")) {
                 cli.provider = std::string(*value);
                 continue;
@@ -751,7 +757,8 @@ namespace {
 
     // The `.tools` selection for this loop, shared by the text catalog and the
     // native tool definitions so the two transports advertise the same tools.
-    std::vector<std::string> catalog_args_for(loop_cli const& cli, std::string_view audience) {
+    std::vector<std::string>
+    catalog_args_for(loop_cli const& cli, std::string_view audience, agents::agent const* agent = nullptr) {
         std::vector<std::string> args{"--for", std::string(audience)};
         std::vector<std::string> exclude;
         if (cli.read_only) {
@@ -760,6 +767,22 @@ namespace {
         if (!cli.tools.empty()) {
             args.emplace_back("--only");
             args.push_back(cli.tools);
+        } else if (agent != nullptr) {
+            // A restricted agent advertises only what it can see. Skip the
+            // filter when the agent sees everything, so the argument stays small.
+            auto const        visible = agents::visible_tool_names(*agent);
+            std::size_t const total   = get_all_prompts().size() + get_dynamic_prompts().size();
+            if (visible.size() < total) {
+                std::string joined;
+                for (std::size_t i = 0; i < visible.size(); ++i) {
+                    if (i != 0) {
+                        joined += ',';
+                    }
+                    joined += visible[i];
+                }
+                args.emplace_back("--only");
+                args.push_back(std::move(joined));
+            }
         } else if (!exclude.empty()) {
             std::string joined;
             for (std::size_t i = 0; i < exclude.size(); ++i) {
@@ -775,8 +798,9 @@ namespace {
     }
 
     // The native `tools` array for the request body, built from the registry.
-    std::vector<nlohmann::json> build_native_tools(view const& v, loop_cli const& cli) {
-        std::vector<std::string> const args    = catalog_args_for(cli, "native");
+    std::vector<nlohmann::json>
+    build_native_tools(view const& v, loop_cli const& cli, agents::agent const* agent = nullptr) {
+        std::vector<std::string> const args    = catalog_args_for(cli, "native", agent);
         auto const                     catalog = run_sub_prompt(v, "tools", args);
         nlohmann::json                 parsed  = nlohmann::json::parse(catalog.out, nullptr, false);
         if (parsed.is_discarded() || !parsed.is_array()) {
@@ -792,7 +816,10 @@ namespace {
 
     // Whether the catalog built for this loop includes a file-editing tool.
     // `--read-only` removes them; `--tools` is a comma-separated allow-list.
-    bool loop_can_edit(loop_cli const& cli) {
+    bool loop_can_edit(loop_cli const& cli, agents::agent const* agent = nullptr) {
+        if (agent != nullptr && (!agent->visible("edit") || !agent->visible("write"))) {
+            return false;
+        }
         if (cli.read_only) {
             return false;
         }
@@ -823,8 +850,8 @@ namespace {
     // The text tool catalog: the `--for chat` preamble and JSON tool list. Built
     // once per run and fingerprinted so a resumed session only receives an
     // update when it actually changed.
-    std::string build_chat_catalog(view const& v, loop_cli const& cli) {
-        std::vector<std::string> const args    = catalog_args_for(cli, "chat");
+    std::string build_chat_catalog(view const& v, loop_cli const& cli, agents::agent const* agent = nullptr) {
+        std::vector<std::string> const args    = catalog_args_for(cli, "chat", agent);
         auto const                     catalog = run_sub_prompt(v, "tools", args);
         return catalog.out;
     }
@@ -840,33 +867,24 @@ namespace {
     }
 
     std::string build_agent_message(
-      view const&         v,
-      loop_cli const&     cli,
-      alias::table const& aliases,
-      bool                native,
-      std::string const&  catalog,
-      bool                include_setup,
-      bool                include_catalog) {
+      view const&          v,
+      loop_cli const&      cli,
+      alias::table const&  aliases,
+      bool                 native,
+      std::string const&   catalog,
+      bool                 include_setup,
+      bool                 include_catalog,
+      agents::agent const* agent = nullptr) {
         std::string out;
         if (include_setup) {
             out += "# Agent\n\n";
-            if (native) {
-                out += "You are the planner of a coding agent. Call the provided tools to inspect\n";
-                out += "and change the user's workspace. The harness runs each call and returns its\n";
-                out += "output as a tool result. Never say a tool is unavailable or that you cannot\n";
-                out += "access the workspace: just call it. Work until the task is complete, then\n";
-                out += "answer in plain prose with no tool call. Your first response must be a tool\n";
-                out += "call (not prose, not a refusal, not a report) unless the task is purely\n";
-                out += "conversational.\n\n";
-            } else {
-                out += "You are the planner of a coding agent. You do NOT run anything yourself and\n";
-                out += "you have no terminal of your own. Instead you emit a JSON tool call; an\n";
-                out += "external harness runs it in the user's workspace and sends you the output as a\n";
-                out += "`### Tool: <name>` message. So never say a tool is unavailable or that you\n";
-                out += "cannot access the workspace: just emit the call and the harness will run it.\n";
-                out += "Work until the task is complete, then answer in plain prose with NO tool block.\n";
-                out += "Your first response must be a tool call (not prose, not a refusal, not a\n";
-                out += "report) unless the task is purely conversational.\n\n";
+            if (agent != nullptr) {
+                agents::agent_context context(v, agent->info());
+                context.set_native(native);
+                context.set_has_edit_tools(loop_can_edit(cli, agent));
+                context.set_aliases(&aliases);
+                out += agent->instructions(context);
+                out += "\n";
             }
 
             out += alias::workspace_header(v.env.working_dir, v.env.git_root, aliases);
@@ -931,7 +949,7 @@ namespace {
         // Say what this session can actually do. A prompt such as `.clang-tidy`
         // must not guess whether editing tools were granted; the sink knows the
         // catalog it built above.
-        if (loop_can_edit(cli)) {
+        if (loop_can_edit(cli, agent)) {
             out += "This session HAS the edit, write and cli tools. Apply the requested\n";
             out += "changes directly to the files named in the task; do not answer with only\n";
             out += "an explanation, a patch, or a report.\n";
@@ -1246,6 +1264,12 @@ namespace {
     void execute_ai_loop(view const& v, result& r) {
         loop_cli const cli = parse_loop_args(v);
 
+        auto agent = agents::create_agent(cli.agent);
+        if (agent == nullptr) {
+            throw usage_error{"ai.loop: unknown agent '" + cli.agent + "'\n"};
+        }
+        agents::agent const* const agent_ptr = agent.get();
+
         std::string provider = cli.provider;
         if (provider.empty()) {
             if (auto const prior = v.prior.get(keys::ai_provider); prior && *prior != "debate") {
@@ -1288,20 +1312,21 @@ namespace {
         }
         // API providers that accept OpenAI-style tools use the native transport;
         // browser providers keep the text protocol.
-        bool const        native       = setup.instance->info().native_tools;
-        std::string const catalog      = native ? std::string{} : build_chat_catalog(v, cli);
-        std::string const fingerprint  = catalog_fingerprint(catalog);
+        bool const        native      = setup.instance->info().native_tools;
+        std::string const catalog     = native ? std::string{} : build_chat_catalog(v, cli, agent_ptr);
+        std::string const fingerprint = catalog_fingerprint(catalog);
         // The full message is what a fresh session receives (and what
         // --print-prompt shows). A resumed session gets only the task, plus the
         // catalog again when its fingerprint changed.
-        std::string const full_initial = build_agent_message(v, cli, aliases, native, catalog, true, !native);
+        std::string const full_initial =
+          build_agent_message(v, cli, aliases, native, catalog, true, !native, agent_ptr);
         if (cli.print_prompt) {
             r.out = full_initial;
             r.err = aliases.describe();
             return;
         }
         if (native) {
-            setup.tools = build_native_tools(v, cli);
+            setup.tools = build_native_tools(v, cli, agent_ptr);
         }
         // Freeze the advertised catalog for this turn. Chat builds the same
         // selection in native form so the snapshot has names and schemas without
@@ -1309,7 +1334,7 @@ namespace {
         // then fails as `unavailable` instead of running against a stale schema.
         catalog_snapshot snapshot;
         {
-            std::vector<nlohmann::json> const defs = native ? setup.tools : build_native_tools(v, cli);
+            std::vector<nlohmann::json> const defs = native ? setup.tools : build_native_tools(v, cli, agent_ptr);
             snapshot.entries.reserve(defs.size());
             for (auto const& tool : defs) {
                 auto const& fn = tool.at("function");
@@ -1335,7 +1360,7 @@ namespace {
         bool const        resumed         = !session.chat->history().empty();
         bool const        catalog_changed = session.chat->catalog_fingerprint() != fingerprint;
         std::string const initial =
-          resumed ? build_agent_message(v, cli, aliases, native, catalog, false, !native && catalog_changed)
+          resumed ? build_agent_message(v, cli, aliases, native, catalog, false, !native && catalog_changed, agent_ptr)
                   : full_initial;
         session.chat->set_catalog_fingerprint(fingerprint);
 
@@ -1391,7 +1416,7 @@ namespace {
           "actually run. If the task is already complete, reply with exactly: DONE\n";
         // A planner that answers with a patch instead of acting has not done
         // the task. Only worth nudging when this session can actually edit.
-        loop.nudge_on_no_action = loop_can_edit(cli);
+        loop.nudge_on_no_action = loop_can_edit(cli, agent_ptr);
         loop.completion_marker  = "DONE";
         io.turn                 = [&](std::string_view prompt) {
             ++turn_number;
@@ -1519,17 +1544,28 @@ namespace {
            &read_versions,
            &snapshot,
            tidy_active,
+           agent_ptr,
            color](std::vector<tool_call::call> calls, std::size_t found) -> std::optional<batch_result> {
             tool_exec::options exec_options;
             exec_options.yes       = cli.yes;
             exec_options.max_calls = cli.loop.max_calls_per_turn;
             exec_options.snapshot  = &snapshot;
+            if (agent_ptr != nullptr) {
+                exec_options.authorize = [agent_ptr](tool_call::call const& call, std::string& reason) {
+                    if (!agent_ptr->authorize(call)) {
+                        reason = "tool '" + call.name + "' is not allowed by agent '" +
+                                 std::string(agent_ptr->info().name) + "'\n";
+                        return false;
+                    }
+                    return true;
+                };
+            }
             // Refuse a blind line edit: `--line` without `--expect`/`--old` edits
             // whatever now sits at that line, which is how a model that never read
             // the file (or read a stale copy) corrupts it. A self-validating edit
             // (`--old`, or `--line` + `--expect`) is allowed, since a stale
             // snapshot then fails loudly instead of editing the wrong lines.
-            exec_options.guard     = [&read_versions](tool_call::call const& call, std::string& reason) {
+            exec_options.guard = [&read_versions](tool_call::call const& call, std::string& reason) {
                 if (call.name != "edit" || !call.input.contains("line") || call.input.contains("expect") ||
                     call.input.contains("old") || call.input.contains("old-file"))
                 {
@@ -1862,6 +1898,7 @@ namespace {
             << "  --mcp                    Connect the configured MCP servers and advertise their tools\n"
             << "  --mcp-server NAME        Connect only the named MCP server (repeatable)\n"
             << "  --tools NAME[,NAME...]   Only these tools in the catalog\n"
+            << "  --agent NAME             Agent controller: build (default), plan\n"
             << "  --read-only              Drop edit/write/cli/run from the catalog\n"
             << "  --agents                 Embed the project's AGENTS.md and friends\n"
             << "  --real-paths             Send real absolute paths, not a placeholder workspace\n"

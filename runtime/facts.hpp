@@ -173,6 +173,7 @@ namespace dana {
         // Drop a key (used when a child prompt must not inherit a chain-wide
         // record, e.g. the file dedup scope of an in-process tool call).
         void erase(keys key);
+        void erase(std::string_view key);
 
         [[nodiscard]] bool empty() const {
             return m_entries.empty();

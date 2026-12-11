@@ -54,6 +54,8 @@ file(GLOB_RECURSE CPP_CORE_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/c
 file(GLOB_RECURSE MCP_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/mcp/*.cpp")
 # The ACP agent/client (external agent/editor integration).
 file(GLOB_RECURSE ACP_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/acp/*.cpp")
+# The agent layer: stateful controllers that own the agentic loop.
+file(GLOB_RECURSE AGENT_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/agents/*.cpp")
 
 # The `new` prompt embeds the runtime/SDK headers and an example prompt.
 set(PROMPT_ASSETS
@@ -157,6 +159,7 @@ add_library(dana_lib SHARED
         ${CPP_CORE_SRCS}
         ${MCP_SRCS}
         ${ACP_SRCS}
+        ${AGENT_SRCS}
         ${PROMPT_SRCS}
 )
 target_sources(dana_lib PRIVATE ${PROMPT_ASSET_HPP})

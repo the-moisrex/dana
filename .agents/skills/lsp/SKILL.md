@@ -1,5 +1,5 @@
 ---
-name: LSP
+name: lsp
 description: The native LSP client behind the dana lsp.* prompts (symbols, definition, references, hover, rename, diagnostics, servers, request), the reusable broker daemon, the language-server registry and .lsp.json overrides.
 ---
 

@@ -1,5 +1,5 @@
 ---
-name: Sinks
+name: sinks
 description: How dana sinks work as chain barriers — registration, shared flags, streaming, terminal rendering, passthrough/clear/save hints, stash snapshots, path transforms, and the ai.* provider family including network resilience.
 ---
 

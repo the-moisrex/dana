@@ -1,0 +1,116 @@
+// The agent registry and the controller contract: registration, lookup,
+// catalog visibility, the execution boundary, and the coroutine task type.
+// The plan/build agents register themselves through `DANA_AGENT`, so linking
+// the library is enough to populate the registry.
+
+#include "../../agents/agent.hpp"
+#include "../../agents/task.hpp"
+
+#include <iostream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+    int failures = 0;
+
+    void check(bool condition, std::string_view what) {
+        if (!condition) {
+            std::cerr << "FAIL: " << what << '\n';
+            ++failures;
+        }
+    }
+
+    void check_equal(std::string_view actual, std::string_view expected, std::string_view what) {
+        if (actual != expected) {
+            std::cerr << "FAIL: " << what << "\n  expected: " << expected << "\n  actual:   " << actual << '\n';
+            ++failures;
+        }
+    }
+
+    dana::tool_call::call make_call(std::string name, nlohmann::json input = {}) {
+        dana::tool_call::call call;
+        call.name  = std::move(name);
+        call.input = std::move(input);
+        return call;
+    }
+
+    dana::agents::task<int> answer_task(int value) {
+        co_return value + 1;
+    }
+
+    dana::agents::task<std::string> echo_task(std::string value) {
+        co_return value;
+    }
+
+} // namespace
+
+int main() {
+    using namespace dana::agents;
+
+    // The built-in agents are registered.
+    auto const agents = list_agents();
+    check(!agents.empty(), "at least one agent is registered");
+
+    auto const* plan_info = find_agent_info("plan");
+    check(plan_info != nullptr, "plan is registered");
+    auto const* build_info = find_agent_info("build");
+    check(build_info != nullptr, "build is registered");
+    if (plan_info != nullptr && build_info != nullptr) {
+        check(plan_info->color != build_info->color, "plan and build have distinct colors");
+        check(!plan_info->description.empty(), "plan has a description");
+    }
+
+    check(find_agent_info("does-not-exist") == nullptr, "unknown agent is not found");
+
+    auto plan = create_agent("plan");
+    check(plan != nullptr, "plan can be created");
+    auto build = create_agent("build");
+    check(build != nullptr, "build can be created");
+    check(create_agent("does-not-exist") == nullptr, "creating an unknown agent returns null");
+
+    if (plan != nullptr) {
+        check(!plan->visible("edit"), "plan hides edit");
+        check(!plan->visible("write"), "plan hides write");
+        check(!plan->visible("run"), "plan hides run");
+        check(plan->visible("read"), "plan sees read");
+        check(plan->visible("grep"), "plan sees grep");
+
+        check(!plan->authorize(make_call("edit")), "plan denies edit");
+        check(!plan->authorize(make_call("cli",
+                                         {
+                                           {"command", "rm -rf build"}
+        })),
+              "plan denies a write command");
+        check(plan->authorize(make_call("cli",
+                                        {
+                                          {"command", "git status"}
+        })),
+              "plan allows a read command");
+        check(!plan->authorize(make_call("cli",
+                                         {
+                                           {"command", "sed -i s/a/b/ f"}
+        })),
+              "plan denies sed -i");
+    }
+
+    if (build != nullptr) {
+        check(build->visible("edit"), "build sees edit");
+        check(build->visible("write"), "build sees write");
+        check(build->visible("cli"), "build sees cli");
+        check(build->authorize(make_call("edit")), "build allows edit");
+    }
+
+    // Coroutines: a lazy task is driven to completion by `sync_wait`.
+    check(sync_wait(answer_task(41)) == 42, "task<int> returns its value");
+    check_equal(sync_wait(echo_task("hello")), "hello", "task<string> returns its value");
+
+    if (failures != 0) {
+        std::cerr << failures << " agent test(s) failed\n";
+        return 1;
+    }
+    std::cout << "agent tests passed\n";
+    return 0;
+}

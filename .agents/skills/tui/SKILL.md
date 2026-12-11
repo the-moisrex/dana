@@ -1,5 +1,5 @@
 ---
-name: TUI
+name: tui
 description: Work on dana-tui, the native C++ terminal UI under tui/. Covers the ACP client/agent split, chain mode (.note/.reply), the cell screen and element layout, the app model/view, input handling, autocomplete, and the snapshot/selftest/test workflow.
 ---
 

@@ -1,5 +1,5 @@
 ---
-name: File Filter
+name: file-filter
 description: The chain-wide file filter in dana (.files.only, .files.exclude, .files.scope) and the shared runtime file_filter/file_scope helpers that every file-selecting prompt applies.
 ---
 

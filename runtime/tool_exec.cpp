@@ -158,6 +158,19 @@ namespace dana::tool_exec {
             return out;
         }
 
+        // 2b. Agent authorization. This is the agent's own execution boundary
+        // (e.g. a plan agent denying edit/write), checked before policy.
+        if (opts.authorize) {
+            std::string reason;
+            if (!opts.authorize(call, reason)) {
+                out.error         = error_kind::permission_denied;
+                out.error_message = reason.empty() ? "tool call denied by the agent\n" : reason;
+                out.content       = out.error_message;
+                out.exit_code     = 1;
+                return out;
+            }
+        }
+
         // 3. Background jobs are deferred.
         if (opts.background) {
             out.error         = error_kind::unavailable;
@@ -343,6 +356,7 @@ namespace dana::tool_exec {
             run_opts.yes                = opts.yes;
             run_opts.engine             = &engine;
             run_opts.snapshot           = opts.snapshot;
+            run_opts.authorize          = opts.authorize;
             tool_result const res       = execute(current, call, ctx, run_opts);
             bool const        succeeded = ok(res);
 

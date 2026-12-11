@@ -1,5 +1,5 @@
 ---
-name: Shell Completion
+name: completion
 description: The dana binary-driven shell completion (--complete, --complete-line) — flag auto-completion, positional callbacks, fuzzy file candidates, line-mode chain replay, function/prompt-file candidates and tests.
 ---
 

@@ -1,5 +1,5 @@
 ---
-name: Agent Loop and Path Aliasing
+name: agent-loop
 description: The dana .ai.loop agentic session (driver, session setup, tool execution, first message, budgets, output) and the path-aliasing layer (.paths.hide/.paths.reveal, runtime/alias) used by AI sinks.
 ---
 

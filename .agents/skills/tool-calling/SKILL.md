@@ -1,5 +1,5 @@
 ---
-name: Tool Calling
+name: tool-calling
 description: Dana's tool-calling harness — typed tool schemas, schema::parse, the .tools catalog, .tools.run, the toolcall/DSML extractors, the canonical call/result contract, the shared executor, native API vs text chat transports, sessions/transcript, the policy engine, compaction, and the MCP/ACP external protocols.
 ---
 

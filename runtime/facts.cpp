@@ -119,6 +119,14 @@ namespace dana {
         });
     }
 
+    void facts::erase(std::string_view const key_str) {
+        auto const key = key_from_name(key_str);
+        if (!key) [[unlikely]] {
+            return;
+        }
+        erase(*key);
+    }
+
     void facts::merge(facts const& other, bool overwrite) {
         for (auto const& item : other.m_entries) {
             if (overwrite) {

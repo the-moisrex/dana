@@ -1,3 +1,8 @@
+---
+name: session
+description: The unified SQLite state store (dana.db) — sessions/turns/segments, the facts timeline, forking/branching, workspaces/tabs, blobs and migrations. Start here for any state work.
+---
+
 # Session Store (`dana.db`)
 
 The single durable state store for dana. Everything that is *state* — not

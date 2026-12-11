@@ -1,5 +1,5 @@
 ---
-name: Prompt Files and Functions
+name: prompt-files-and-functions
 description: The dana *.prompt file pre-pass (splicing, tokenizer, resolution) and the .func chain-template pre-pass (definition, invocation, global sources, errors).
 ---
 

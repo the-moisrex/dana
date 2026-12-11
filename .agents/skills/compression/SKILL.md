@@ -1,5 +1,5 @@
 ---
-name: Compression Engine
+name: compression
 description: The deterministic dana context-compression layer (compress/, .compress, .compress.list, .project, .compress.delegate) — compressors, regions, signals, intent wiring and AI-driven composition.
 ---
 

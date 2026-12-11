@@ -1,5 +1,5 @@
 ---
-name: Dogfooding the prompt CLI
+name: dogfooding
 description: Use BEFORE exploring the repo, running grep/rg/find/cat/git diff, reading several files, or reviewing a change. The dana `prompt` command gathers context deterministically (.read.grep, .files, .glob, .git.diff, .compress) and offloads judgment to cheaper .ai.* models, so the expensive main-agent context stays small.
 ---
 

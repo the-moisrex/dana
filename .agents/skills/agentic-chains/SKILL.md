@@ -1,5 +1,5 @@
 ---
-name: Agentic Chains
+name: agentic-chains
 description: The dana extract/act layer (.expect, .extract, .exec, .each), its body parser, contracts and item substitution, execution/permissions, and the shared in-process Markdown extractor engine.
 ---
 

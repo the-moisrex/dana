@@ -1,5 +1,5 @@
 ---
-name: History Store
+name: history
 description: The dana history store (runtime/history, .history family, .last, .history.find, .history.purge) — DB layout, deltas/replay, API, prompts, child runs and env knobs.
 ---
 

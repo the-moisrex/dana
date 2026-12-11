@@ -1,5 +1,5 @@
 ---
-name: Chain Contract
+name: chain-contract
 description: The dana prompt read/write contract (view, result, errors, stdin, parallelism), the facts channel and its merge rules, the output byte rules, and text rendering conventions.
 ---
 

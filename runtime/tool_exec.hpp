@@ -43,6 +43,10 @@ namespace dana::tool_exec {
         // uses it to refuse a blind line edit to a file that was not read (or
         // changed since the read); `.tools.run` leaves it unset.
         std::function<bool(tool_call::call const&, std::string&)> guard;
+        // Optional agent authorization, run before policy and execution. The
+        // agent decides which calls it permits; the global policy engine is the
+        // second gate. Returning false with a reason rejects the call.
+        std::function<bool(tool_call::call const&, std::string&)> authorize;
         // The tools advertised for this turn. A call to an advertised tool that
         // has since disappeared or changed is `unavailable`; a call to a tool that
         // was never advertised still goes through policy.
@@ -90,6 +94,8 @@ namespace dana::tool_exec {
         policy::engine* engine           = nullptr;
         // The tools advertised for this turn (see `options::snapshot`).
         catalog_snapshot const* snapshot = nullptr;
+        // Agent authorization, run before policy. See `options::authorize`.
+        std::function<bool(tool_call::call const&, std::string&)> authorize;
     };
 
     // The single per-call path. `ctx` supplies catalog metadata (availability,

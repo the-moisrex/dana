@@ -1,5 +1,5 @@
 ---
-name: Prompt Development
+name: prompt-development
 description: Work on the dana native C++ prompt dispatcher. Covers chain parsing, the build/test/lint workflow, how to add or change a prompt or sink registration, and how to port an external bin/ script into native C++.
 ---
 
