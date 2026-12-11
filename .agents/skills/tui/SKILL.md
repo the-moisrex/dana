@@ -201,6 +201,9 @@ entry.
   2-cell inset, a `surface` fill, and one blank padding line above and below the
   text (no border/title). Its cursor origin is column 3 and its wrap width is
   `width - 3`. That accent is intended to encode the active agent mode later.
+  The composer grows up to 10 rows; past that the painted window scrolls so the
+  cursor line stays visible (the first content line is view line 1, after the
+  blank top padding).
 - `push_block_line`/`push_inset` clip each span to the remaining width, so a
   wide table row or long word can never spill past the block edge.
 - Chain output with tab-separated rows (`.list`) is rendered by `render_output`

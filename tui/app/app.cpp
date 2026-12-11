@@ -2200,7 +2200,7 @@ namespace dana::tui {
                     live.transcript = transcript_;
                     label           = tab_title(live);
                 }
-                label = clip_to_width(label, 24);
+                label              = clip_to_width(label, 24);
                 bool const  active = static_cast<int>(i) == active_tab_;
                 style const st =
                   active ? theme_.accent_style().with_bg(theme_.panel) : theme_.dim().with_bg(theme_.panel);
@@ -2731,13 +2731,14 @@ namespace dana::tui {
 
         spinner_ = (spinner_ + 1) % 4;
 
-        auto      header_view   = header_lines();
-        int const header_h      = static_cast<int>(header_view.size());
-        int const status_h      = 1;
-        auto      composer_view = composer_lines(width);
-        int const composer_h    = std::clamp(static_cast<int>(composer_view.size()), 3, 10);
-        int const script_h      = static_cast<int>(script_lines(width).size());
-        int const body_h        = std::max(0, height - header_h - status_h - script_h - composer_h);
+        auto      header_view    = header_lines();
+        int const header_h       = static_cast<int>(header_view.size());
+        int const status_h       = 1;
+        auto      composer_view  = composer_lines(width);
+        int const composer_total = static_cast<int>(composer_view.size());
+        int const composer_h     = std::clamp(composer_total, 3, 10);
+        int const script_h       = static_cast<int>(script_lines(width).size());
+        int const body_h         = std::max(0, height - header_h - status_h - script_h - composer_h);
 
         element header = text(std::move(header_view), header_h, 0);
         header.st      = theme_.panel_style();
@@ -2790,8 +2791,23 @@ namespace dana::tui {
         script_box.pad_x   = 2;
         script_box.st      = theme_.panel_style();
 
+        // The composer is painted as a chat block: the accent bar is column 0,
+        // the inset is two cells, so its text starts at column 3 and is
+        // `width - 3` cells wide. The cursor must use the same origin and wrap
+        // width as the painted text, otherwise it trails the insertion point.
+        int const composer_content_w           = std::max(1, width - 3);
+        auto const [cursor_row, cursor_column] = composer_.cursor_row_col(composer_content_w);
+        // Keep the cursor line inside the clamped composer window. The first
+        // painted line is the block's blank top padding, so the cursor sits on
+        // view line `1 + cursor_row`.
+        int composer_start                     = 0;
+        if (composer_total > composer_h) {
+            composer_start = std::clamp(1 + cursor_row - composer_h + 1, 0, composer_total - composer_h);
+        }
+
         element composer = text(std::move(composer_view), composer_h, 0);
         composer.wrap    = false;
+        composer.scroll  = composer_start;
         composer.st      = theme_.surface_style();
 
         element status = text(status_lines(), status_h, 0);
@@ -2816,12 +2832,12 @@ namespace dana::tui {
         // the inset is two cells, so its text starts at column 3 and is
         // `width - 3` cells wide. The cursor must use the same origin and wrap
         // width as the painted text, otherwise it trails the insertion point.
-        int const composer_y         = header_h + body_h + script_h;
-        int const composer_content_w = std::max(1, width - 3);
-        auto const [row, column]     = composer_.cursor_row_col(composer_content_w);
-        cursor_x                     = std::clamp(3 + column, 3, std::max(3, width - 1));
-        cursor_y       = std::clamp(composer_y + 1 + row, composer_y + 1, std::max(composer_y + 1, height - 2));
-        cursor_visible = overlay_ == overlay::none;
+        int const composer_y = header_h + body_h + script_h;
+        cursor_x             = std::clamp(3 + cursor_column, 3, std::max(3, width - 1));
+        cursor_y             = std::clamp(composer_y + 1 + cursor_row - composer_start,
+                                          composer_y + 1,
+                                          std::max(composer_y + 1, height - 2));
+        cursor_visible       = overlay_ == overlay::none;
 
         build_completions(target, width, height, composer_y);
         build_overlay(target, width, height);

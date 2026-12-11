@@ -164,6 +164,40 @@ namespace {
         }
     }
 
+    void test_composer_scrolls_to_keep_cursor_visible() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+
+        key_event shift_enter;
+        shift_enter.kind = key_kind::enter;
+        shift_enter.mods = mod_shift;
+        for (int line = 0; line < 20; ++line) {
+            if (line > 0) {
+                ui.handle_key(shift_enter);
+            }
+            ui.handle_key(character(U'L'));
+            ui.handle_key(character(static_cast<char32_t>(U'0' + line / 10)));
+            ui.handle_key(character(static_cast<char32_t>(U'0' + line % 10)));
+        }
+
+        screen frame(80, 24);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+        std::string const text = frame.to_text();
+
+        check(text.find("L19") != std::string::npos, "the composer scrolls to show the last line");
+        check(text.find("L00") == std::string::npos, "the composer window drops lines above the cursor");
+        check(cursor_y > 0 && cursor_y < 24, "the cursor stays inside the screen");
+        check(cursor_visible, "the cursor stays visible while the composer scrolls");
+    }
+
     void test_ctrl_p_from_extended_sequences_opens_palette() {
         terminal_session term;
         term.set_size(80, 24);
@@ -828,6 +862,7 @@ int main() {
     test_cursor_tracks_insertion_point();
     test_shift_enter_inserts_newline();
     test_ctrl_j_inserts_newline();
+    test_composer_scrolls_to_keep_cursor_visible();
     test_ctrl_p_from_extended_sequences_opens_palette();
     test_slash_autocomplete_filters_and_applies();
     test_slash_command_executes();
