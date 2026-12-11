@@ -2,6 +2,7 @@
 
 #include "../../core/fs.hpp"
 #include "../../core/state.hpp"
+#include "../../core/strings.hpp"
 #include "../markdown/markdown.hpp"
 #include "../text.hpp"
 #include "../ui/fuzzy.hpp"
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -43,6 +45,34 @@ namespace dana::tui {
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             }
             return out;
+        }
+
+        // A compact age for the session list: "just now", "5m ago", "3h ago",
+        // "2d ago", then an absolute date.
+        std::string relative_time(double epoch) {
+            auto const now  = std::time(nullptr);
+            auto const then = static_cast<std::time_t>(epoch);
+            double     diff = std::difftime(now, then);
+            if (diff < 0) {
+                diff = 0;
+            }
+            if (diff < 60) {
+                return "just now";
+            }
+            if (diff < 3600) {
+                return std::to_string(static_cast<int>(diff / 60)) + "m ago";
+            }
+            if (diff < 86'400) {
+                return std::to_string(static_cast<int>(diff / 3600)) + "h ago";
+            }
+            if (diff < 86'400 * 7) {
+                return std::to_string(static_cast<int>(diff / 86'400)) + "d ago";
+            }
+            std::tm tm{};
+            localtime_r(&then, &tm);
+            char buffer[32] = {};
+            std::strftime(buffer, sizeof(buffer), "%Y-%m-%d", &tm);
+            return buffer;
         }
 
         // A history entry is shown on one row: keep its first line.
@@ -518,6 +548,9 @@ namespace dana::tui {
         commands_.push_back(command{"Sessions", "Ctrl+O", [this] {
                                         open_sessions();
                                     }});
+        commands_.push_back(command{"Rename session", "edit title", [this] {
+                                        open_rename();
+                                    }});
         commands_.push_back(command{"Model", "Ctrl+M", [this] {
                                         open_models();
                                     }});
@@ -558,6 +591,11 @@ namespace dana::tui {
         // separate history file to load or save.
         load_history();
 
+        // Older sessions predate deterministic titles; derive them from the
+        // first stored user message once at startup.
+        std::string title_error;
+        (void) state::backfill_titles(title_error);
+
         client_.set_on_update([this](acp::update const& update) {
             on_update(update);
         });
@@ -580,6 +618,7 @@ namespace dana::tui {
                 return true;
             }
             session_id_ = *id;
+            session_title_.clear();
             tab value;
             value.session_id = *id;
             tabs_.push_back(std::move(value));
@@ -1027,6 +1066,16 @@ namespace dana::tui {
                     new_session();
                     return true;
                 }
+                if (event.kind == key_kind::character && event.ch == U'r') {
+                    if (!busy_ && overlay_index_ >= 0 && overlay_index_ < static_cast<int>(sessions_.size())) {
+                        auto const id = sessions_[static_cast<std::size_t>(overlay_index_)].id;
+                        overlay_      = overlay::none;
+                        clear_preview();
+                        load_session(id);
+                        open_rename();
+                    }
+                    return true;
+                }
                 if (event.kind == key_kind::enter) {
                     if (overlay_index_ >= 0 && overlay_index_ < static_cast<int>(sessions_.size())) {
                         auto const id = sessions_[static_cast<std::size_t>(overlay_index_)].id;
@@ -1053,6 +1102,41 @@ namespace dana::tui {
                         overlay_         = overlay::none;
                         restart_agent(model);
                     }
+                    return true;
+                }
+                return true;
+            }
+            case overlay::rename: {
+                if (event.kind == key_kind::enter) {
+                    commit_rename();
+                    return true;
+                }
+                if (event.kind == key_kind::backspace) {
+                    rename_.backspace();
+                    return true;
+                }
+                if (event.kind == key_kind::del) {
+                    rename_.delete_forward();
+                    return true;
+                }
+                if (event.kind == key_kind::left) {
+                    rename_.move_left((event.mods & mod_ctrl) != 0);
+                    return true;
+                }
+                if (event.kind == key_kind::right) {
+                    rename_.move_right((event.mods & mod_ctrl) != 0);
+                    return true;
+                }
+                if (event.kind == key_kind::home) {
+                    rename_.home();
+                    return true;
+                }
+                if (event.kind == key_kind::end) {
+                    rename_.end();
+                    return true;
+                }
+                if (event.kind == key_kind::character) {
+                    rename_.insert(encode_utf8(event.ch));
                     return true;
                 }
                 return true;
@@ -1164,6 +1248,12 @@ namespace dana::tui {
                 case U'o': open_sessions(); return true;
                 case U'm': open_models(); return true;
                 case U'r': open_history_search(); return true;
+                case U'j':
+                    // Ctrl+J is the portable newline fallback when the terminal
+                    // cannot distinguish Shift+Enter from Enter.
+                    composer_.newline();
+                    refresh_completions();
+                    return true;
                 case U'l':
                     if (!busy_ && !session_id_.empty()) {
                         std::string error;
@@ -1254,7 +1344,7 @@ namespace dana::tui {
                 dismiss_completions();
                 return true;
             }
-            if (event.kind == key_kind::enter && !alt && !shift) {
+            if (event.kind == key_kind::enter && !alt && !shift && !ctrl) {
                 apply_completion();
                 return true;
             }
@@ -1264,7 +1354,7 @@ namespace dana::tui {
 
         switch (event.kind) {
             case key_kind::enter:
-                if (alt || shift) {
+                if (alt || shift || ctrl) {
                     composer_.newline();
                     refresh_completions();
                 } else {
@@ -1372,6 +1462,15 @@ namespace dana::tui {
         // into an entry from an earlier turn.
         message_index_.clear();
         thought_index_.clear();
+
+        // Give an untitled session a deterministic title from its first real
+        // submission, so the tab strip and list are useful immediately.
+        if (session_title_.empty()) {
+            session_title_ = text::title_from_input(text);
+            if (!session_title_.empty() && active_tab_ >= 0 && active_tab_ < static_cast<int>(tabs_.size())) {
+                tabs_[static_cast<std::size_t>(active_tab_)].title = session_title_;
+            }
+        }
 
         add_entry(entry_kind::user, text);
 
@@ -1646,6 +1745,7 @@ namespace dana::tui {
             record.cwd      = summary.directory;
             record.model    = summary.model;
             record.provider = summary.provider;
+            record.title    = summary.title;
             record.updated  = static_cast<double>(summary.time_updated);
             sessions_.push_back(std::move(record));
         }
@@ -1658,6 +1758,8 @@ namespace dana::tui {
         preview_transcript_.clear();
         preview_id_     = id;
         preview_active_ = true;
+        preview_title_.clear();
+        preview_provider_.clear();
 
         std::string error;
         auto        session = state::load_session(id, error);
@@ -1668,6 +1770,8 @@ namespace dana::tui {
             preview_transcript_.push_back(std::move(item));
             return;
         }
+        preview_title_      = session->title;
+        preview_provider_   = session->provider;
         auto const messages = state::session_messages(id, error);
         if (messages.empty()) {
             entry item;
@@ -1704,10 +1808,53 @@ namespace dana::tui {
     void app::clear_preview() {
         preview_active_ = false;
         preview_id_.clear();
+        preview_title_.clear();
+        preview_provider_.clear();
         preview_transcript_.clear();
     }
 
+    void app::open_rename() {
+        if (session_id_.empty()) {
+            status_ = "no session to rename";
+            return;
+        }
+        dismiss_completions();
+        rename_.set_text(session_title_);
+        overlay_ = overlay::rename;
+    }
+
+    void app::commit_rename() {
+        std::string const title = std::string(trim(rename_.text()));
+        overlay_                = overlay::none;
+        if (title.empty() || session_id_.empty() || title == session_title_) {
+            return;
+        }
+        session_title_ = title;
+        if (active_tab_ >= 0 && active_tab_ < static_cast<int>(tabs_.size())) {
+            tabs_[static_cast<std::size_t>(active_tab_)].title = title;
+        }
+        for (auto& item : sessions_) {
+            if (item.id == session_id_) {
+                item.title = title;
+            }
+        }
+
+        std::string error;
+        bool        stored = false;
+        if (client_.alive() && !needs_resume_) {
+            stored = client_.rename_session(session_id_, title, error);
+        }
+        if (!stored && !state::set_session_title(session_id_, title, error)) {
+            add_entry(entry_kind::error, error);
+            return;
+        }
+        status_ = "renamed";
+    }
+
     std::string app::tab_title(tab const& value) const {
+        if (!value.title.empty()) {
+            return value.title;
+        }
         for (auto const& item : value.transcript) {
             if (item.kind != entry_kind::user) {
                 continue;
@@ -1735,6 +1882,7 @@ namespace dana::tui {
         }
         tab& value       = tabs_[static_cast<std::size_t>(active_tab_)];
         value.session_id = session_id_;
+        value.title      = session_title_;
         value.transcript = transcript_;
         value.scroll     = scroll_;
     }
@@ -1744,10 +1892,11 @@ namespace dana::tui {
             return;
         }
         save_active_tab();
-        active_tab_ = index;
-        session_id_ = tabs_[static_cast<std::size_t>(index)].session_id;
-        transcript_ = tabs_[static_cast<std::size_t>(index)].transcript;
-        scroll_     = tabs_[static_cast<std::size_t>(index)].scroll;
+        active_tab_    = index;
+        session_id_    = tabs_[static_cast<std::size_t>(index)].session_id;
+        session_title_ = tabs_[static_cast<std::size_t>(index)].title;
+        transcript_    = tabs_[static_cast<std::size_t>(index)].transcript;
+        scroll_        = tabs_[static_cast<std::size_t>(index)].scroll;
         message_index_.clear();
         thought_index_.clear();
         needs_resume_ = true;
@@ -1760,7 +1909,10 @@ namespace dana::tui {
         tab value;
         value.session_id = id;
         std::string error;
-        auto const  messages = state::session_messages(id, error);
+        if (auto stored = state::load_session(id, error)) {
+            value.title = stored->title;
+        }
+        auto const messages = state::session_messages(id, error);
         for (auto const& message : messages) {
             auto const  data = nlohmann::json::parse(message.data, nullptr, false);
             std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
@@ -1780,10 +1932,11 @@ namespace dana::tui {
         }
 
         tabs_.push_back(std::move(value));
-        active_tab_ = static_cast<int>(tabs_.size()) - 1;
-        session_id_ = id;
-        transcript_ = tabs_.back().transcript;
-        scroll_     = 0;
+        active_tab_    = static_cast<int>(tabs_.size()) - 1;
+        session_id_    = id;
+        session_title_ = tabs_.back().title;
+        transcript_    = tabs_.back().transcript;
+        scroll_        = 0;
         message_index_.clear();
         thought_index_.clear();
         needs_resume_ = true;
@@ -1863,7 +2016,10 @@ namespace dana::tui {
                 continue;
             }
             tab value;
-            value.session_id    = id;
+            value.session_id = id;
+            if (auto stored = state::load_session(id, error)) {
+                value.title = stored->title;
+            }
             auto const messages = state::session_messages(id, error);
             for (auto const& message : messages) {
                 auto const  data = nlohmann::json::parse(message.data, nullptr, false);
@@ -1893,11 +2049,12 @@ namespace dana::tui {
                 active = static_cast<int>(i);
             }
         }
-        active_tab_   = active;
-        session_id_   = tabs_[static_cast<std::size_t>(active)].session_id;
-        transcript_   = tabs_[static_cast<std::size_t>(active)].transcript;
-        scroll_       = tabs_[static_cast<std::size_t>(active)].scroll;
-        needs_resume_ = true;
+        active_tab_    = active;
+        session_id_    = tabs_[static_cast<std::size_t>(active)].session_id;
+        session_title_ = tabs_[static_cast<std::size_t>(active)].title;
+        transcript_    = tabs_[static_cast<std::size_t>(active)].transcript;
+        scroll_        = tabs_[static_cast<std::size_t>(active)].scroll;
+        needs_resume_  = true;
     }
 
     void app::refresh_models() {
@@ -1938,8 +2095,9 @@ namespace dana::tui {
         tab value;
         value.session_id = *id;
         tabs_.push_back(std::move(value));
-        active_tab_   = static_cast<int>(tabs_.size()) - 1;
-        session_id_   = *id;
+        active_tab_ = static_cast<int>(tabs_.size()) - 1;
+        session_id_ = *id;
+        session_title_.clear();
         needs_resume_ = false;
         clear_transcript();
         scroll_ = 0;
@@ -2042,6 +2200,7 @@ namespace dana::tui {
                     live.transcript = transcript_;
                     label           = tab_title(live);
                 }
+                label = clip_to_width(label, 24);
                 bool const  active = static_cast<int>(i) == active_tab_;
                 style const st =
                   active ? theme_.accent_style().with_bg(theme_.panel) : theme_.dim().with_bg(theme_.panel);
@@ -2134,6 +2293,19 @@ namespace dana::tui {
         style const              surface     = theme_.surface_style();
         style const              bar         = theme_.accent_style().with_bg(theme_.surface);
 
+        // A preview is styled with the previewed session's mode, not the live
+        // one: chain sessions render their scripts verbatim, chat sessions their
+        // prose as Markdown.
+        bool const chain_mode = preview_active_ ? preview_provider_.empty() : provider_.empty();
+        if (preview_active_) {
+            styled_line header;
+            header.append("Preview  ", theme_.dim());
+            header.append(preview_title_.empty() ? preview_id_ : preview_title_,
+                          theme_.accent_style().with_attrs(attr_bold));
+            out.push_back(std::move(header));
+            out.emplace_back();
+        }
+
         entry_kind  previous_kind = entry_kind::info;
         bool        first_entry   = true;
         auto const& items         = preview_active_ ? preview_transcript_ : transcript_;
@@ -2156,7 +2328,7 @@ namespace dana::tui {
                     // A chain command is a script and must stay verbatim; a bare
                     // message is prose, so format its inline Markdown.
                     std::string_view const trimmed   = trim(text);
-                    bool const             is_script = provider_.empty() && !trimmed.empty() && trimmed.front() == '.';
+                    bool const             is_script = chain_mode && !trimmed.empty() && trimmed.front() == '.';
                     if (is_script) {
                         std::vector<styled_line> content;
                         for (auto const& raw : split_newlines(text)) {
@@ -2662,6 +2834,7 @@ namespace dana::tui {
             case overlay::permission: build_permission(target, width, height); return;
             case overlay::sessions: build_sessions(target, width, height); return;
             case overlay::models: build_models(target, width, height); return;
+            case overlay::rename: build_rename(target, width, height); return;
             case overlay::context_menu: build_context(target, width, height); return;
             case overlay::history: build_history(target, width, height); return;
             case overlay::none: return;
@@ -2809,6 +2982,7 @@ namespace dana::tui {
           {               "Ctrl+L",           "clear transcript"},
           {             "Ctrl+C/D",              "cancel / quit"},
           {"Enter/Alt/Shift+Enter",             "send / newline"},
+          {               "Ctrl+J",           "newline fallback"},
           {                  "Tab",          "accept completion"},
           {                "/ @ .", "complete command/file/tool"},
           {            "PgUp/PgDn",          "scroll transcript"},
@@ -2878,11 +3052,15 @@ namespace dana::tui {
         std::vector<std::pair<std::string, std::string>> rows;
         rows.reserve(sessions_.size());
         for (auto const& item : sessions_) {
-            std::string hint = item.model;
-            if (hint.empty()) {
-                hint = item.provider;
+            std::string title = item.title;
+            if (title.empty()) {
+                title = item.id.empty() ? std::string("(untitled)") : item.id.substr(0, 12);
             }
-            rows.emplace_back(fs::short_path(item.cwd, 34), hint);
+            std::string hint = relative_time(item.updated);
+            if (!item.cwd.empty()) {
+                hint += " · " + fs::short_path(item.cwd, 28);
+            }
+            rows.emplace_back(std::move(title), std::move(hint));
         }
         if (rows.empty()) {
             rows.emplace_back("(no saved sessions)", "");
@@ -2893,7 +3071,7 @@ namespace dana::tui {
           {text(list_lines(rows, overlay_index_, theme_.panel_style(), theme_.base().with_bg(theme_.selection), 64),
                 0,
                 1),
-           text({make_line("Enter load · n new · Esc close", theme_.dim().with_bg(theme_.panel))}, 1, 0)},
+           text({make_line("Enter load · r rename · n new · Esc close", theme_.dim().with_bg(theme_.panel))}, 1, 0)},
           0,
           1);
         content.pad_x = 1;
@@ -2904,6 +3082,31 @@ namespace dana::tui {
         panel.title   = "Sessions";
         panel.st      = theme_.panel_style();
         layout(panel, centered(width, height, 72, 20));
+        paint(panel, target);
+    }
+
+    void app::build_rename(screen& target, int width, int height) {
+        std::string shown = rename_.text();
+        if (shown.empty()) {
+            shown = "(untitled)";
+        }
+        shown = clip_to_width(shown, 64);
+
+        element content =
+          box(direction::vertical,
+              {text({make_line("Session title", theme_.dim().with_bg(theme_.panel))}, 1, 0),
+               text({make_line(shown, theme_.base().with_bg(theme_.panel))}, 1, 0),
+               text({make_line("Enter save · Esc cancel", theme_.dim().with_bg(theme_.panel))}, 1, 0)},
+              0,
+              1);
+        content.pad_x = 1;
+        content.pad_y = 1;
+
+        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
+        panel.border  = true;
+        panel.title   = "Rename session";
+        panel.st      = theme_.panel_style();
+        layout(panel, centered(width, height, 72, 7));
         paint(panel, target);
     }
 

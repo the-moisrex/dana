@@ -52,6 +52,7 @@ namespace dana::acp {
         session.id           = record.id;
         session.kind         = "tui";
         session.directory    = record.cwd.string();
+        session.title        = record.title;
         session.provider     = record.provider;
         session.model        = record.model;
         session.metadata     = metadata.dump();
@@ -105,6 +106,7 @@ namespace dana::acp {
         session_record record;
         record.id                  = session->id;
         record.cwd                 = session->directory;
+        record.title               = session->title;
         record.provider            = session->provider;
         record.model               = session->model;
         record.catalog_fingerprint = metadata.value("catalog_fingerprint", std::string{});

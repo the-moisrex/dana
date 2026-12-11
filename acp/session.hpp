@@ -15,6 +15,7 @@ namespace dana::acp {
     struct [[nodiscard]] session_record {
         std::string           id;
         std::filesystem::path cwd;
+        std::string           title;
         std::string           provider;
         std::string           model;
         nlohmann::json        history  = nlohmann::json::array();

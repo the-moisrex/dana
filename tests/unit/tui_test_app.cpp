@@ -1,11 +1,14 @@
+#include "../../core/state.hpp"
 #include "../../tui/acp/client.hpp"
 #include "../../tui/app/app.hpp"
 #include "../../tui/screen/screen.hpp"
 #include "../../tui/terminal/terminal.hpp"
 #include "../../tui/ui/theme.hpp"
 
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <print>
 #include <string>
@@ -46,6 +49,23 @@ namespace {
         event.kind = key_kind::character;
         event.ch   = ch;
         return event;
+    }
+
+    key_event ctrl(char32_t ch) {
+        key_event event;
+        event.kind = key_kind::character;
+        event.ch   = ch;
+        event.mods = mod_ctrl;
+        return event;
+    }
+
+    std::filesystem::path scratch() {
+        static std::atomic<int> counter{0};
+        auto const dir = std::filesystem::temp_directory_path() /
+                         std::format("tui-app-test-{}-{}", static_cast<std::int64_t>(::getpid()), counter.fetch_add(1));
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        return dir;
     }
 
     key_event special(key_kind kind) {
@@ -114,6 +134,69 @@ namespace {
         if (ordered) {
             check(text.substr(tilde, caret - tilde).find('\n') != std::string::npos,
                   "Shift+Enter inserts a newline between the characters");
+        }
+    }
+
+    void test_ctrl_j_inserts_newline() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+
+        ui.handle_key(character(U'~'));
+        key_event ctrl_j;
+        ctrl_j.kind = key_kind::enter;
+        ctrl_j.mods = mod_ctrl;
+        ui.handle_key(ctrl_j);
+        ui.handle_key(character(U'^'));
+
+        std::string const text    = render_text(ui);
+        auto const        tilde   = text.find('~');
+        auto const        caret   = text.find('^');
+        bool const        ordered = tilde != std::string::npos && caret != std::string::npos && caret > tilde;
+        check(ordered, "Ctrl+J keeps both characters in the composer");
+        if (ordered) {
+            check(text.substr(tilde, caret - tilde).find('\n') != std::string::npos,
+                  "Ctrl+J inserts a newline between the characters");
+        }
+    }
+
+    void test_ctrl_p_from_extended_sequences_opens_palette() {
+        terminal_session term;
+        term.set_size(80, 24);
+        app_options options;
+        options.cwd = "/tmp";
+
+        {
+            acp::client client;
+            app         ui(term, client, options);
+            key_decoder decoder;
+            for (auto& event : decoder.feed("\x1b[112;5u")) {
+                ui.handle_key(event);
+            }
+            check(render_text(ui).find("Commands") != std::string::npos, "CSI u Ctrl+P opens the palette");
+        }
+        {
+            acp::client client;
+            app         ui(term, client, options);
+            key_decoder decoder;
+            for (auto& event : decoder.feed("\x1b[27;5;112~")) {
+                ui.handle_key(event);
+            }
+            check(render_text(ui).find("Commands") != std::string::npos, "modifyOtherKeys Ctrl+P opens the palette");
+        }
+        {
+            acp::client client;
+            app         ui(term, client, options);
+            key_decoder decoder;
+            // 133 = 1 + Ctrl (4) + Num Lock (128), as Kitty reports it.
+            for (auto& event : decoder.feed("\x1b[112;133u")) {
+                ui.handle_key(event);
+            }
+            check(render_text(ui).find("Commands") != std::string::npos, "Ctrl+P with Num Lock opens the palette");
         }
     }
 
@@ -652,6 +735,91 @@ namespace {
         check(text.find("testing") != std::string::npos, "user message keeps the text without markers");
     }
 
+    void test_session_preview_uses_stored_title_and_mode() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string                 error;
+        dana::state::session_record session;
+        session.id        = "sess_preview";
+        session.kind      = "tui";
+        session.directory = dir.string();
+        session.title     = "A stored title";
+        session.provider  = ""; // chain session: scripts stay verbatim
+        check(dana::state::create_session(session, error), "the preview session is created");
+
+        dana::state::message_record message;
+        message.id         = "sess_preview-m0";
+        message.session_id = "sess_preview";
+        message.role       = "user";
+        message.seq        = 0;
+        message.data       = R"({"text":".note **bold**"})";
+        check(dana::state::replace_messages("sess_preview", {message}, error), "the preview session has a message");
+
+        terminal_session term;
+        term.set_size(100, 40);
+        acp::client client;
+        app_options options;
+        options.cwd      = dir.string();
+        options.provider = "openai"; // live session is chat, preview is chain
+
+        app ui(term, client, options);
+        ui.handle_key(ctrl(U'o'));
+
+        screen frame(100, 40);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+        std::string const text = frame.to_text();
+        check(text.find("A stored title") != std::string::npos, "the session list shows the stored title");
+        check(text.find("Preview") != std::string::npos, "the preview header is shown");
+        check(text.find("**bold**") != std::string::npos,
+              "the preview uses the previewed session's chain mode, not the live provider");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_session_rename_persists() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string                 error;
+        dana::state::session_record session;
+        session.id        = "sess_rename";
+        session.kind      = "tui";
+        session.directory = dir.string();
+        session.title     = "Old title";
+        check(dana::state::create_session(session, error), "the rename session is created");
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+
+        app ui(term, client, options);
+        ui.handle_key(ctrl(U'o'));
+        ui.handle_key(character(U'r'));
+
+        // Clear the prefilled title, then type the new one.
+        for (int i = 0; i < 24; ++i) {
+            ui.handle_key(special(key_kind::backspace));
+        }
+        for (char32_t const ch : decode_utf8("Renamed session")) {
+            ui.handle_key(character(ch));
+        }
+        ui.handle_key(special(key_kind::enter));
+
+        auto const stored = dana::state::load_session("sess_rename", error);
+        check(stored.has_value() && stored->title == "Renamed session",
+              "renaming from the sessions overlay persists the title");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
 } // namespace
 
 int main() {
@@ -659,6 +827,8 @@ int main() {
     test_chunks_with_the_same_id_merge();
     test_cursor_tracks_insertion_point();
     test_shift_enter_inserts_newline();
+    test_ctrl_j_inserts_newline();
+    test_ctrl_p_from_extended_sequences_opens_palette();
     test_slash_autocomplete_filters_and_applies();
     test_slash_command_executes();
     test_dot_autocomplete_lists_tools();
@@ -676,5 +846,7 @@ int main() {
     test_history_search_hides_duplicates();
     test_scrolling_requests_full_redraw();
     test_user_message_renders_inline_markdown();
+    test_session_preview_uses_stored_title_and_mode();
+    test_session_rename_persists();
     return failures == 0 ? 0 : 1;
 }

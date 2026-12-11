@@ -259,6 +259,11 @@ content address, so identical data is stored once. Small text stays inline.
 - `project` / `project_directory` group a git worktree and its directories.
 - `session.directory` is the absolute working directory; session lists filter
   by it (and by project) by default.
+- `session.title` is a deterministic, editable label derived from the first
+  user submission (`text::title_from_input`): leading `.prompt`/flag tokens are
+  dropped, whitespace is collapsed, and long titles truncate at a word boundary.
+  `create_session` preserves an existing title when the incoming one is empty,
+  so a re-save from a transcript never erases a rename.
 - `workspace(directory, open, active)` remembers which session tabs were open
   and which was active per directory; the TUI restores it on start.
 
@@ -282,9 +287,10 @@ content address, so identical data is stored once. Small text stays inline.
 ## API (`core/state`)
 
 `open`/`close`, `transaction(fn)`, `create_session`, `load_session`,
-`list_sessions(filter)`, `append_turn`, `append_segment`, `append_message`,
-`branch`, `fork_session`, `facts_at`, `set_facts_delta`, `stash_*`,
-`ai_conversation_*`, `workspace`/`set_workspace`, `purge`, `vacuum`.
+`list_sessions(filter)`, `set_session_title`, `backfill_titles`,
+`append_turn`, `append_segment`, `append_message`, `branch`, `fork_session`,
+`facts_at`, `set_facts_delta`, `stash_*`, `ai_conversation_*`,
+`workspace`/`set_workspace`, `purge`, `vacuum`.
 
 ## Rules
 

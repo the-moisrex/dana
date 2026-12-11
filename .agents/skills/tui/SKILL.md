@@ -86,6 +86,9 @@ update. Keep that split — don't paint from update code.
   `load_session()` / `resume_session()` (restore state without replaying the
   transcript the TUI already rendered).
 - `send_prompt(session, text, error)` starts a turn; `cancel()` stops it.
+- `rename_session(id, title, error)` renames a live session through
+  `session/rename`; the TUI falls back to `state::set_session_title` when the
+  agent does not currently hold the session.
 - `poll(timeout_ms)` drains stdout and dispatches callbacks.
 - Callbacks: `set_on_update`, `set_on_permission`, `set_on_prompt_done`,
   `set_on_log`.
@@ -216,7 +219,7 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
   `handle_chat_key`.
 - `handle_chat_key`: mouse wheel, drag-select (copies on release), `Ctrl+Home/End`,
   completion navigation, `Ctrl+P/N/O/M/L/C/D`, `Ctrl+R` history search, editing
-  keys, Enter send, Alt+Enter/Shift+Enter newline, Tab accept. Up on the first visual row
+  keys, Enter send, Alt+Enter/Shift+Enter/Ctrl+J newline, Tab accept. Up on the first visual row
   recalls history (saving the draft); Down on the last row walks forward.
 - `submit()`: a `/command` runs a palette command; otherwise `send_prompt`.
 - `on_update`: merges chunks into entries, updates tool entries, stores
@@ -254,19 +257,36 @@ candidate keeps the path open instead of appending a space.
 Palette (`Ctrl+P`), help (`?`), permission request, sessions (`Ctrl+O`, read
 from the unified `dana.db` session store and filtered to interactive sessions in
 the current directory), models (`Ctrl+M`, via
-`prompt ai.<provider> --list`), history (`Ctrl+R`). `build_*` methods paint
-them centered. Moving the sessions cursor previews that session's stored
-messages in the main transcript behind the overlay; Enter opens it as a tab.
+`prompt ai.<provider> --list`), history (`Ctrl+R`), and rename. `build_*`
+methods paint them centered. Moving the sessions cursor previews that session's
+stored messages in the main transcript behind the overlay; Enter opens it as a
+tab and `r` renames it. The list shows each session's stored title plus its age
+and working directory. The preview renders a `Preview <title>` header and uses
+the previewed session's mode for script-vs-Markdown styling, not the live
+session's provider.
 
 ### Tabs and workspace
 
-Each open conversation is a tab (`app::tab`): the live session id, its rendered
-transcript and scroll offset. `Ctrl+T`/`Ctrl+N` opens a new session tab, `Ctrl+W`
-closes the active tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle, and the header draws a
-tab bar when more than one is open. Only the active tab is live in the agent;
-switching snapshots the current view and restores the target (marking
-`needs_resume_` so the next prompt calls `session/resume`). The open tab ids and
-the active one are stored per directory in `workspace` and restored on start.
+Each open conversation is a tab (`app::tab`): the live session id, its stored
+title, its rendered transcript and scroll offset. `Ctrl+T`/`Ctrl+N` opens a new
+session tab, `Ctrl+W` closes the active tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle,
+and the header draws a tab bar when more than one is open. Only the active tab
+is live in the agent; switching snapshots the current view and restores the
+target (marking `needs_resume_` so the next prompt calls `session/resume`). The
+open tab ids and the active one are stored per directory in `workspace` and
+restored on start.
+
+### Titles and rename
+
+`app::start` calls `state::backfill_titles` once so sessions created before
+titles existed get one from their first stored user message. The first real
+submission in a new session also derives a title locally with
+`text::title_from_input`, so the tab strip updates immediately; the agent sets
+the same title when it records the prompt. `Rename session` in the palette or
+`r` in the sessions overlay opens the rename overlay (`input rename_`); Enter
+commits through the ACP client for a live session or directly through
+`state::set_session_title` otherwise. The tab title prefers the stored title
+and falls back to the first user line.
 
 ### History
 
@@ -293,7 +313,12 @@ modifiers (`1;5A` = Ctrl+Up), bracketed paste, and SGR mouse (wheel is button
 64/65, bit 32 marks a drag, button 2 is the right button). `terminal_session`
 enables xterm modifyOtherKeys level 2 and the kitty keyboard protocol (flag 1)
 so Shift+Enter arrives as a distinct key; the decoder maps both `CSI key;mod u`
-and `CSI 27;mod;key ~` back to normal key kinds.
+and `CSI 27;mod;key ~` back to normal key kinds. Modifiers use the protocol's
+`1 + bitmask` encoding, and caps/num lock bits are ignored (Kitty with Num Lock
+on reports Ctrl+P as `CSI 112;133u`, not `CSI 112;5u`). Legacy fallbacks still work:
+ESC CR is Alt+Enter, LF is Ctrl+J, and both insert a newline. Terminals that
+cannot report modifiers send Shift+Enter as plain CR, so Ctrl+J is the portable
+newline key there.
 
 ## Testing
 

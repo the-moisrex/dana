@@ -375,6 +375,57 @@ namespace {
         std::filesystem::remove_all(dir, ec);
     }
 
+    void test_session_titles() {
+        auto const dir = scratch();
+        use_store(dir);
+
+        std::string turn_id;
+        {
+            auto rec = make_recorder({"prompt", "fix", "the", "bug"});
+            rec.segment(segment(1, "note", "prompt", "append", "\nbody\n", true));
+            rec.finish(0, false);
+            turn_id = std::string(rec.id());
+        }
+
+        std::string error;
+        auto        session = state::load_session(turn_id, error);
+        check(session.has_value(), "the recorded session loads");
+        if (session) {
+            check_eq(session->title, "fix the bug", "the title is derived from argv without the binary");
+
+            // Re-saving with an empty title must not erase the existing one.
+            state::session_record copy = *session;
+            copy.title.clear();
+            copy.time_updated += 1;
+            check(state::create_session(copy, error), "a re-save with an empty title succeeds");
+            auto const again = state::load_session(turn_id, error);
+            check(again.has_value() && again->title == "fix the bug", "an empty re-save preserves the title");
+        }
+
+        // Backfill derives a title from the first stored user message.
+        state::session_record blank;
+        blank.id        = "sess_blank";
+        blank.kind      = "tui";
+        blank.directory = "/tmp/work";
+        check(state::create_session(blank, error), "a blank session is created");
+
+        state::message_record message;
+        message.id         = "sess_blank-m0";
+        message.session_id = "sess_blank";
+        message.role       = "user";
+        message.seq        = 0;
+        message.data       = R"({"text":"  .chat   explain the thing  "})";
+        check(state::replace_messages("sess_blank", {message}, error), "the blank session gets a user message");
+
+        check(state::backfill_titles(error), "backfill runs");
+        auto const filled = state::load_session("sess_blank", error);
+        check(filled.has_value() && filled->title == "explain the thing",
+              "backfill derives the title from the first user message");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
     void test_prune() {
         auto const dir = scratch();
         use_store(dir);
@@ -422,6 +473,7 @@ int main() {
         test_terminal_identity();
         test_terminal_scoping();
         test_facts_timeline();
+        test_session_titles();
         test_prune();
     } catch (std::exception const& error) {
         std::println(stderr, "FAIL: unexpected exception: {}", error.what());

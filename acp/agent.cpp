@@ -855,6 +855,18 @@ namespace dana::acp {
                 if (method == "session/prompt") {
                     return prompt(request, params);
                 }
+                if (method == "session/rename") {
+                    std::string const id    = params.value("sessionId", std::string{});
+                    std::string const title = params.value("title", std::string{});
+                    auto const        found = m_sessions.find(id);
+                    if (found == m_sessions.end()) {
+                        return error_for(request, kInvalidParams, "session/rename: unknown session");
+                    }
+                    session_state& session = *found->second;
+                    session.record.title   = title;
+                    persist(session);
+                    return make_response(request.at("id"), json::object());
+                }
                 if (method == "session/close") {
                     std::string const id = params.value("sessionId", std::string{});
                     m_sessions.erase(id);
@@ -982,6 +994,9 @@ namespace dana::acp {
                 std::string const text = prompt_text(params.value("prompt", json::array()));
                 if (text.empty()) {
                     return error_for(request, kInvalidParams, "session/prompt: prompt has no text content");
+                }
+                if (session.record.title.empty()) {
+                    session.record.title = text::title_from_input(text);
                 }
 
                 if (m_options.echo) {

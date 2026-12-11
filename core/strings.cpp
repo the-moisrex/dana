@@ -3,6 +3,7 @@
 #include "../runtime/embed.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 
 namespace dana::text {
@@ -52,6 +53,62 @@ namespace dana::text {
             s.remove_prefix(1);
         }
         return rstrip(s);
+    }
+
+    std::string title_from_input(std::string_view text, std::size_t max) {
+        // Split into whitespace-separated tokens, dropping the leading chain
+        // tokens. A token that starts with '.' or '-' is a prompt/flag, not the
+        // user's words; once the first real token appears, keep the rest.
+        std::vector<std::string> kept;
+        std::size_t              pos     = 0;
+        bool                     started = false;
+        while (pos < text.size()) {
+            while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos])) != 0) {
+                ++pos;
+            }
+            std::size_t const begin = pos;
+            while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos])) == 0) {
+                ++pos;
+            }
+            if (begin == pos) {
+                break;
+            }
+            std::string_view const token = text.substr(begin, pos - begin);
+            bool const             flag  = token.front() == '.' || token.front() == '-';
+            if (!started) {
+                if (flag) {
+                    continue;
+                }
+                started = true;
+            } else if (flag) {
+                // A later chain token ends the user's prose.
+                break;
+            }
+            kept.emplace_back(token);
+        }
+
+        std::string out;
+        for (auto const& word : kept) {
+            if (!out.empty()) {
+                out += ' ';
+            }
+            out += word;
+        }
+        if (out.size() <= max) {
+            return out;
+        }
+        // Truncate at the last space before the cap so the title does not split
+        // a word, then add an ellipsis.
+        std::size_t cut = out.rfind(' ', max);
+        if (cut == std::string::npos || cut == 0) {
+            cut = max;
+        }
+        out.resize(cut);
+        while (!out.empty() && out.back() == ' ') {
+            out.pop_back();
+        }
+        out += "…";
+        return out;
     }
 
     std::vector<std::string> split_lines(std::string_view s, bool keep_blank) {

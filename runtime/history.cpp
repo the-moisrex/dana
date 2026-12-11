@@ -496,10 +496,17 @@ namespace dana {
         };
 
         state::session_record session;
-        session.id           = id_;
-        session.kind         = "cli";
-        session.directory    = info_.cwd.string();
-        session.title        = info_.argv.empty() ? std::string{} : info_.argv.front();
+        session.id        = id_;
+        session.kind      = "cli";
+        session.directory = info_.cwd.string();
+        std::string title_input;
+        for (std::size_t index = 1; index < info_.argv.size(); ++index) {
+            if (!title_input.empty()) {
+                title_input += ' ';
+            }
+            title_input += info_.argv[index];
+        }
+        session.title        = text::title_from_input(title_input);
         session.metadata     = meta.dump();
         session.time_created = ts;
         session.time_updated = ts;

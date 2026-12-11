@@ -1,5 +1,7 @@
 #include "state.hpp"
 
+#include "strings.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -664,7 +666,8 @@ CREATE TABLE IF NOT EXISTS kv (
                     "ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, "
                     "parent_id=excluded.parent_id, fork_session_id=excluded.fork_session_id, "
                     "fork_boundary=excluded.fork_boundary, kind=excluded.kind, "
-                    "directory=excluded.directory, title=excluded.title, provider=excluded.provider, "
+                    "directory=excluded.directory, title=CASE WHEN excluded.title = '' "
+                    "THEN session.title ELSE excluded.title END, provider=excluded.provider, "
                     "model=excluded.model, agent=excluded.agent, metadata=excluded.metadata, "
                     "cost=excluded.cost, tokens_input=excluded.tokens_input, "
                     "tokens_output=excluded.tokens_output, time_updated=excluded.time_updated, "
@@ -788,6 +791,64 @@ CREATE TABLE IF NOT EXISTS kv (
           },
           error);
         return out;
+    }
+
+    bool set_session_title(std::string_view id, std::string_view title, std::string& error) {
+        return with_write(
+          [&] {
+              statement stmt;
+              if (!stmt.prepare("UPDATE session SET title = ?, time_updated = ? WHERE id = ?")) {
+                  return false;
+              }
+              bind_text(stmt.ptr, 1, title);
+              bind_int(stmt.ptr, 2, now_seconds());
+              bind_text(stmt.ptr, 3, id);
+              return stmt.done();
+          },
+          error);
+    }
+
+    bool backfill_titles(std::string& error) {
+        return with_write(
+          [&] {
+              statement sessions;
+              if (!sessions.prepare("SELECT id FROM session WHERE title IS NULL OR title = ''")) {
+                  return false;
+              }
+              std::vector<std::string> ids;
+              while (sessions.step()) {
+                  ids.push_back(column_text(sessions.ptr, 0));
+              }
+              for (auto const& id : ids) {
+                  statement message;
+                  if (!message.prepare(
+                        "SELECT data FROM message WHERE session_id = ? AND role = 'user' ORDER BY seq LIMIT 1"))
+                  {
+                      return false;
+                  }
+                  bind_text(message.ptr, 1, id);
+                  if (!message.step()) {
+                      continue;
+                  }
+                  auto const  data  = json::parse(column_text(message.ptr, 0), nullptr, false);
+                  std::string text  = data.is_object() ? data.value("text", std::string{}) : std::string{};
+                  std::string title = text::title_from_input(text);
+                  if (title.empty()) {
+                      continue;
+                  }
+                  statement update;
+                  if (!update.prepare("UPDATE session SET title = ? WHERE id = ?")) {
+                      return false;
+                  }
+                  bind_text(update.ptr, 1, title);
+                  bind_text(update.ptr, 2, id);
+                  if (!update.done()) {
+                      return false;
+                  }
+              }
+              return true;
+          },
+          error);
     }
 
     // ---- turns -------------------------------------------------------------

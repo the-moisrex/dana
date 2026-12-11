@@ -62,6 +62,7 @@ namespace dana::tui::acp {
         bool resume_session(std::string const& id, std::string const& cwd, std::string& error);
         bool close_session(std::string const& id, std::string& error);
         bool reset_session(std::string const& id, std::string& error);
+        bool rename_session(std::string const& id, std::string const& title, std::string& error);
 
         bool send_prompt(std::string const& session, std::string const& text, std::string& error);
         bool cancel(std::string const& session, std::string& error);

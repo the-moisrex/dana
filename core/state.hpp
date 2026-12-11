@@ -171,6 +171,12 @@ namespace dana::state {
     [[nodiscard]] std::optional<session_record> load_session(std::string_view id, std::string& error);
     [[nodiscard]] std::vector<session_summary>  list_sessions(session_filter const& filter, std::string& error);
 
+    // Set just the title (an empty title clears it).
+    [[nodiscard]] bool set_session_title(std::string_view id, std::string_view title, std::string& error);
+    // Fill empty titles from the first user message. Best effort and idempotent;
+    // called once at TUI start so older sessions get a usable label.
+    [[nodiscard]] bool backfill_titles(std::string& error);
+
     // ---- turns -------------------------------------------------------------
 
     [[nodiscard]] bool                       append_turn(turn_record const& turn, std::string& error);

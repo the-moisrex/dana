@@ -32,6 +32,12 @@ namespace dana::text {
     // Leading and trailing whitespace.
     std::string strip(std::string_view s);
 
+    // A short human title for a session from its first user submission: skip
+    // leading prompt/flag tokens (".note", ".ai.dseek", "--foo"), collapse
+    // whitespace and truncate at a word boundary. Never returns a trailing
+    // newline.
+    std::string title_from_input(std::string_view text, std::size_t max = 60);
+
     // Split on '\n'. With keep_blank=false (awk-like: skips empties) trailing
     // newline does not produce a final empty element.
     std::vector<std::string> split_lines(std::string_view s, bool keep_blank = false);

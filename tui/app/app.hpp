@@ -33,6 +33,7 @@ namespace dana::tui {
         std::string cwd;
         std::string model;
         std::string provider;
+        std::string title;
         double      updated = 0;
     };
 
@@ -79,6 +80,7 @@ namespace dana::tui {
             models,
             context_menu,
             history,
+            rename,
         };
         enum struct [[nodiscard]] entry_kind : unsigned char {
             user,
@@ -104,6 +106,7 @@ namespace dana::tui {
         // the others keep their rendered transcript so switching is instant.
         struct tab {
             std::string        session_id;
+            std::string        title;
             std::vector<entry> transcript;
             int                scroll = 0;
         };
@@ -141,6 +144,11 @@ namespace dana::tui {
         // stored messages are rendered in the main transcript behind the overlay.
         void preview_session(std::string const& id);
         void clear_preview();
+
+        // Rename the active session. The title is stored through the agent when
+        // the session is live, and directly in the state store otherwise.
+        void open_rename();
+        void commit_rename();
 
         // Tabs: each open conversation is a tab. Only the active tab is live in
         // the agent; switching snapshots the current view and restores the target.
@@ -214,6 +222,7 @@ namespace dana::tui {
         void build_permission(screen& target, int width, int height);
         void build_sessions(screen& target, int width, int height);
         void build_models(screen& target, int width, int height);
+        void build_rename(screen& target, int width, int height);
 
         [[nodiscard]] std::vector<command> filtered_commands() const;
 
@@ -222,6 +231,7 @@ namespace dana::tui {
         app_options       options_;
         theme             theme_;
         input             composer_;
+        input             rename_;
 
         std::vector<entry>         transcript_;
         std::vector<session_entry> sessions_;
@@ -233,6 +243,8 @@ namespace dana::tui {
         std::vector<entry> preview_transcript_;
         bool               preview_active_ = false;
         std::string        preview_id_;
+        std::string        preview_title_;
+        std::string        preview_provider_;
 
         std::vector<tab> tabs_;
         int              active_tab_   = -1;
@@ -262,6 +274,7 @@ namespace dana::tui {
         bool                    has_permission_ = false;
 
         std::string session_id_;
+        std::string session_title_;
         std::string status_;
         std::string log_;
         std::string provider_;
