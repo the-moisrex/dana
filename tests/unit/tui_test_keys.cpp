@@ -43,6 +43,24 @@ namespace {
         check(events.size() == 1 && events[0].kind == key_kind::del, "CSI 3~ is Delete");
     }
 
+    void test_extended_keys() {
+        key_decoder decoder;
+        auto        events = decoder.feed("\x1b[13;2u");
+        check(events.size() == 1 && events[0].kind == key_kind::enter, "CSI 13;2u is Shift+Enter");
+        check(events.size() == 1 && events[0].mods == mod_shift, "Shift+Enter carries Shift");
+
+        events = decoder.feed("\x1b[27;2;13~");
+        check(events.size() == 1 && events[0].kind == key_kind::enter, "modifyOtherKeys Shift+Enter");
+        check(events.size() == 1 && events[0].mods == mod_shift, "modifyOtherKeys carries Shift");
+
+        events = decoder.feed("\x1b[9;2u");
+        check(events.size() == 1 && events[0].kind == key_kind::backtab, "CSI 9;2u is Shift+Tab");
+
+        events = decoder.feed("\x1b[97u");
+        check(events.size() == 1 && events[0].kind == key_kind::character, "CSI 97u is a character");
+        check(events.size() == 1 && events[0].ch == U'a', "CSI u keeps the codepoint");
+    }
+
     void test_incomplete_sequence() {
         key_decoder decoder;
         auto        events = decoder.feed("\x1b[");
@@ -92,6 +110,7 @@ namespace {
 int main() {
     test_plain_characters();
     test_control_and_special();
+    test_extended_keys();
     test_incomplete_sequence();
     test_paste();
     test_mouse();

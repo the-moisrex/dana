@@ -210,6 +210,12 @@ message, updates = prompt(8, "fresh")
 scripts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_script"]
 assert scripts and scripts[-1] == '.note fresh\n', scripts
 
+# An invalid step is treated as a note, and its leading dot is quoted so the
+# script does not read like a real chain step.
+message, updates = prompt(12, ".fdsafdsaf")
+scripts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_script"]
+assert scripts and scripts[-1] == '.note fresh\n.note ".fdsafdsaf"\n', scripts
+
 proc.stdin.close()
 proc.wait(timeout=10)
 print("chain mode ok")

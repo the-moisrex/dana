@@ -340,9 +340,11 @@ namespace dana::acp {
         }
 
         // Render one chain token back into script form, quoting it when it holds
-        // whitespace or quotes so the displayed script stays unambiguous.
-        [[nodiscard]] std::string quote_token(std::string const& token) {
-            bool needs_quotes = token.empty();
+        // whitespace or quotes so the displayed script stays unambiguous. A note
+        // text that starts with `.` is quoted too, otherwise an invalid step like
+        // `.fdsafdsaf` would display as `.note .fdsafdsaf` and read like a chain.
+        [[nodiscard]] std::string quote_token(std::string const& token, bool quote_dot = false) {
+            bool needs_quotes = token.empty() || (quote_dot && token.front() == '.');
             for (char const c : token) {
                 if (std::isspace(static_cast<unsigned char>(c)) != 0 || c == '"') {
                     needs_quotes = true;
@@ -373,26 +375,20 @@ namespace dana::acp {
                 chain = name == "reply" || find_prompt(name) != nullptr;
             }
             if (!chain) {
-                return ".note " + quote_token(std::string(user_text));
+                std::string const text(user_text);
+                return ".note " + quote_token(text, !text.empty() && text.front() == '.');
             }
             std::string line;
-            for (auto const& token : tokens) {
+            bool const  note_line = !tokens.empty() && tokens.front() == ".note";
+            for (std::size_t index = 0; index < tokens.size(); ++index) {
                 if (!line.empty()) {
                     line += ' ';
                 }
-                line += quote_token(token);
+                // A note's operands are note text, so a leading `.` is quoted to
+                // keep a restored script identical to the one shown live.
+                line += quote_token(tokens[index], note_line && index > 0);
             }
             return line;
-        }
-
-        [[nodiscard]] std::string self_binary() {
-            char          buffer[4096];
-            ssize_t const length = ::readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
-            if (length > 0) {
-                buffer[length] = '\0';
-                return buffer;
-            }
-            return "prompt";
         }
 
         // Run `prompt <tokens>` with `stdin_text` on stdin, streaming stdout to
@@ -553,7 +549,7 @@ namespace dana::acp {
 
                 std::vector<std::string> storage;
                 storage.reserve(tokens.size() + 1);
-                storage.push_back(self_binary());
+                storage.emplace_back(fs::self_binary());
                 storage.insert(storage.end(), tokens.begin(), tokens.end());
                 std::vector<char*> argv;
                 argv.reserve(storage.size() + 1);

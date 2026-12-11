@@ -30,4 +30,7 @@ namespace dana::fs {
 
     [[nodiscard]] std::string short_path(std::string_view path, std::size_t limit);
 
+
+    [[nodiscard]] std::string_view self_binary() noexcept;
+
 } // namespace dana::fs

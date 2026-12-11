@@ -90,6 +90,33 @@ namespace {
         check(cursor_x == 5, "cursor advances with every character");
     }
 
+    void test_shift_enter_inserts_newline() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+
+        ui.handle_key(character(U'~'));
+        key_event shift_enter;
+        shift_enter.kind = key_kind::enter;
+        shift_enter.mods = mod_shift;
+        ui.handle_key(shift_enter);
+        ui.handle_key(character(U'^'));
+
+        std::string const text    = render_text(ui);
+        auto const        tilde   = text.find('~');
+        auto const        caret   = text.find('^');
+        bool const        ordered = tilde != std::string::npos && caret != std::string::npos && caret > tilde;
+        check(ordered, "Shift+Enter keeps both characters in the composer");
+        if (ordered) {
+            check(text.substr(tilde, caret - tilde).find('\n') != std::string::npos,
+                  "Shift+Enter inserts a newline between the characters");
+        }
+    }
+
     void test_slash_autocomplete_filters_and_applies() {
         terminal_session term;
         term.set_size(80, 24);
@@ -631,6 +658,7 @@ int main() {
     test_distinct_messages_stay_in_order();
     test_chunks_with_the_same_id_merge();
     test_cursor_tracks_insertion_point();
+    test_shift_enter_inserts_newline();
     test_slash_autocomplete_filters_and_applies();
     test_slash_command_executes();
     test_dot_autocomplete_lists_tools();

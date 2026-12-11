@@ -1142,8 +1142,9 @@ namespace dana::tui {
     }
 
     bool app::handle_chat_key(key_event const& event) {
-        bool const ctrl = (event.mods & mod_ctrl) != 0;
-        bool const alt  = (event.mods & mod_alt) != 0;
+        bool const ctrl  = (event.mods & mod_ctrl) != 0;
+        bool const alt   = (event.mods & mod_alt) != 0;
+        bool const shift = (event.mods & mod_shift) != 0;
 
         if (ctrl && event.kind == key_kind::tab) {
             next_tab();
@@ -1253,7 +1254,7 @@ namespace dana::tui {
                 dismiss_completions();
                 return true;
             }
-            if (event.kind == key_kind::enter && !alt) {
+            if (event.kind == key_kind::enter && !alt && !shift) {
                 apply_completion();
                 return true;
             }
@@ -1263,7 +1264,7 @@ namespace dana::tui {
 
         switch (event.kind) {
             case key_kind::enter:
-                if (alt) {
+                if (alt || shift) {
                     composer_.newline();
                     refresh_completions();
                 } else {
@@ -2800,22 +2801,22 @@ namespace dana::tui {
 
     void app::build_help(screen& target, int width, int height) {
         std::vector<std::pair<std::string, std::string>> rows{
-          {         "Ctrl+P",            "command palette"},
-          {         "Ctrl+R",             "search history"},
-          {         "Ctrl+N",                "new session"},
-          {         "Ctrl+O",                   "sessions"},
-          {         "Ctrl+M",               "model picker"},
-          {         "Ctrl+L",           "clear transcript"},
-          {       "Ctrl+C/D",              "cancel / quit"},
-          {"Enter/Alt+Enter",             "send / newline"},
-          {            "Tab",          "accept completion"},
-          {          "/ @ .", "complete command/file/tool"},
-          {      "PgUp/PgDn",          "scroll transcript"},
-          {  "Ctrl+Home/End",               "top / bottom"},
-          {           "Drag",         "select + copy text"},
-          {           "Edge",           "drag auto-scroll"},
-          {    "Right-click",             "selection menu"},
-          {            "Esc",              "close overlay"},
+          {               "Ctrl+P",            "command palette"},
+          {               "Ctrl+R",             "search history"},
+          {               "Ctrl+N",                "new session"},
+          {               "Ctrl+O",                   "sessions"},
+          {               "Ctrl+M",               "model picker"},
+          {               "Ctrl+L",           "clear transcript"},
+          {             "Ctrl+C/D",              "cancel / quit"},
+          {"Enter/Alt/Shift+Enter",             "send / newline"},
+          {                  "Tab",          "accept completion"},
+          {                "/ @ .", "complete command/file/tool"},
+          {            "PgUp/PgDn",          "scroll transcript"},
+          {        "Ctrl+Home/End",               "top / bottom"},
+          {                 "Drag",         "select + copy text"},
+          {                 "Edge",           "drag auto-scroll"},
+          {          "Right-click",             "selection menu"},
+          {                  "Esc",              "close overlay"},
         };
 
         element content =

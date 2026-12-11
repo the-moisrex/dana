@@ -103,6 +103,28 @@ namespace dana::tui {
             return cp;
         }
 
+        // Map a codepoint reported by the kitty or xterm extended-key protocols
+        // onto the decoder's key kinds. Text keys stay character events so the
+        // composer receives them unchanged.
+        void key_kind_from_code(int code, std::uint8_t mods, key_event& event) {
+            switch (code) {
+                case 13:
+                case 57'414: event.kind = key_kind::enter; return;
+                case 9: event.kind = (mods & mod_shift) != 0 ? key_kind::backtab : key_kind::tab; return;
+                case 27: event.kind = key_kind::escape; return;
+                case 8:
+                case 127: event.kind = key_kind::backspace; return;
+                default:
+                    if (code > 0) {
+                        event.kind = key_kind::character;
+                        event.ch   = static_cast<char32_t>(code);
+                    } else {
+                        event.kind = key_kind::unknown;
+                    }
+                    return;
+            }
+        }
+
         bool parse_sgr_mouse(std::string_view params, bool press, mouse_event& out) {
             if (params.empty() || params.front() != '<') {
                 return false;
@@ -233,15 +255,61 @@ namespace dana::tui {
                     if (params == "201") {
                         return true;
                     }
-                    int number = 0;
+                    // xterm modifyOtherKeys: `CSI 27 ; modifier ; key ~`.
+                    int  values[3] = {0, 0, 0};
+                    int  count     = 0;
+                    int  current   = 0;
+                    bool digits    = false;
                     for (char const c : params) {
                         if (c >= '0' && c <= '9') {
-                            number = number * 10 + (c - '0');
+                            current = current * 10 + (c - '0');
+                            digits  = true;
                         } else if (c == ';') {
+                            if (count < 3) {
+                                values[count++] = current;
+                            }
+                            current = 0;
+                            digits  = false;
+                        } else {
                             break;
                         }
                     }
-                    event.kind = tilde_kind(number);
+                    if (digits && count < 3) {
+                        values[count++] = current;
+                    }
+                    if (count >= 3 && values[0] == 27) {
+                        event.mods = modifier_from_param(values[1]);
+                        key_kind_from_code(values[2], event.mods, event);
+                        return true;
+                    }
+                    event.kind = tilde_kind(values[0]);
+                    return true;
+                }
+
+                if (final == 'u') {
+                    // kitty keyboard protocol: `CSI key ; modifier u`.
+                    int         key    = 0;
+                    int         mod    = 0;
+                    bool        digits = false;
+                    std::size_t index  = 0;
+                    while (index < params.size() && params[index] >= '0' && params[index] <= '9') {
+                        key    = key * 10 + (params[index] - '0');
+                        digits = true;
+                        ++index;
+                    }
+                    if (index < params.size() && params[index] == ';') {
+                        ++index;
+                        while (index < params.size() && params[index] >= '0' && params[index] <= '9') {
+                            mod = mod * 10 + (params[index] - '0');
+                            ++index;
+                        }
+                    }
+                    if (digits) {
+                        event.mods = modifier_from_param(mod);
+                        key_kind_from_code(key, event.mods, event);
+                        return true;
+                    }
+                    event.kind = key_kind::unknown;
                     return true;
                 }
 

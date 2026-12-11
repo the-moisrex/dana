@@ -1,8 +1,26 @@
 #include "fs.hpp"
 
+#include <cstddef>
 #include <cstdlib>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <unistd.h>
+
+#if defined(_WIN32)
+#    include <filesystem>
+#    include <limits>
+#    include <windows.h>
+#elif defined(__APPLE__)
+#    include <cstdint>
+#    include <mach-o/dyld.h>
+#elif defined(__FreeBSD__) || defined(__DragonFly__)
+#    include <sys/sysctl.h>
+#    include <sys/types.h>
+#elif defined(__linux__) || defined(__NetBSD__) || defined(__sun)
+#    include <unistd.h>
+#endif
+
 
 namespace dana::fs {
 
@@ -207,6 +225,127 @@ namespace dana::fs {
         result.append(effective_path.substr(start_idx));
 
         return result;
+    }
+
+    namespace {
+
+        [[nodiscard]] std::string read_self_binary() {
+#if defined(_WIN32)
+            std::wstring   buffer(MAX_PATH, L'\0');
+            constexpr auto max_api_size = (std::numeric_limits<DWORD>::max)();
+
+            for (;;) {
+                auto const capacity = static_cast<DWORD>(buffer.size());
+                auto const length   = ::GetModuleFileNameW(nullptr, buffer.data(), capacity);
+                if (length == 0) [[unlikely]] {
+                    return {};
+                }
+                if (length < capacity) {
+                    buffer.resize(length);
+                    auto const utf8 = std::filesystem::path{buffer}.u8string();
+                    return std::string(utf8.begin(), utf8.end());
+                }
+                if (capacity > max_api_size / 2) [[unlikely]] {
+                    return {};
+                }
+                buffer.resize(buffer.size() * 2);
+            }
+#elif defined(__APPLE__)
+            constexpr std::uint32_t initial_capacity = 1024;
+            auto                    capacity         = initial_capacity;
+            std::string             buffer(capacity, '\0');
+
+            if (::_NSGetExecutablePath(buffer.data(), &capacity) != 0) {
+                if (capacity <= buffer.size()) [[unlikely]] {
+                    return {};
+                }
+                buffer.resize(capacity);
+                if (::_NSGetExecutablePath(buffer.data(), &capacity) != 0) [[unlikely]] {
+                    return {};
+                }
+            }
+            buffer.resize(buffer.find('\0'));
+            return buffer;
+#elif defined(__FreeBSD__) || defined(__DragonFly__)
+            int                    mib[]      = {CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1};
+            constexpr unsigned int mib_length = 4;
+            std::size_t            size       = 0;
+
+            if (::sysctl(mib, mib_length, nullptr, &size, nullptr, 0) != 0 || size == 0) [[unlikely]] {
+                return {};
+            }
+            std::string buffer(size, '\0');
+            if (::sysctl(mib, mib_length, buffer.data(), &size, nullptr, 0) != 0) [[unlikely]] {
+                return {};
+            }
+            buffer.resize(size);
+            if (!buffer.empty() && buffer.back() == '\0') {
+                buffer.pop_back();
+            }
+            return buffer;
+#elif defined(__linux__) || defined(__NetBSD__) || defined(__sun)
+#    if defined(__NetBSD__)
+            constexpr auto proc_link = "/proc/curproc/exe";
+#    elif defined(__sun)
+            constexpr auto proc_link = "/proc/self/path/a.out";
+#    else
+            constexpr auto proc_link = "/proc/self/exe";
+#    endif
+            constexpr std::size_t initial_capacity = 1024;
+            std::string           buffer(initial_capacity, '\0');
+
+            for (;;) {
+                auto const length = ::readlink(proc_link, buffer.data(), buffer.size());
+                if (length <= 0) [[unlikely]] {
+                    return {};
+                }
+                auto const size = static_cast<std::size_t>(length);
+                if (size < buffer.size()) {
+                    buffer.resize(size);
+                    return buffer;
+                }
+                if (buffer.size() > buffer.max_size() / 2) [[unlikely]] {
+                    return {};
+                }
+                buffer.resize(buffer.size() * 2);
+            }
+#else
+            return {};
+#endif
+        }
+
+    } // namespace
+
+    /**
+     * The ONLY 2 Edge Cases to Keep in Mind
+     *
+     * 1. **Destruction Order During Program Termination (Static Deinitialization)**
+     *   * If another global/static object stores this `std::string_view` and tries to access it in its destructor
+     *     **after `path` has already been destructed**, you hit *dangling pointer / undefined behavior*.
+     *   * *Rule of thumb*: If a global/static object needs to outlive `main()` or access this in its destructor, have
+     *     it store an **owning `std::string`**, not a view.
+     *
+     * 2. **Dynamically Unloading Shared Libraries (`dlclose` / `FreeLibrary`)**
+     *    * If `self_binary()` is compiled into a shared library (`.so` or `.dll`) that you explicitly unload via
+     *     `dlclose()` / `FreeLibrary()`, the static string memory is unmapped. Any `std::string_view` held by the host
+     *      executable pointing into that unloaded library becomes invalid.
+     *   * If it is compiled directly into the main executable (or a shared library that stays loaded until exit), this
+     *     is not an issue.
+     */
+    [[nodiscard]] std::string_view self_binary() noexcept {
+        static auto const path = [] noexcept -> std::string {
+            try {
+                return read_self_binary();
+            } catch (...) {
+                // Keep the public API non-throwing, including on allocation failure.
+                return {};
+            }
+        }();
+
+        if (path.empty()) [[unlikely]] {
+            return "prompt";
+        }
+        return {path.data(), path.size()};
     }
 
 

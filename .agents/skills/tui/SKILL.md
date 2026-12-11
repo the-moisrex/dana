@@ -216,7 +216,7 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
   `handle_chat_key`.
 - `handle_chat_key`: mouse wheel, drag-select (copies on release), `Ctrl+Home/End`,
   completion navigation, `Ctrl+P/N/O/M/L/C/D`, `Ctrl+R` history search, editing
-  keys, Enter send, Alt+Enter newline, Tab accept. Up on the first visual row
+  keys, Enter send, Alt+Enter/Shift+Enter newline, Tab accept. Up on the first visual row
   recalls history (saving the draft); Down on the last row walks forward.
 - `submit()`: a `/command` runs a palette command; otherwise `send_prompt`.
 - `on_update`: merges chunks into entries, updates tool entries, stores
@@ -290,7 +290,10 @@ all / Clear selection menu at the pointer. The palette's "Mouse capture"
 command toggles `?1002h`/`?1006h` at runtime to fall back to the terminal's own
 selection. A self-pipe carries SIGWINCH. The key parser decodes CSI/SS3,
 modifiers (`1;5A` = Ctrl+Up), bracketed paste, and SGR mouse (wheel is button
-64/65, bit 32 marks a drag, button 2 is the right button).
+64/65, bit 32 marks a drag, button 2 is the right button). `terminal_session`
+enables xterm modifyOtherKeys level 2 and the kitty keyboard protocol (flag 1)
+so Shift+Enter arrives as a distinct key; the decoder maps both `CSI key;mod u`
+and `CSI 27;mod;key ~` back to normal key kinds.
 
 ## Testing
 
