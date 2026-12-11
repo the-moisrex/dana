@@ -6,7 +6,7 @@ description: Reference for the dana runtime/ helpers (args, file_scope, file_fil
 # Runtime helpers (`runtime/`)
 
 Companion skills: `chain-contract`, `file-filter`, `sinks`, `agentic-chains`,
-`tool-calling`, `agent-loop`, `history`.
+`tool-calling`, `agents`, `history`.
 
 Use these instead of re-open-coding the same loops:
 
@@ -87,7 +87,7 @@ Use these instead of re-open-coding the same loops:
   the `.ai.loop` workspace — `table` (`add`, `add_hide_only`, `add_path`,
   `hide`, `reveal`, `show_path`, `describe`), `placeholder_for`,
   `workspace_header`, `for_environment` and the `keys::path_alias` codec
-  `encode`/`decode`. See the `agent-loop` skill.
+  `encode`/`decode`. See the `agents` skill.
 - `extract.hpp`: the extractor registry and selector layer shared by the four
   agentic prompts and the CLI — `register_extractor`, `is_extractor_name`/
   `sorted_extractors`, `parse_selection`/`parse_plan`/`format_plan`/`primary`,

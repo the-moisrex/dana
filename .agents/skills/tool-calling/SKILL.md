@@ -5,7 +5,7 @@ description: Dana's tool-calling harness — typed tool schemas, schema::parse, 
 
 # Tool calling and the harness
 
-Companion skills: `agentic-chains`, `agent-loop`, `completion`, `runtime-helpers`,
+Companion skills: `agentic-chains`, `agents`, `completion`, `runtime-helpers`,
 `sinks`, `prompt-development`.
 
 A prompt can describe itself as a typed *tool* — the shape an agent reads before

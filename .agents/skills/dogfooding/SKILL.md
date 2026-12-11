@@ -12,7 +12,7 @@ your pair: deterministic prompts collect facts, one AI sink reasons over them,
 and the chain is the batch.
 
 Companion skills: `prompt-development`, `chain-contract`, `agentic-chains`,
-`sinks`, `agent-loop`, `compression`, `history`.
+`sinks`, `agents`, `compression`, `history`.
 
 ## Use this skill first (hard rule)
 
@@ -150,7 +150,7 @@ Browser-chat providers: `.chat.gap`, `.chat.chatgpt`, `.chat.dseek`,
 API providers: `.ai.gap`, `.ai.chatgpt`, `.ai.dseek`, `.ai.grok`, `.ai.claude`,
 `.ai.kimi`, `.ai.perplexity`, `.ai.avalai`, `.ai.gemini`, `.ai.lms`, `.ai.openai`,
 `.ai.openrouter`. `.ai.debate` runs several as a panel, and `.ai.loop` lets a
-model call the repo's tools across turns (see the `agent-loop` skill). Use
+model call the repo's tools across turns (see the `agents` skill). Use
 `--print-prompt` to see exactly what would be sent without spending a request.
 
 ## Batch everything into one chain

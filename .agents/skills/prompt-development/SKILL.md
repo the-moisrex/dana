@@ -12,7 +12,7 @@ this skill is the working guide for this subtree.
 
 Companion skills: `chain-contract` (view/result/facts), `sinks`,
 `prompt-files-and-functions`, `agentic-chains`, `compression`, `history`,
-`runtime-helpers`, `completion`, `tool-calling`, `agent-loop`, `file-filter`,
+`runtime-helpers`, `completion`, `tool-calling`, `agents`, `file-filter`,
 `dogfooding` (use `prompt` itself to gather context and review changes).
 
 ## Repository layout

@@ -5,7 +5,7 @@ description: How dana sinks work as chain barriers — registration, shared flag
 
 # Sinks
 
-Companion skills: `chain-contract`, `agent-loop`, `tool-calling`, `history`.
+Companion skills: `chain-contract`, `agents`, `tool-calling`, `history`.
 
 A sink is a chain barrier, not an ordinary prompt. Register it with the same
 `DANA_PROMPT` descriptor, adding `.role = chain_role::sink`:
@@ -111,7 +111,7 @@ and let its answer become the context later segments see.
   and any PATH arguments to stable placeholders and publishes
   `keys::path_alias`; `.paths.reveal` restores the real paths from that fact.
   Every `ai.*`/`chat.*` sink reads the fact to hide what it sends and reveal the
-  answer. See the `agent-loop` skill.
+  answer. See the `agents` skill.
 - `ai.*`/`chat.*` (`prompts/ai.cpp`) is the reference family. The nine
   browser-session providers are the `chat.*` sinks (`chat.chatgpt`,
   `chat.claude`, `chat.dseek`, `chat.gap`, `chat.gemini`, `chat.grok`,
@@ -153,7 +153,7 @@ and let its answer become the context later segments see.
   `keys::ai_answer`, so a chained `.ai.reply` drops the answer it would
   otherwise re-send and keeps only the newly appended text. `.ai.loop` and its
   `.chat.<provider>.loop` / `ai.<provider>.loop` aliases reuse the same session
-  setup and run many turns on one conversation (see the `agent-loop` skill). The state layout
+  setup and run many turns on one conversation (see the `agents` skill). The state layout
   lives in `ai/state.cpp`: the plain `ai/<provider>.json` (for `-c`) is
   mirrored per terminal under `ai/terminals/<scope>/<provider>.json` with a
   `last` marker (and a global `ai/last`); `<scope>` is

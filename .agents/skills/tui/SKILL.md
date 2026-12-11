@@ -13,7 +13,7 @@ protocol types); the session itself still goes through the child process, so the
 UI never drives the engine in-process.
 
 Companion skills: `prompt-development` (build/lint/prompt registration),
-`chain-contract` (view/result/facts), `sinks`, `tool-calling`, `agent-loop`.
+`chain-contract` (view/result/facts), `sinks`, `tool-calling`, `agents`.
 
 ## Build, run, test
 

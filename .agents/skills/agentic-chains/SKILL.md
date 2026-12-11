@@ -5,7 +5,7 @@ description: The dana extract/act layer (.expect, .extract, .exec, .each), its b
 
 # Agentic chain layer (`.expect`, `.extract`, `.exec`, `.each`)
 
-Companion skills: `tool-calling`, `agent-loop`, `prompt-development`.
+Companion skills: `tool-calling`, `agents`, `prompt-development`.
 
 Four prompts turn a chain into an extract/act loop; the in-process extractor
 engine owns the selector grammar and the response contracts, so the native
