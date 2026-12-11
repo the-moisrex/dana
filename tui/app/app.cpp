@@ -1282,6 +1282,26 @@ namespace dana::tui {
         // mouse event, so consume it here.
         if (event.kind == key_kind::mouse) {
             auto const& mouse = event.mouse;
+            if (tab_bar_y_ >= 0 && mouse.y == tab_bar_y_) {
+                if (mouse.wheel) {
+                    int const max_first = std::max(0, static_cast<int>(tabs_.size()) - 1);
+                    tab_first_          = std::clamp(tab_first_ - mouse.wheel_dir, 0, max_first);
+                    return true;
+                }
+                if (mouse.button == 0 && mouse.press) {
+                    for (auto const& hit : tab_hits_) {
+                        if (mouse.x >= hit.close_begin && mouse.x < hit.close_end) {
+                            close_tab(hit.index);
+                            return true;
+                        }
+                        if (mouse.x >= hit.begin && mouse.x < hit.end) {
+                            activate_tab(hit.index);
+                            return true;
+                        }
+                    }
+                }
+                return true;
+            }
             if (mouse.wheel) {
                 int const step = 3;
                 scroll_        = std::clamp(scroll_ - mouse.wheel_dir * step, 0, max_scroll_);
@@ -1770,33 +1790,9 @@ namespace dana::tui {
             preview_transcript_.push_back(std::move(item));
             return;
         }
-        preview_title_      = session->title;
-        preview_provider_   = session->provider;
-        auto const messages = state::session_messages(id, error);
-        if (messages.empty()) {
-            entry item;
-            item.kind = entry_kind::info;
-            item.text = "Empty session.";
-            preview_transcript_.push_back(std::move(item));
-            return;
-        }
-        for (auto const& message : messages) {
-            auto const  data = nlohmann::json::parse(message.data, nullptr, false);
-            std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
-            if (text.empty()) {
-                continue;
-            }
-            entry item;
-            item.text = std::move(text);
-            if (message.role == "user") {
-                item.kind = entry_kind::user;
-            } else if (message.role == "assistant") {
-                item.kind = entry_kind::assistant;
-            } else {
-                item.kind = entry_kind::info;
-            }
-            preview_transcript_.push_back(std::move(item));
-        }
+        preview_title_    = session->title;
+        preview_provider_ = session->provider;
+        load_session_entries(preview_transcript_, id, session->provider.empty());
         if (preview_transcript_.empty()) {
             entry item;
             item.kind = entry_kind::info;
@@ -1876,6 +1872,75 @@ namespace dana::tui {
         return value.session_id.empty() ? std::string("new") : value.session_id.substr(0, 12);
     }
 
+    void app::load_session_entries(std::vector<entry>& out, std::string const& id, bool chain_mode) {
+        std::string error;
+        auto const  messages = state::session_messages(id, error);
+
+        std::string last_user;
+        std::string chain_context;
+        for (auto const& message : messages) {
+            auto const  data = nlohmann::json::parse(message.data, nullptr, false);
+            std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
+            if (message.role == "user") {
+                last_user = text;
+                if (!text.empty()) {
+                    entry item;
+                    item.kind = entry_kind::user;
+                    item.text = std::move(text);
+                    out.push_back(std::move(item));
+                }
+                continue;
+            }
+            if (message.role != "assistant") {
+                if (!text.empty()) {
+                    entry item;
+                    item.kind = entry_kind::info;
+                    item.text = std::move(text);
+                    out.push_back(std::move(item));
+                }
+                continue;
+            }
+
+            std::string kind    = data.is_object() ? data.value("kind", std::string{}) : std::string{};
+            std::string context = data.is_object() ? data.value("context", text) : text;
+            if (kind.empty() && chain_mode) {
+                // Older records only stored the cumulative chain context. Infer
+                // what the turn was from the command and show just its delta.
+                std::string const invocation = std::string(trim(last_user));
+                std::string       token;
+                if (!invocation.empty() && (invocation.front() == '.' || invocation.front() == '-')) {
+                    auto const end = invocation.find_first_of(" \t");
+                    token          = invocation.substr(0, end);
+                    token.erase(0, 1);
+                }
+                if (token.empty() || token == "note") {
+                    kind = "context";
+                } else if (token == "reply" || token.starts_with("ai.") || token.starts_with("chat.")) {
+                    kind = "assistant";
+                } else {
+                    kind = "output";
+                }
+                if (context.starts_with(chain_context)) {
+                    text = context.substr(chain_context.size());
+                    while (!text.empty() && (text.front() == '\n' || text.front() == '\r')) {
+                        text.erase(0, 1);
+                    }
+                }
+            } else if (kind.empty()) {
+                kind = "assistant";
+            }
+            chain_context = context;
+
+            if (kind == "context" || text.empty()) {
+                continue;
+            }
+            entry item;
+            item.kind = kind == "output" ? entry_kind::output : entry_kind::assistant;
+            item.text = std::move(text);
+            out.push_back(std::move(item));
+        }
+    }
+
     void app::save_active_tab() {
         if (active_tab_ < 0 || active_tab_ >= static_cast<int>(tabs_.size())) {
             return;
@@ -1909,27 +1974,12 @@ namespace dana::tui {
         tab value;
         value.session_id = id;
         std::string error;
+        bool        chain_mode = true;
         if (auto stored = state::load_session(id, error)) {
             value.title = stored->title;
+            chain_mode  = stored->provider.empty();
         }
-        auto const messages = state::session_messages(id, error);
-        for (auto const& message : messages) {
-            auto const  data = nlohmann::json::parse(message.data, nullptr, false);
-            std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
-            if (text.empty()) {
-                continue;
-            }
-            entry item;
-            item.text = std::move(text);
-            if (message.role == "user") {
-                item.kind = entry_kind::user;
-            } else if (message.role == "assistant") {
-                item.kind = entry_kind::assistant;
-            } else {
-                item.kind = entry_kind::info;
-            }
-            value.transcript.push_back(std::move(item));
-        }
+        load_session_entries(value.transcript, id, chain_mode);
 
         tabs_.push_back(std::move(value));
         active_tab_    = static_cast<int>(tabs_.size()) - 1;
@@ -2017,27 +2067,12 @@ namespace dana::tui {
             }
             tab value;
             value.session_id = id;
+            bool chain_mode  = true;
             if (auto stored = state::load_session(id, error)) {
                 value.title = stored->title;
+                chain_mode  = stored->provider.empty();
             }
-            auto const messages = state::session_messages(id, error);
-            for (auto const& message : messages) {
-                auto const  data = nlohmann::json::parse(message.data, nullptr, false);
-                std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
-                if (text.empty()) {
-                    continue;
-                }
-                entry item;
-                item.text = std::move(text);
-                if (message.role == "user") {
-                    item.kind = entry_kind::user;
-                } else if (message.role == "assistant") {
-                    item.kind = entry_kind::assistant;
-                } else {
-                    item.kind = entry_kind::info;
-                }
-                value.transcript.push_back(std::move(item));
-            }
+            load_session_entries(value.transcript, id, chain_mode);
             tabs_.push_back(std::move(value));
         }
         if (tabs_.empty()) {
@@ -2181,34 +2216,112 @@ namespace dana::tui {
         return out;
     }
 
-    std::vector<styled_line> app::header_lines() const {
-        styled_line line;
-        // line.append(" Dana ", theme_.accent_style().with_bg(theme_.panel));
-        // line.append("  " + short_path(options_.cwd, 48) , theme_.dim().with_bg(theme_.panel));
-        line.append("  " + (model_.empty() ? "" : "/" + model_), theme_.dim().with_bg(theme_.panel));
-        std::vector<styled_line> out{std::move(line)};
-
-        if (tabs_.size() > 1) {
-            styled_line bar;
-            bar.append(" ", theme_.dim().with_bg(theme_.panel));
-            for (std::size_t i = 0; i < tabs_.size(); ++i) {
-                tab const&  value = tabs_[i];
-                std::string label = tab_title(value);
-                if (static_cast<int>(i) == active_tab_) {
-                    // The active tab's snapshot may lag behind the live view.
-                    tab live        = value;
-                    live.transcript = transcript_;
-                    label           = tab_title(live);
-                }
-                label              = clip_to_width(label, 24);
-                bool const  active = static_cast<int>(i) == active_tab_;
-                style const st =
-                  active ? theme_.accent_style().with_bg(theme_.panel) : theme_.dim().with_bg(theme_.panel);
-                bar.append(" " + label + " ", st);
-                bar.append("│", theme_.dim().with_bg(theme_.panel));
-            }
-            out.push_back(std::move(bar));
+    std::vector<styled_line> app::header_lines(int width) {
+        std::vector<styled_line> out;
+        if (!model_.empty()) {
+            styled_line line;
+            line.append("  /" + model_, theme_.dim().with_bg(theme_.panel));
+            out.push_back(std::move(line));
         }
+
+        tab_hits_.clear();
+        tab_bar_y_ = -1;
+        if (tabs_.size() <= 1) {
+            tab_first_ = 0;
+            return out;
+        }
+
+        struct tab_item {
+            int         index = 0;
+            std::string label;
+            int         width = 0;
+        };
+
+        std::vector<tab_item> items;
+        items.reserve(tabs_.size());
+        int const label_cap = std::clamp(width / 4, 6, 24);
+        for (std::size_t i = 0; i < tabs_.size(); ++i) {
+            tab const&  value = tabs_[i];
+            std::string label = tab_title(value);
+            if (static_cast<int>(i) == active_tab_) {
+                // The active tab's snapshot may lag behind the live view.
+                tab live        = value;
+                live.transcript = transcript_;
+                label           = tab_title(live);
+            }
+            label                = clip_to_width(label, label_cap);
+            // " label × " — one leading space, the label, a space, the close
+            // glyph and a trailing space.
+            int const item_width = visible_width(label) + 4;
+            items.push_back({static_cast<int>(i), std::move(label), item_width});
+        }
+
+        int const last_index = static_cast<int>(items.size()) - 1;
+        int const active     = std::clamp(active_tab_, 0, last_index);
+        tab_first_           = std::clamp(tab_first_, 0, last_index);
+
+        // A window is feasible when its tabs plus the overflow arrows fit.
+        auto const fits = [&](int first, int last) {
+            int used = (first > 0 ? 2 : 0) + (last < last_index ? 2 : 0);
+            for (int i = first; i <= last; ++i) {
+                used += items[static_cast<std::size_t>(i)].width;
+            }
+            return used <= width;
+        };
+
+        int first = std::min(tab_first_, active);
+        int last  = first;
+        while (last < last_index && fits(first, last + 1)) {
+            ++last;
+        }
+        while (active > last) {
+            ++first;
+            last = first;
+            while (last < last_index && fits(first, last + 1)) {
+                ++last;
+            }
+        }
+        // A very narrow terminal still gets one tab: shrink its label.
+        if (!fits(first, first)) {
+            int const room = std::max(4, width - (first > 0 ? 2 : 0) - (first < last_index ? 2 : 0));
+            items[static_cast<std::size_t>(first)].label =
+              clip_to_width(items[static_cast<std::size_t>(first)].label, std::max(1, room - 4));
+            items[static_cast<std::size_t>(first)].width =
+              visible_width(items[static_cast<std::size_t>(first)].label) + 4;
+        }
+        tab_first_ = first;
+
+        style const dim = theme_.dim().with_bg(theme_.panel);
+        styled_line bar;
+        int         x = 0;
+        if (first > 0) {
+            bar.append("‹ ", dim);
+            x += 2;
+        }
+        for (int i = first; i <= last; ++i) {
+            bool const        is_active = i == active_tab_;
+            style const       st        = is_active ? theme_.accent_style().with_bg(theme_.panel) : dim;
+            std::string const text      = " " + items[static_cast<std::size_t>(i)].label + " ";
+            int const         begin     = x;
+            bar.append(text, st);
+            x                     += visible_width(text);
+            int const close_begin  = x;
+            bar.append("×", is_active ? theme_.base().with_fg(theme_.error).with_bg(theme_.panel) : dim);
+            x                   += 1;
+            int const close_end  = x;
+            bar.append(" ", st);
+            x += 1;
+            tab_hits_.push_back({items[static_cast<std::size_t>(i)].index, begin, close_end, close_begin, close_end});
+            if (i < last) {
+                bar.append("│", dim);
+                x += 1;
+            }
+        }
+        if (last < last_index) {
+            bar.append(" ›", dim);
+        }
+        out.push_back(std::move(bar));
+        tab_bar_y_ = static_cast<int>(out.size()) - 1;
         return out;
     }
 
@@ -2731,7 +2844,7 @@ namespace dana::tui {
 
         spinner_ = (spinner_ + 1) % 4;
 
-        auto      header_view    = header_lines();
+        auto      header_view    = header_lines(width);
         int const header_h       = static_cast<int>(header_view.size());
         int const status_h       = 1;
         auto      composer_view  = composer_lines(width);

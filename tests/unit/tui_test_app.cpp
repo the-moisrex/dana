@@ -10,9 +10,11 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <nlohmann/json.hpp>
 #include <print>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 using namespace dana::tui;
 
@@ -83,6 +85,26 @@ namespace {
         event.mouse.press  = press;
         event.mouse.motion = motion;
         return event;
+    }
+
+    key_event wheel(int x, int y, int direction) {
+        key_event event;
+        event.kind            = key_kind::mouse;
+        event.mouse.x         = x;
+        event.mouse.y         = y;
+        event.mouse.wheel     = true;
+        event.mouse.wheel_dir = direction;
+        return event;
+    }
+
+    std::size_t count_occurrences(std::string const& text, std::string_view needle) {
+        std::size_t count = 0;
+        std::size_t pos   = 0;
+        while ((pos = text.find(needle, pos)) != std::string::npos) {
+            ++count;
+            pos += needle.size();
+        }
+        return count;
     }
 
     void test_cursor_tracks_insertion_point() {
@@ -791,7 +813,7 @@ namespace {
         check(dana::state::replace_messages("sess_preview", {message}, error), "the preview session has a message");
 
         terminal_session term;
-        term.set_size(100, 40);
+        term.set_size(140, 40);
         acp::client client;
         app_options options;
         options.cwd      = dir.string();
@@ -800,7 +822,7 @@ namespace {
         app ui(term, client, options);
         ui.handle_key(ctrl(U'o'));
 
-        screen frame(100, 40);
+        screen frame(140, 40);
         int    cursor_x       = 0;
         int    cursor_y       = 0;
         bool   cursor_visible = false;
@@ -854,6 +876,145 @@ namespace {
         std::filesystem::remove_all(dir, ec);
     }
 
+    void test_tab_bar_scrolls_and_closes() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string error;
+        for (int i = 0; i < 8; ++i) {
+            dana::state::session_record session;
+            session.id           = "sess_tab_" + std::to_string(i);
+            session.kind         = "tui";
+            session.directory    = dir.string();
+            session.title        = "A very long session title number " + std::to_string(i);
+            session.time_updated = 100 + i;
+            check(dana::state::create_session(session, error), "a tab session is created");
+        }
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+        app ui(term, client, options);
+
+        // Open five different sessions as tabs, then move the active tab into
+        // the middle so both overflow arrows are visible.
+        for (int i = 0; i < 5; ++i) {
+            ui.handle_key(ctrl(U'o'));
+            for (int down = 0; down < i; ++down) {
+                ui.handle_key(special(key_kind::down));
+            }
+            ui.handle_key(special(key_kind::enter));
+        }
+        for (int i = 0; i < 4; ++i) {
+            key_event next;
+            next.kind = key_kind::tab;
+            next.mods = mod_ctrl;
+            ui.handle_key(next);
+        }
+
+        auto render_line = [&](std::string& line) {
+            screen frame(80, 24);
+            int    cursor_x       = 0;
+            int    cursor_y       = 0;
+            bool   cursor_visible = false;
+            ui.render(frame, cursor_x, cursor_y, cursor_visible);
+            std::string const text = frame.to_text();
+            auto const        end  = text.find('\n');
+            line                   = text.substr(0, end);
+        };
+
+        std::string line;
+        render_line(line);
+        check(line.find("×") != std::string::npos, "tabs have a close button");
+        check(line.find("‹") != std::string::npos, "the tab strip shows a left overflow arrow");
+        check(line.find("›") != std::string::npos, "the tab strip shows a right overflow arrow");
+
+        // Wheel up scrolls the strip toward the newer tabs.
+        ui.handle_key(wheel(1, 0, -1));
+        render_line(line);
+        check(line.find("‹") != std::string::npos, "the scrolled strip still tracks the left edge");
+
+        std::size_t const close_byte = line.find("×");
+        check(close_byte != std::string::npos, "the visible tab has a close button");
+        if (close_byte != std::string::npos) {
+            int column = 0;
+            for (char32_t const cp : decode_utf8(line.substr(0, close_byte))) {
+                column += codepoint_width(cp);
+            }
+            std::size_t const before = count_occurrences(line, "×");
+            ui.handle_key(mouse(column, 0, true, false));
+            render_line(line);
+            check(count_occurrences(line, "×") == before - 1, "clicking a tab's close button closes it");
+        }
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_chain_history_shows_turn_deltas() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string                 error;
+        dana::state::session_record session;
+        session.id        = "sess_chain_history";
+        session.kind      = "tui";
+        session.directory = dir.string();
+        session.title     = "Chain history";
+        session.provider  = "";
+        check(dana::state::create_session(session, error), "the chain session is created");
+
+        // Old-style records: every assistant row holds the cumulative context.
+        std::vector<dana::state::message_record> messages;
+        auto                                     add = [&](std::string role, std::string text) {
+            dana::state::message_record message;
+            message.id         = "sess_chain_history-m" + std::to_string(messages.size());
+            message.session_id = "sess_chain_history";
+            message.role       = std::move(role);
+            message.seq        = static_cast<std::int64_t>(messages.size());
+            message.data       = nlohmann::json{
+              {"text",
+               std::move(
+                 text)}
+            }.dump();
+            messages.push_back(std::move(message));
+        };
+        add("user", ".list");
+        add("assistant", "row1\trow2\nrow3\trow4\n");
+        add("user", ".note hello");
+        add("assistant", "row1\trow2\nrow3\trow4\nhello\n");
+        add("user", ".cli echo hi");
+        add("assistant", "row1\trow2\nrow3\trow4\nhello\nhi\n");
+        check(dana::state::replace_messages("sess_chain_history", messages, error), "the chain history is stored");
+
+        terminal_session term;
+        term.set_size(100, 40);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+        app ui(term, client, options);
+
+        ui.handle_key(ctrl(U'o'));
+        ui.handle_key(special(key_kind::enter));
+
+        screen frame(100, 40);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+        std::string const text = frame.to_text();
+
+        check(text.find("Prompt") != std::string::npos, "the .list output is rendered as a table");
+        check(count_occurrences(text, "row1") == 1, "the cumulative context is shown only once");
+        check(count_occurrences(text, "hello") == 1, "a note is not echoed back as assistant output");
+        check(text.find("hi") != std::string::npos, "the later .cli output is visible");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
 } // namespace
 
 int main() {
@@ -883,5 +1044,7 @@ int main() {
     test_user_message_renders_inline_markdown();
     test_session_preview_uses_stored_title_and_mode();
     test_session_rename_persists();
+    test_tab_bar_scrolls_and_closes();
+    test_chain_history_shows_turn_deltas();
     return failures == 0 ? 0 : 1;
 }

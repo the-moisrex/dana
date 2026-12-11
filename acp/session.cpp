@@ -74,11 +74,16 @@ namespace dana::acp {
             message.session_id = record.id;
             message.role       = turn.value("role", std::string{});
             message.seq        = static_cast<std::int64_t>(index);
-            message.data =
-              json{
-                {"text", turn.value("text", std::string{})}
+            json data{
+              {"text", turn.value("text", std::string{})}
+            };
+            if (turn.contains("kind")) {
+                data["kind"] = turn["kind"];
             }
-                .dump();
+            if (turn.contains("context")) {
+                data["context"] = turn["context"];
+            }
+            message.data         = data.dump();
             message.time_created = session.time_updated;
             message.time_updated = session.time_updated;
             messages.push_back(std::move(message));
@@ -125,10 +130,17 @@ namespace dana::acp {
             if (data.is_discarded() || !data.is_object()) {
                 data = json::object();
             }
-            record.history.push_back(json{
+            json entry{
               {"role", message.role},
               {"text", data.value("text", std::string{})}
-            });
+            };
+            if (data.contains("kind")) {
+                entry["kind"] = data["kind"];
+            }
+            if (data.contains("context")) {
+                entry["context"] = data["context"];
+            }
+            record.history.push_back(std::move(entry));
         }
         return record;
     }

@@ -111,6 +111,16 @@ namespace dana::tui {
             int                scroll = 0;
         };
 
+        // Where a tab (and its close button) was painted, so a click can be
+        // mapped back to the tab strip. Coordinates are screen columns.
+        struct tab_hit {
+            int index       = 0;
+            int begin       = 0;
+            int end         = 0;
+            int close_begin = 0;
+            int close_end   = 0;
+        };
+
         struct command {
             std::string           label;
             std::string           hint;
@@ -163,6 +173,11 @@ namespace dana::tui {
         [[nodiscard]] std::string tab_title(tab const& value) const;
         void                      refresh_models();
 
+        // Rebuild a transcript from the stored messages. Chain sessions keep
+        // their per-turn deltas and distinguish tool output from AI answers;
+        // older records without a `kind` are normalized here.
+        void load_session_entries(std::vector<entry>& out, std::string const& id, bool chain_mode);
+
         void   add_entry(entry_kind  kind,
                          std::string text,
                          std::string title  = {},
@@ -208,7 +223,7 @@ namespace dana::tui {
         void build_history(screen& target, int width, int height);
 
         [[nodiscard]] std::vector<styled_line> transcript_lines(int width) const;
-        [[nodiscard]] std::vector<styled_line> header_lines() const;
+        [[nodiscard]] std::vector<styled_line> header_lines(int width);
         [[nodiscard]] std::vector<styled_line> status_lines() const;
         [[nodiscard]] std::vector<styled_line> composer_lines(int width) const;
         [[nodiscard]] std::vector<styled_line> script_lines(int width) const;
@@ -249,6 +264,12 @@ namespace dana::tui {
         std::vector<tab> tabs_;
         int              active_tab_   = -1;
         bool             needs_resume_ = false;
+
+        // Tab strip geometry and horizontal window. `tab_first_` is the first
+        // visible tab; the window follows the active tab and the mouse wheel.
+        std::vector<tab_hit> tab_hits_;
+        int                  tab_bar_y_ = -1;
+        int                  tab_first_ = 0;
 
         // Streaming chunks are merged by message id, but only within the
         // current prompt: the agent may reuse ids across turns, and stale ids

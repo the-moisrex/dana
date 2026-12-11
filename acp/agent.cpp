@@ -1224,9 +1224,9 @@ namespace dana::acp {
                             }
                         }
                     } else if (role == "assistant") {
-                        session.chain_context = text;
+                        session.chain_context = turn.value("context", text);
                         if (turn_acted) {
-                            session.last_answer = text;
+                            session.last_answer = session.chain_context;
                         }
                     }
                 }
@@ -1357,9 +1357,26 @@ namespace dana::acp {
                   {"role",       "user"},
                   {"text", command_line}
                 });
+                // Store the delta for display and the full context for replay, so
+                // reloading a chain session shows each turn's new output instead
+                // of the whole accumulated context again.
+                std::string kind = "output";
+                if (acted) {
+                    kind = "assistant";
+                } else {
+                    std::string_view first = tokens.front();
+                    if (!first.empty() && first.front() == '.') {
+                        first.remove_prefix(1);
+                    }
+                    if (first == "note") {
+                        kind = "context";
+                    }
+                }
                 session.record.history.push_back(json{
-                  {"role", "assistant"},
-                  {"text",      output}
+                  {   "role", "assistant"},
+                  {   "text",       delta},
+                  {   "kind",        kind},
+                  {"context",      output}
                 });
                 persist(session);
                 return "end_turn";

@@ -231,6 +231,12 @@ CREATE TABLE kv (
 );
 ```
 
+`message.data` is JSON. ACP/TUI messages normally carry `{"text": ...}`; chain
+turns also store `kind` (`assistant` | `output` | `context`) and `context` (the
+full chain context after the turn). The TUI shows the per-turn `text` delta while
+`restore_chain` replays `context`, so reloading a chain session does not repeat
+the whole context on every row.
+
 ## Facts timeline
 
 Facts are key/value strings. A turn stores `facts_delta`

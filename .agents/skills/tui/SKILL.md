@@ -273,11 +273,16 @@ session's provider.
 Each open conversation is a tab (`app::tab`): the live session id, its stored
 title, its rendered transcript and scroll offset. `Ctrl+T`/`Ctrl+N` opens a new
 session tab, `Ctrl+W` closes the active tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle,
-and the header draws a tab bar when more than one is open. Only the active tab
-is live in the agent; switching snapshots the current view and restores the
-target (marking `needs_resume_` so the next prompt calls `session/resume`). The
-open tab ids and the active one are stored per directory in `workspace` and
-restored on start.
+and the header draws a tab bar when more than one is open. The strip is a
+sliding window: `tab_first_` tracks the first visible tab, `‹`/`›` mark hidden
+tabs, and the mouse wheel over the strip scrolls it. Each tab carries a `×`
+close button; clicks are mapped through `tab_hits_` (filled by `header_lines`)
+to activate or close the tab under the cursor. The model line is omitted when no
+model is set, so the tab strip sits directly at the top. Only the active tab is
+live in the agent; switching snapshots the current view and restores the target
+(marking `needs_resume_` so the next prompt calls `session/resume`). The open
+tab ids and the active one are stored per directory in `workspace` and restored
+on start.
 
 ### Titles and rename
 
@@ -300,6 +305,18 @@ the just-submitted text in memory. The `Ctrl+R` overlay fuzzy-searches the
 entries (`fuzzy_match`), collapsing repeated commands to their newest
 occurrence, Up/Down move, Enter inserts the selected entry into the composer,
 Esc closes, and Ctrl+R again cycles to the next match.
+
+### Reloaded sessions
+
+`load_session_entries` rebuilds a tab/preview transcript from
+`state::session_messages`. Chain history stores each assistant turn twice: the
+per-turn `text` delta for display and the full `context` for replay, plus a
+`kind` (`assistant`, `output`, `context`). Tool output (`.list`, `.cli`) renders
+through `entry_kind::output` so tables keep their columns, notes are skipped,
+and AI answers render as Markdown. Old records without `kind`/`context` are
+normalized on load: the turn kind is inferred from the preceding user command
+and the cumulative context is reduced to its delta, so a reloaded chain session
+does not repeat the whole context on every row.
 
 ## Input (`tui/terminal/*`)
 
