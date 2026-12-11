@@ -237,6 +237,12 @@ full chain context after the turn). The TUI shows the per-turn `text` delta whil
 `restore_chain` replays `context`, so reloading a chain session does not repeat
 the whole context on every row.
 
+Empty sessions are never stored: `acp::save` drops a record with no history and
+no provider messages (and removes any stale row), so opening a tab only becomes
+durable once it has content. `state::remove_empty_sessions` clears rows left by
+older builds at TUI startup, and the TUI workspace only remembers ids that still
+load.
+
 ## Facts timeline
 
 Facts are key/value strings. A turn stores `facts_delta`

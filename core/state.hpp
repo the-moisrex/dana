@@ -176,6 +176,9 @@ namespace dana::state {
     // Fill empty titles from the first user message. Best effort and idempotent;
     // called once at TUI start so older sessions get a usable label.
     [[nodiscard]] bool backfill_titles(std::string& error);
+    // Delete sessions that have neither messages nor turns. Empty tabs are no
+    // longer persisted; this clears rows left by older builds.
+    [[nodiscard]] bool remove_empty_sessions(std::string& error);
 
     // ---- turns -------------------------------------------------------------
 

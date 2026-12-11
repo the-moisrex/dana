@@ -851,6 +851,23 @@ CREATE TABLE IF NOT EXISTS kv (
           error);
     }
 
+    bool remove_empty_sessions(std::string& error) {
+        return with_write(
+          [&] {
+              statement stmt;
+              // A session is empty when it has neither messages nor turns.
+              // Empty tabs are no longer persisted, but this clears rows left
+              // behind by older builds.
+              if (!stmt.prepare("DELETE FROM session WHERE id NOT IN (SELECT session_id FROM message) "
+                                "AND id NOT IN (SELECT session_id FROM turn)"))
+              {
+                  return false;
+              }
+              return stmt.done();
+          },
+          error);
+    }
+
     // ---- turns -------------------------------------------------------------
 
     bool append_turn(turn_record const& turn, std::string& error) {

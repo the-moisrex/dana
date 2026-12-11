@@ -595,6 +595,7 @@ namespace dana::tui {
         // first stored user message once at startup.
         std::string title_error;
         (void) state::backfill_titles(title_error);
+        (void) state::remove_empty_sessions(title_error);
 
         client_.set_on_update([this](acp::update const& update) {
             on_update(update);
@@ -2046,7 +2047,14 @@ namespace dana::tui {
         state::workspace_record record;
         record.directory = options_.cwd;
         for (auto const& value : tabs_) {
-            if (!value.session_id.empty()) {
+            if (value.session_id.empty()) {
+                continue;
+            }
+            // Empty sessions are never stored, so don't remember them either:
+            // restoring an id with no row would make the next prompt resume a
+            // session the agent cannot load.
+            std::string error;
+            if (state::load_session(value.session_id, error)) {
                 record.open.push_back(value.session_id);
             }
         }
@@ -2068,10 +2076,14 @@ namespace dana::tui {
             tab value;
             value.session_id = id;
             bool chain_mode  = true;
-            if (auto stored = state::load_session(id, error)) {
-                value.title = stored->title;
-                chain_mode  = stored->provider.empty();
+            auto stored      = state::load_session(id, error);
+            if (!stored) {
+                // The workspace can outlive a session that was never prompted
+                // (empty sessions are not stored), so drop stale ids.
+                continue;
             }
+            value.title = stored->title;
+            chain_mode  = stored->provider.empty();
             load_session_entries(value.transcript, id, chain_mode);
             tabs_.push_back(std::move(value));
         }

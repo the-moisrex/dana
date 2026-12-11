@@ -2,6 +2,7 @@
 // recorder/turn round-trip, the replay of the chain fold, terminal scoping and
 // the retention pass. Everything runs against a scratch PROMPT_HISTORY_DIR, so
 // the real store is never touched.
+#include "../../acp/session.hpp"
 #include "../../core/state.hpp"
 #include "../../runtime/history.hpp"
 #include "../../runtime/terminal.hpp"
@@ -426,6 +427,44 @@ namespace {
         std::filesystem::remove_all(dir, ec);
     }
 
+    void test_empty_sessions_are_not_saved() {
+        auto const dir = scratch();
+        use_store(dir);
+
+        std::string         error;
+        acp::session_record record;
+        record.id      = "sess_empty";
+        record.cwd     = dir.string();
+        record.created = 100;
+        record.updated = 100;
+
+        check(acp::save(record, error), "saving an empty session succeeds");
+        check(!state::load_session("sess_empty", error).has_value(), "an empty session is not stored");
+
+        record.history.push_back(nlohmann::json{
+          {"role",  "user"},
+          {"text", "hello"}
+        });
+        check(acp::save(record, error), "saving a session with history succeeds");
+        check(state::load_session("sess_empty", error).has_value(), "a non-empty session is stored");
+
+        record.history = nlohmann::json::array();
+        check(acp::save(record, error), "saving a cleared session succeeds");
+        check(!state::load_session("sess_empty", error).has_value(), "clearing the history removes the session");
+
+        // Rows left behind by older builds are purged too.
+        state::session_record blank;
+        blank.id        = "sess_blank_empty";
+        blank.kind      = "tui";
+        blank.directory = dir.string();
+        check(state::create_session(blank, error), "a blank row is inserted directly");
+        check(state::remove_empty_sessions(error), "empty sessions are purged");
+        check(!state::load_session("sess_blank_empty", error).has_value(), "the blank row is gone");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
     void test_prune() {
         auto const dir = scratch();
         use_store(dir);
@@ -474,6 +513,7 @@ int main() {
         test_terminal_scoping();
         test_facts_timeline();
         test_session_titles();
+        test_empty_sessions_are_not_saved();
         test_prune();
     } catch (std::exception const& error) {
         std::println(stderr, "FAIL: unexpected exception: {}", error.what());

@@ -282,7 +282,9 @@ model is set, so the tab strip sits directly at the top. Only the active tab is
 live in the agent; switching snapshots the current view and restores the target
 (marking `needs_resume_` so the next prompt calls `session/resume`). The open
 tab ids and the active one are stored per directory in `workspace` and restored
-on start.
+on start, but only ids that still load are written: an unprompted tab is not a
+stored session yet, so it is not remembered across restarts. `app::start` also
+calls `state::remove_empty_sessions` to clear empty rows left by older builds.
 
 ### Titles and rename
 

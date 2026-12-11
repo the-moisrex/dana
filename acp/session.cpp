@@ -37,6 +37,14 @@ namespace dana::acp {
             return false;
         }
 
+        // A session with no conversation content is not worth storing. New tabs
+        // are created eagerly by the client, so without this guard every opened
+        // tab would leave an empty row behind. Dropping any stale row also makes
+        // `session/reset` remove the session instead of persisting an empty one.
+        if (record.history.empty() && record.messages.empty()) {
+            return state::remove_session(record.id, error);
+        }
+
         // The provider transcript and chain facts are opaque to the rest of the
         // store, so they live in the session metadata; the user/assistant history
         // is projected into `message` rows so the TUI can list and preview it.
