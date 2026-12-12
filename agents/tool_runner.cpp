@@ -142,10 +142,10 @@ namespace dana::agents {
       agent_display const&    display,
       permission_gate         permission,
       catalog_snapshot const* snapshot)
-      : chain_(chain),
-        aliases_(aliases),
-        config_(config),
-        display_(display),
+      : chain_(&chain),
+        aliases_(&aliases),
+        config_(&config),
+        display_(&display),
         permission_(std::move(permission)),
         snapshot_(snapshot),
         tidy_active_(chain.prior.get(keys::clang_tidy).has_value()) {
@@ -155,7 +155,7 @@ namespace dana::agents {
     }
 
     std::optional<tool_batch> tool_runner::run_text(std::string_view answer) {
-        std::string const revealed = aliases_.reveal(answer);
+        std::string const revealed = aliases_->reveal(answer);
         auto              calls    = tool_call::extract(revealed);
         std::size_t const found    = calls.size();
         return execute_batch(std::move(calls), found);
@@ -172,7 +172,7 @@ namespace dana::agents {
             }
             nlohmann::json    input = call.arguments;
             std::string const raw   = input.dump();
-            if (auto const revealed = aliases_.reveal(raw); revealed != raw) {
+            if (auto const revealed = aliases_->reveal(raw); revealed != raw) {
                 input = nlohmann::json::parse(revealed, nullptr, false);
                 if (input.is_discarded() || !input.is_object()) {
                     input = call.arguments;
@@ -213,7 +213,7 @@ namespace dana::agents {
             }
             std::string content;
             if (slot < batch_out->results.size()) {
-                content = aliases_.hide(batch_out->results[slot].output);
+                content = aliases_->hide(batch_out->results[slot].output);
             } else if (batch_out->results.empty()) {
                 content = batch_out->blocks;
             } else {
@@ -233,8 +233,8 @@ namespace dana::agents {
 
     std::optional<tool_batch> tool_runner::execute_batch(std::vector<tool_call::call> calls, std::size_t found) {
         tool_exec::options exec_options;
-        exec_options.yes       = config_.yes;
-        exec_options.max_calls = config_.loop.max_calls_per_turn;
+        exec_options.yes       = config_->yes;
+        exec_options.max_calls = config_->loop.max_calls_per_turn;
         exec_options.snapshot  = snapshot_;
         exec_options.authorize = [this](tool_call::call const& call, std::string& reason) {
             return permission_.allow(call, reason);
@@ -265,14 +265,14 @@ namespace dana::agents {
         };
 
         if (calls.empty()) {
-            if (display_.usage) {
-                display_.usage({});
+            if (display_->usage) {
+                display_->usage({});
             }
             return std::nullopt;
         }
 
         std::string       key;
-        std::size_t const limit = config_.loop.max_calls_per_turn;
+        std::size_t const limit = config_->loop.max_calls_per_turn;
         std::size_t const count = limit != 0 && calls.size() > limit ? limit : calls.size();
         for (std::size_t index = 0; index < count; ++index) {
             auto const& call  = calls[index];
@@ -295,23 +295,23 @@ namespace dana::agents {
             ++repeated_results_;
             ++consecutive_repeats_;
             if (consecutive_repeats_ >= 8) {
-                if (display_.status) {
-                    display_.status("! stopping: the model repeated the same call too many times\n");
+                if (display_->status) {
+                    display_->status("! stopping: the model repeated the same call too many times\n");
                 }
                 return std::nullopt;
             }
-            if (!config_.no_tools && display_.status) {
-                display_.status("  ! repeat call skipped\n");
+            if (!config_->no_tools && display_->status) {
+                display_->status("  ! repeat call skipped\n");
             }
             std::string note  = "### Tool: repeat (skipped ";
             note             += std::to_string(repeated_results_);
             note             += ")\nThis exact call already ran; its result is above. Do not call it again. ";
             note             += "Make a different call or answer without a tool block.\n";
-            return tool_batch{{}, aliases_.hide(note), {}};
+            return tool_batch{{}, aliases_->hide(note), {}};
         }
         consecutive_repeats_ = 0;
 
-        auto const outcome = tool_exec::run_calls(chain_, std::move(calls), exec_options);
+        auto const outcome = tool_exec::run_calls(*chain_, std::move(calls), exec_options);
         if (outcome.calls.empty()) {
             seen_results_.erase(key_hash);
             return std::nullopt;
@@ -334,16 +334,16 @@ namespace dana::agents {
             return name == "edit" || name == "write" || name == "read";
         });
 
-        std::string blocks = aliases_.hide(outcome.blocks);
+        std::string blocks = aliases_->hide(outcome.blocks);
         std::string extra;
-        if (!config_.no_tools) {
-            if (found > outcome.calls.size() && display_.status) {
-                display_.status(
+        if (!config_->no_tools) {
+            if (found > outcome.calls.size() && display_->status) {
+                display_->status(
                   "  ! dropped " + std::to_string(found - outcome.calls.size()) + " call(s); the per-turn limit is " +
-                  std::to_string(config_.loop.max_calls_per_turn) + "\n");
+                  std::to_string(config_->loop.max_calls_per_turn) + "\n");
             }
-            if (display_.results) {
-                display_.results(outcome, config_.tool_preview, config_.show_tools);
+            if (display_->results) {
+                display_->results(outcome, config_->tool_preview, config_->show_tools);
             }
         }
 
@@ -351,24 +351,24 @@ namespace dana::agents {
             return call.name == "edit" || call.name == "write" || call.name == "nolint";
         });
 
-        if (edited && !config_.verify_command.empty()) {
+        if (edited && !config_->verify_command.empty()) {
             try {
-                std::vector<std::string> verify_args{config_.verify_command};
+                std::vector<std::string> verify_args{config_->verify_command};
                 text::string_views const verify_views(verify_args);
-                auto const  checked       = run_sub_prompt(chain_, "cli", verify_views, std::nullopt, nullptr, false);
+                auto const  checked       = run_sub_prompt(*chain_, "cli", verify_views, std::nullopt, nullptr, false);
                 std::string verify_block  = "### Tool: verify\n";
-                verify_block             += aliases_.hide(checked.out);
+                verify_block             += aliases_->hide(checked.out);
                 if (!verify_block.ends_with('\n')) {
                     verify_block += '\n';
                 }
                 blocks += verify_block;
                 extra  += verify_block;
-                if (!config_.no_tools && display_.status) {
-                    display_.status("  ⚙ verify " + config_.verify_command + "\n");
+                if (!config_->no_tools && display_->status) {
+                    display_->status("  ⚙ verify " + config_->verify_command + "\n");
                 }
             } catch (std::exception const& failure) {
-                if (display_.status) {
-                    display_.status("  ! verify failed: " + std::string(failure.what()) + "\n");
+                if (display_->status) {
+                    display_->status("  ! verify failed: " + std::string(failure.what()) + "\n");
                 }
             }
         }
@@ -376,13 +376,13 @@ namespace dana::agents {
         if (edited && tidy_active_) {
             auto const files = edited_source_files(outcome);
             if (!files.empty()) {
-                std::string change = clang_tidy_recheck(chain_, files, tidy_baseline_);
+                std::string change = clang_tidy_recheck(*chain_, files, tidy_baseline_);
                 if (!change.empty()) {
-                    std::string const hidden  = aliases_.hide(change);
+                    std::string const hidden  = aliases_->hide(change);
                     blocks                   += hidden;
                     extra                    += hidden;
-                    if (!config_.no_tools && display_.status) {
-                        display_.status("  ⚙ clang-tidy recheck (" + std::to_string(files.size()) + " file(s))\n");
+                    if (!config_->no_tools && display_->status) {
+                        display_->status("  ⚙ clang-tidy recheck (" + std::to_string(files.size()) + " file(s))\n");
                     }
                 }
             }

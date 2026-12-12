@@ -54,10 +54,13 @@ namespace dana::agents {
       private:
         [[nodiscard]] std::optional<tool_batch> execute_batch(std::vector<tool_call::call> calls, std::size_t found);
 
-        view const&             chain_;
-        alias::table const&     aliases_;
-        agent_config const&     config_;
-        agent_display const&    display_;
+        // Borrowed, never owned: the context owns the config/display and
+        // outlives the runner. Pointers (not references) keep the class
+        // assignable and make the non-owning contract explicit.
+        view const*             chain_;
+        alias::table const*     aliases_;
+        agent_config const*     config_;
+        agent_display const*    display_;
         permission_gate         permission_;
         catalog_snapshot const* snapshot_;
 
