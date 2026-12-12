@@ -2,6 +2,7 @@
 
 #include "../ai/http.hpp"
 #include "../core/process.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -45,13 +46,7 @@ namespace dana::tools {
             return out;
         }
 
-        [[nodiscard]] std::string lower(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         [[nodiscard]] std::vector<std::string> query_tokens(std::string_view query) {
             std::vector<std::string> tokens;

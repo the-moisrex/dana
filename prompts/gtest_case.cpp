@@ -52,19 +52,7 @@ namespace dana {
         };
 
         // Python's str.strip(): whitespace on both sides, including newlines.
-        std::string_view trim_ws(std::string_view text) {
-            auto const is_space = [](char character) {
-                return character == ' ' || character == '\t' || character == '\n' || character == '\r' ||
-                       character == '\f' || character == '\v';
-            };
-            while (!text.empty() && is_space(text.front())) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && is_space(text.back())) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
         std::string display_query(test_query const& query) {
             return query.name.empty() ? query.suite : query.suite + "." + query.name;
@@ -75,10 +63,10 @@ namespace dana {
               R"(^\s*(?:TEST|TEST_F|TEST_P|TYPED_TEST|TYPED_TEST_P)\s*\(\s*([^,]+?)\s*,\s*([^,)]+?)\s*\)\s*$)",
               std::regex::ECMAScript);
 
-            std::string const raw(trim_ws(value));
+            std::string const raw(trim_view(value));
             std::smatch       match;
             if (std::regex_match(raw, match, macro_re)) {
-                return {.suite = std::string(trim_ws(match.str(1))), .name = std::string(trim_ws(match.str(2)))};
+                return {.suite = std::string(trim_view(match.str(1))), .name = std::string(trim_view(match.str(2)))};
             }
 
             std::string normalized = raw;
@@ -108,18 +96,18 @@ namespace dana {
                 if (!dotted.empty()) {
                     normalized = dotted;
                 } else if (parts.size() == 2) {
-                    return {.suite = std::string(trim_ws(parts[0])), .name = std::string(trim_ws(parts[1]))};
+                    return {.suite = std::string(trim_view(parts[0])), .name = std::string(trim_view(parts[1]))};
                 }
             }
 
             if (auto const dot = normalized.rfind('.'); dot != std::string::npos) {
                 return {
-                  .suite = std::string(trim_ws(std::string_view(normalized).substr(0, dot))),
-                  .name  = std::string(trim_ws(std::string_view(normalized).substr(dot + 1))),
+                  .suite = std::string(trim_view(std::string_view(normalized).substr(0, dot))),
+                  .name  = std::string(trim_view(std::string_view(normalized).substr(dot + 1))),
                 };
             }
 
-            return {.suite = std::string(trim_ws(normalized)), .name = ""};
+            return {.suite = std::string(trim_view(normalized)), .name = ""};
         }
 
         bool test_matches(std::string_view suite, std::string_view name, test_query const& query, bool exact) {
@@ -315,11 +303,11 @@ namespace dana {
                 } else if (current_char == ')' || current_char == '>' || current_char == ']' || current_char == '}') {
                     depth = std::max(0, depth - 1);
                 } else if (current_char == ',' && depth == 0) {
-                    args.emplace_back(trim_ws(arg_text.substr(start, index - start)));
+                    args.emplace_back(trim_view(arg_text.substr(start, index - start)));
                     start = index + 1;
                 }
             }
-            args.emplace_back(trim_ws(arg_text.substr(start)));
+            args.emplace_back(trim_view(arg_text.substr(start)));
             return args;
         }
 
@@ -398,7 +386,7 @@ namespace dana {
                   .file          = path,
                   .full_name     = std::format("{}.{}", suite, name),
                   .matched_query = matched_query,
-                  .block         = std::string(trim_ws(std::string_view(original).substr(start, end - start))),
+                  .block         = std::string(trim_view(std::string_view(original).substr(start, end - start))),
                 });
             }
             return blocks;
@@ -573,7 +561,7 @@ namespace dana {
 
         std::vector<test_query> queries;
         for (auto const& name : test_names) {
-            if (!trim_ws(name).empty()) {
+            if (!trim_view(name).empty()) {
                 queries.push_back(parse_test_name(name));
             }
         }

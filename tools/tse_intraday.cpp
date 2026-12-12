@@ -1,5 +1,6 @@
 #include "tse_intraday.hpp"
 
+#include "core/strings.hpp"
 #include "tse_cache.hpp"
 #include "tse_common.hpp"
 #include "tse_resolver.hpp"
@@ -159,16 +160,7 @@ namespace dana::tools::tse {
             return fmt_whole(*amount);
         }
 
-        [[nodiscard]] std::string join(std::vector<std::string> const& parts, std::string_view separator) {
-            std::string out;
-            for (std::size_t i = 0; i < parts.size(); ++i) {
-                if (i != 0) {
-                    out += separator;
-                }
-                out += parts[i];
-            }
-            return out;
-        }
+        using dana::text::join;
 
         // ------------------------------------------------------------------ json helpers
 
@@ -2328,14 +2320,7 @@ namespace dana::tools::tse {
             return out;
         }
 
-        [[nodiscard]] std::string rstrip(std::string text) {
-            while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\n' ||
-                                     text.back() == '\r' || text.back() == '\f' || text.back() == '\v'))
-            {
-                text.pop_back();
-            }
-            return text;
-        }
+        using dana::text::rstrip_whitespace;
 
         [[nodiscard]] std::string csv_text(json const& columns, json const& rows) {
             std::string out;
@@ -2360,7 +2345,7 @@ namespace dana::tools::tse {
                 }
                 out.push_back('\n');
             }
-            return rstrip(std::move(out));
+            return rstrip_whitespace(out);
         }
 
         [[nodiscard]] std::string render_markdown(json const& result) {

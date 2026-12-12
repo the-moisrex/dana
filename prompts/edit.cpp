@@ -5,6 +5,7 @@
 #include "../runtime/prompt_registry.hpp"
 #include "../runtime/schema.hpp"
 #include "../runtime/signals.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -267,20 +268,7 @@ namespace dana {
             return crlf_count > lf_count ? crlf : lf_only;
         }
 
-        [[nodiscard]] std::string_view trim_end(std::string_view s) noexcept {
-            while (!s.empty()) {
-                switch (s.back()) {
-                    case ' ':
-                    case '\t':
-                    case '\r':
-                    case '\n':
-                    case '\v':
-                    case '\f': s.remove_suffix(1); break;
-                    default: return s;
-                }
-            }
-            return s;
-        }
+        using dana::text::rstrip_view;
 
         // ---- Exact and typographic tier -------------------------------------------
 
@@ -413,7 +401,7 @@ namespace dana {
 
         [[nodiscard]] std::string normalized_line_key(std::string_view line) {
             auto const normalized = normalize_for_match(line);
-            return std::string{trim_end(normalized)};
+            return std::string{rstrip_view(normalized)};
         }
 
         [[nodiscard]] std::vector<byte_match> find_line_occurrences(std::string_view content, std::string_view search) {
@@ -678,7 +666,7 @@ namespace dana {
 
             // #1: newString is already in the file.
             {
-                auto const trimmed       = trim_end(replacement);
+                auto const trimmed       = rstrip_view(replacement);
                 auto       trimmed_front = trimmed;
                 while (!trimmed_front.empty() && (trimmed_front.front() == ' ' || trimmed_front.front() == '\t')) {
                     trimmed_front.remove_prefix(1);

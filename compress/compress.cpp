@@ -22,15 +22,7 @@ namespace dana::compress {
         std::array<compressor, compressor_capacity> g_units{};
         std::size_t                                 g_count = 0;
 
-        std::string_view trim_view(std::string_view s) {
-            while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) {
-                s.remove_prefix(1);
-            }
-            while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) {
-                s.remove_suffix(1);
-            }
-            return s;
-        }
+        using dana::text::trim_view;
 
         std::string normalize_lang(std::string_view info) {
             // The info string may carry extra attributes ("cpp title=…"): keep the first

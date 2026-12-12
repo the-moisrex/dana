@@ -18,12 +18,7 @@ namespace dana {
 
     namespace {
 
-        std::string strip_trailing_newlines(std::string_view text) {
-            while (!text.empty() && text.back() == '\n') {
-                text.remove_suffix(1);
-            }
-            return std::string(text);
-        }
+        using dana::text::strip_trailing_newlines;
 
         // Port of the inline hit parser: split a "path:line:col" token into the
         // path (up to the first colon, minus one trailing colon) and the line number.

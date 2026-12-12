@@ -10,6 +10,7 @@
 // the work and only the endpoint, key and model catalogue differ.
 
 #include "../models.hpp"
+#include "core/strings.hpp"
 #include "openai_compat.hpp"
 #include "registry.hpp"
 
@@ -28,14 +29,7 @@ namespace dana::ai {
             return raw == nullptr ? std::string{} : std::string(raw);
         }
 
-        std::string trim(std::string_view value) {
-            std::size_t first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            std::size_t last = value.find_last_not_of(" \t\r\n");
-            return std::string(value.substr(first, last - first + 1));
-        }
+        using dana::text::trim;
 
         struct api_variant : openai_compat {
             api_variant(

@@ -585,17 +585,11 @@ namespace {
         return out;
     }
 
-    std::string_view trim_left_view(std::string_view text) {
-        std::size_t index = 0;
-        while (index < text.size() && (text.at(index) == ' ' || text.at(index) == '\t')) {
-            ++index;
-        }
-        return text.substr(index);
-    }
+    using dana::text::lstrip_view;
 
     // A Markdown code fence (``` or ~~~), possibly indented.
     bool is_fence(std::string_view line) {
-        std::string_view const trimmed = trim_left_view(line);
+        std::string_view const trimmed = lstrip_view(line);
         if (trimmed.size() < 3) {
             return false;
         }
@@ -625,7 +619,7 @@ namespace {
                 pos  = newline == std::string_view::npos ? answer.size() : newline + 1;
                 continue;
             }
-            char const        marker      = trim_left_view(line).front();
+            char const        marker      = lstrip_view(line).front();
             std::size_t       cursor      = newline == std::string_view::npos ? answer.size() : newline + 1;
             std::size_t const body_start  = cursor;
             std::size_t       close_start = answer.size();
@@ -634,7 +628,7 @@ namespace {
                 auto const             inner_end  = answer.find('\n', cursor);
                 auto const             inner_stop = inner_end == std::string_view::npos ? answer.size() : inner_end;
                 std::string_view const inner      = answer.substr(cursor, inner_stop - cursor);
-                if (is_fence(inner) && trim_left_view(inner).front() == marker) {
+                if (is_fence(inner) && lstrip_view(inner).front() == marker) {
                     close_start = cursor;
                     close_end   = inner_end == std::string_view::npos ? answer.size() : inner_end + 1;
                     break;
@@ -647,7 +641,7 @@ namespace {
             }
             pos = close_end;
         }
-        std::string_view const trimmed = trim_left_view(answer);
+        std::string_view const trimmed = lstrip_view(answer);
         if (!trimmed.empty() && (trimmed.front() == '{' || trimmed.front() == '[' || trimmed.front() == '<')) {
             return {};
         }

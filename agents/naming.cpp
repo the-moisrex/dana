@@ -82,9 +82,9 @@ namespace dana::agents {
             out.agent = std::string(name);
             return out;
         }
-        out.mode              = std::string(name.substr(0, dot));
-        std::string_view rest = name.substr(dot + 1);
-        auto const       next = rest.find('.');
+        out.mode        = std::string(name.substr(0, dot));
+        auto const rest = name.substr(dot + 1);
+        auto const next = rest.find('.');
         if (next == std::string_view::npos) {
             // A known agent name means a providerless prompt; anything else is a
             // provider token with the default agent.
@@ -112,9 +112,9 @@ namespace dana::agents {
 
         auto const agents = list_agents();
         for (auto const& provider : ai::all_providers()) {
-            auto const& info  = provider->info();
-            std::string token = strip_api(info.name);
-            std::string mode  = info.api ? "ai" : "chat";
+            auto const&       info  = provider->info();
+            auto const        token = strip_api(info.name);
+            std::string const mode  = info.api ? "ai" : "chat";
             // The bare `<mode>.<token>` names stay with the static sink
             // registrations (they carry the provider help and completion); the
             // generated names add the agent suffix.

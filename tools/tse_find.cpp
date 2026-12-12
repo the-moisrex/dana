@@ -1,5 +1,6 @@
 #include "tse_find.hpp"
 
+#include "core/strings.hpp"
 #include "tse_cache.hpp"
 #include "tse_common.hpp"
 #include "tse_resolver.hpp"
@@ -342,40 +343,15 @@ namespace dana::tools::tse {
 
         // ------------------------------------------------------------------ text helpers
 
-        [[nodiscard]] bool is_space(char const c) noexcept {
-            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
-        }
+        using dana::text::is_space;
 
-        [[nodiscard]] std::string_view trim_view(std::string_view text) noexcept {
-            while (!text.empty() && is_space(text.front())) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && is_space(text.back())) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
-        [[nodiscard]] std::string trim(std::string_view text) {
-            return std::string(trim_view(text));
-        }
+        using dana::text::trim;
 
-        [[nodiscard]] std::string lstrip(std::string_view text) {
-            while (!text.empty() && is_space(text.front())) {
-                text.remove_prefix(1);
-            }
-            return std::string(text);
-        }
+        using dana::text::lstrip;
 
-        [[nodiscard]] std::string lower_ascii(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                if (c >= 'A' && c <= 'Z') {
-                    c = static_cast<char>(c - 'A' + 'a');
-                }
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         [[nodiscard]] std::string upper_ascii(std::string_view text) {
             std::string out(text);
@@ -391,16 +367,7 @@ namespace dana::tools::tse {
             return haystack.find(needle) != std::string_view::npos;
         }
 
-        [[nodiscard]] std::string join(std::vector<std::string> const& items, std::string_view separator) {
-            std::string out;
-            for (std::size_t i = 0; i < items.size(); ++i) {
-                if (i != 0) {
-                    out += separator;
-                }
-                out += items[i];
-            }
-            return out;
-        }
+        using dana::text::join;
 
         [[nodiscard]] std::vector<std::string> split_on_any(std::string_view text, std::string_view separators) {
             std::vector<std::string> out;
@@ -420,23 +387,7 @@ namespace dana::tools::tse {
             return out;
         }
 
-        [[nodiscard]] std::vector<std::string> split_commas(std::string_view value) {
-            std::vector<std::string> items;
-            std::size_t              start = 0;
-            while (start <= value.size()) {
-                auto const comma = value.find(',', start);
-                auto const end   = comma == std::string_view::npos ? value.size() : comma;
-                auto       piece = trim(value.substr(start, end - start));
-                if (!piece.empty()) {
-                    items.push_back(std::move(piece));
-                }
-                if (comma == std::string_view::npos) {
-                    break;
-                }
-                start = comma + 1;
-            }
-            return items;
-        }
+        using dana::text::split_commas;
 
         [[nodiscard]] std::vector<std::string> split_list(std::vector<std::string> const& values) {
             std::vector<std::string> items;
@@ -1083,7 +1034,7 @@ namespace dana::tools::tse {
             // --market
             std::set<long long> markets;
             for (auto const& item : split_list(opts.market)) {
-                auto const it = flow_aliases().find(lower_ascii(item));
+                auto const it = flow_aliases().find(lower(item));
                 if (it == flow_aliases().end()) {
                     std::vector<std::string> choices;
                     for (auto const& [alias, flows] : flow_aliases()) {
@@ -1113,10 +1064,10 @@ namespace dana::tools::tse {
 
             // --board
             for (auto const& text : split_list(opts.board)) {
-                auto const needle = lower_ascii(normal(text));
+                auto const needle = lower(normal(text));
                 base.emplace_back(std::format("board~{}", text), [needle](json const& data) {
-                    auto const board = lower_ascii(normal_of(field_of(data, "board")));
-                    auto const code  = lower_ascii(text_of(field_of(data, "board_code")));
+                    auto const board = lower(normal_of(field_of(data, "board")));
+                    auto const code  = lower(text_of(field_of(data, "board_code")));
                     return contains(board, needle) || needle == code;
                 });
             }
@@ -1129,7 +1080,7 @@ namespace dana::tools::tse {
                     code = needle.size() >= 2 ? needle : std::string(2 - needle.size(), '0') + needle;
                 }
                 base.emplace_back(std::format("sector~{}", text), [needle, code](json const& data) {
-                    auto const sector      = lower_ascii(normal_of(field_of(data, "sector")));
+                    auto const sector      = lower(normal_of(field_of(data, "sector")));
                     auto const sector_code = text_of(field_of(data, "sector_code"));
                     if (contains(sector, needle)) {
                         return true;
@@ -1143,10 +1094,10 @@ namespace dana::tools::tse {
 
             // --match
             for (auto const& text : split_list(opts.match)) {
-                auto const needle = lower_ascii(normal(text));
+                auto const needle = lower(normal(text));
                 base.emplace_back(std::format("match~{}", text), [needle](json const& data) {
-                    return contains(lower_ascii(normal_of(field_of(data, "symbol"))), needle) ||
-                           contains(lower_ascii(normal_of(field_of(data, "name"))), needle);
+                    return contains(lower(normal_of(field_of(data, "symbol"))), needle) ||
+                           contains(lower(normal_of(field_of(data, "name"))), needle);
                 });
             }
 

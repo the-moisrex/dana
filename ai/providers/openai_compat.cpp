@@ -5,6 +5,7 @@
 #include "../http.hpp"
 #include "../keys.hpp"
 #include "../promptfile.hpp"
+#include "core/strings.hpp"
 #include "tool_accumulator.hpp"
 
 #include <algorithm>
@@ -44,13 +45,7 @@ namespace dana::ai {
          * @param value Input string view to transform.
          * @return std::string Lowercase copy of the input string.
          */
-        std::string lower(std::string_view value) {
-            std::string out(value);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         /**
          * @brief Trims leading and trailing whitespace characters from a string view.
@@ -58,14 +53,7 @@ namespace dana::ai {
          * @param value The input string view to trim.
          * @return std::string A trimmed substring, or an empty string if all characters are whitespace.
          */
-        std::string trim(std::string_view value) {
-            std::size_t const first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            std::size_t const last = value.find_last_not_of(" \t\r\n");
-            return std::string(value.substr(first, last - first + 1));
-        }
+        using dana::text::trim;
 
         /**
          * @brief Checks if a given file name corresponds to a known text-based extension.

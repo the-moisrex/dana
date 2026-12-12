@@ -13,13 +13,7 @@ namespace dana::ai {
 
     namespace {
 
-        std::string lower(std::string_view value) {
-            std::string out(value);
-            std::ranges::transform(out, out.begin(), [](unsigned char c) {
-                return static_cast<char>(std::tolower(c));
-            });
-            return out;
-        }
+        using dana::text::lower;
 
     } // namespace
 

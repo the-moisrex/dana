@@ -48,11 +48,53 @@ namespace dana::text {
         return std::string(s);
     }
 
-    std::string strip(std::string_view s) {
-        while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
-            s.remove_prefix(1);
+    std::string trim(std::string_view s) {
+        return std::string(trim_view(s));
+    }
+
+    std::string lstrip(std::string_view s) {
+        return std::string(lstrip_view(s));
+    }
+
+    std::string rstrip_whitespace(std::string_view s) {
+        return std::string(rstrip_view(s));
+    }
+
+    std::string trim_lines(std::string_view s) {
+        std::string out;
+        std::size_t pos = 0;
+        while (pos <= s.size()) {
+            std::size_t const      nl   = s.find('\n', pos);
+            bool const             last = nl == std::string_view::npos;
+            std::string_view const line = last ? s.substr(pos) : s.substr(pos, nl - pos);
+            out.append(trim_view(line));
+            if (last) {
+                break;
+            }
+            out += '\n';
+            pos  = nl + 1;
         }
-        return rstrip(s);
+        return std::string(strip_trailing_newlines_view(out));
+    }
+
+    std::string lower(std::string_view s) {
+        std::string out(s);
+        for (char& c : out) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return out;
+    }
+
+    std::string replace_all(std::string text, std::string_view needle, std::string_view replacement) {
+        if (needle.empty()) {
+            return text;
+        }
+        std::size_t position = 0;
+        while ((position = text.find(needle, position)) != std::string::npos) {
+            text.replace(position, needle.size(), replacement);
+            position += replacement.size();
+        }
+        return text;
     }
 
     std::string title_from_input(std::string_view text, std::size_t max) {
@@ -125,6 +167,23 @@ namespace dana::text {
                 break;
             }
             start = end + 1;
+        }
+        return out;
+    }
+
+    std::vector<std::string> split_commas(std::string_view s) {
+        std::vector<std::string> out;
+        std::size_t              begin = 0;
+        while (begin <= s.size()) {
+            auto const end   = s.find(',', begin);
+            auto const value = trim_view(s.substr(begin, (end == std::string_view::npos ? s.size() : end) - begin));
+            if (!value.empty()) {
+                out.emplace_back(value);
+            }
+            if (end == std::string_view::npos) {
+                break;
+            }
+            begin = end + 1;
         }
         return out;
     }
@@ -212,11 +271,35 @@ namespace dana::text {
         return out;
     }
 
-    std::string strip_trailing_newlines(std::string_view text) {
+    std::string_view strip_trailing_newlines_view(std::string_view text) {
         while (!text.empty() && text.back() == '\n') {
             text.remove_suffix(1);
         }
-        return std::string(text);
+        return text;
+    }
+
+    std::string strip_trailing_newlines(std::string_view text) {
+        return std::string(strip_trailing_newlines_view(text));
+    }
+
+    std::string join(string_views parts, std::string_view separator) {
+        std::string out;
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            if (i != 0) {
+                out += separator;
+            }
+            out += parts[i];
+        }
+        return out;
+    }
+
+    std::string join_lines(string_views lines) {
+        std::string out;
+        for (auto const& line : lines) {
+            out += line;
+            out += '\n';
+        }
+        return out;
     }
 
     // Trim a --head-capped context the way `sed -n 1,Np` does: a range whose end

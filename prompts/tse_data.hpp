@@ -14,6 +14,7 @@
 #include "../tools/tse_common.hpp"
 #include "../tools/tse_market.hpp"
 #include "../tools/tse_resolver.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -183,12 +184,7 @@ namespace dana::tse_data {
         r.published.set(keys::tse_symbol, symbol);
     }
 
-    inline std::string rstrip_newlines(std::string_view text) {
-        while (!text.empty() && text.back() == '\n') {
-            text.remove_suffix(1);
-        }
-        return std::string(text);
-    }
+    using dana::text::rstrip_newlines;
 
     inline std::vector<std::string> split_lines(std::string_view text) {
         std::vector<std::string> lines;

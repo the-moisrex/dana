@@ -3,6 +3,7 @@
 #include "../http.hpp"
 #include "../models.hpp"
 #include "../uuid.hpp"
+#include "core/strings.hpp"
 #include "provider.hpp"
 #include "registry.hpp"
 
@@ -35,22 +36,9 @@ namespace dana::ai {
         /// the request body.  ``auto`` sends no header and lets Google pick.
         constexpr std::string_view kModelHeaderKey = "x-goog-ext-525001261-jspb";
 
-        std::string trim(std::string_view value) {
-            std::size_t first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            std::size_t last = value.find_last_not_of(" \t\r\n");
-            return std::string(value.substr(first, last - first + 1));
-        }
+        using dana::text::trim;
 
-        std::string lower(std::string_view value) {
-            std::string out(value);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         std::string upper(std::string value) {
             for (char& c : value) {

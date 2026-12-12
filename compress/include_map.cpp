@@ -1,6 +1,7 @@
 #include "include_map.hpp"
 
 #include "../runtime/embed.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -16,15 +17,7 @@ namespace dana::compress::include_map {
 
         using std::filesystem::path;
 
-        std::string_view trim_view(std::string_view s) {
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())) != 0) {
-                s.remove_prefix(1);
-            }
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())) != 0) {
-                s.remove_suffix(1);
-            }
-            return s;
-        }
+        using dana::text::trim_view;
 
         // The target of an `#include` line (`foo/bar.hpp` for `#include "foo/bar.hpp"`
         // and `#include <foo/bar.hpp>`), or "" for anything else.

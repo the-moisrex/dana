@@ -11,14 +11,7 @@ namespace dana::compress {
 
     namespace {
 
-        std::string lowercase(std::string value) {
-            for (char& c : value) {
-                if (c >= 'A' && c <= 'Z') {
-                    c = static_cast<char>(c - 'A' + 'a');
-                }
-            }
-            return value;
-        }
+        using dana::text::lower;
 
         std::vector<std::string> csv_lines(std::string_view text) {
             std::vector<std::string> lines = text::split_lines(text, false);
@@ -80,7 +73,7 @@ namespace dana::compress {
             if (dot == std::string_view::npos) {
                 return false;
             }
-            std::string const ext = lowercase(std::string(path.substr(dot + 1)));
+            std::string const ext = lower(std::string(path.substr(dot + 1)));
             return ext == "csv" || ext == "tsv";
         }
 

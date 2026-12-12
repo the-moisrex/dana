@@ -4,6 +4,7 @@
 #include "../models.hpp"
 #include "../uuid.hpp"
 #include "../ws.hpp"
+#include "core/strings.hpp"
 #include "provider.hpp"
 #include "registry.hpp"
 
@@ -50,21 +51,9 @@ namespace dana::ai {
         constexpr std::array<std::string_view, 2> kDoneStatus{"completed", "stopped"};
         constexpr std::array<std::string_view, 2> kFailedStatus{"error", "failed"};
 
-        std::string trim(std::string_view value) {
-            auto const first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            auto const last = value.find_last_not_of(" \t\r\n");
-            return std::string(value.substr(first, last - first + 1));
-        }
+        using dana::text::trim;
 
-        std::string lower(std::string text) {
-            for (char& c : text) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return text;
-        }
+        using dana::text::lower;
 
         std::size_t codepoint_length(std::string_view text) {
             std::size_t count = 0;
@@ -447,7 +436,7 @@ namespace dana::ai {
                         file_tokens.push_back(owner_.upload(match_, synth));
                         sink(tool_call("upload", "done", "prompt.txt (auto)"));
                     } catch (std::exception const& failure) {
-                        sink(error("GapGPT rejected the prompt inline (" + join(attempts, "; ") +
+                        sink(error("GapGPT rejected the prompt inline (" + dana::text::join(attempts, "; ") +
                                    ") and could not upload it as a file: " + failure.what()));
                         return;
                     }
@@ -485,7 +474,8 @@ namespace dana::ai {
                           "the prompt."));
                     } else {
                         attempts.push_back("upload: " + (result.reason.empty() ? std::string("error") : result.reason));
-                        sink(error("GapGPT rejected the prompt after inline + upload (" + join(attempts, "; ") + ")"));
+                        sink(error("GapGPT rejected the prompt after inline + upload (" +
+                                   dana::text::join(attempts, "; ") + ")"));
                     }
                     return;
                 }
@@ -526,7 +516,8 @@ namespace dana::ai {
                 // The Python adapter falls back to a public termbin URL here; the native
                 // port stops at the site's own upload endpoint (see the TODO in the
                 // provider's header comment).
-                sink(error("GapGPT could not accept the prompt after inline + upload: " + join(attempts, "; ")));
+                sink(error(
+                  "GapGPT could not accept the prompt after inline + upload: " + dana::text::join(attempts, "; ")));
             }
 
             void close() override {
@@ -539,17 +530,6 @@ namespace dana::ai {
                 std::string reason;
                 std::string answer;
             };
-
-            static std::string join(text::string_views parts, std::string_view separator) {
-                std::string text;
-                for (std::size_t i = 0; i < parts.size(); ++i) {
-                    if (i != 0) {
-                        text += separator;
-                    }
-                    text += parts[i];
-                }
-                return text;
-            }
 
             void close_socket() {
                 socket_.close();

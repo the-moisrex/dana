@@ -4,6 +4,7 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "core/strings.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -17,22 +18,9 @@ namespace dana {
 
     namespace {
 
-        std::string strip_trailing_newlines(std::string_view s) {
-            std::string out(s);
-            while (!out.empty() && out.back() == '\n') {
-                out.pop_back();
-            }
-            return out;
-        }
+        using dana::text::strip_trailing_newlines;
 
-        std::string join_lines(std::vector<std::string> const& lines) {
-            std::string out;
-            for (auto const& line : lines) {
-                out += line;
-                out.push_back('\n');
-            }
-            return out;
-        }
+        using dana::text::join_lines;
 
     } // namespace
 
@@ -84,7 +72,8 @@ namespace dana {
             }
             std::string unstaged_diff =
               strip_trailing_newlines(git::diff(".", {.target = git::diff_target::workdir, .pathspec = pathspec}));
-            std::string untracked = strip_trailing_newlines(join_lines(git::untracked_files(".", pathspec)));
+            auto const  untracked_files = git::untracked_files(".", pathspec);
+            std::string untracked       = strip_trailing_newlines(join_lines(untracked_files));
 
             unstaged_diff = filter.filter_diff(unstaged_diff);
 

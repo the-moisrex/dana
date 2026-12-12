@@ -7,6 +7,7 @@
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -27,12 +28,7 @@ namespace dana {
 
     namespace {
 
-        std::string strip_trailing_newlines(std::string str) {
-            while (!str.empty() && str.back() == '\n') {
-                str.pop_back();
-            }
-            return str;
-        }
+        using dana::text::strip_trailing_newlines;
 
         std::string git_toplevel() {
             try {

@@ -1,5 +1,7 @@
 #include "protocol.hpp"
 
+#include "core/strings.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -26,15 +28,7 @@ namespace dana::lsp {
             return true;
         }
 
-        [[nodiscard]] std::string_view trim(std::string_view text) {
-            while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
     } // namespace
 
@@ -72,8 +66,8 @@ namespace dana::lsp {
               std::string_view(m_buffer).substr(start, line_end == std::string::npos ? line_end : line_end - start);
             auto const colon = line.find(':');
             if (colon != std::string_view::npos) {
-                auto const name  = trim(line.substr(0, colon));
-                auto const value = trim(line.substr(colon + 1));
+                auto const name  = trim_view(line.substr(0, colon));
+                auto const value = trim_view(line.substr(colon + 1));
                 if (iequals(name, "Content-Length")) {
                     std::size_t parsed   = 0;
                     auto const [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed);

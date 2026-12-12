@@ -17,15 +17,7 @@ namespace dana::compress::cpp {
             return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
         }
 
-        std::string_view trim_view(std::string_view s) {
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())) != 0) {
-                s.remove_prefix(1);
-            }
-            while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())) != 0) {
-                s.remove_suffix(1);
-            }
-            return s;
-        }
+        using dana::text::trim_view;
 
         bool has_word(std::string_view hay, std::string_view word) {
             std::size_t pos = 0;

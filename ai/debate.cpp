@@ -1,6 +1,7 @@
 #include "debate.hpp"
 
 #include "cli.hpp"
+#include "core/strings.hpp"
 #include "diagnostics.hpp"
 #include "providers/registry.hpp"
 #include "session.hpp"
@@ -39,25 +40,9 @@ namespace dana::ai {
             using std::runtime_error::runtime_error;
         };
 
-        std::string trim(std::string_view const value) {
-            auto const first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            auto const last = value.find_last_not_of(" \t\r\n");
-            return std::string(value.substr(first, last - first + 1));
-        }
+        using dana::text::trim;
 
-        std::string join(text::string_views parts, std::string_view const separator) {
-            std::string text;
-            for (std::size_t i = 0; i < parts.size(); ++i) {
-                if (i != 0) {
-                    text += separator;
-                }
-                text += parts[i];
-            }
-            return text;
-        }
+        using dana::text::join;
 
         std::string join_words(text::string_views words) {
             std::string text;

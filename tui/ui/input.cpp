@@ -1,5 +1,7 @@
 #include "input.hpp"
 
+#include "core/strings.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -9,9 +11,7 @@ namespace dana::tui {
 
     namespace {
 
-        bool is_space(char c) {
-            return std::isspace(static_cast<unsigned char>(c)) != 0;
-        }
+        using dana::text::is_space;
 
     } // namespace
 

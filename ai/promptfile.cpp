@@ -1,5 +1,6 @@
 #include "promptfile.hpp"
 
+#include "core/strings.hpp"
 #include "diagnostics.hpp"
 
 #include <algorithm>
@@ -58,15 +59,7 @@ namespace dana::ai {
             });
         }
 
-        std::string lower(std::string_view value) {
-            std::string out(value);
-            for (char& character : out) {
-                if (character >= 'A' && character <= 'Z') {
-                    character = static_cast<char>(character + ('a' - 'A'));
-                }
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         std::string format_size(double const amount, std::string_view const unit) {
             std::ostringstream stream;

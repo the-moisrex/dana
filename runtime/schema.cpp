@@ -1,5 +1,7 @@
 #include "schema.hpp"
 
+#include "core/strings.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <format>
@@ -11,15 +13,7 @@ namespace dana::schema {
 
     namespace {
 
-        std::string_view trimmed(std::string_view text) {
-            while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
         // Strip the leading dashes and a trailing comma from one flag spelling.
         std::string_view flag_token(std::string_view word) {
@@ -189,7 +183,7 @@ namespace dana::schema {
             std::string_view line = (eol == std::string_view::npos) ? body.substr(pos) : body.substr(pos, eol - pos);
             pos                   = (eol == std::string_view::npos) ? body.size() : eol + 1;
 
-            line = trimmed(line);
+            line = trim_view(line);
             if (line.empty() || (line.front() != '-' && line.front() != '+')) {
                 continue;
             }
@@ -205,7 +199,7 @@ namespace dana::schema {
 
             std::string_view const left = (split == std::string_view::npos) ? line : line.substr(0, split);
             std::string_view const desc =
-              (split == std::string_view::npos) ? std::string_view{} : trimmed(line.substr(split));
+              (split == std::string_view::npos) ? std::string_view{} : trim_view(line.substr(split));
 
             std::vector<std::string> longs;
             std::vector<std::string> plus_flags;

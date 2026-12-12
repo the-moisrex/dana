@@ -1,6 +1,7 @@
 #include "tool_call.hpp"
 
 #include "../extract/document.hpp"
+#include "core/strings.hpp"
 #include "errors.hpp"
 #include "json_schema.hpp"
 #include "prompt_registry.hpp"
@@ -36,18 +37,12 @@ namespace dana::schema {
             throw usage_error{std::format("tool input '{}': expected {}, got {}\n", key, kind, value.type_name())};
         }
 
-        std::string lowercase(std::string_view text) {
-            std::string out(text);
-            for (char& ch : out) {
-                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         // Operands are documented in upper case (`PATTERN`) but exposed to a model in
         // lower case (`pattern`), the spelling every tool schema uses.
         std::string operand_key(operand const& op) {
-            return lowercase(op.name);
+            return lower(op.name);
         }
 
         bool is_known_key(input const& value, std::string_view key) {
@@ -592,14 +587,7 @@ namespace dana::tool_call {
             return std::string(tag.substr(start, end - start));
         }
 
-        std::string_view trim_view(std::string_view value) {
-            std::size_t first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            std::size_t last = value.find_last_not_of(" \t\r\n");
-            return value.substr(first, last - first + 1);
-        }
+        using dana::text::trim_view;
 
         // A parameter value: `string="true"` is raw text; anything else is JSON, with
         // a literal fallback. The fused `name="x": value}` shape a model occasionally

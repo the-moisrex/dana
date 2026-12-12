@@ -1,5 +1,7 @@
 #include "paths_extract.hpp"
 
+#include "core/strings.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -22,13 +24,9 @@ namespace dana::tools {
             keep
         };
 
-        [[nodiscard]] bool is_space(char const c) noexcept {
-            return std::isspace(static_cast<unsigned char>(c)) != 0;
-        }
+        using dana::text::is_space;
 
-        [[nodiscard]] bool is_digit(char const c) noexcept {
-            return c >= '0' && c <= '9';
-        }
+        using dana::text::is_digit;
 
         [[nodiscard]] bool is_punctuation(char const c) noexcept {
             return c == '.' || c == ',' || c == ':' || c == ';';

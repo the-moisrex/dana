@@ -1,5 +1,7 @@
 #include "render.hpp"
 
+#include "core/strings.hpp"
+
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
@@ -36,21 +38,13 @@ namespace dana::ai {
             return text.starts_with(prefix);
         }
 
-        std::string_view trim_left(std::string_view text) {
-            std::size_t index = 0;
-            while (index < text.size() && (text[index] == ' ' || text[index] == '\t')) {
-                ++index;
-            }
-            return text.substr(index);
-        }
+        using dana::text::lstrip_view;
 
         bool is_alnum(char value) {
             return std::isalnum(static_cast<unsigned char>(value)) != 0;
         }
 
-        bool is_space(char value) {
-            return std::isspace(static_cast<unsigned char>(value)) != 0;
-        }
+        using dana::text::is_space;
 
         // Token counts in a compact, human form: 987, 16.5k, 1.2M.
         std::string format_tokens(std::int64_t value) {
@@ -328,7 +322,7 @@ namespace dana::ai {
     }
 
     std::string renderer::style_line(std::string_view line) {
-        std::string_view trimmed = trim_left(line);
+        std::string_view trimmed = lstrip_view(line);
         bool const       fence   = starts_with(trimmed, "```") || starts_with(trimmed, "~~~");
         if (fence) {
             in_code_fence_ = !in_code_fence_;

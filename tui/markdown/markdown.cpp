@@ -1,6 +1,7 @@
 #include "markdown.hpp"
 
 #include "../ui/theme.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -12,33 +13,17 @@ namespace dana::tui {
 
     namespace {
 
-        bool is_space(char const c) {
-            return c == ' ' || c == '\t';
-        }
+        using dana::text::is_hspace;
 
         bool is_blank(std::string_view text) {
             return text.find_first_not_of(" \t\r") == std::string_view::npos;
         }
 
-        std::string_view trim_left(std::string_view text) {
-            std::size_t begin = 0;
-            while (begin < text.size() && is_space(text[begin])) {
-                ++begin;
-            }
-            return text.substr(begin);
-        }
+        using dana::text::lstrip_view;
 
-        std::string_view trim_right(std::string_view text) {
-            std::size_t end = text.size();
-            while (end > 0 && is_space(text[end - 1])) {
-                --end;
-            }
-            return text.substr(0, end);
-        }
+        using dana::text::rstrip_view;
 
-        std::string_view trim(std::string_view text) {
-            return trim_right(trim_left(text));
-        }
+        using dana::text::trim_view;
 
         // Leading indentation in display columns (a tab counts as four).
         int leading_columns(std::string_view text, std::size_t& offset) {
@@ -88,16 +73,16 @@ namespace dana::tui {
         // ---- block detection -------------------------------------------------
 
         bool parse_fence(std::string_view line, std::string_view& info) {
-            auto const trimmed = trim_left(line);
+            auto const trimmed = lstrip_view(line);
             if (trimmed.size() >= 3 && (trimmed.starts_with("```") || trimmed.starts_with("~~~"))) {
-                info = trim(trimmed.substr(3));
+                info = trim_view(trimmed.substr(3));
                 return true;
             }
             return false;
         }
 
         bool is_rule(std::string_view line) {
-            auto const trimmed = trim(line);
+            auto const trimmed = trim_view(line);
             if (trimmed.size() < 3) {
                 return false;
             }
@@ -109,7 +94,7 @@ namespace dana::tui {
             for (char const c : trimmed) {
                 if (c == marker) {
                     ++count;
-                } else if (!is_space(c)) {
+                } else if (!is_hspace(c)) {
                     return false;
                 }
             }
@@ -118,7 +103,7 @@ namespace dana::tui {
 
         // A setext underline: `===` for an h1, `---` for an h2.
         int setext_level(std::string_view line) {
-            auto const trimmed = trim_right(line);
+            auto const trimmed = rstrip_view(line);
             if (trimmed.size() < 3) {
                 return 0;
             }
@@ -135,7 +120,7 @@ namespace dana::tui {
         }
 
         int heading_level(std::string_view line) {
-            auto const  trimmed = trim_left(line);
+            auto const  trimmed = lstrip_view(line);
             std::size_t level   = 0;
             while (level < trimmed.size() && trimmed[level] == '#') {
                 ++level;
@@ -150,12 +135,12 @@ namespace dana::tui {
         }
 
         bool is_quote_line(std::string_view line) {
-            auto const trimmed = trim_left(line);
+            auto const trimmed = lstrip_view(line);
             return !trimmed.empty() && trimmed.front() == '>';
         }
 
         std::string_view strip_quote(std::string_view line, int& depth) {
-            auto trimmed = trim_left(line);
+            auto trimmed = lstrip_view(line);
             depth        = 0;
             while (!trimmed.empty() && trimmed.front() == '>') {
                 ++depth;
@@ -181,10 +166,10 @@ namespace dana::tui {
             int const   indent = leading_columns(line, offset);
             auto const  text   = line.substr(offset);
 
-            if (text.size() >= 2 && (text[0] == '-' || text[0] == '*' || text[0] == '+') && is_space(text[1])) {
+            if (text.size() >= 2 && (text[0] == '-' || text[0] == '*' || text[0] == '+') && is_hspace(text[1])) {
                 list_item item;
                 item.indent  = indent;
-                item.content = trim_left(text.substr(2));
+                item.content = lstrip_view(text.substr(2));
                 if (item.content.starts_with("[ ] ")) {
                     item.task    = true;
                     item.checked = false;
@@ -202,7 +187,7 @@ namespace dana::tui {
                 ++digits;
             }
             if (digits > 0 && digits < text.size() && (text[digits] == '.' || text[digits] == ')') &&
-                digits + 1 < text.size() && is_space(text[digits + 1]))
+                digits + 1 < text.size() && is_hspace(text[digits + 1]))
             {
                 list_item item;
                 item.ordered = true;
@@ -210,7 +195,7 @@ namespace dana::tui {
                 for (std::size_t index = 0; index < digits; ++index) {
                     item.number = item.number * 10 + (text[index] - '0');
                 }
-                item.content = trim_left(text.substr(digits + 2));
+                item.content = lstrip_view(text.substr(digits + 2));
                 return item;
             }
             return std::nullopt;
@@ -221,7 +206,7 @@ namespace dana::tui {
         }
 
         bool is_table_separator(std::string_view line) {
-            auto const trimmed = trim(line);
+            auto const trimmed = trim_view(line);
             if (trimmed.find('|') == std::string_view::npos) {
                 return false;
             }
@@ -229,7 +214,7 @@ namespace dana::tui {
             for (char const c : trimmed) {
                 if (c == '-') {
                     saw_dash = true;
-                } else if (c != '|' && c != ':' && !is_space(c)) {
+                } else if (c != '|' && c != ':' && !is_hspace(c)) {
                     return false;
                 }
             }
@@ -237,7 +222,7 @@ namespace dana::tui {
         }
 
         std::vector<std::string_view> split_row(std::string_view line) {
-            auto trimmed = trim(line);
+            auto trimmed = trim_view(line);
             if (!trimmed.empty() && trimmed.front() == '|') {
                 trimmed.remove_prefix(1);
             }
@@ -249,10 +234,10 @@ namespace dana::tui {
             while (true) {
                 auto const pipe = trimmed.find('|', start);
                 if (pipe == std::string_view::npos) {
-                    cells.push_back(trim(trimmed.substr(start)));
+                    cells.push_back(trim_view(trimmed.substr(start)));
                     break;
                 }
-                cells.push_back(trim(trimmed.substr(start, pipe - start)));
+                cells.push_back(trim_view(trimmed.substr(start, pipe - start)));
                 start = pipe + 1;
             }
             return cells;
@@ -265,7 +250,7 @@ namespace dana::tui {
         };
 
         align cell_align(std::string_view cell) {
-            auto const trimmed = trim(cell);
+            auto const trimmed = trim_view(cell);
             bool const left    = !trimmed.empty() && trimmed.front() == ':';
             bool const right   = !trimmed.empty() && trimmed.back() == ':';
             if (left && right) {
@@ -659,7 +644,7 @@ namespace dana::tui {
             {
                 int const   level = setext_level(lines[index + 1]);
                 styled_line content;
-                append_inline(trim(line), md, md.heading[level - 1], content);
+                append_inline(trim_view(line), md, md.heading[level - 1], content);
                 auto wrapped = wrap_lines({content}, w);
                 for (auto& wrapped_line : wrapped) {
                     out.push_back(std::move(wrapped_line));
@@ -675,9 +660,9 @@ namespace dana::tui {
             }
 
             if (int const level = heading_level(line); level > 0) {
-                auto const  trimmed = trim_left(line);
+                auto const  trimmed = lstrip_view(line);
                 styled_line content;
-                append_inline(trim_left(trimmed.substr(static_cast<std::size_t>(level))),
+                append_inline(lstrip_view(trimmed.substr(static_cast<std::size_t>(level))),
                               md,
                               md.heading[level - 1],
                               content);
@@ -748,7 +733,7 @@ namespace dana::tui {
                 if (!paragraph.empty()) {
                     paragraph += ' ';
                 }
-                paragraph += std::string(trim(lines[index]));
+                paragraph += std::string(trim_view(lines[index]));
                 ++index;
             }
             if (paragraph.empty()) {

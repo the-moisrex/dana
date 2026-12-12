@@ -1,6 +1,7 @@
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "core/strings.hpp"
 
 #include <string>
 #include <vector>
@@ -9,12 +10,7 @@ namespace dana {
 
     namespace {
 
-        std::string strip_trailing_newlines(std::string_view text) {
-            while (!text.empty() && text.back() == '\n') {
-                text.remove_suffix(1);
-            }
-            return std::string(text);
-        }
+        using dana::text::strip_trailing_newlines;
 
         // gh issue view <num> --json <field> -q <query> 2>/dev/null || true
         std::string

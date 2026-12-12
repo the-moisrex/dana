@@ -24,17 +24,7 @@ namespace dana::tui {
 
     namespace {
 
-        std::string_view trim(std::string_view const text) noexcept {
-            std::size_t begin = 0;
-            std::size_t end   = text.size();
-            while (begin < end && (text[begin] == ' ' || text[begin] == '\t' || text[begin] == '\r')) {
-                ++begin;
-            }
-            while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r')) {
-                --end;
-            }
-            return text.substr(begin, end - begin);
-        }
+        using dana::text::trim_view;
 
         // The first word of a command label, lowercased: "New session" -> "new",
         // "Clear transcript" -> "clear". Used as the `/slug` autocomplete token.
@@ -109,13 +99,7 @@ namespace dana::tui {
 
         // Drop trailing newlines so a streamed answer that ends with one does not
         // leave an empty line behind in the transcript.
-        std::string trim_trailing_newlines(std::string_view text) {
-            std::size_t end = text.size();
-            while (end > 0 && (text[end - 1] == '\n' || text[end - 1] == '\r')) {
-                --end;
-            }
-            return std::string(text.substr(0, end));
-        }
+        using dana::text::rstrip_newlines;
 
         // Append `text` clipped to `columns` display columns, so a single wide
         // span (a table row, a long word) can never spill past the block edge.
@@ -441,7 +425,7 @@ namespace dana::tui {
             std::size_t numbered = 0;
             std::size_t nonblank = 0;
             for (auto const& line : raw) {
-                std::string_view const trimmed = trim(line);
+                std::string_view const trimmed = trim_view(line);
                 if (trimmed.empty()) {
                     continue;
                 }
@@ -463,7 +447,7 @@ namespace dana::tui {
             std::vector<styled_line> out;
             std::size_t              first = 0;
             while (first < raw.size() && !is_numbered_line(raw[first])) {
-                if (!trim(raw[first]).empty()) {
+                if (!trim_view(raw[first]).empty()) {
                     auto header = render_markdown(raw[first], width, md);
                     out.insert(out.end(), header.begin(), header.end());
                 }
@@ -496,7 +480,7 @@ namespace dana::tui {
             // code block, which may contain tabs but is still Markdown.
             bool first_has_tab = false;
             for (auto const& line : raw) {
-                if (trim(line).empty()) {
+                if (trim_view(line).empty()) {
                     continue;
                 }
                 first_has_tab = line.find('\t') != std::string::npos;
@@ -508,9 +492,10 @@ namespace dana::tui {
             for (auto const& line : raw) {
                 auto const tab = line.find('\t');
                 if (tab != std::string::npos) {
-                    rows.emplace_back(std::string(trim(line.substr(0, tab))), std::string(trim(line.substr(tab + 1))));
-                } else if (!trim(line).empty()) {
-                    footer.emplace_back(trim(line));
+                    rows.emplace_back(std::string(trim_view(line.substr(0, tab))),
+                                      std::string(trim_view(line.substr(tab + 1))));
+                } else if (!trim_view(line).empty()) {
+                    footer.emplace_back(trim_view(line));
                 }
             }
             if (!first_has_tab || rows.size() < 2) {
@@ -1516,14 +1501,14 @@ namespace dana::tui {
             return;
         }
         std::string text = composer_.text();
-        if (trim(text).empty()) {
+        if (trim_view(text).empty()) {
             return;
         }
 
         // A leading `/slug` runs a palette command instead of prompting the
         // agent. Autocomplete inserts exactly this form, so Tab+Enter works.
         if (text.front() == '/') {
-            std::string const slug = command_slug(trim(text.substr(1)));
+            std::string const slug = command_slug(trim_view(text.substr(1)));
             for (auto const& item : commands_) {
                 if (command_slug(item.label) == slug) {
                     record_history(text);
@@ -1883,7 +1868,7 @@ namespace dana::tui {
     }
 
     void app::commit_rename() {
-        std::string const title = std::string(trim(rename_.text()));
+        std::string const title = std::string(trim_view(rename_.text()));
         overlay_                = overlay::none;
         if (title.empty() || session_id_.empty() || title == session_title_) {
             return;
@@ -1918,7 +1903,7 @@ namespace dana::tui {
             if (item.kind != entry_kind::user) {
                 continue;
             }
-            std::string text = std::string(trim(item.text));
+            std::string text = std::string(trim_view(item.text));
             if (text.empty()) {
                 continue;
             }
@@ -1969,7 +1954,7 @@ namespace dana::tui {
             if (kind.empty() && chain_mode) {
                 // Older records only stored the cumulative chain context. Infer
                 // what the turn was from the command and show just its delta.
-                std::string const invocation = std::string(trim(last_user));
+                std::string const invocation = std::string(trim_view(last_user));
                 std::string       token;
                 if (!invocation.empty() && (invocation.front() == '.' || invocation.front() == '-')) {
                     auto const end = invocation.find_first_of(" \t");
@@ -2268,7 +2253,7 @@ namespace dana::tui {
         }
         char line[1024];
         while (std::fgets(line, sizeof(line), pipe) != nullptr) {
-            auto const value = trim(line);
+            auto const value = trim_view(line);
             if (value.empty()) {
                 continue;
             }
@@ -2629,13 +2614,13 @@ namespace dana::tui {
             }
             previous_kind          = item.kind;
             first_entry            = false;
-            std::string const text = trim_trailing_newlines(item.text);
+            std::string const text = rstrip_newlines(item.text);
             switch (item.kind) {
                 case entry_kind::user: {
                     style const user_style           = theme_.base().with_fg(theme_.user).with_bg(theme_.surface);
                     // A chain command is a script and must stay verbatim; a bare
                     // message is prose, so format its inline Markdown.
-                    std::string_view const trimmed   = trim(text);
+                    std::string_view const trimmed   = trim_view(text);
                     bool const             is_script = chain_mode && !trimmed.empty() && trimmed.front() == '.';
                     if (is_script) {
                         std::vector<styled_line> content;

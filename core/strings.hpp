@@ -29,8 +29,67 @@ namespace dana::text {
     // Strip trailing occurrences of `c` (default space).
     std::string rstrip(std::string_view s, char c = ' ');
 
-    // Leading and trailing whitespace.
-    std::string strip(std::string_view s);
+    // ASCII whitespace: space, tab, newline, carriage return, form feed, vertical tab.
+    [[nodiscard]] constexpr bool is_space(char c) noexcept {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+    }
+
+    // Horizontal whitespace only: space and tab.
+    [[nodiscard]] constexpr bool is_hspace(char c) noexcept {
+        return c == ' ' || c == '\t';
+    }
+
+    [[nodiscard]] constexpr bool is_digit(char c) noexcept {
+        return c >= '0' && c <= '9';
+    }
+
+    // Trim ASCII whitespace from both ends, returning a view into `s`.
+    [[nodiscard]] constexpr std::string_view trim_view(std::string_view s) noexcept {
+        while (!s.empty() && is_space(s.front())) {
+            s.remove_prefix(1);
+        }
+        while (!s.empty() && is_space(s.back())) {
+            s.remove_suffix(1);
+        }
+        return s;
+    }
+
+    [[nodiscard]] constexpr std::string_view lstrip_view(std::string_view s) noexcept {
+        while (!s.empty() && is_space(s.front())) {
+            s.remove_prefix(1);
+        }
+        return s;
+    }
+
+    [[nodiscard]] constexpr std::string_view rstrip_view(std::string_view s) noexcept {
+        while (!s.empty() && is_space(s.back())) {
+            s.remove_suffix(1);
+        }
+        return s;
+    }
+
+    // Drop a single trailing carriage return (a CRLF peer's line ending).
+    [[nodiscard]] constexpr std::string_view rstrip_cr(std::string_view s) noexcept {
+        if (!s.empty() && s.back() == '\r') {
+            s.remove_suffix(1);
+        }
+        return s;
+    }
+
+    // Trim ASCII whitespace from both ends, returning a new string.
+    [[nodiscard]] std::string trim(std::string_view s);
+    [[nodiscard]] std::string lstrip(std::string_view s);
+    [[nodiscard]] std::string rstrip_whitespace(std::string_view s);
+
+    // Trim every line, then drop the result's trailing newlines.
+    [[nodiscard]] std::string trim_lines(std::string_view s);
+
+    // ASCII lower-casing (the C locale rule used across the engine).
+    [[nodiscard]] std::string lower(std::string_view s);
+
+    // Replace every occurrence of `needle` with `replacement`. An empty needle
+    // is a no-op rather than an infinite loop.
+    [[nodiscard]] std::string replace_all(std::string text, std::string_view needle, std::string_view replacement);
 
     // A short human title for a session from its first user submission: skip
     // leading prompt/flag tokens (".note", ".ai.dseek", "--foo"), collapse
@@ -41,6 +100,9 @@ namespace dana::text {
     // Split on '\n'. With keep_blank=false (awk-like: skips empties) trailing
     // newline does not produce a final empty element.
     std::vector<std::string> split_lines(std::string_view s, bool keep_blank = false);
+
+    // Comma-separated values, each trimmed; empty entries are skipped.
+    std::vector<std::string> split_commas(std::string_view s);
 
     // Whitespace-separated words.
     std::vector<std::string> words(std::string_view s);
@@ -59,7 +121,8 @@ namespace dana::text {
     // Escape every regex metacharacter (for interpolating $HOME/$USER into patterns).
     std::string regex_escape(std::string_view s);
 
-    std::string strip_trailing_newlines(std::string_view text);
+    std::string      strip_trailing_newlines(std::string_view text);
+    std::string_view strip_trailing_newlines_view(std::string_view text);
 
     // Trim a --head-capped context the way `sed -n 1,Np` does: a range whose end
     // precedes its start counts as line 1, so a --head of 0 keeps one line while an
@@ -360,6 +423,10 @@ namespace dana::text {
 
     using string_views = basic_string_views<>;
 
+    // Join the views with `separator` between elements.
+    [[nodiscard]] std::string join(string_views parts, std::string_view separator);
 
+    // Join the views with a newline after every element (including the last).
+    [[nodiscard]] std::string join_lines(string_views lines);
 
 } // namespace dana::text

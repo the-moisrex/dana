@@ -1,5 +1,6 @@
 #include "../core/clipboard.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -57,12 +58,7 @@ namespace dana {
             return out;
         }
 
-        std::string strip_trailing_nl(std::string s) {
-            while (!s.empty() && s.back() == '\n') {
-                s.pop_back();
-            }
-            return s;
-        }
+        using dana::text::strip_trailing_newlines;
 
         bool only_whitespace(std::string_view s) {
             return std::ranges::all_of(s, [](char c) {
@@ -247,7 +243,7 @@ namespace dana {
 
         // Capture the paste like bash's $(...): trailing newlines are stripped.
         auto const paste = [] -> std::string {
-            return strip_trailing_nl(clipboard::paste());
+            return strip_trailing_newlines(clipboard::paste());
         };
 
         std::string              err;
@@ -322,7 +318,7 @@ namespace dana {
             entries.push_back(raw);
             // combined = $(build_output): trailing newlines stripped before it is
             // copied back and hashed as the loop guard.
-            std::string combined = strip_trailing_nl(build_output(entries, head_lines));
+            std::string combined = strip_trailing_newlines(build_output(entries, head_lines));
             if (dana::clipboard::copy(combined)) {
                 last_wrote      = combined;
                 have_last_wrote = true;

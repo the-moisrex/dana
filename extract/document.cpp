@@ -18,28 +18,11 @@ namespace dana::extract {
 
     namespace {
 
-        std::string_view trim(std::string_view text) {
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
-        std::string lower(std::string_view text) {
-            std::string out;
-            out.reserve(text.size());
-            for (char const c : text) {
-                out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
-        bool is_space(char c) {
-            return c == ' ' || c == '\t';
-        }
+        using dana::text::is_hspace;
 
         // Keyword sets `infer_family` tests a line against.
         constexpr auto kDockerKeywords = std::to_array<std::string_view>({"RUN", "COPY", "ADD", "CMD", "ENTRYPOINT"});
@@ -276,7 +259,7 @@ namespace dana::extract {
             while (begin <= text.size() && rows.size() < 6) {
                 auto const end  = text.find('\n', begin);
                 auto const line = text.substr(begin, (end == std::string_view::npos ? text.size() : end) - begin);
-                if (!trim(line).empty()) {
+                if (!trim_view(line).empty()) {
                     rows.push_back(line);
                 }
                 if (end == std::string_view::npos) {
@@ -312,12 +295,12 @@ namespace dana::extract {
             std::size_t i = from;
             for (;;) {
                 std::size_t j = i;
-                while (j < line.size() && is_space(line[j])) {
+                while (j < line.size() && is_hspace(line[j])) {
                     ++j;
                 }
                 if (j < line.size() && line[j] == '>') {
                     ++j;
-                    if (j < line.size() && is_space(line[j])) {
+                    if (j < line.size() && is_hspace(line[j])) {
                         ++j;
                     }
                     i = j;
@@ -373,7 +356,7 @@ namespace dana::extract {
                 return std::nullopt;
             }
             for (std::size_t i = start + n; i < line.size(); ++i) {
-                if (!is_space(line[i])) {
+                if (!is_hspace(line[i])) {
                     return std::nullopt;
                 }
             }
@@ -394,11 +377,11 @@ namespace dana::extract {
             if (n == 0) {
                 return std::nullopt;
             }
-            if (start + n >= line.size() || !is_space(line[start + n])) {
+            if (start + n >= line.size() || !is_hspace(line[start + n])) {
                 return std::nullopt;
             }
             std::string text(line.substr(start + n + 1));
-            while (!text.empty() && is_space(text.back())) {
+            while (!text.empty() && is_hspace(text.back())) {
                 text.pop_back();
             }
             // Strip a closing `#` run that is preceded by whitespace.
@@ -406,21 +389,21 @@ namespace dana::extract {
             while (e > 0 && text[e - 1] == '#') {
                 --e;
             }
-            if (e < text.size() && e > 0 && is_space(text[e - 1])) {
+            if (e < text.size() && e > 0 && is_hspace(text[e - 1])) {
                 std::size_t w = e;
-                while (w > 0 && is_space(text[w - 1])) {
+                while (w > 0 && is_hspace(text[w - 1])) {
                     --w;
                 }
                 text.resize(w);
             }
-            return heading_match{.level = static_cast<int>(n), .text = std::string(trim(text))};
+            return heading_match{.level = static_cast<int>(n), .text = std::string(trim_view(text))};
         }
 
         bool is_table_delimiter(std::string_view line) {
             if (!line.contains('|')) {
                 return false;
             }
-            std::string_view text = trim(line);
+            std::string_view text = trim_view(line);
             if (!text.empty() && text.front() == '|') {
                 text.remove_prefix(1);
             }
@@ -430,8 +413,8 @@ namespace dana::extract {
             bool        any   = false;
             std::size_t begin = 0;
             while (begin <= text.size()) {
-                auto const end  = text.find('|', begin);
-                auto       cell = trim(text.substr(begin, (end == std::string_view::npos ? text.size() : end) - begin));
+                auto const end = text.find('|', begin);
+                auto cell = trim_view(text.substr(begin, (end == std::string_view::npos ? text.size() : end) - begin));
                 if (!cell.empty() && cell.front() == ':') {
                     cell.remove_prefix(1);
                 }
@@ -459,12 +442,12 @@ namespace dana::extract {
             std::size_t i = 0;
             for (;;) {
                 std::size_t j = i;
-                while (j < line.size() && is_space(line[j])) {
+                while (j < line.size() && is_hspace(line[j])) {
                     ++j;
                 }
                 if (j < line.size() && line[j] == '>') {
                     ++j;
-                    if (j < line.size() && is_space(line[j])) {
+                    if (j < line.size() && is_hspace(line[j])) {
                         ++j;
                     }
                     i = j;
@@ -489,11 +472,11 @@ namespace dana::extract {
             std::string common;
             bool        first = true;
             for (auto line : lines) {
-                if (trim(line).empty()) {
+                if (trim_view(line).empty()) {
                     continue;
                 }
                 std::size_t n = 0;
-                while (n < line.size() && is_space(line[n])) {
+                while (n < line.size() && is_hspace(line[n])) {
                     ++n;
                 }
                 std::string_view indent = line.substr(0, n);
@@ -528,12 +511,12 @@ namespace dana::extract {
                 auto line = lines[i];
                 for (std::size_t depth = 0; depth < quote_depth; ++depth) {
                     std::size_t j = 0;
-                    while (j < line.size() && is_space(line[j])) {
+                    while (j < line.size() && is_hspace(line[j])) {
                         ++j;
                     }
                     if (j < line.size() && line[j] == '>') {
                         ++j;
-                        if (j < line.size() && is_space(line[j])) {
+                        if (j < line.size() && is_hspace(line[j])) {
                             ++j;
                         }
                         line = line.substr(j);
@@ -557,16 +540,16 @@ namespace dana::extract {
         }
 
         void parse_info(std::string_view info, std::string& lang, std::string& title, std::string& ident) {
-            auto raw = std::string(trim(info));
+            auto raw = std::string(trim_view(info));
             if (raw.size() >= 2 && raw.front() == '{' && raw.back() == '}') {
                 std::string_view body(raw.data() + 1, raw.size() - 2);
                 std::size_t      begin = 0;
                 while (begin < body.size()) {
-                    while (begin < body.size() && is_space(body[begin])) {
+                    while (begin < body.size() && is_hspace(body[begin])) {
                         ++begin;
                     }
                     auto end = begin;
-                    while (end < body.size() && !is_space(body[end])) {
+                    while (end < body.size() && !is_hspace(body[end])) {
                         ++end;
                     }
                     auto const token = body.substr(begin, end - begin);
@@ -601,7 +584,7 @@ namespace dana::extract {
             }
             // `key=value` attributes outside braces; the first bare word is the language.
             std::size_t            i    = 0;
-            std::string_view const text = trim(raw);
+            std::string_view const text = trim_view(raw);
             while (i < text.size()) {
                 auto const sp    = text.find_first_of(" \t", i);
                 auto const token = text.substr(i, (sp == std::string_view::npos ? text.size() : sp) - i);
@@ -629,7 +612,7 @@ namespace dana::extract {
     } // namespace
 
     std::string family(std::string_view lang) {
-        auto       key   = lower(trim(lang));
+        auto       key   = lower(trim_view(lang));
         auto const space = key.find_first_of(" \t");
         if (space != std::string::npos) {
             key.resize(space);
@@ -644,14 +627,14 @@ namespace dana::extract {
     }
 
     std::string infer_family(std::string_view body) {
-        std::string const text(trim(body));
+        std::string const text(trim_view(body));
         if (text.empty()) {
             return {};
         }
         std::string const head      = text.substr(0, std::min<std::size_t>(4000, text.size()));
         auto const        first_end = head.find('\n');
         std::string       first(head.substr(0, first_end == std::string::npos ? head.size() : first_end));
-        first = std::string(trim(first));
+        first = std::string(trim_view(first));
 
         if (any_line(head,
                      [](std::string_view l) {
@@ -683,7 +666,7 @@ namespace dana::extract {
                              return false;
                          }
                          std::string_view rest = l.substr(8);
-                         while (!rest.empty() && is_space(rest.front())) {
+                         while (!rest.empty() && is_hspace(rest.front())) {
                              rest.remove_prefix(1);
                          }
                          return !rest.empty() && (rest.front() == '<' || rest.front() == '"');
@@ -721,7 +704,7 @@ namespace dana::extract {
                          if (!l.starts_with("package ")) {
                              return false;
                          }
-                         auto rest = trim(l.substr(8));
+                         auto rest = trim_view(l.substr(8));
                          return !rest.empty() && std::ranges::all_of(rest, [](char c) {
                              auto const uc = static_cast<unsigned char>(c);
                              return std::isalnum(uc) != 0 || c == '/' || c == '_';
@@ -736,7 +719,7 @@ namespace dana::extract {
         }
         if (any_line(head,
                      [](std::string_view l) {
-                         auto t = trim(l);
+                         auto t = trim_view(l);
                          return t.starts_with("use ") && t.ends_with(';');
                      }) &&
             head.contains("fn main("))
@@ -761,7 +744,7 @@ namespace dana::extract {
             any_line(head,
                      [](std::string_view l) {
                          return std::ranges::any_of(kDockerKeywords, [l](std::string_view kw) {
-                             return l.starts_with(kw) && l.size() > kw.size() && is_space(l[kw.size()]);
+                             return l.starts_with(kw) && l.size() > kw.size() && is_hspace(l[kw.size()]);
                          });
                      }))
         {
@@ -776,7 +759,7 @@ namespace dana::extract {
         }
         if (any_line(head,
                      [](std::string_view l) {
-                         auto t = trim(l);
+                         auto t = trim_view(l);
                          return (t.starts_with("public ") || t.starts_with("private ")) &&
                                 (t.contains("class ") || t.contains("interface ") || t.contains("enum "));
                      }))
@@ -785,12 +768,12 @@ namespace dana::extract {
         }
         if (any_line(head,
                      [](std::string_view l) {
-                         auto t = trim(l);
+                         auto t = trim_view(l);
                          return (t.starts_with("def ") || t.starts_with("class ")) && t.ends_with(':');
                      }) ||
             any_line(head,
                      [](std::string_view l) {
-                         auto t = trim(l);
+                         auto t = trim_view(l);
                          return t.starts_with("import ") || t.starts_with("from ");
                      }))
         {
@@ -799,7 +782,7 @@ namespace dana::extract {
         if (any_line(head,
                      [](std::string_view l) {
                          return std::ranges::any_of(kShellCommands, [l](std::string_view kw) {
-                             return l.starts_with(kw) && (l.size() == kw.size() || is_space(l[kw.size()]));
+                             return l.starts_with(kw) && (l.size() == kw.size() || is_hspace(l[kw.size()]));
                          });
                      }) ||
             any_line(head,
@@ -941,11 +924,11 @@ namespace dana::extract {
             std::size_t const      lineno = i + 1;
 
             if (i == 0) {
-                auto stripped = trim(line);
+                auto stripped = trim_view(line);
                 if (stripped == "---" || stripped == "+++") {
                     std::optional<std::size_t> close;
                     for (std::size_t j = 1; j < total; ++j) {
-                        if (trim(lines[j]) == stripped) {
+                        if (trim_view(lines[j]) == stripped) {
                             close = j;
                             break;
                         }
@@ -963,7 +946,7 @@ namespace dana::extract {
                         front.file       = std::string(name);
                         front.start_line = 1;
                         front.end_line   = *close + 1;
-                        front.body       = std::string(trim(body));
+                        front.body       = std::string(trim_view(body));
                         front.lang_raw   = stripped == "---" ? "yaml" : "toml";
                         front.info_raw   = std::string(stripped);
                         add(std::move(front));
@@ -1029,10 +1012,10 @@ namespace dana::extract {
                 continue;
             }
 
-            if (!trim(line).empty() && line.contains('|') && i + 1 < total && is_table_delimiter(lines[i + 1])) {
+            if (!trim_view(line).empty() && line.contains('|') && i + 1 < total && is_table_delimiter(lines[i + 1])) {
                 flush(i);
                 std::size_t j = i + 2;
-                while (j < total && !trim(lines[j]).empty() && lines[j].contains('|')) {
+                while (j < total && !trim_view(lines[j]).empty() && lines[j].contains('|')) {
                     ++j;
                 }
                 std::string body;
@@ -1047,7 +1030,7 @@ namespace dana::extract {
                 table.file         = std::string(name);
                 table.start_line   = lineno;
                 table.end_line     = j;
-                table.body         = std::string(trim(body));
+                table.body         = std::string(trim_view(body));
                 table.heading_path = stack;
                 add(std::move(table));
                 last_prose.clear();
@@ -1055,12 +1038,12 @@ namespace dana::extract {
                 continue;
             }
 
-            if ((line.starts_with("    ") || line.starts_with('\t')) && (i == 0 || trim(lines[i - 1]).empty())) {
+            if ((line.starts_with("    ") || line.starts_with('\t')) && (i == 0 || trim_view(lines[i - 1]).empty())) {
                 std::size_t              j = i;
                 std::vector<std::string> content;
                 while (j < total) {
                     std::string_view current = lines[j];
-                    if (trim(current).empty()) {
+                    if (trim_view(current).empty()) {
                         content.emplace_back();
                         ++j;
                     } else if (current.starts_with("    ")) {
@@ -1080,7 +1063,7 @@ namespace dana::extract {
                         body.push_back('\n');
                     }
                 }
-                body = std::string(trim(body));
+                body = std::string(trim_view(body));
                 if (!body.empty()) {
                     flush(i);
                     if (options.indented) {
@@ -1100,7 +1083,7 @@ namespace dana::extract {
                 }
             }
 
-            if (trim(line).empty()) {
+            if (trim_view(line).empty()) {
                 flush(i);
                 ++i;
                 continue;
@@ -1138,7 +1121,7 @@ namespace dana::extract {
             section.file          = std::string(name);
             section.start_line    = h.line;
             section.end_line      = stop >= h.line ? stop : h.line;
-            section.body          = std::string(trim(body));
+            section.body          = std::string(trim_view(body));
             section.title         = h.text;
             section.heading_path  = h.ancestors;
             section.heading_level = h.level;
@@ -1163,7 +1146,7 @@ namespace dana::extract {
     }
 
     std::vector<std::string> split_table_row(std::string_view line) {
-        std::string_view text = trim(line);
+        std::string_view text = trim_view(line);
         if (!text.empty() && text.front() == '|') {
             text.remove_prefix(1);
         }
@@ -1180,13 +1163,13 @@ namespace dana::extract {
             } else if (c == '\\') {
                 escaped = true;
             } else if (c == '|') {
-                cells.emplace_back(trim(current));
+                cells.emplace_back(trim_view(current));
                 current.clear();
             } else {
                 current.push_back(c);
             }
         }
-        cells.emplace_back(trim(current));
+        cells.emplace_back(trim_view(current));
         return cells;
     }
 
@@ -1198,7 +1181,7 @@ namespace dana::extract {
                 auto const end = b.body.find('\n', begin);
                 auto const line =
                   std::string_view(b.body).substr(begin, (end == std::string::npos ? b.body.size() : end) - begin);
-                if (!trim(line).empty()) {
+                if (!trim_view(line).empty()) {
                     out.push_back(line);
                 }
                 if (end == std::string::npos) {
@@ -1234,17 +1217,17 @@ namespace dana::extract {
         if (b.kind != "code" && b.kind != "command") {
             return {};
         }
-        if (trim(b.body).empty()) {
+        if (trim_view(b.body).empty()) {
             return {};
         }
         std::size_t begin = 0;
         while (begin <= b.body.size()) {
             auto const end  = b.body.find('\n', begin);
-            auto       text = std::string(
-              trim(std::string_view(b.body).substr(begin, (end == std::string::npos ? b.body.size() : end) - begin)));
+            auto       text = std::string(trim_view(
+              std::string_view(b.body).substr(begin, (end == std::string::npos ? b.body.size() : end) - begin)));
             if (!text.empty() && text.front() != '#') {
                 if (text.starts_with("$ ")) {
-                    text = std::string(trim(std::string_view(text).substr(2)));
+                    text = std::string(trim_view(std::string_view(text).substr(2)));
                 }
                 return text;
             }
@@ -1262,7 +1245,7 @@ namespace dana::extract {
             return std::nullopt;
         }
         std::size_t end = 0;
-        while (end < line.size() && !is_space(line[end])) {
+        while (end < line.size() && !is_hspace(line[end])) {
             ++end;
         }
         std::string const program = line.substr(0, end);
@@ -1327,8 +1310,8 @@ namespace dana::extract {
     std::string first_line(std::string_view text, std::size_t limit) {
         std::size_t begin = 0;
         while (begin <= text.size()) {
-            auto const end  = text.find('\n', begin);
-            auto       line = trim(text.substr(begin, (end == std::string_view::npos ? text.size() : end) - begin));
+            auto const end = text.find('\n', begin);
+            auto line      = trim_view(text.substr(begin, (end == std::string_view::npos ? text.size() : end) - begin));
             if (!line.empty()) {
                 if (line.size() <= limit) {
                     return std::string(line);

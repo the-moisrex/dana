@@ -5,6 +5,7 @@
 #include "../core/git.hpp"
 #include "../core/hash.hpp"
 #include "../core/process.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -48,13 +49,7 @@ namespace dana::tools {
             return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
         }
 
-        [[nodiscard]] std::string lower(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         [[nodiscard]] bool is_cpp_path(std::string_view path) {
             auto const ext = lower(std::filesystem::path(path).extension().string());

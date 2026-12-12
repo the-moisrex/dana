@@ -1,5 +1,7 @@
 #include "protocol.hpp"
 
+#include "core/strings.hpp"
+
 #include <string>
 #include <string_view>
 #include <utility>
@@ -9,12 +11,7 @@ namespace dana::acp {
     namespace {
 
         // Strip a trailing CR so a CRLF peer is accepted too.
-        [[nodiscard]] std::string_view trim_cr(std::string_view line) {
-            if (!line.empty() && line.back() == '\r') {
-                line.remove_suffix(1);
-            }
-            return line;
-        }
+        using dana::text::rstrip_cr;
 
         [[nodiscard]] json text_content(std::string_view text) {
             return json{
@@ -67,7 +64,7 @@ namespace dana::acp {
             std::string const line = m_buffer.substr(0, newline);
             m_buffer.erase(0, newline + 1);
 
-            std::string_view const body = trim_cr(line);
+            std::string_view const body = rstrip_cr(line);
             if (body.empty()) {
                 // A blank line is a keep-alive, not a message.
                 continue;

@@ -5,6 +5,7 @@
 #include "../runtime/file_scope.hpp"
 #include "../runtime/prompt_registry.hpp"
 #include "core/git.hpp"
+#include "core/strings.hpp"
 
 #include <cstddef>
 #include <optional>
@@ -18,31 +19,10 @@ namespace dana {
 
     namespace {
 
-        std::string strip_trailing_newlines(std::string_view s) {
-            std::string out(s);
-            while (!out.empty() && out.back() == '\n') {
-                out.pop_back();
-            }
-            return out;
-        }
+        using dana::text::strip_trailing_newlines;
 
         // Split a newline-separated name list into its non-empty entries.
-        std::vector<std::string> split_lines(std::string_view s) {
-            std::vector<std::string> out;
-            std::size_t              start = 0;
-            while (start <= s.size()) {
-                std::size_t const      nl   = s.find('\n', start);
-                std::string_view const line = s.substr(start, nl == std::string_view::npos ? nl : nl - start);
-                if (!line.empty()) {
-                    out.emplace_back(line);
-                }
-                if (nl == std::string_view::npos) {
-                    break;
-                }
-                start = nl + 1;
-            }
-            return out;
-        }
+        using dana::text::split_lines;
 
         std::string detect_base_branch(std::string_view const given) {
             if (!given.empty()) {

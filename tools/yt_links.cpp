@@ -2,6 +2,7 @@
 
 #include "../ai/http.hpp"
 #include "../core/process.hpp"
+#include "core/strings.hpp"
 
 #include <cctype>
 #include <cstddef>
@@ -25,19 +26,9 @@ namespace dana::tools {
             return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
         }
 
-        [[nodiscard]] bool is_space(char const c) noexcept {
-            return std::isspace(static_cast<unsigned char>(c)) != 0;
-        }
+        using dana::text::is_space;
 
-        [[nodiscard]] std::string_view trim(std::string_view text) noexcept {
-            while (!text.empty() && is_space(text.front())) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && is_space(text.back())) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
         [[nodiscard]] bool id_at(std::string_view text, std::size_t pos, std::string& out) {
             if (pos + 11 > text.size()) {
@@ -314,7 +305,7 @@ namespace dana::tools {
     std::optional<std::filesystem::path> existing_file(std::string_view input) {
         constexpr std::string_view file_scheme = "file://";
 
-        std::string_view text = trim(input);
+        std::string_view text = trim_view(input);
         std::string      decoded;
         if (text.starts_with(file_scheme)) {
             decoded = percent_decode(text.substr(file_scheme.size()));
@@ -332,7 +323,7 @@ namespace dana::tools {
     }
 
     yt_link_result extract_link(std::string_view input, yt_link_options const& options) {
-        std::string_view text = trim(input);
+        std::string_view text = trim_view(input);
 
         if (text.starts_with("file://")) {
             std::string const decoded = percent_decode(text.substr(7));

@@ -1,6 +1,7 @@
 #include "subtitle.hpp"
 
 #include "../core/process.hpp"
+#include "core/strings.hpp"
 #include "yt_links.hpp"
 
 #include <array>
@@ -87,15 +88,7 @@ namespace dana::tools {
             return std::nullopt;
         }
 
-        [[nodiscard]] std::string_view trim_space(std::string_view text) noexcept {
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
         // Collapse whitespace to a single line and cap the length so a long
         // yt-dlp banner stays readable in an error message.
@@ -130,11 +123,11 @@ namespace dana::tools {
             std::size_t                pos = 0;
             while (pos <= text.size()) {
                 auto const newline = text.find('\n', pos);
-                auto const line    = trim_space(
+                auto const line    = trim_view(
                   text.substr(pos, newline == std::string_view::npos ? std::string_view::npos : newline - pos));
                 if (!line.empty()) {
                     if (line.starts_with(error_prefix)) {
-                        last_error = one_line(trim_space(line.substr(error_prefix.size())));
+                        last_error = one_line(trim_view(line.substr(error_prefix.size())));
                     } else {
                         last_line = one_line(line);
                     }
@@ -188,7 +181,7 @@ namespace dana::tools {
             std::size_t pos = 0;
             while (pos <= rest.size()) {
                 auto const newline = rest.find('\n', pos);
-                auto const line    = trim_space(
+                auto const line    = trim_view(
                   rest.substr(pos, newline == std::string_view::npos ? std::string_view::npos : newline - pos));
                 if (!line.empty()) {
                     return one_line(line);

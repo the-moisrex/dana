@@ -7,6 +7,7 @@
 // language, plus the writing modes (`-o`, `--out-dir`) used in shell pipelines.
 
 #include "core/process.hpp"
+#include "core/strings.hpp"
 #include "extract/common.hpp"
 #include "extract/document.hpp"
 #include "extract/render.hpp"
@@ -45,22 +46,9 @@ namespace {
 
     // --- Small helpers ----------------------------------------------------------
 
-    std::string_view trim(std::string_view text) {
-        while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
-            text.remove_prefix(1);
-        }
-        while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
-            text.remove_suffix(1);
-        }
-        return text;
-    }
+    using dana::text::trim_view;
 
-    std::string rstrip_newlines(std::string_view text) {
-        while (!text.empty() && text.back() == '\n') {
-            text.remove_suffix(1);
-        }
-        return std::string(text);
-    }
+    using dana::text::rstrip_newlines;
 
     std::string join_commas(dana::text::string_views values) {
         std::string out;
@@ -235,7 +223,7 @@ namespace {
         std::size_t      begin = 0;
         while (begin <= raw.size()) {
             auto const end  = raw.find(',', begin);
-            auto       part = trim(raw.substr(begin, (end == std::string_view::npos ? raw.size() : end) - begin));
+            auto       part = trim_view(raw.substr(begin, (end == std::string_view::npos ? raw.size() : end) - begin));
             begin           = end == std::string_view::npos ? raw.size() + 1 : end + 1;
             if (part.empty()) {
                 continue;
@@ -581,8 +569,8 @@ namespace {
     void append_comma_list(std::vector<std::string>& target, std::string_view value) {
         std::size_t begin = 0;
         while (begin <= value.size()) {
-            auto const end  = value.find(',', begin);
-            auto       part = trim(value.substr(begin, (end == std::string_view::npos ? value.size() : end) - begin));
+            auto const end = value.find(',', begin);
+            auto part = trim_view(value.substr(begin, (end == std::string_view::npos ? value.size() : end) - begin));
             if (!part.empty()) {
                 target.emplace_back(part);
             }

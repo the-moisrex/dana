@@ -1,5 +1,6 @@
 #include "guidelines.hpp"
 
+#include "core/strings.hpp"
 #include "io.hpp"
 
 #include <algorithm>
@@ -83,22 +84,9 @@ namespace dana::cpp_core {
             return hash;
         }
 
-        [[nodiscard]] std::string lower_ascii(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
-        [[nodiscard]] std::string_view trim(std::string_view text) {
-            auto const first = text.find_first_not_of(" \t\r");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            auto const last = text.find_last_not_of(" \t\r");
-            return text.substr(first, last - first + 1);
-        }
+        using dana::text::trim_view;
 
         [[nodiscard]] std::size_t run(std::string_view text, char c) {
             auto const first = text.find_first_not_of(c);
@@ -112,7 +100,7 @@ namespace dana::cpp_core {
             bool consumes(std::string_view line) {
                 if (width != 0) {
                     auto const n = run(line, marker);
-                    if (n >= width && trim(line.substr(n)).empty()) {
+                    if (n >= width && trim_view(line.substr(n)).empty()) {
                         width = 0;
                     }
                     return true;
@@ -136,12 +124,12 @@ namespace dana::cpp_core {
                 return std::nullopt;
             }
 
-            std::string_view title = trim(line.substr(n));
+            std::string_view title = trim_view(line.substr(n));
             auto const       last  = title.find_last_not_of('#');
             if (last == std::string_view::npos) {
                 title = {};
             } else if (title[last] == ' ' || title[last] == '\t') {
-                title = trim(title.substr(0, last));
+                title = trim_view(title.substr(0, last));
             }
 
             section row;
@@ -170,7 +158,7 @@ namespace dana::cpp_core {
                 if (!title.empty() && title.front() == ':') {
                     title.remove_prefix(1);
                 }
-                title = trim(title);
+                title = trim_view(title);
             }
             return std::string(title);
         }
@@ -181,7 +169,7 @@ namespace dana::cpp_core {
                 if (open == std::string_view::npos) {
                     break;
                 }
-                title = trim(title.substr(0, open));
+                title = trim_view(title.substr(0, open));
             }
             return std::string(title);
         }
@@ -201,7 +189,7 @@ namespace dana::cpp_core {
                 add_alias(row, slugify(row.key));
             }
             if (!row.anchor.empty()) {
-                add_alias(row, lower_ascii(row.anchor));
+                add_alias(row, lower(row.anchor));
             }
             if (!body.empty()) {
                 add_alias(row, slugify(body));
@@ -463,13 +451,13 @@ namespace dana::cpp_core {
     }
 
     std::vector<section const*> resolve(index const& idx, std::string_view query) {
-        auto const trimmed = trim(query);
+        auto const trimmed = trim_view(query);
         if (trimmed.empty()) {
             return {};
         }
 
         auto const q   = slugify(trimmed);
-        auto const raw = lower_ascii(trimmed);
+        auto const raw = lower(trimmed);
 
         std::vector<section const*>        result;
         std::unordered_set<section const*> seen;
@@ -480,8 +468,8 @@ namespace dana::cpp_core {
         };
 
         for (auto const& row : idx.rows) {
-            if (row.slug == q || contains_any_alias(row, q) || lower_ascii(row.key) == raw ||
-                (!row.key.empty() && slugify(row.key) == q) || lower_ascii(row.anchor) == raw)
+            if (row.slug == q || contains_any_alias(row, q) || lower(row.key) == raw ||
+                (!row.key.empty() && slugify(row.key) == q) || lower(row.anchor) == raw)
             {
                 add(row);
             }
@@ -493,7 +481,7 @@ namespace dana::cpp_core {
         for (auto const& row : idx.rows) {
             if (row.slug.starts_with(q) || starts_with_any_alias(row, q) ||
                 (!row.title.empty() && slugify(row.title).starts_with(q)) ||
-                (!row.title.empty() && lower_ascii(row.title).starts_with(raw)))
+                (!row.title.empty() && lower(row.title).starts_with(raw)))
             {
                 add(row);
             }
@@ -503,7 +491,7 @@ namespace dana::cpp_core {
         }
 
         for (auto const& row : idx.rows) {
-            if (row.slug.contains(q) || lower_ascii(row.title).contains(raw)) {
+            if (row.slug.contains(q) || lower(row.title).contains(raw)) {
                 add(row);
             }
         }
@@ -515,7 +503,7 @@ namespace dana::cpp_core {
         std::vector<std::string> lowered;
         lowered.reserve(terms.size());
         for (auto const term : terms) {
-            auto value = lower_ascii(trim(term));
+            auto value = lower(trim_view(term));
             if (!value.empty()) {
                 lowered.push_back(std::move(value));
             }
@@ -534,8 +522,8 @@ namespace dana::cpp_core {
 
         for (std::size_t i = 0; i < idx.rows.size(); ++i) {
             auto const& row   = idx.rows[i];
-            auto const  title = lower_ascii(row.title);
-            auto const  body  = lower_ascii(document.substr(row.body, row.direct_end - row.body));
+            auto const  title = lower(row.title);
+            auto const  body  = lower(document.substr(row.body, row.direct_end - row.body));
 
             std::size_t score = 0;
             bool        all   = true;

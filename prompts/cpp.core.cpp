@@ -7,6 +7,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/prompt_registry.hpp"
 #include "../runtime/stage.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -59,13 +60,7 @@ namespace dana {
             std::vector<std::string>   positional;
         };
 
-        [[nodiscard]] std::string lower_ascii(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         [[nodiscard]] std::vector<std::string_view> words(std::string_view text) {
             std::vector<std::string_view> result;
@@ -154,12 +149,12 @@ namespace dana {
         }
 
         [[nodiscard]] std::string render_listing(index const& idx, std::string_view filter) {
-            auto const  needle = lower_ascii(filter);
+            auto const  needle = lower(filter);
             std::string out;
             for (auto const& row : idx.rows) {
                 auto const key = display_key(row);
                 if (!needle.empty()) {
-                    auto const haystack = lower_ascii(std::format("{} {}", key, row.title));
+                    auto const haystack = lower(std::format("{} {}", key, row.title));
                     if (!haystack.contains(needle)) {
                         continue;
                     }

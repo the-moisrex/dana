@@ -38,17 +38,6 @@ namespace dana::agents {
             return out;
         }
 
-        std::string join(std::vector<std::string> const& values) {
-            std::string out;
-            for (std::size_t i = 0; i < values.size(); ++i) {
-                if (i != 0) {
-                    out += ',';
-                }
-                out += values[i];
-            }
-            return out;
-        }
-
         std::vector<std::string>
         catalog_args(toolset const& tools, agent_config const& config, std::string_view audience) {
             std::vector<std::string> args{"--for", std::string(audience)};
@@ -59,12 +48,12 @@ namespace dana::agents {
             }
             if (!tools.only.empty()) {
                 args.emplace_back("--only");
-                args.push_back(join(tools.only));
+                args.push_back(text::join(tools.only, ","));
                 return args;
             }
             if (!tools.exclude.empty()) {
                 args.emplace_back("--exclude");
-                args.push_back(join(tools.exclude));
+                args.push_back(text::join(tools.exclude, ","));
             }
             return args;
         }

@@ -1,6 +1,7 @@
 #include "browser.hpp"
 
 #include "../core/process.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -39,27 +40,11 @@ namespace dana::tools {
 
         // ---------------------------------------------------------------- strings
 
-        [[nodiscard]] bool is_space(char const c) noexcept {
-            return std::isspace(static_cast<unsigned char>(c)) != 0;
-        }
+        using dana::text::is_space;
 
-        [[nodiscard]] std::string lower(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
-        [[nodiscard]] std::string_view trim(std::string_view text) noexcept {
-            while (!text.empty() && is_space(text.front())) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && is_space(text.back())) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
         [[nodiscard]] std::vector<std::string_view> split_lines(std::string_view text) {
             std::vector<std::string_view> lines;
@@ -146,7 +131,7 @@ namespace dana::tools {
             auto const                                                text = read_text(path);
             std::string                                               current;
             for (auto const line_view : split_lines(text)) {
-                auto const line = trim(line_view);
+                auto const line = trim_view(line_view);
                 if (line.empty() || line.starts_with('#') || line.starts_with(';')) {
                     continue;
                 }
@@ -157,7 +142,8 @@ namespace dana::tools {
                 }
                 auto const eq = line.find('=');
                 if (eq != std::string_view::npos && !current.empty()) {
-                    sections[current][std::string(trim(line.substr(0, eq)))] = std::string(trim(line.substr(eq + 1)));
+                    sections[current][std::string(trim_view(line.substr(0, eq)))] =
+                      std::string(trim_view(line.substr(eq + 1)));
                 }
             }
             return sections;
@@ -459,8 +445,8 @@ namespace dana::tools {
             }
             if (!config_dir.empty()) {
                 auto const version = read_text(fs::path(config_dir) / "Last Version");
-                if (!trim(version).empty()) {
-                    return std::string(trim(version));
+                if (!trim_view(version).empty()) {
+                    return std::string(trim_view(version));
                 }
             }
             return exe_version(exe);
@@ -796,8 +782,8 @@ namespace dana::tools {
                     continue;
                 }
                 auto const result = process::command{cmd}.capture_stderr().run();
-                if (result.exit_code == 0 && !trim(result.stdout_data).empty()) {
-                    stem = std::string(trim(result.stdout_data));
+                if (result.exit_code == 0 && !trim_view(result.stdout_data).empty()) {
+                    stem = std::string(trim_view(result.stdout_data));
                     break;
                 }
             }
@@ -1012,8 +998,8 @@ namespace dana::tools {
                 }
                     .capture_stderr()
                     .run();
-                if (result.exit_code == 0 && !trim(result.stdout_data).empty()) {
-                    secret = std::string(trim(result.stdout_data));
+                if (result.exit_code == 0 && !trim_view(result.stdout_data).empty()) {
+                    secret = std::string(trim_view(result.stdout_data));
                 }
             }
             if (secret.empty()) {
@@ -1099,7 +1085,7 @@ namespace dana::tools {
         // ---------------------------------------------------------------- cookies
 
         [[nodiscard]] std::string domain_of(std::string_view target) {
-            std::string t(trim(target));
+            std::string t(trim_view(target));
             if (t.find("://") != std::string::npos) {
                 t                = t.substr(t.find("://") + 3);
                 auto const slash = t.find('/');

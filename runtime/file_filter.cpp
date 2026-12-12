@@ -3,6 +3,7 @@
 #include "../core/git.hpp"
 #include "../core/glob.hpp"
 #include "../core/process.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -19,31 +20,9 @@ namespace dana {
     namespace {
 
         // Split a newline-separated fact into its non-empty entries.
-        std::vector<std::string> split_lines(std::string_view value) {
-            std::vector<std::string> out;
-            std::size_t              start = 0;
-            while (start <= value.size()) {
-                std::size_t const      end   = value.find('\n', start);
-                std::string_view const piece = value.substr(start, end == std::string_view::npos ? end : end - start);
-                if (!piece.empty()) {
-                    out.emplace_back(piece);
-                }
-                if (end == std::string_view::npos) {
-                    break;
-                }
-                start = end + 1;
-            }
-            return out;
-        }
+        using dana::text::split_lines;
 
-        std::string join_lines(text::string_views lines) {
-            std::string out;
-            for (auto const& line : lines) {
-                out += line;
-                out += '\n';
-            }
-            return out;
-        }
+        using dana::text::join_lines;
 
         // Parse `keys::included_files`: groups separated by a blank line, patterns
         // inside a group separated by a newline.

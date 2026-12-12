@@ -3,6 +3,7 @@
 #include "../compress/cpp_scan.hpp"
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
+#include "core/strings.hpp"
 #include "symbol_index.hpp"
 
 #include <algorithm>
@@ -30,27 +31,11 @@ namespace dana::tools {
         constexpr auto cxx_patterns =
           {"*.cpp"sv, "*.cxx"sv, "*.ixx"sv, "*.cc"sv, "*.c++"sv, "*.h"sv, "*.hpp"sv, "*.hh"sv, "*.hxx"sv};
 
-        [[nodiscard]] bool is_space(char const c) noexcept {
-            return std::isspace(static_cast<unsigned char>(c)) != 0;
-        }
+        using dana::text::is_space;
 
-        [[nodiscard]] std::string_view trim(std::string_view text) noexcept {
-            while (!text.empty() && is_space(text.front())) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && is_space(text.back())) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
-        [[nodiscard]] std::string lower(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         [[nodiscard]] bool in_list(std::string_view value, auto const& list) noexcept {
             return std::ranges::contains(list, value);
@@ -150,23 +135,23 @@ namespace dana::tools {
             }
             std::string line;
             while (std::getline(in, line)) {
-                std::string_view const trimmed = trim(line);
+                std::string_view const trimmed = trim_view(line);
                 if (trimmed.empty() || trimmed.starts_with('#')) {
                     continue;
                 }
                 if (auto const colon = trimmed.find(':'); colon != std::string_view::npos) {
-                    std::string_view key = trim(trimmed.substr(0, colon));
+                    std::string_view key = trim_view(trimmed.substr(0, colon));
                     while (key.starts_with('-')) {
                         key.remove_prefix(1);
                     }
                     if (key == "Add" || key == "Remove" || key == "CompileFlags" || key == "Flags") {
-                        std::string const      body_storage = strip_chars(trim(trimmed.substr(colon + 1)), "[]");
+                        std::string const      body_storage = strip_chars(trim_view(trimmed.substr(colon + 1)), "[]");
                         std::string_view const body         = body_storage;
                         std::size_t            start        = 0;
                         while (start <= body.size()) {
                             auto const comma = body.find(',', start);
                             auto const token =
-                              trim(body.substr(start, comma == std::string_view::npos ? comma : comma - start));
+                              trim_view(body.substr(start, comma == std::string_view::npos ? comma : comma - start));
                             if (keep_flag(token)) {
                                 flags.emplace_back(token);
                             }
@@ -376,7 +361,7 @@ namespace dana::tools {
             }
 
             auto const result = process::command{argv}.capture_stderr().run();
-            if (trim(result.stdout_data).empty()) {
+            if (trim_view(result.stdout_data).empty()) {
                 return {};
             }
 
@@ -407,7 +392,7 @@ namespace dana::tools {
             while (start <= text.size()) {
                 auto const       sep   = text.find("\n\n", start);
                 std::string_view block = text.substr(start, sep == std::string_view::npos ? sep : sep - start);
-                block                  = trim(block);
+                block                  = trim_view(block);
                 if (!block.empty()) {
                     std::string candidate(block);
                     if (seen.insert(candidate).second) {

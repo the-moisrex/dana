@@ -1,5 +1,6 @@
 #include "tse_codal.hpp"
 
+#include "core/strings.hpp"
 #include "tse_common.hpp"
 #include "tse_resolver.hpp"
 
@@ -81,31 +82,13 @@ namespace dana::tools::tse {
 
         // ---------------------------------------------------------------- text
 
-        [[nodiscard]] bool is_space(char const c) noexcept {
-            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
-        }
+        using dana::text::is_space;
 
-        [[nodiscard]] std::string_view trim_view(std::string_view text) noexcept {
-            while (!text.empty() && is_space(text.front())) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && is_space(text.back())) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
-        [[nodiscard]] std::string trim_copy(std::string_view text) {
-            return std::string(trim_view(text));
-        }
+        using dana::text::trim;
 
-        [[nodiscard]] std::string lower_ascii(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         [[nodiscard]] std::string env_text(std::string const& name) {
             auto const* raw = std::getenv(name.c_str()); // NOLINT(concurrency-mt-unsafe): read once at startup; no
@@ -114,7 +97,7 @@ namespace dana::tools::tse {
         }
 
         [[nodiscard]] double env_number(std::string const& name, double fallback) {
-            auto const raw = trim_copy(env_text(name));
+            auto const raw = trim(env_text(name));
             if (raw.empty()) {
                 return fallback;
             }
@@ -127,7 +110,7 @@ namespace dana::tools::tse {
         }
 
         [[nodiscard]] int env_int(std::string const& name, int fallback) {
-            auto const raw = trim_copy(env_text(name));
+            auto const raw = trim(env_text(name));
             if (raw.empty()) {
                 return fallback;
             }
@@ -160,7 +143,7 @@ namespace dana::tools::tse {
         }
 
         [[nodiscard]] double env_max_age() {
-            auto const parsed = parse_duration(trim_copy(env_text("CODAL_MAX_AGE")));
+            auto const parsed = parse_duration(trim(env_text("CODAL_MAX_AGE")));
             return parsed ? *parsed : default_max_age;
         }
 
@@ -381,7 +364,7 @@ namespace dana::tools::tse {
             if (colon != std::string_view::npos) {
                 authority = authority.substr(0, colon);
             }
-            return lower_ascii(authority);
+            return lower(authority);
         }
 
         [[nodiscard]] std::string url_path(std::string_view url) {
@@ -416,7 +399,7 @@ namespace dana::tools::tse {
                 joined = std::string(codal_report_base) + "/" + path;
             }
             auto const scheme_end = joined.find("://");
-            if (scheme_end == std::string::npos || lower_ascii(joined.substr(0, scheme_end)) != "https") {
+            if (scheme_end == std::string::npos || lower(joined.substr(0, scheme_end)) != "https") {
                 return std::nullopt;
             }
             auto const host  = host_of(joined);
@@ -463,7 +446,7 @@ namespace dana::tools::tse {
             out.push_back('?');
             bool first = true;
             for (auto const& [key, value] : query) {
-                if (lower_ascii(key) == "sheetid") {
+                if (lower(key) == "sheetid") {
                     continue;
                 }
                 if (!first) {
@@ -483,12 +466,12 @@ namespace dana::tools::tse {
         }
 
         [[nodiscard]] std::string normalize_symbol(std::string_view value) {
-            auto                    text = trim_copy(value);
+            auto                    text = trim(value);
             static std::regex const codal_re(R"(codal\.ir/ReportList\.aspx\?[^#]*?\bSymbol=([^&#]+))",
                                              std::regex::icase);
             std::smatch             match;
             if (std::regex_search(text, match, codal_re)) {
-                return trim_copy(url_decode_plus(match[1].str()));
+                return trim(url_decode_plus(match[1].str()));
             }
             return text;
         }
@@ -506,7 +489,7 @@ namespace dana::tools::tse {
         }
 
         [[nodiscard]] std::filesystem::path cache_root() {
-            auto const override = trim_copy(env_text("CODAL_CACHE_DIR"));
+            auto const override = trim(env_text("CODAL_CACHE_DIR"));
             if (!override.empty()) {
                 std::error_code ec;
                 auto const      absolute = std::filesystem::absolute(expand_home(override), ec);
@@ -1079,7 +1062,7 @@ namespace dana::tools::tse {
             {
                 return true;
             }
-            auto const lowered = lower_ascii(html);
+            auto const lowered = lower(html);
             return lowered.find("captcha") != std::string::npos || lowered.find("verify") != std::string::npos;
         }
 
@@ -1143,7 +1126,7 @@ namespace dana::tools::tse {
         [[nodiscard]] fetch_result statement(client& http, json const& metadata, cache_policy const& policy) {
             auto const        url_value = pick(metadata, {"url"});
             std::string const url       = url_value.is_string() ? url_value.get<std::string>() : std::string{};
-            if (url.empty() || lower_ascii(url_path(url)) != "/reports/decision.aspx") {
+            if (url.empty() || lower(url_path(url)) != "/reports/decision.aspx") {
                 json report          = metadata;
                 report["financials"] = nullptr;
                 report["reason"]     = "No supported machine-readable report URL";

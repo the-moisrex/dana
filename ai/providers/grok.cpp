@@ -4,6 +4,7 @@
 #include "../models.hpp"
 #include "../uuid.hpp"
 #include "../ws.hpp"
+#include "core/strings.hpp"
 #include "provider.hpp"
 #include "registry.hpp"
 
@@ -46,21 +47,9 @@ namespace dana::ai {
         constexpr std::chrono::milliseconds kRetryBaseDelay{500};
         constexpr std::chrono::milliseconds kRetryMaxDelay{30'000};
 
-        std::string replace_all(std::string text, std::string_view needle, std::string_view replacement) {
-            std::size_t position = 0;
-            while ((position = text.find(needle, position)) != std::string::npos) {
-                text.replace(position, needle.size(), replacement);
-                position += replacement.size();
-            }
-            return text;
-        }
+        using dana::text::replace_all;
 
-        std::string lower(std::string text) {
-            for (char& character : text) {
-                character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
-            }
-            return text;
-        }
+        using dana::text::lower;
 
         std::size_t codepoint_length(std::string_view text) {
             std::size_t count = 0;

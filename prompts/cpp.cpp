@@ -1,6 +1,7 @@
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "core/strings.hpp"
 
 #include <regex>
 #include <string>
@@ -21,12 +22,7 @@ namespace dana {
             return std::regex_search(std::string(content), compiler_regex);
         }
 
-        std::string strip_trailing_newlines(std::string_view content) {
-            while (!content.empty() && content.back() == '\n') {
-                content.remove_suffix(1);
-            }
-            return std::string(content);
-        }
+        using dana::text::strip_trailing_newlines;
 
     } // namespace
 

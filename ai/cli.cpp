@@ -1,6 +1,7 @@
 #include "cli.hpp"
 
 #include "../core/clipboard.hpp"
+#include "core/strings.hpp"
 #include "diagnostics.hpp"
 #include "files.hpp"
 #include "http.hpp"
@@ -47,15 +48,7 @@ namespace dana::ai {
             using std::exception::exception;
         };
 
-        std::string trim(std::string_view value) {
-            std::size_t const first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-
-            std::size_t const last = value.find_last_not_of(" \t\r\n");
-            return std::string(value.substr(first, last - first + 1));
-        }
+        using dana::text::trim;
 
         std::string read_all_stdin() {
             std::ostringstream buffer;

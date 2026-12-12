@@ -1,5 +1,7 @@
 #include "diagnostics.hpp"
 
+#include "core/strings.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
@@ -16,12 +18,7 @@ namespace dana::diagnostics {
 
         constexpr std::string_view kSeverityMarkers[] = {": warning: ", ": error: ", ": note: "};
 
-        std::string_view rstrip_cr(std::string_view line) {
-            if (!line.empty() && line.back() == '\r') {
-                line.remove_suffix(1);
-            }
-            return line;
-        }
+        using dana::text::rstrip_cr;
 
         // The leading `path:line:col` of a diagnostic header, or nullopt when the
         // text before the severity is not a location.
@@ -153,16 +150,7 @@ namespace dana::diagnostics {
             return paths;
         }
 
-        std::string join(std::vector<std::string> const& items, std::string_view separator) {
-            std::string out;
-            for (std::size_t i = 0; i < items.size(); ++i) {
-                if (i != 0) {
-                    out += separator;
-                }
-                out += items[i];
-            }
-            return out;
-        }
+        using dana::text::join;
 
     } // namespace
 

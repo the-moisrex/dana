@@ -1,5 +1,7 @@
 #include "srt2text.hpp"
 
+#include "core/strings.hpp"
+
 #include <charconv>
 #include <cstddef>
 #include <string>
@@ -9,9 +11,7 @@ namespace dana::tools {
 
     namespace {
 
-        [[nodiscard]] bool is_digit(char c) noexcept {
-            return c >= '0' && c <= '9';
-        }
+        using dana::text::is_digit;
 
         [[nodiscard]] double to_double(std::string_view text) noexcept {
             double value         = 0.0;

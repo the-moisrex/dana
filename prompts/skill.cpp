@@ -213,7 +213,7 @@ namespace dana {
                 if (!ok) {
                     continue;
                 }
-                std::string value = dana::text::strip(raw.substr(colon + 1));
+                std::string value = dana::text::trim(raw.substr(colon + 1));
                 if (
                   value.size() >= 2 && value.front() == value.back() && (value.front() == '"' || value.front() == '\''))
                 {

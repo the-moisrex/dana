@@ -1,5 +1,7 @@
 #include "tse_cache.hpp"
 
+#include "core/strings.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -23,14 +25,7 @@ namespace dana::tools::tse {
             return value == nullptr ? std::string{} : std::string(value);
         }
 
-        [[nodiscard]] std::string trim_copy(std::string_view text) {
-            auto const first = text.find_first_not_of(" \t\n\r\f\v");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            auto const last = text.find_last_not_of(" \t\n\r\f\v");
-            return std::string(text.substr(first, last - first + 1));
-        }
+        using dana::text::trim;
 
         [[nodiscard]] std::filesystem::path expand_home(std::string const& text) {
             if (text == "~" || text.starts_with("~/")) {
@@ -95,7 +90,7 @@ namespace dana::tools::tse {
         }
 
         void prune_old_files(std::filesystem::path const& directory) {
-            auto const raw = trim_copy(env_text("TSE_CACHE_MAX_AGE_DAYS"));
+            auto const raw = trim(env_text("TSE_CACHE_MAX_AGE_DAYS"));
             if (raw.empty()) {
                 return;
             }
@@ -127,13 +122,13 @@ namespace dana::tools::tse {
     } // namespace
 
     std::filesystem::path cache_root() {
-        auto const override = trim_copy(env_text("TSE_CACHE_DIR"));
+        auto const override = trim(env_text("TSE_CACHE_DIR"));
         if (!override.empty()) {
             std::error_code ec;
             auto const      absolute = std::filesystem::absolute(expand_home(override), ec);
             return ec ? expand_home(override).lexically_normal() : absolute.lexically_normal();
         }
-        auto base = trim_copy(env_text("XDG_CACHE_HOME"));
+        auto base = trim(env_text("XDG_CACHE_HOME"));
         if (base.empty()) {
             base = expand_home("~/.cache").string();
         }

@@ -3,6 +3,7 @@
 #include "../tools/srt2text.hpp"
 #include "../tools/subtitle.hpp"
 #include "../tools/yt_links.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -18,40 +19,9 @@ namespace dana {
         // `trimmed="$(printf '%s' "$input" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"`:
         // every line is stripped of leading/trailing whitespace, then command
         // substitution drops the result's trailing newlines.
-        std::string trim_lines(std::string_view input) {
-            std::string out;
-            std::size_t pos = 0;
-            while (pos <= input.size()) {
-                std::size_t      nl    = input.find('\n', pos);
-                bool             last  = nl == std::string_view::npos;
-                std::string_view line  = last ? input.substr(pos) : input.substr(pos, nl - pos);
-                std::size_t      begin = 0;
-                std::size_t      end   = line.size();
-                while (begin < end && std::isspace(static_cast<unsigned char>(line[begin])) != 0) {
-                    ++begin;
-                }
-                while (end > begin && std::isspace(static_cast<unsigned char>(line[end - 1])) != 0) {
-                    --end;
-                }
-                out.append(line.substr(begin, end - begin));
-                if (last) {
-                    break;
-                }
-                out += '\n';
-                pos  = nl + 1;
-            }
-            while (!out.empty() && out.back() == '\n') {
-                out.pop_back();
-            }
-            return out;
-        }
+        using dana::text::trim_lines;
 
-        std::string drop_trailing_newlines(std::string_view text) {
-            while (!text.empty() && text.back() == '\n') {
-                text.remove_suffix(1);
-            }
-            return std::string(text);
-        }
+        using dana::text::strip_trailing_newlines;
 
         // `grep -Eq '^(https?|file)://[^[:space:]]+$'`.
         bool is_url(std::string_view trimmed) {
@@ -129,7 +99,7 @@ namespace dana {
 
             return {
               .ok     = true,
-              .text   = drop_trailing_newlines(tools::srt_to_text(*subtitle.text)),
+              .text   = strip_trailing_newlines(tools::srt_to_text(*subtitle.text)),
               .link   = link.url,
               .errors = {},
             };
@@ -147,7 +117,7 @@ namespace dana {
                 auto const link = tools::extract_link(file.string());
                 return {
                   .ok     = true,
-                  .text   = drop_trailing_newlines(tools::srt_to_text(*embedded.text)),
+                  .text   = strip_trailing_newlines(tools::srt_to_text(*embedded.text)),
                   .link   = link.url,
                   .errors = {},
                 };
@@ -171,7 +141,7 @@ namespace dana {
 
             return {
               .ok     = true,
-              .text   = drop_trailing_newlines(tools::srt_to_text(*subtitle.text)),
+              .text   = strip_trailing_newlines(tools::srt_to_text(*subtitle.text)),
               .link   = link.url,
               .errors = {},
             };
@@ -192,9 +162,9 @@ namespace dana {
         // bash checks `[ -t 0 ]`: a piped stdin wins over the clipboard.
         std::string input;
         if (v.in.piped()) {
-            input = drop_trailing_newlines(v.in.text());
+            input = strip_trailing_newlines(v.in.text());
         } else {
-            input = drop_trailing_newlines(clipboard_content(v.env));
+            input = strip_trailing_newlines(clipboard_content(v.env));
             if (input.empty()) {
                 throw soft_error{"No input. Pipe a URL or clipboard content.\n"};
             }

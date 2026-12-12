@@ -4,6 +4,7 @@
 #include "../models.hpp"
 #include "../pow.hpp"
 #include "../uuid.hpp"
+#include "core/strings.hpp"
 #include "provider.hpp"
 #include "registry.hpp"
 
@@ -41,14 +42,7 @@ namespace dana::ai {
         /// How long to wait for an uploaded file to become referenceable.
         constexpr int kFilePollSeconds = 120;
 
-        std::string trim(std::string_view value) {
-            std::size_t first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            std::size_t last = value.find_last_not_of(" \t\r\n");
-            return std::string(value.substr(first, last - first + 1));
-        }
+        using dana::text::trim;
 
         // The payload of one SSE `data:` line, mirroring the Python side's per-line
         // `sse_payloads([line])` (blank lines and comments are ignored).
@@ -159,12 +153,7 @@ namespace dana::ai {
             return std::string(text.substr(index));
         }
 
-        std::string lowercase(std::string text) {
-            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char value) {
-                return static_cast<char>(std::tolower(value));
-            });
-            return text;
-        }
+        using dana::text::lower;
 
         bool file_settled(json const& record) {
             std::string const status = string_or(record, "status");
@@ -355,7 +344,7 @@ namespace dana::ai {
                 if (kind == "RESPONSE") {
                     return {text_event(text)};
                 }
-                return {tool_call(lowercase(kind), "delta", std::string(text))};
+                return {tool_call(lower(kind), "delta", std::string(text))};
             }
 
             static stream_event text_event(std::string_view value) {

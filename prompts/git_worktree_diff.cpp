@@ -3,6 +3,7 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "core/strings.hpp"
 
 #include <cstddef>
 #include <span>
@@ -14,13 +15,7 @@ namespace dana {
 
     namespace {
 
-        std::string strip_trailing_newlines(std::string_view s) {
-            std::string out(s);
-            while (!out.empty() && out.back() == '\n') {
-                out.pop_back();
-            }
-            return out;
-        }
+        using dana::text::strip_trailing_newlines;
 
         // Detect the base branch exactly like the script: upstream (@{u}), falling
         // back to origin/main. `|| true` means a failing rev-parse yields "".

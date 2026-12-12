@@ -1,5 +1,6 @@
 #include "tse_screen_review.hpp"
 
+#include "core/strings.hpp"
 #include "tse_common.hpp"
 
 #include <cstddef>
@@ -13,26 +14,8 @@ namespace dana::tools::tse {
 
     namespace {
 
-        [[nodiscard]] constexpr bool blank(char c) noexcept {
-            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
-        }
-
-        [[nodiscard]] constexpr std::string_view strip(std::string_view text) noexcept {
-            while (!text.empty() && blank(text.front())) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && blank(text.back())) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
-
-        [[nodiscard]] constexpr std::string_view lstrip(std::string_view text) noexcept {
-            while (!text.empty() && blank(text.front())) {
-                text.remove_prefix(1);
-            }
-            return text;
-        }
+        using dana::text::lstrip_view;
+        using dana::text::trim_view;
 
         [[nodiscard]] std::vector<std::string_view> split_lines(std::string_view text) {
             std::vector<std::string_view> lines;
@@ -100,7 +83,7 @@ namespace dana::tools::tse {
     } // namespace
 
     std::string classify_screen_text(std::string_view text) {
-        auto const trimmed = strip(text);
+        auto const trimmed = trim_view(text);
         if (trimmed.empty()) {
             return "empty";
         }
@@ -127,8 +110,8 @@ namespace dana::tools::tse {
         auto const       lines = split_lines(trimmed);
         std::string_view first;
         for (auto const line : lines) {
-            if (!strip(line).empty()) {
-                first = lstrip(line);
+            if (!trim_view(line).empty()) {
+                first = lstrip_view(line);
                 break;
             }
         }
@@ -150,7 +133,7 @@ namespace dana::tools::tse {
             rows = rows_from(doc);
         } else {
             for (auto const line : split_lines(text)) {
-                auto const trimmed = strip(line);
+                auto const trimmed = trim_view(line);
                 if (trimmed.empty()) {
                     continue;
                 }

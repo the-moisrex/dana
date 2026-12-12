@@ -6,6 +6,7 @@
 #include "../runtime/prompt_registry.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <format>
@@ -29,12 +30,7 @@ namespace dana {
 
         // A published binding value never carries a trailing newline (the shape the
         // former `md.extract --select --one` output had).
-        [[nodiscard]] std::string rstrip_newlines(std::string_view text) {
-            while (!text.empty() && text.back() == '\n') {
-                text.remove_suffix(1);
-            }
-            return std::string(text);
-        }
+        using dana::text::rstrip_newlines;
 
         [[noreturn]] void throw_no_match(extract::selection const& sel) {
             throw soft_error{std::format("prompt extract: no matching {} blocks (try --list, --kind any, or --guess)\n",

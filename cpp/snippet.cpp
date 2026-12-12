@@ -1,5 +1,7 @@
 #include "snippet.hpp"
 
+#include "core/strings.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -27,31 +29,16 @@ namespace dana::cpp_core {
             return text.contains(needle);
         }
 
-        [[nodiscard]] bool is_space(char const c) {
-            return std::isspace(static_cast<unsigned char>(c)) != 0;
-        }
+        using dana::text::is_space;
 
         [[nodiscard]] bool is_word(char const c) {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
                    static_cast<unsigned char>(c) >= 128;
         }
 
-        [[nodiscard]] std::string_view trim(std::string_view text) {
-            auto const first = text.find_first_not_of(" \t\r");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            auto const last = text.find_last_not_of(" \t\r");
-            return text.substr(first, last - first + 1);
-        }
+        using dana::text::trim_view;
 
-        [[nodiscard]] std::string lower_ascii(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         [[nodiscard]] std::vector<std::string_view> split_lines(std::string_view text) {
             std::vector<std::string_view> lines;
@@ -96,7 +83,7 @@ namespace dana::cpp_core {
             if (width < 3) {
                 return std::nullopt;
             }
-            auto const info = trim(line.substr(width));
+            auto const info = trim_view(line.substr(width));
             if (marker == '`' && contains_text(info, '`')) {
                 return std::nullopt;
             }
@@ -113,7 +100,7 @@ namespace dana::cpp_core {
             while (count < line.size() && line[count] == marker) {
                 ++count;
             }
-            return count >= width && trim(line.substr(count)).empty();
+            return count >= width && trim_view(line.substr(count)).empty();
         }
 
         [[nodiscard]] std::string info_lang(std::string_view info) {
@@ -128,7 +115,7 @@ namespace dana::cpp_core {
             if (word.starts_with('.')) {
                 word.remove_prefix(1);
             }
-            return lower_ascii(word);
+            return lower(word);
         }
 
         [[nodiscard]] bool is_cpp_lang(std::string_view lang) {
@@ -149,11 +136,11 @@ namespace dana::cpp_core {
         };
 
         [[nodiscard]] file_header parse_file_header(std::string_view line) {
-            line = trim(line);
+            line = trim_view(line);
             if (!line.starts_with("File:")) {
                 return {};
             }
-            auto const rest  = trim(line.substr(5));
+            auto const rest  = trim_view(line.substr(5));
             auto const colon = rest.rfind(':');
             if (colon != std::string_view::npos && all_digits(rest.substr(colon + 1))) {
                 std::size_t number = 0;
@@ -217,7 +204,7 @@ namespace dana::cpp_core {
                     }
                     stripped.push_back(rest);
                 } else {
-                    if (!trim(line).empty()) {
+                    if (!trim_view(line).empty()) {
                         all_numbered = false;
                     }
                     stripped.push_back(line);
@@ -270,7 +257,7 @@ namespace dana::cpp_core {
                     if (first_number == 0) {
                         first_number = number;
                     }
-                } else if (!trim(line).empty()) {
+                } else if (!trim_view(line).empty()) {
                     all_numbered = false;
                 }
             }
@@ -460,7 +447,7 @@ namespace dana::cpp_core {
             if (comment != std::string_view::npos) {
                 argument = argument.substr(0, comment);
             }
-            argument = trim(argument);
+            argument = trim_view(argument);
             if (argument.empty()) {
                 return std::nullopt;
             }
@@ -502,15 +489,15 @@ namespace dana::cpp_core {
                 auto const end  = nl == std::string_view::npos ? snippet.size() : nl;
                 auto const line = snippet.substr(pos, end - pos);
 
-                auto directive = trim(line);
+                auto directive = trim_view(line);
                 if (!directive.empty() && directive.front() == '#') {
                     directive.remove_prefix(1);
-                    directive = trim(directive);
+                    directive = trim_view(directive);
 
                     auto const split = directive.find_first_of(" \t");
                     auto const word  = directive.substr(0, split);
                     auto const rest =
-                      split == std::string_view::npos ? std::string_view{} : trim(directive.substr(split));
+                      split == std::string_view::npos ? std::string_view{} : trim_view(directive.substr(split));
 
                     if (word == "if") {
                         auto const condition = parse_if_condition(rest);

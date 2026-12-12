@@ -3,6 +3,7 @@
 #include "../diagnostics.hpp"
 #include "../http.hpp"
 #include "../models.hpp"
+#include "core/strings.hpp"
 #include "openai_compat.hpp"
 #include "registry.hpp"
 
@@ -44,14 +45,7 @@ namespace dana::ai {
             return raw == nullptr ? std::string{} : std::string(raw);
         }
 
-        std::string trim(std::string_view value) {
-            std::size_t const first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            std::size_t const last = value.find_last_not_of(" \t\r\n");
-            return std::string(value.substr(first, last - first + 1));
-        }
+        using dana::text::trim;
 
         // The probed endpoint is a regenerable cache, so it lives under the
         // cache dir, not the durable state store.
@@ -65,13 +59,7 @@ namespace dana::ai {
                    (std::string(kCacheName) + ".json");
         }
 
-        std::string lowercase(std::string_view value) {
-            std::string lowered(value);
-            std::ranges::transform(lowered, lowered.begin(), [](unsigned char byte) {
-                return static_cast<char>(std::tolower(byte));
-            });
-            return lowered;
-        }
+        using dana::text::lower;
 
         std::vector<std::string> probe_urls() {
             std::vector<std::string> urls;
@@ -230,7 +218,7 @@ namespace dana::ai {
                 auto const                models = chat_models(base, kModelListTimeout);
                 std::vector<model_record> chat;
                 for (auto const& model : models) {
-                    if (lowercase(model.type).contains("embed") || lowercase(model.id).contains("embed")) {
+                    if (lower(model.type).contains("embed") || lower(model.id).contains("embed")) {
                         continue;
                     }
                     chat.push_back(model);
@@ -253,7 +241,7 @@ namespace dana::ai {
                     auto const               models = chat_models(base_url({}), kModelListTimeout);
                     std::vector<std::string> out;
                     for (auto const& model : models) {
-                        if (lowercase(model.type).contains("embed")) {
+                        if (lower(model.type).contains("embed")) {
                             continue;
                         }
                         out.push_back(model.state == "loaded" ? model.id + " (loaded)" : model.id);
@@ -269,7 +257,7 @@ namespace dana::ai {
 
             std::string error_hint(std::string_view message, std::string_view base) override {
                 std::string       text    = openai_compat::error_hint(message, base);
-                std::string const lowered = lowercase(text);
+                std::string const lowered = lower(text);
                 if (lowered.contains("connect") || lowered.contains("refused") || lowered.contains("timed out") ||
                     lowered.contains("timeout") || lowered.contains("unreachable"))
                 {

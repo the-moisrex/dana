@@ -1,5 +1,7 @@
 #include "ast.hpp"
 
+#include "core/strings.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -31,13 +33,7 @@ namespace dana::cpp_core {
             return text.contains(needle);
         }
 
-        [[nodiscard]] std::string lower_ascii(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         [[nodiscard]] std::string spelling(CXCursor cursor) {
             CXString const value = clang_getCursorSpelling(cursor);
@@ -450,7 +446,7 @@ namespace dana::cpp_core {
                     break;
                 }
                 case CXCursor_CallExpr: {
-                    auto const name  = lower_ascii(spelling(cursor));
+                    auto const name  = lower(spelling(cursor));
                     auto const plain = name.starts_with("std::") ? name.substr(5) : name;
                     if (plain == "malloc" || plain == "calloc" || plain == "realloc" || plain == "free") {
                         add(ctx, "R.10", cursor, "C-style allocation/deallocation.", true);

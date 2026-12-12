@@ -1,6 +1,7 @@
 #include "render.hpp"
 
 #include "../core/process.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -16,22 +17,9 @@ namespace dana::extract {
 
     namespace {
 
-        std::string_view trim(std::string_view text) {
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
-        std::string rstrip_newlines(std::string_view text) {
-            while (!text.empty() && text.back() == '\n') {
-                text.remove_suffix(1);
-            }
-            return std::string(text);
-        }
+        using dana::text::rstrip_newlines;
 
         std::string heading_of(match const& m) {
             std::string out;
@@ -165,7 +153,7 @@ namespace dana::extract {
         }
 
         if (m.kind == "frontmatter" && options.fence) {
-            std::string const mark = m.info.empty() ? "---" : std::string(trim(m.info));
+            std::string const mark = m.info.empty() ? "---" : std::string(trim_view(m.info));
             parts.push_back(mark + "\n" + m.source + "\n" + mark);
         } else if (m.kind == "section" && options.fence) {
             if (!options.with_heading) {
@@ -192,7 +180,7 @@ namespace dana::extract {
             }
             out += part;
         }
-        return std::string(trim(out));
+        return std::string(trim_view(out));
     }
 
     std::string render_many(std::span<match const> matches, render_options const& options) {
@@ -382,7 +370,7 @@ namespace dana::extract {
           {"index", m.index},
           {"lang", display_lang(m, guess)},
           {"lang_raw", m.lang_raw},
-          {"info", std::string(trim(m.info))},
+          {"info", std::string(trim_view(m.info))},
           {"title", m.title},
           {"id", m.id},
           {"heading", heading_of(m)},

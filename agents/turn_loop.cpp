@@ -205,7 +205,7 @@ namespace dana::agents {
             auto blocks = io.run_tools(answered.answer);
             if (!blocks) {
                 bool const marker = !options.completion_marker.empty() &&
-                                    text::strip(text::strip_newlines(answered.answer)) == options.completion_marker;
+                                    text::trim(text::strip_newlines(answered.answer)) == options.completion_marker;
                 bool const failed = io.tools_failed && io.tools_failed();
                 // A nudge can also confirm that the previous answer was the
                 // finished result; keep that answer instead of the marker. Only

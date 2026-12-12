@@ -2,6 +2,7 @@
 
 #include "../ai/http.hpp"
 #include "../core/process.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -38,31 +39,15 @@ namespace dana::tools {
             std::vector<attribute> attributes;
         };
 
-        [[nodiscard]] bool is_space(char const byte) noexcept {
-            return std::isspace(static_cast<unsigned char>(byte)) != 0;
-        }
+        using dana::text::is_space;
 
         [[nodiscard]] bool is_name_char(char const byte) noexcept {
             return std::isalnum(static_cast<unsigned char>(byte)) != 0 || byte == '-' || byte == '_' || byte == ':';
         }
 
-        [[nodiscard]] std::string lower(std::string_view text) {
-            std::string out(text);
-            for (char& byte : out) {
-                byte = static_cast<char>(std::tolower(static_cast<unsigned char>(byte)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
-        [[nodiscard]] std::string_view trim(std::string_view text) noexcept {
-            while (!text.empty() && is_space(text.front())) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && is_space(text.back())) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
         [[nodiscard]] std::string_view attribute_value(tag const& element, std::string_view name) noexcept {
             for (auto const& attribute : element.attributes) {
@@ -473,12 +458,12 @@ namespace dana::tools {
             std::filesystem::remove(lua_path, remove_error);
             if (result.exit_code != 0) {
                 if (!result.stderr_data.empty()) {
-                    auto const message = std::format("Pandoc Error: {}\n", trim(result.stderr_data));
+                    auto const message = std::format("Pandoc Error: {}\n", trim_view(result.stderr_data));
                     (void) std::fputs(message.c_str(), stderr);
                 }
                 return std::string(html);
             }
-            return collapse_list_blank_lines(trim(result.stdout_data));
+            return collapse_list_blank_lines(trim_view(result.stdout_data));
         }
 
         [[nodiscard]] std::string list_items(std::vector<item> const& items) {

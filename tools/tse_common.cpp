@@ -1,6 +1,7 @@
 #include "tse_common.hpp"
 
 #include "../ai/http.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <array>
@@ -21,23 +22,11 @@ namespace dana::tools::tse {
 
     namespace {
 
-        [[nodiscard]] bool is_space(char const c) noexcept {
-            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
-        }
+        using dana::text::is_space;
 
-        [[nodiscard]] std::string_view trim_view(std::string_view text) noexcept {
-            while (!text.empty() && is_space(text.front())) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && is_space(text.back())) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
-        [[nodiscard]] std::string trim_copy(std::string_view text) {
-            return std::string(trim_view(text));
-        }
+        using dana::text::trim;
 
         [[nodiscard]] bool ws_at(std::string_view text, std::size_t pos, std::size_t& len) noexcept {
             auto const c = static_cast<unsigned char>(text[pos]);
@@ -92,15 +81,7 @@ namespace dana::tools::tse {
             return text.substr(start, end - start);
         }
 
-        [[nodiscard]] std::string lower_ascii(std::string_view text) {
-            std::string out(text);
-            for (char& c : out) {
-                if (c >= 'A' && c <= 'Z') {
-                    c = static_cast<char>(c - 'A' + 'a');
-                }
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         [[nodiscard]] std::string host_of(std::string_view url) {
             auto const scheme = url.find("://");
@@ -233,9 +214,9 @@ namespace dana::tools::tse {
             return nullptr;
         }
         for (auto const name : names) {
-            auto const wanted = lower_ascii(name);
+            auto const wanted = lower(name);
             for (auto it = row.begin(); it != row.end(); ++it) {
-                if (lower_ascii(it.key()) != wanted) {
+                if (lower(it.key()) != wanted) {
                     continue;
                 }
                 if (!it.value().is_null() && !(it.value().is_string() && it.value().get<std::string>().empty())) {
@@ -644,7 +625,7 @@ namespace dana::tools::tse {
     }
 
     std::string normalize_input(std::string_view symbol) {
-        auto text = trim_copy(symbol);
+        auto text = trim(symbol);
         if (text.empty()) {
             return text;
         }

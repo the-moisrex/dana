@@ -1,5 +1,6 @@
 #include "extract.hpp"
 
+#include "core/strings.hpp"
 #include "facts.hpp"
 
 #include <algorithm>
@@ -21,24 +22,9 @@ namespace dana::extract {
         std::array<extractor, extractor_capacity> g_units{};
         std::size_t                               g_count = 0;
 
-        std::string_view trim(std::string_view text) {
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
-        std::string to_lower(std::string_view text) {
-            std::string out;
-            out.reserve(text.size());
-            for (char const c : text) {
-                out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         bool is_integer(std::string_view text) {
             if (text.empty()) {
@@ -84,7 +70,7 @@ namespace dana::extract {
             if (name.empty()) {
                 return false;
             }
-            return is_extractor_name(to_lower(name));
+            return is_extractor_name(lower(name));
         }
 
         std::string unescape_slash(std::string_view text) {
@@ -114,7 +100,7 @@ namespace dana::extract {
         }
 
         step parse_step(std::string_view segment) {
-            segment = trim(segment);
+            segment = trim_view(segment);
             if (segment.empty()) {
                 throw usage_error{"prompt: empty selector stage\n"};
             }
@@ -123,15 +109,15 @@ namespace dana::extract {
             auto const at = segment.rfind('@');
             if (at != std::string_view::npos && is_integer(segment.substr(at + 1))) {
                 out.position = std::stoi(std::string(segment.substr(at + 1)));
-                segment      = trim(segment.substr(0, at));
+                segment      = trim_view(segment.substr(0, at));
             }
 
             auto const colon = segment.find(':');
             if (colon == std::string_view::npos) {
-                out.name = to_lower(segment);
+                out.name = lower(segment);
             } else {
-                out.name      = to_lower(trim(segment.substr(0, colon)));
-                out.qualifier = unescape_slash(trim(segment.substr(colon + 1)));
+                out.name      = lower(trim_view(segment.substr(0, colon)));
+                out.qualifier = unescape_slash(trim_view(segment.substr(colon + 1)));
             }
 
             if (!is_extractor_name(out.name)) {
@@ -234,17 +220,17 @@ namespace dana::extract {
     }
 
     selection parse_selection(std::string_view raw) {
-        raw = trim(raw);
+        raw = trim_view(raw);
         if (raw.empty()) {
             throw usage_error{"prompt: empty selector\n"};
         }
 
         selection out;
         if (auto const equals = raw.find('='); equals != std::string_view::npos) {
-            auto const name = trim(raw.substr(0, equals));
+            auto const name = trim_view(raw.substr(0, equals));
             if (valid_fact_key(name)) {
                 out.bind = std::string(name);
-                raw      = trim(raw.substr(equals + 1));
+                raw      = trim_view(raw.substr(equals + 1));
             }
         }
         if (raw.empty()) {
@@ -275,8 +261,9 @@ namespace dana::extract {
         std::vector<selection> entries;
         std::size_t            begin = 0;
         while (begin <= plan.size()) {
-            auto const end  = plan.find('\n', begin);
-            auto const line = trim(plan.substr(begin, (end == std::string_view::npos ? plan.size() : end) - begin));
+            auto const end = plan.find('\n', begin);
+            auto const line =
+              trim_view(plan.substr(begin, (end == std::string_view::npos ? plan.size() : end) - begin));
             if (!line.empty()) {
                 entries.push_back(parse_selection(line));
             }
@@ -331,7 +318,7 @@ namespace dana::extract {
         if (auto const at = token.rfind('@'); at != std::string_view::npos && is_integer(token.substr(at + 1))) {
             token = token.substr(0, at);
         }
-        if (is_extractor_name(to_lower(token))) {
+        if (is_extractor_name(lower(token))) {
             return true;
         }
         // The first stage, or any stage of a pipeline.
@@ -339,7 +326,7 @@ namespace dana::extract {
         while (start <= token.size()) {
             auto const next    = token.find('/', start);
             auto const segment = token.substr(start, (next == std::string_view::npos ? token.size() : next) - start);
-            if (is_extractor_name(to_lower(stage_name(segment)))) {
+            if (is_extractor_name(lower(stage_name(segment)))) {
                 return true;
             }
             if (next == std::string_view::npos) {
@@ -430,7 +417,7 @@ namespace dana::extract {
         std::string_view const base   = slash == std::string_view::npos ? prefix : prefix.substr(slash + 1);
 
         if (auto const colon = base.find(':'); colon != std::string_view::npos) {
-            auto const* unit = find_extractor(to_lower(base.substr(0, colon)));
+            auto const* unit = find_extractor(lower(base.substr(0, colon)));
             if (unit != nullptr && unit->complete != nullptr) {
                 unit->complete(base.substr(colon + 1), os);
                 return;

@@ -1,6 +1,7 @@
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "core/strings.hpp"
 
 #include <filesystem>
 #include <regex>
@@ -29,13 +30,7 @@ namespace dana {
             return false;
         }
 
-        std::string_view strip_trailing_newlines(std::string_view content) {
-            std::size_t end = content.size();
-            while (end > 0 && content.at(end - 1) == '\n') {
-                --end;
-            }
-            return content.substr(0, end);
-        }
+        using dana::text::strip_trailing_newlines_view;
 
         // The two greps run over the accumulated content; `^` anchors every grep line,
         // so matching is done line by line.
@@ -70,7 +65,7 @@ namespace dana {
             std::filesystem::path const file(arg);
             if (std::filesystem::is_regular_file(file) && is_cpp_file(arg)) {
                 cpp_files.push_back(file);
-                all_content += strip_trailing_newlines(read_file(file));
+                all_content += strip_trailing_newlines_view(read_file(file));
                 all_content += '\n';
             }
         }

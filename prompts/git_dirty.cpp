@@ -5,6 +5,7 @@
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "core/strings.hpp"
 
 #include <cstddef>
 #include <cstdlib>
@@ -19,22 +20,8 @@ namespace dana {
 
     namespace {
 
-        std::string strip_trailing_newlines(std::string_view s) {
-            std::string out(s);
-            while (!out.empty() && out.back() == '\n') {
-                out.pop_back();
-            }
-            return out;
-        }
-
-        std::string join_lines(std::vector<std::string> const& lines) {
-            std::string out;
-            for (auto const& line : lines) {
-                out += line;
-                out.push_back('\n');
-            }
-            return strip_trailing_newlines(out);
-        }
+        using dana::text::join_lines;
+        using dana::text::strip_trailing_newlines;
 
         // Split an already-stripped (\n-free-trailing) string on '\n'; no trailing
         // empty entry — mirrors the `<<< "$var"` here-strings the script feeds to read.
@@ -174,10 +161,8 @@ namespace dana {
             return strip_trailing_newlines(git::diff(".", request));
         };
         auto const capture_untracked = [&] {
-            if (spec.empty()) {
-                return join_lines(git::untracked_files("."));
-            }
-            return join_lines(git::untracked_files(".", {spec}));
+            auto const files = spec.empty() ? git::untracked_files(".") : git::untracked_files(".", {spec});
+            return strip_trailing_newlines(join_lines(files));
         };
 
         std::string staged_files;

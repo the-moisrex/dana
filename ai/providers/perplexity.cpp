@@ -4,6 +4,7 @@
 #include "../models.hpp"
 #include "../sse.hpp"
 #include "../uuid.hpp"
+#include "core/strings.hpp"
 #include "provider.hpp"
 #include "registry.hpp"
 
@@ -58,23 +59,9 @@ namespace dana::ai {
            },
         };
 
-        std::string trim(std::string_view value) {
-            std::size_t first = value.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) {
-                return {};
-            }
-            std::size_t last = value.find_last_not_of(" \t\r\n");
-            return std::string(value.substr(first, last - first + 1));
-        }
+        using dana::text::trim;
 
-        std::string replace_all(std::string text, std::string_view needle, std::string_view replacement) {
-            std::size_t position = 0;
-            while ((position = text.find(needle, position)) != std::string::npos) {
-                text.replace(position, needle.size(), replacement);
-                position += replacement.size();
-            }
-            return text;
-        }
+        using dana::text::replace_all;
 
         std::string timezone_name() {
             char const* zone = std::getenv("TZ");

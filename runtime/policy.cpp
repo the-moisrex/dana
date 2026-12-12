@@ -1,5 +1,6 @@
 #include "policy.hpp"
 
+#include "core/strings.hpp"
 #include "errors.hpp"
 
 #include <algorithm>
@@ -100,15 +101,7 @@ namespace dana::policy {
             return {};
         }
 
-        std::string_view trim(std::string_view text) {
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
-                text.remove_suffix(1);
-            }
-            return text;
-        }
+        using dana::text::trim_view;
 
         std::vector<std::string> words_of(std::string_view line) {
             std::vector<std::string> words;
@@ -725,7 +718,7 @@ namespace dana::policy {
         std::size_t number = 0;
         while (std::getline(file, line)) {
             ++number;
-            auto const text = trim(line);
+            auto const text = trim_view(line);
             if (text.empty() || text.front() == '#') {
                 continue;
             }
@@ -763,7 +756,7 @@ namespace dana::policy {
             auto const       comma = text.find(',');
             std::string_view part  = text.substr(0, comma);
             text                   = comma == npos ? std::string_view{} : text.substr(comma + 1);
-            part                   = trim(part);
+            part                   = trim_view(part);
             if (!part.empty()) {
                 add(verdict, std::string(part), {}, source);
             }

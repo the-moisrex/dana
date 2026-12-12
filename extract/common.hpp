@@ -5,6 +5,7 @@
 // contract-text builders.
 
 #include "../runtime/extract.hpp"
+#include "core/strings.hpp"
 #include "document.hpp"
 
 #include <algorithm>
@@ -15,32 +16,9 @@
 
 namespace dana::extract {
 
-    inline std::string_view trim_view(std::string_view text) {
-        while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
-            text.remove_prefix(1);
-        }
-        while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
-            text.remove_suffix(1);
-        }
-        return text;
-    }
+    using dana::text::trim_view;
 
-    inline std::vector<std::string> split_commas(std::string_view text) {
-        std::vector<std::string> out;
-        std::size_t              begin = 0;
-        while (begin <= text.size()) {
-            auto const end = text.find(',', begin);
-            auto value     = trim_view(text.substr(begin, (end == std::string_view::npos ? text.size() : end) - begin));
-            if (!value.empty()) {
-                out.emplace_back(value);
-            }
-            if (end == std::string_view::npos) {
-                break;
-            }
-            begin = end + 1;
-        }
-        return out;
-    }
+    using dana::text::split_commas;
 
     // `--lang` compares families: `c++`/`cxx`/`hpp` mean `cpp`, `bash`/`console`
     // mean `sh`, `patch` means `diff`. `any`/`untagged` select untagged blocks and

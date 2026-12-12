@@ -2,6 +2,7 @@
 
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
+#include "core/strings.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -79,33 +80,11 @@ namespace dana::tools {
             return dirs.front();
         }
 
-        [[nodiscard]] std::vector<std::string> split_lines(std::string_view text) {
-            std::vector<std::string> lines;
-            std::size_t              start = 0;
-            while (start < text.size()) {
-                auto const end  = text.find('\n', start);
-                auto const stop = end == std::string_view::npos ? text.size() : end;
-                if (stop > start) {
-                    lines.emplace_back(text.substr(start, stop - start));
-                }
-                start = end == std::string_view::npos ? text.size() : end + 1;
-            }
-            return lines;
-        }
+        using dana::text::split_lines;
 
-        [[nodiscard]] bool is_space(char const c) noexcept {
-            return std::isspace(static_cast<unsigned char>(c)) != 0;
-        }
+        using dana::text::is_space;
 
-        [[nodiscard]] std::string trim(std::string_view text) {
-            while (!text.empty() && is_space(text.front())) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && is_space(text.back())) {
-                text.remove_suffix(1);
-            }
-            return std::string(text);
-        }
+        using dana::text::trim;
 
         [[nodiscard]] bool excluded_target(std::string_view name) noexcept {
             return name.empty() || name == "install" || name == "clean" || name == "help" || name == "all" ||

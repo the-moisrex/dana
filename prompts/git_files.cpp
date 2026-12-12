@@ -4,6 +4,7 @@
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "core/strings.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -17,13 +18,7 @@ namespace dana {
 
     namespace {
 
-        std::string strip_trailing_newlines(std::string_view s) {
-            std::string out(s);
-            while (!out.empty() && out.back() == '\n') {
-                out.pop_back();
-            }
-            return out;
-        }
+        using dana::text::strip_trailing_newlines;
 
     } // namespace
 

@@ -1,5 +1,6 @@
 #include "http.hpp"
 
+#include "core/strings.hpp"
 #include "diagnostics.hpp"
 
 #include <algorithm>
@@ -35,13 +36,7 @@ namespace dana::ai {
             });
         }
 
-        std::string lower(std::string_view value) {
-            std::string out(value);
-            for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return out;
-        }
+        using dana::text::lower;
 
         long env_long(char const* name, long fallback) {
             char const* raw = std::getenv(name);
