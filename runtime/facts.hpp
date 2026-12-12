@@ -142,6 +142,11 @@ namespace dana {
         // those files are staged.
         commit_apply,
         commit_paths,
+
+        // The agent that produced the last agentic answer in this chain
+        // (`plain`, `plan`, `build`, …). The history recorder copies it into
+        // `turn.agent` so a stored turn names its controller.
+        agent,
     };
 
     [[nodiscard]] std::string_view to_string(keys key) noexcept;

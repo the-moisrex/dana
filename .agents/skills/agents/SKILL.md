@@ -93,7 +93,7 @@ runner, and the permission gate; it never opens `dana.db` itself.
 ```cpp
 class agent_context {
   public:
-    [[nodiscard]] bridge&          bridge();       // chat_bridge | api_bridge
+    [[nodiscard]] bridge&          transport();    // chat_bridge | api_bridge
     [[nodiscard]] agent_run&       run();          // durable id/turn/facts/transcript
     [[nodiscard]] tool_runner&     tools();        // catalog, extract, execute, fold
     [[nodiscard]] permission_gate& permission();   // policy::engine + callback
@@ -144,7 +144,7 @@ task<agent_result> custom_agent::run(agent_context& ctx) {
     auto child = co_await ctx.run_subagent("plan", "review this change");
     ctx.append_text(child.answer);
 
-    co_return agent_result{.answer = ..., .context = ctx.bridge().context()};
+    co_return agent_result{.answer = ..., .context = ctx.transport().context()};
 }
 ```
 
@@ -212,8 +212,11 @@ These are *called by* agents and never call back into them:
   `loop_options`. It is the standard implementation an agent may call; it is
   not a base class and not mandatory.
 
-`plain` does not use `turn_loop`: one `bridge.send(input)`, no tools, no
-instructions.
+`plain` does not use `turn_loop`: one `transport().send(input)`, no tools, no
+instructions. `plan` and `build` both delegate to the free function
+`agents::run_standard(ctx, options)` in `agents/standard.{hpp,cpp}`, which builds
+the first message, wires `turn_loop` to the bridge/tool runner/display, handles
+the fallback-model reopen, and returns an `agent_result`.
 
 ## Prompt names and auto-registration
 
@@ -223,8 +226,9 @@ startup by `agents/naming.cpp`:
 
 - For every provider `P`:
   - `mode = P->info().api ? "ai" : "chat"`, `token = strip -api suffix`.
-  - register `"<mode>.<token>"` → `plain`, and `"<mode>.<token>.<agent>"` for
-    every registered agent.
+  - register `"<mode>.<token>.<agent>"` for every registered agent. The bare
+    `"<mode>.<token>"` name stays with the static sink registration (it carries
+    the provider help and completion) and resolves to `plain`.
 - For every agent `A`: register `"ai.<A>"` and `"chat.<A>"` (provider from
   context / last used).
 - Keep the special static names: `.ai.debate`, `.chat.debate`, `.ai.reply`,
@@ -232,6 +236,8 @@ startup by `agents/naming.cpp`:
 
 So `.ai.gap` == `.ai.gap.plain`, `.chat.gap` == `.chat.gap.plain`,
 `.ai.gap.build`, `.chat.gap.plan`, and providerless `.ai.plan` all resolve.
+A providerless name reuses the last provider of the same kind (`.ai.*` prefers
+an API provider, `.chat.*` a web one); an explicit `--provider` overrides that.
 `.ai.loop` and `.chat.loop` are **removed**; `.loop` is not an alias.
 
 Resolution in the single dispatcher `execute_agent_prompt(view&, result&)`:
@@ -263,10 +269,10 @@ Registration mechanics:
 A turn is self-describing even if the session agent later changes.
 
 - `session_record.agent` already exists; set it on the first turn.
-- Add `agent` to `turn_record` and the `turn` table; bump
-  `PRAGMA user_version` with an idempotent migration
-  (`ALTER TABLE turn ADD COLUMN agent TEXT NOT NULL DEFAULT ''`).
-- Set it in `begin_turn`/`finish_turn` from `agent_run.agent`.
+- `turn_record.agent` and the `turn.agent` column are in place; the migration
+  is idempotent (`ALTER TABLE turn ADD COLUMN agent TEXT NOT NULL DEFAULT ''`,
+  `PRAGMA user_version = 2`).
+- Set it in `begin_turn`/`finish_turn` from the running agent name.
 - Surface it in `.history`, `.last`, and the ACP/TUI status.
 
 ## Facts
@@ -335,7 +341,7 @@ for name/description/color.
 1. Create `agents/<name>.cpp`.
 2. Subclass `agent`; implement `info()` and `run(agent_context&)`.
 3. Compose the reusable pieces: build a `toolset`, call `turn_loop` (or drive
-   `ctx.bridge()` yourself), run tools through `ctx.tools()`, gate through
+   `ctx.transport()` yourself), run tools through `ctx.tools()`, gate through
    `ctx.permission()`.
 4. End the file with `DANA_AGENT("name", "description", "#rrggbb", class_name);`.
 5. Add a naming test if the name could collide with a provider token.
@@ -460,7 +466,8 @@ Tests:
   plan `toolset`/permission, build full `toolset`.
 - `test_bridge` — chat vs api selection, `owns_history`, `append_tool_results`
   no-op on chat.
-- `test_turn_loop` — moved from `test_agent_loop`, now over a fake `bridge`.
+- `test_agent_loop` — exercises `agents::run_loop` (the moved driver) and the
+  truncation helpers.
 - `test_state` — turn `agent` round-trip + migration.
 - `test_alias` — the path mapping.
 - Integration: `.ai.gap.build` / `.ai.gap.plan` / `.ai.gap.plain` / providerless

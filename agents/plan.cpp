@@ -1,4 +1,5 @@
 #include "agent.hpp"
+#include "standard.hpp"
 
 #include <algorithm>
 #include <array>
@@ -98,10 +99,34 @@ namespace dana::agents {
     } // namespace
 
     // NOLINTNEXTLINE(misc-use-internal-linkage)
-    class plan_agent final : public loop_agent {
+    class plan_agent final : public agent {
       public:
         agent_info info() const override {
             return {.name = "plan", .description = "Read-only planning agent", .color = "#e0af68"};
+        }
+
+        toolset tools() const override {
+            toolset value;
+            value.exclude_tool("edit");
+            value.exclude_tool("write");
+            value.exclude_tool("run");
+            return value;
+        }
+
+        permission_gate permission() const override {
+            permission_gate gate;
+            gate.predicate = [](tool_call::call const& call, std::string& reason) {
+                if (call.name == "edit" || call.name == "write" || call.name == "run") {
+                    reason = "the plan agent is read-only: '" + call.name + "' is not available\n";
+                    return false;
+                }
+                if (call.name == "cli" && !read_only_command(call.input)) {
+                    reason = "the plan agent only runs read-only commands\n";
+                    return false;
+                }
+                return true;
+            };
+            return gate;
         }
 
         [[nodiscard]] std::string instructions(agent_context const&) const override {
@@ -170,18 +195,11 @@ Produce a structured plan with these sections:
 )HELP";
         }
 
-        [[nodiscard]] bool visible(std::string_view const tool) const override {
-            return tool != "edit" && tool != "write" && tool != "run";
-        }
-
-        [[nodiscard]] bool authorize(tool_call::call const& call) const override {
-            if (!visible(call.name)) {
-                return false;
-            }
-            if (call.name == "cli") {
-                return read_only_command(call.input);
-            }
-            return true;
+        task<agent_result> run(agent_context& ctx) override {
+            standard_options options;
+            options.loop         = ctx.config().loop;
+            options.instructions = instructions(ctx);
+            return run_standard(ctx, std::move(options));
         }
     };
 

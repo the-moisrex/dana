@@ -151,7 +151,7 @@ and let its answer become the context later segments see.
   `-c`/`--reply` state flags itself. `--any` continues the globally newest chat
   instead of this terminal's. Every AI sink publishes `keys::ai_provider` and
   `keys::ai_answer`, so a chained `.ai.reply` drops the answer it would
-  otherwise re-send and keeps only the newly appended text. `.ai.loop` and its
+  otherwise re-send and keeps only the newly appended text. `.ai.<provider>.<agent>` and its
   `.chat.<provider>.loop` / `ai.<provider>.loop` aliases reuse the same session
   setup and run many turns on one conversation (see the `agents` skill). The state layout
   lives in `ai/state.cpp`: the plain `ai/<provider>.json` (for `-c`) is

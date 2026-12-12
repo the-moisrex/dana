@@ -162,7 +162,7 @@ fused `name="x": value}` shape a model occasionally emits), so an array
 parameter reaches a variadic operand like `cli`'s `COMMAND` intact. The parser
 requires a wrapper or at least one `<parameter`, so prose that merely shows an
 `<invoke>` example is not a call. It runs after the bare-JSON attempt and before
-fenced-block scanning, so `.tools.run`, `.ai.loop` and the `toolcall` extractor
+fenced-block scanning, so `.tools.run`, `.ai.<provider>.<agent>` and the `toolcall` extractor
 all accept the markup unchanged.
 
 ## 8. The `toolcall` extractor
@@ -427,7 +427,7 @@ callers keep a margin. `max_content_bytes`/`max_history` are not token budgets.
   callback. When the transcript is over budget, the units that would be dropped
   are handed to it and replaced by one summary message/block. An empty result
   (or an exception) falls back to the deterministic drop-with-marker path.
-  `.ai.loop` and ACP wire it for native sessions via `ai::make_summarizer`,
+  `.ai.<provider>.<agent>` and ACP wire it for native sessions via `ai::make_summarizer`,
   which opens a throwaway conversation on the same provider/model (no tools).
 - Focal paths (`keys::focus`, `path` or `path:line`) pin a result and are never
   compressed. `compress/` runs over fenced code in kept tool results.
@@ -462,7 +462,7 @@ provider tools.
   `{"servers": {"name": {"command": [...], "env": {...}, "cwd": "..."}}}`.
 - **Prompt:** `.mcp connect [SERVER...]`, `.mcp list`, `.mcp call TOOL [JSON]`
   (the last goes through the executor/policy).
-- `.ai.loop --mcp` / `--mcp-server NAME` connect before the catalog is built.
+- `.ai.<provider>.<agent> --mcp` / `--mcp-server NAME` connect before the catalog is built.
 
 ## 21. ACP — agent/editor integration
 
@@ -481,8 +481,8 @@ provider tools.
   `initialize`, `session/new`, `session/load`, `session/resume`,
   `session/close`, `session/prompt`, `session/cancel`, and
   `session/request_permission` for a policy `ask`. Turns run through the same
-  `ai::run_agent_loop` / `ai::run_turn` / `tool_exec::execute` path as
-  `.ai.loop`; native providers get structured tools, chat providers the text
+  `agents::run_loop` / `ai::run_turn` / `tool_exec::execute` path as
+  `.ai.<provider>.<agent>`; native providers get structured tools, chat providers the text
   catalog. One `policy::engine` per connection; an `allow_always` decision is
   recorded with `add_session_rule` scoped to the exact tool argv, `allow_once`
   is not persisted. `--echo` is a protocol-only mode for tests/debugging.
@@ -586,7 +586,7 @@ them as part of tool calling:
 | Transcript / sessions | `ai/transcript.{hpp,cpp}`, `ai/state.cpp`, `ai/sink_session.*` |
 | Compaction | `ai/compaction.{hpp,cpp}` |
 | Native transport | `ai/providers/provider.hpp`, `ai/providers/openai_compat.*`, `ai/cli.hpp` |
-| Agent loop | `ai/agent_loop.{hpp,cpp}`, `prompts/ai.cpp` |
+| Agent loop | `agents/turn_loop.{hpp,cpp}`, `agents/standard.{hpp,cpp}`, `prompts/ai.cpp` |
 | Catalog / sink | `prompts/tools.cpp`, `prompts/tools_run.cpp` |
 | MCP | `mcp/*`, `prompts/mcp.cpp` |
 | ACP | `acp/*`, `prompts/acp.cpp` |

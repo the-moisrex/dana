@@ -1,36 +1,72 @@
+#include "../runtime/alias.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/policy.hpp"
 #include "../runtime/tool_exec.hpp"
 #include "agent.hpp"
+#include "bridge.hpp"
+#include "tool_runner.hpp"
 
 #include <utility>
 
 namespace dana::agents {
 
-    agent_context::agent_context(view const& chain, agent_info info) : chain_(&chain), info_(info) {}
+    namespace {
+        alias::table const& empty_aliases() {
+            static alias::table const table;
+            return table;
+        }
+    } // namespace
+
+    agent_context::agent_context(view const& chain, agent_info info, std::string_view input)
+      : chain_(&chain),
+        info_(info),
+        input_(input) {}
+
+    bridge& agent_context::transport() {
+        if (bridge_ == nullptr) {
+            throw soft_error{"agent: no provider bridge is open\n"};
+        }
+        return *bridge_;
+    }
+
+    bool agent_context::has_bridge() const noexcept {
+        return bridge_ != nullptr;
+    }
+
+    void agent_context::set_bridge(std::unique_ptr<bridge> value) {
+        bridge_ = std::move(value);
+    }
+
+    void agent_context::set_reopen_bridge(std::function<std::unique_ptr<bridge>(std::string_view)> value) {
+        reopen_bridge_ = std::move(value);
+    }
+
+    std::unique_ptr<bridge> agent_context::reopen(std::string_view model) {
+        return reopen_bridge_ == nullptr ? nullptr : reopen_bridge_(model);
+    }
+
+    tool_runner& agent_context::tools() {
+        if (tools_ == nullptr) {
+            throw soft_error{"agent: no tool runner is configured\n"};
+        }
+        return *tools_;
+    }
+
+    void agent_context::set_tools(std::unique_ptr<tool_runner> value) {
+        tools_ = std::move(value);
+    }
+
+    alias::table const& agent_context::aliases() const noexcept {
+        return aliases_ == nullptr ? empty_aliases() : *aliases_;
+    }
 
     tool_result agent_context::run_tool_now(tool_call::call const& call) {
-        if (chain_ == nullptr) {
-            tool_result out;
-            out.error         = error_kind::unavailable;
-            out.error_message = "agent: no chain context to run a tool in\n";
-            out.content       = out.error_message;
-            out.exit_code     = 2;
-            return out;
-        }
-
         tool_exec::run_options options;
-        options.yes       = yes_;
+        options.yes       = config_.yes;
         options.engine    = engine_;
         options.snapshot  = snapshot_;
-        // The agent is the execution boundary. The global policy engine runs
-        // afterwards, so a denial here is a hard deny.
         options.authorize = [this](tool_call::call const& value, std::string& reason) {
-            if (owner_ != nullptr && !owner_->authorize(value)) {
-                reason = "tool '" + value.name + "' is not allowed by agent '" + std::string(info_.name) + "'\n";
-                return false;
-            }
-            return true;
+            return permission_.allow(value, reason);
         };
 
         catalog_context const catalog{
@@ -76,7 +112,7 @@ namespace dana::agents {
 
     bool agent_context::ask_now(tool_call::call const& call) {
         if (engine_ == nullptr) {
-            return yes_;
+            return config_.yes;
         }
         std::vector<std::string> argv;
         try {
@@ -91,10 +127,7 @@ namespace dana::agents {
         if (decision.verdict == policy::engine::action::deny) {
             return false;
         }
-        if (permission_) {
-            return permission_(call);
-        }
-        return yes_;
+        return config_.yes;
     }
 
     task<bool> agent_context::ask(tool_call::call call) {

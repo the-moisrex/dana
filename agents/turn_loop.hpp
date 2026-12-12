@@ -9,7 +9,7 @@
 // `run_tools` executes the calls in an answer (returning nullopt when there
 // were none) and `status` receives the one-line progress notes for stderr.
 
-#include "cli.hpp"
+#include "../ai/cli.hpp"
 
 #include <cstddef>
 #include <functional>
@@ -18,9 +18,9 @@
 #include <string_view>
 #include <vector>
 
-namespace dana::ai {
+namespace dana::agents {
 
-    struct [[nodiscard]] agent_loop_options {
+    struct [[nodiscard]] loop_options {
         // Hard stop; 0 means no turn cap. The native/API loop leaves this at 0
         // and relies on compaction, while the web/chat loop sets 25. A model
         // that never stops calling tools is also bounded by the repeat-call
@@ -70,15 +70,15 @@ namespace dana::ai {
         std::function<std::string(std::string_view)> summarize;
     };
 
-    struct [[nodiscard]] agent_loop_io {
+    struct [[nodiscard]] loop_io {
         // One assistant turn. `status != 0` aborts the loop.
-        std::function<turn_result(std::string_view)> turn;
+        std::function<ai::turn_result(std::string_view)> turn;
         // Execute the calls in an answer. nullopt means "no calls": the loop is done.
         std::function<std::optional<std::string>(std::string_view)> run_tools;
         // Execute native provider calls. The callback appends the tool results to
         // the provider conversation and returns the model-facing blocks, or
         // nullopt when there were none. When unset, native calls are ignored.
-        std::function<std::optional<std::string>(std::vector<native_call> const&)> run_native_tools;
+        std::function<std::optional<std::string>(std::vector<ai::native_call> const&)> run_native_tools;
         // True when the most recent `run_tools` batch had a failed call. A
         // completion marker after a failed edit is premature, so the loop
         // nudges instead of stopping.
@@ -92,7 +92,7 @@ namespace dana::ai {
         std::function<void(std::string_view)> status;
     };
 
-    struct [[nodiscard]] agent_loop_result {
+    struct [[nodiscard]] loop_result {
         // The last assistant answer (also on exhaustion).
         std::string answer;
         // Every answer and tool block, folded with the shared text rule.
@@ -105,7 +105,7 @@ namespace dana::ai {
         std::string error;
     };
 
-    agent_loop_result run_agent_loop(std::string initial, agent_loop_options const& options, agent_loop_io const& io);
+    loop_result run_loop(std::string initial, loop_options const& options, loop_io const& io);
 
     // Keep the first `head_lines` lines and at most `max_bytes` bytes, appending a
     // one-line note when anything was dropped. 0 disables either limit.
@@ -117,4 +117,4 @@ namespace dana::ai {
     [[nodiscard]] std::string
     truncate_tool_blocks(std::string_view blocks, std::size_t head_lines, std::size_t max_bytes);
 
-} // namespace dana::ai
+} // namespace dana::agents

@@ -1,12 +1,13 @@
-#include "../ai/agent_loop.hpp"
 #include "agent.hpp"
+#include "standard.hpp"
 
 #include <string>
+#include <utility>
 
 namespace dana::agents {
 
     // NOLINTNEXTLINE(misc-use-internal-linkage)
-    class build_agent final : public loop_agent {
+    class build_agent final : public agent {
       public:
         agent_info info() const override {
             return {.name = "build", .description = "Full coding agent with read/write tools", .color = "#7aa2f7"};
@@ -32,27 +33,11 @@ namespace dana::agents {
                    "report) unless the task is purely conversational.\n";
         }
 
-        void configure(ai::agent_loop_options& loop) const override {
-            loop.tool_result_prefix =
-              "Continue the task: emit the next tool call, or answer without one when done.\n"
-              "Do not repeat a call whose result is already shown.\n\n";
-            loop.refusal_retries = 3;
-            loop.refusal_nudge =
-              "STOP. Do not use any built-in or site-side Python sandbox, `code-run`,\n"
-              "`canvas`, file upload, or other built-in tool. They run on a different\n"
-              "machine and cannot see this workspace; using them is the bug. You are the\n"
-              "planner of an external coding harness. The file content in the previous\n"
-              "message is only a reference snapshot; the real file is on disk and the\n"
-              "harness will run your call against it. Emit exactly one fenced ```json\n"
-              "tool call now, using the tools from the first message, for example\n"
-              "```json\n"
-              "{\"tool\": \"edit\", \"input\": {\"path\": \"path/to/file\", \"old\": \"exact text\", \"new\": "
-              "\"replacement\"}}\n"
-              "```\n"
-              "Do not explain, do not paste a patch, and do not reply DONE until a tool has\n"
-              "actually run. If the task is already complete, reply with exactly: DONE\n";
-            loop.nudge_on_no_action = true;
-            loop.completion_marker  = "DONE";
+        task<agent_result> run(agent_context& ctx) override {
+            standard_options options;
+            options.loop         = ctx.config().loop;
+            options.instructions = instructions(ctx);
+            return run_standard(ctx, std::move(options));
         }
     };
 

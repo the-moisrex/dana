@@ -1,33 +1,30 @@
 #pragma once
 
-// The agent layer: a stateful controller that owns the agentic loop. It decides
-// the instructions, which tools are visible, which calls are authorized, how a
-// result folds into context, the transport (native vs text), budgets, and when
-// to stop. It may orchestrate several phases, run sub-agents, roll back turns,
-// or fork the session.
-//
-// The prompt registry stays the tool registry. Agents select and authorize
-// tools; they never register tools. Adding a tool is still one DANA_PROMPT.
+// The agent layer: a stateful controller that owns the agentic loop. It talks to
+// the model through a bridge, inspects the answer, extracts the tool calls,
+// decides what to run, runs them through a tool_runner, folds the results, and
+// loops. The prompt registry stays the tool registry; agents select and use
+// tools, they never register them.
 
 #include "../runtime/facts.hpp"
-#include "../runtime/prompt_registry.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_result.hpp"
+#include "permission.hpp"
 #include "task.hpp"
+#include "toolset.hpp"
+#include "turn_loop.hpp"
 
 #include <cstddef>
-#include <filesystem>
 #include <functional>
 #include <memory>
-#include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace dana {
     struct catalog_snapshot;
+    struct view;
 
     namespace alias {
         struct table;
@@ -36,14 +33,16 @@ namespace dana {
     namespace policy {
         class engine;
     } // namespace policy
+
+    namespace tool_exec {
+        struct outcome;
+    } // namespace tool_exec
 } // namespace dana
 
-namespace dana::ai {
-    struct agent_loop_options;
-    struct sink_session;
-} // namespace dana::ai
-
 namespace dana::agents {
+
+    class bridge;
+    class tool_runner;
 
     struct [[nodiscard]] agent_info {
         std::string_view name;
@@ -58,56 +57,57 @@ namespace dana::agents {
         std::string transcript;
         // The agent's folded context (what `append`/`replace` produced).
         std::string context;
-        int         turns  = 0;
-        int         status = 0;
+        // Stderr text the agent wants the dispatcher to print (e.g. the
+        // `--print-prompt` path-alias legend).
+        std::string err;
+        int         turns     = 0;
+        int         status    = 0;
+        bool        exhausted = false;
         std::string error;
     };
 
-    class agent;
-    class agent_context;
+    // The CLI/session knobs an agent reads. Parsed by the dispatcher; the agent
+    // never parses argv itself.
+    struct [[nodiscard]] agent_config {
+        bool        yes            = false;
+        bool        read_only      = false;
+        bool        agents         = false;
+        bool        real_paths     = false;
+        bool        any            = false;
+        bool        show_tools     = false;
+        bool        no_tools       = false;
+        bool        print_prompt   = false;
+        bool        max_turns_set  = false;
+        bool        explicit_model = false;
+        std::size_t tool_preview   = 12;
+        std::string tools;
+        std::string verify_command;
+        std::string fallback_model;
 
-    // The controller interface. `run` is the loop: it may call
-    // `ai::run_agent_loop`, orchestrate several phases, run sub-agents, or hand
-    // off to the chain engine.
-    class agent {
-      public:
-        agent()          = default;
-        virtual ~agent() = default;
+        std::vector<std::string_view> forward;
+        bool                          mcp = false;
+        std::vector<std::string>      mcp_servers;
 
-        agent(agent const&)            = delete;
-        agent& operator=(agent const&) = delete;
-        agent(agent&&)                 = delete;
-        agent& operator=(agent&&)      = delete;
-
-        virtual agent_info info() const = 0;
-
-        // The agent's instructions block. The shared prompt builder inserts it
-        // before the workspace header and the tool catalog.
-        [[nodiscard]] virtual std::string instructions(agent_context const&) const {
-            return {};
-        }
-
-        // Catalog visibility (token economy) and execution authorization
-        // (security). The global policy engine remains the second gate.
-        [[nodiscard]] virtual bool visible(std::string_view) const {
-            return true;
-        }
-
-        [[nodiscard]] virtual bool authorize(tool_call::call const&) const {
-            return true;
-        }
-
-        // Loop defaults. Explicit CLI/session flags still win.
-        virtual void configure(ai::agent_loop_options&) const {}
-
-        virtual task<agent_result> run(agent_context& ctx, std::string_view input) = 0;
+        loop_options loop;
     };
+
+    // Display hooks. The agent owns the loop but never writes to a terminal
+    // directly; the dispatcher supplies these.
+    struct [[nodiscard]] agent_display {
+        std::function<void(std::string_view)>                             status;
+        std::function<void(std::string_view)>                             usage;
+        std::function<void(std::string_view)>                             prose;
+        std::function<void(tool_exec::outcome const&, std::size_t, bool)> results;
+        std::function<void(int, int)>                                     turn_start;
+    };
+
+    class agent;
 
     // The operations view over a session. Agents never open dana.db directly;
     // they call these helpers.
     class agent_context {
       public:
-        agent_context(view const& chain, agent_info info);
+        agent_context(view const& chain, agent_info info, std::string_view input);
 
         [[nodiscard]] agent_info const& info() const noexcept {
             return info_;
@@ -117,8 +117,8 @@ namespace dana::agents {
             return *chain_;
         }
 
-        [[nodiscard]] bool has_chain() const noexcept {
-            return chain_ != nullptr;
+        [[nodiscard]] std::string const& input() const noexcept {
+            return input_;
         }
 
         [[nodiscard]] facts const& prior() const noexcept {
@@ -137,87 +137,114 @@ namespace dana::agents {
             published_.erase(key);
         }
 
-        // Every registered tool the agent can see, filtered by `visible`.
-        [[nodiscard]] std::vector<prompt_descriptor const*> tools() const;
-        [[nodiscard]] bool                                  visible(std::string_view name) const;
+        // ---- wiring ---------------------------------------------------------
 
-        // Tool execution. `run_tool_now` is the synchronous path the callback
-        // based loop uses; `run_tool` is the coroutine form custom agents await.
-        [[nodiscard]] tool_result       run_tool_now(tool_call::call const& call);
-        [[nodiscard]] task<tool_result> run_tool(tool_call::call call);
-        [[nodiscard]] task<tool_result> run_tool(std::string_view name, nlohmann::json input);
+        [[nodiscard]] bridge& transport();
+        [[nodiscard]] bool    has_bridge() const noexcept;
+        void                  set_bridge(std::unique_ptr<bridge> value);
+        void                  set_reopen_bridge(std::function<std::unique_ptr<bridge>(std::string_view)> value);
+        // Re-open the provider with another model (the chat fallback). Returns
+        // null when no factory was wired.
+        [[nodiscard]] std::unique_ptr<bridge> reopen(std::string_view model);
 
-        // Fold a result into the agent's context. The agent decides which.
-        void append(tool_result const& result);
-        void replace(tool_result const& result);
-        void append_text(std::string_view text);
-        void replace_text(std::string_view text);
+        [[nodiscard]] tool_runner& tools();
+        void                       set_tools(std::unique_ptr<tool_runner> value);
 
-        // Permission. `ask_now` returns true when the call may run.
-        [[nodiscard]] bool       ask_now(tool_call::call const& call);
-        [[nodiscard]] task<bool> ask(tool_call::call call);
-
-        // Session control. These need a durable session id; the `.ai.loop`
-        // path has none yet, so they report a clear error instead of guessing.
-        void               rollback_now(std::size_t turns);
-        task<void>         rollback(std::size_t turns = 1);
-        std::string        fork_now(std::string_view boundary);
-        task<std::string>  fork(std::string_view boundary = {});
-        agent_result       run_subagent_now(std::string_view name, std::string const& input);
-        task<agent_result> run_subagent(std::string_view name, std::string input);
-
-        // Wiring set by the caller (the `.ai.loop` sink or the ACP session).
-        void set_owner(agent const* owner) noexcept {
-            owner_ = owner;
+        [[nodiscard]] toolset const& tools_visible() const noexcept {
+            return tools_visible_;
         }
 
-        void set_session(ai::sink_session* session) noexcept {
-            session_ = session;
+        void set_tools_visible(toolset value) {
+            tools_visible_ = std::move(value);
         }
 
-        void set_aliases(alias::table const* aliases) noexcept {
-            aliases_ = aliases;
+        [[nodiscard]] permission_gate const& permission() const noexcept {
+            return permission_;
         }
 
-        void set_native(bool native) noexcept {
-            native_ = native;
+        void set_permission(permission_gate value) {
+            permission_ = std::move(value);
         }
 
-        void set_has_edit_tools(bool value) noexcept {
-            has_edit_tools_ = value;
+        [[nodiscard]] agent_config& config() noexcept {
+            return config_;
         }
 
-        void set_engine(policy::engine* engine) noexcept {
-            engine_ = engine;
+        [[nodiscard]] agent_config const& config() const noexcept {
+            return config_;
         }
 
-        void set_snapshot(catalog_snapshot const* snapshot) noexcept {
-            snapshot_ = snapshot;
+        void set_config(agent_config value) {
+            config_ = std::move(value);
         }
 
-        void set_yes(bool yes) noexcept {
-            yes_ = yes;
+        [[nodiscard]] agent_display& display() noexcept {
+            return display_;
         }
 
-        void set_permission_callback(std::function<bool(tool_call::call const&)> callback) {
-            permission_ = std::move(callback);
+        [[nodiscard]] agent_display const& display() const noexcept {
+            return display_;
+        }
+
+        void set_display(agent_display value) {
+            display_ = std::move(value);
+        }
+
+        [[nodiscard]] alias::table const& aliases() const noexcept;
+
+        void set_aliases(alias::table const* value) noexcept {
+            aliases_ = value;
         }
 
         [[nodiscard]] bool native() const noexcept {
             return native_;
         }
 
+        void set_native(bool value) noexcept {
+            native_ = value;
+        }
+
         [[nodiscard]] bool has_edit_tools() const noexcept {
             return has_edit_tools_;
         }
 
-        [[nodiscard]] ai::sink_session* session() const noexcept {
-            return session_;
+        void set_has_edit_tools(bool value) noexcept {
+            has_edit_tools_ = value;
         }
 
-        [[nodiscard]] alias::table const* aliases() const noexcept {
-            return aliases_;
+        [[nodiscard]] policy::engine* engine() const noexcept {
+            return engine_;
         }
+
+        void set_engine(policy::engine* value) noexcept {
+            engine_ = value;
+        }
+
+        [[nodiscard]] catalog_snapshot const* snapshot() const noexcept {
+            return snapshot_;
+        }
+
+        void set_snapshot(catalog_snapshot const* value) noexcept {
+            snapshot_ = value;
+        }
+
+        [[nodiscard]] std::string const& catalog() const noexcept {
+            return catalog_;
+        }
+
+        void set_catalog(std::string value) {
+            catalog_ = std::move(value);
+        }
+
+        [[nodiscard]] std::string const& fingerprint() const noexcept {
+            return fingerprint_;
+        }
+
+        void set_fingerprint(std::string value) {
+            fingerprint_ = std::move(value);
+        }
+
+        // ---- folded context -------------------------------------------------
 
         [[nodiscard]] std::string const& context() const noexcept {
             return context_;
@@ -227,26 +254,86 @@ namespace dana::agents {
             context_ = std::move(text);
         }
 
+        void append(tool_result const& result);
+        void replace(tool_result const& result);
+        void append_text(std::string_view text);
+        void replace_text(std::string_view text);
+
+        // ---- tools ----------------------------------------------------------
+
+        [[nodiscard]] tool_result       run_tool_now(tool_call::call const& call);
+        [[nodiscard]] task<tool_result> run_tool(tool_call::call call);
+        [[nodiscard]] task<tool_result> run_tool(std::string_view name, nlohmann::json input);
+
+        [[nodiscard]] bool       ask_now(tool_call::call const& call);
+        [[nodiscard]] task<bool> ask(tool_call::call call);
+
+        // ---- session control ------------------------------------------------
+
+        void               rollback_now(std::size_t turns);
+        task<void>         rollback(std::size_t turns = 1);
+        std::string        fork_now(std::string_view boundary);
+        task<std::string>  fork(std::string_view boundary = {});
+        agent_result       run_subagent_now(std::string_view name, std::string const& input);
+        task<agent_result> run_subagent(std::string_view name, std::string input);
+
       private:
-        view const*                                 chain_ = nullptr;
-        agent_info                                  info_{};
-        agent const*                                owner_          = nullptr;
-        ai::sink_session*                           session_        = nullptr;
-        alias::table const*                         aliases_        = nullptr;
-        policy::engine*                             engine_         = nullptr;
-        catalog_snapshot const*                     snapshot_       = nullptr;
-        bool                                        native_         = false;
-        bool                                        has_edit_tools_ = true;
-        bool                                        yes_            = false;
-        std::function<bool(tool_call::call const&)> permission_;
-        facts                                       published_;
-        std::string                                 context_;
+        view const* chain_ = nullptr;
+        agent_info  info_{};
+        std::string input_;
+        std::string context_;
+
+        std::unique_ptr<bridge>      bridge_;
+        std::unique_ptr<tool_runner> tools_;
+        toolset                      tools_visible_;
+        permission_gate              permission_;
+        agent_config                 config_;
+        agent_display                display_;
+        alias::table const*          aliases_        = nullptr;
+        policy::engine*              engine_         = nullptr;
+        catalog_snapshot const*      snapshot_       = nullptr;
+        bool                         native_         = false;
+        bool                         has_edit_tools_ = true;
+        std::string                  catalog_;
+        std::string                  fingerprint_;
+        facts                        published_;
+
+        std::function<std::unique_ptr<bridge>(std::string_view)> reopen_bridge_;
     };
 
-    // The shared standard loop. Plan/build override hooks, not the loop.
-    class loop_agent : public agent {
+    // The controller interface. The agent owns the loop; it may drive the
+    // standard `run_loop` or orchestrate several phases itself.
+    class agent {
       public:
-        task<agent_result> run(agent_context& ctx, std::string_view input) override;
+        agent()          = default;
+        virtual ~agent() = default;
+
+        agent(agent const&)            = delete;
+        agent& operator=(agent const&) = delete;
+        agent(agent&&)                 = delete;
+        agent& operator=(agent&&)      = delete;
+
+        [[nodiscard]] virtual agent_info info() const = 0;
+
+        // The tools this agent advertises. A value the agent builds, not a
+        // per-call visibility hook.
+        [[nodiscard]] virtual toolset tools() const {
+            return {};
+        }
+
+        // The agent's instructions block. The shared prompt builder inserts it
+        // before the workspace header and the tool catalog.
+        [[nodiscard]] virtual std::string instructions(agent_context const&) const {
+            return {};
+        }
+
+        // The agent's own execution gate. The dispatcher installs it on the
+        // context; the global policy engine stays the second gate.
+        [[nodiscard]] virtual permission_gate permission() const {
+            return {};
+        }
+
+        virtual task<agent_result> run(agent_context& ctx) = 0;
     };
 
     // ---- registry ----------------------------------------------------------
@@ -260,10 +347,6 @@ namespace dana::agents {
     [[nodiscard]] std::unique_ptr<agent>  create_agent(std::string_view name);
     [[nodiscard]] std::vector<agent_info> list_agents();
     [[nodiscard]] agent_info const*       find_agent_info(std::string_view name);
-
-    // Every registered tool name the agent can see, in catalog order. Used to
-    // build `.tools --only` for a restricted agent.
-    [[nodiscard]] std::vector<std::string> visible_tool_names(agent const& value);
 
 } // namespace dana::agents
 

@@ -64,6 +64,7 @@ namespace dana::state {
         std::int64_t terminal_sid = 0;
         std::string  terminal_tty;
         std::string  terminal_key;
+        std::string  agent; // the agent that ran this turn ("plain", "build", …)
         bool         finished = false;
     };
 

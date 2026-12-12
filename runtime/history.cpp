@@ -117,6 +117,7 @@ namespace dana {
             run.cwd           = turn.cwd;
             run.git_root      = turn.git_root;
             run.parent        = turn.parent_id;
+            run.agent         = turn.agent;
             run.terminal.sid  = turn.terminal_sid;
             run.terminal.tty  = turn.terminal_tty;
             run.terminal.key  = turn.terminal_key;
@@ -668,6 +669,18 @@ namespace dana {
             return;
         }
         (void) state::set_facts_delta(turn->session_id, id_, delta_json, error);
+
+        // The agent fact names the controller that produced the last agentic
+        // answer in the chain. Copy it onto the turn so a stored turn is
+        // self-describing even when the session agent changes later.
+        auto const delta = json::parse(delta_json, nullptr, false);
+        if (!delta.is_discarded() && delta.is_object() && delta.contains("set") && delta["set"].is_object()) {
+            auto const& set = delta["set"];
+            if (set.contains("agent") && set["agent"].is_string()) {
+                turn->agent = set["agent"].get<std::string>();
+                (void) state::append_turn(*turn, error);
+            }
+        }
     }
 
     void recorder::finish(int exit_code, bool incomplete) {

@@ -1,7 +1,7 @@
-#include "agent_loop.hpp"
+#include "turn_loop.hpp"
 
+#include "../ai/compaction.hpp"
 #include "../core/strings.hpp"
-#include "compaction.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +10,7 @@
 #include <string_view>
 #include <utility>
 
-namespace dana::ai {
+namespace dana::agents {
 
     namespace {
 
@@ -135,9 +135,9 @@ namespace dana::ai {
         return out;
     }
 
-    agent_loop_result run_agent_loop(std::string initial, agent_loop_options const& options, agent_loop_io const& io) {
-        agent_loop_result result;
-        std::size_t const initial_tokens = compaction::estimate_tokens(initial);
+    loop_result run_loop(std::string initial, loop_options const& options, loop_io const& io) {
+        loop_result       result;
+        std::size_t const initial_tokens = ai::compaction::estimate_tokens(initial);
         std::string       prompt         = std::move(initial);
         std::string       last_answer;
         int               refusals = 0;
@@ -145,23 +145,23 @@ namespace dana::ai {
 
         // Phase 7: the chat transport sends only the tool blocks Dana controls,
         // so compact those (and the final transcript) to the model's window.
-        compaction::budget limits;
+        ai::compaction::budget limits;
         limits.context_tokens =
-          options.context_tokens != 0 ? options.context_tokens : compaction::default_context_tokens(false);
+          options.context_tokens != 0 ? options.context_tokens : ai::compaction::default_context_tokens(false);
         limits.reserved_completion = options.reserved_completion;
         limits.safety_margin       = options.safety_margin;
         limits.fixed_tokens        = initial_tokens;
-        compaction::options compact_options;
+        ai::compaction::options compact_options;
         compact_options.focus     = options.focus;
         compact_options.summarize = options.summarize;
-        auto finish               = [&](agent_loop_result out) {
+        auto finish               = [&](loop_result out) {
             // The final transcript is display-only; never spend an LLM call
             // summarizing it. Only the per-turn model context uses the
             // summarizer.
-            compaction::options final_options = compact_options;
-            final_options.summarize           = {};
-            auto report                       = compaction::compact_text(out.transcript, limits, final_options);
-            out.transcript                    = std::move(report.text);
+            ai::compaction::options final_options = compact_options;
+            final_options.summarize               = {};
+            auto report                           = ai::compaction::compact_text(out.transcript, limits, final_options);
+            out.transcript                        = std::move(report.text);
             return out;
         };
 
@@ -257,7 +257,7 @@ namespace dana::ai {
             text::append_block(result.transcript, *blocks);
             std::string const tool_text =
               truncate_tool_blocks(*blocks, options.tool_head_lines, options.tool_max_bytes);
-            auto const compacted = compaction::compact_text(tool_text, limits, compact_options);
+            auto const compacted = ai::compaction::compact_text(tool_text, limits, compact_options);
             prompt               = options.tool_result_prefix + compacted.text;
         }
 
@@ -265,4 +265,4 @@ namespace dana::ai {
         return finish(std::move(result));
     }
 
-} // namespace dana::ai
+} // namespace dana::agents

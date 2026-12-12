@@ -200,7 +200,7 @@ dry=$(printf 'the context' | "$prompt" .ai.openai --print-prompt 2>/dev/null)
 
 # --- native tool calls: execute, then feed the result back as a tool message
 : >"$tmp/bodies.log"
-loop=$(printf 'find the text files' | "$prompt" .note "find the text files" .ai.openai.loop \
+loop=$(printf 'find the text files' | "$prompt" .note "find the text files" .ai.openai.build \
     --base-url "$base" --api-key test -m stub-model --no-thinking --max-turns 3 2>"$tmp/loop.err")
 [[ $loop == *"native loop done"* ]] || fail "native loop answer: $loop"
 grep -q '"role":"tool"' "$tmp/bodies.log" || fail "native loop did not send a tool message: $(cat "$tmp/bodies.log")"
@@ -225,7 +225,7 @@ state_data=$(sqlite3 "$db" "SELECT data FROM ai_conversation WHERE provider='ope
 [[ $state_data == *'"messages"'* ]] || fail "state has no structured transcript: $state_data"
 [[ $state_data == *'"tool_call_id":"call_1"'* ]] || fail "state lost the tool result: $state_data"
 : >"$tmp/bodies.log"
-resumed=$(printf 'continue' | "$prompt" .note "continue" .ai.openai.loop \
+resumed=$(printf 'continue' | "$prompt" .note "continue" .ai.openai.build \
     --base-url "$base" --api-key test -m stub-model --no-thinking --max-turns 2 -c 2>"$tmp/resume.err")
 [[ $resumed == *"native loop done"* ]] || fail "resume answer: $resumed"
 resume_body=$(tail -n 1 "$tmp/bodies.log")
@@ -239,7 +239,7 @@ resume_body=$(tail -n 1 "$tmp/bodies.log")
 # --- an incomplete native stream dispatches no tool and never falls back ---
 : >"$tmp/bodies.log"
 set +e
-printf 'INCOMPLETE_STREAM' | "$prompt" .note "INCOMPLETE_STREAM" .ai.openai.loop \
+printf 'INCOMPLETE_STREAM' | "$prompt" .note "INCOMPLETE_STREAM" .ai.openai.build \
     --base-url "$base" --api-key test -m stub-model --no-thinking --max-turns 2 \
     >"$tmp/incomplete.out" 2>"$tmp/incomplete.err"
 status=$?

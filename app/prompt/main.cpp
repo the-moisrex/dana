@@ -1,4 +1,5 @@
 #include "acp/agent.hpp"
+#include "agents/naming.hpp"
 #include "core/clipboard.hpp"
 #include "core/environment.hpp"
 #include "core/fs.hpp"
@@ -450,6 +451,11 @@ int main(int argc, char** argv) {
         }
         --argc;
     }
+
+    // The `.ai.*` / `.chat.*` prompt names are generated from the provider ×
+    // agent cross-product. Register them before anything reads the catalog
+    // (help, list, completion, chain parsing).
+    dana::agents::register_agent_prompts();
 
     // Handle --help and --version early (only as first argument)
     if (argc > 1) {

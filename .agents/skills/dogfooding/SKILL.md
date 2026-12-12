@@ -149,7 +149,7 @@ Browser-chat providers: `.chat.gap`, `.chat.chatgpt`, `.chat.dseek`,
 `.chat.gemini`.
 API providers: `.ai.gap`, `.ai.chatgpt`, `.ai.dseek`, `.ai.grok`, `.ai.claude`,
 `.ai.kimi`, `.ai.perplexity`, `.ai.avalai`, `.ai.gemini`, `.ai.lms`, `.ai.openai`,
-`.ai.openrouter`. `.ai.debate` runs several as a panel, and `.ai.loop` lets a
+`.ai.openrouter`. `.ai.debate` runs several as a panel, and `.ai.<provider>.<agent>` lets a
 model call the repo's tools across turns (see the `agents` skill). Use
 `--print-prompt` to see exactly what would be sent without spending a request.
 
@@ -209,6 +209,6 @@ say so and move on — the point is a cheap independent check, not deference.
   `.last`/`.history.find` retrieve it instead of asking again.
 - Shrink before sending: `.files.scope`, `.files.exclude`, `--head`, `.compress`.
 - Use `--print-prompt` (free) to validate what a sink would send.
-- Reserve `.ai.debate` and `.ai.loop` for cases that need them; a single
+- Reserve `.ai.debate` and `.ai.<provider>.<agent>` for cases that need them; a single
   provider is enough for a routine review.
 - Your own AI token is costlier than these AI tokens, so feel free to use them.

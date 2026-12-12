@@ -1,5 +1,10 @@
 #include "../agents/agent.hpp"
-#include "../ai/agent_loop.hpp"
+#include "../agents/bridge.hpp"
+#include "../agents/catalog.hpp"
+#include "../agents/dispatch.hpp"
+#include "../agents/naming.hpp"
+#include "../agents/tool_runner.hpp"
+#include "../agents/toolset.hpp"
 #include "../ai/cli.hpp"
 #include "../ai/models.hpp"
 #include "../ai/providers/registry.hpp"
@@ -555,540 +560,10 @@ namespace {
                            v.in.piped()};
     }
 
-    // ---- `.ai.loop`: the agentic tool loop ------------------------------------
-
-
-    // A loop flag is either `--flag value` or `--flag=value`. `value` is empty for
-    // the first form, which means "read the next argument".
-    struct flag_match {
-        bool             hit = false;
-        std::string_view value;
-    };
-
-    flag_match match_flag(std::string_view arg, std::string_view flag) {
-        if (arg == flag) {
-            return {.hit = true, .value = {}};
-        }
-        if (arg.size() > flag.size() && arg.starts_with(flag) && arg[flag.size()] == '=') {
-            return {.hit = true, .value = arg.substr(flag.size() + 1)};
-        }
-        return {};
-    }
-
-    struct loop_cli {
-        ai::agent_loop_options        loop;
-        bool                          max_turns_set = false;
-        bool                          yes           = false;
-        bool                          print_prompt  = false;
-        bool                          read_only     = false;
-        bool                          agents        = false;
-        bool                          real_paths    = false;
-        bool                          any           = false;
-        bool                          show_tools    = false;
-        bool                          no_tools      = false;
-        std::size_t                   tool_preview  = 12;
-        std::string                   tools;
-        std::string                   provider;
-        std::string                   agent = "build";
-        std::string                   fallback_model;
-        std::string                   verify_command;
-        std::vector<std::string_view> forward;
-        // MCP: connect to the configured servers before building the catalog.
-        // Empty `mcp_servers` with `mcp` set means every configured server.
-        bool                     mcp = false;
-        std::vector<std::string> mcp_servers;
-    };
-
-    std::size_t parse_positive(std::string_view flag, std::string_view text) {
-        std::size_t value    = 0;
-        auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (ec != std::errc{} || ptr != text.data() + text.size() || value == 0) {
-            throw usage_error{"ai.loop: " + std::string(flag) + " needs a positive number\n"};
-        }
-        return value;
-    }
-
-    // Like `parse_positive`, but 0 is allowed (`--max-turns 0` = unlimited).
-    std::size_t parse_non_negative(std::string_view flag, std::string_view text) {
-        std::size_t value    = 0;
-        auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (ec != std::errc{} || ptr != text.data() + text.size()) {
-            throw usage_error{"ai.loop: " + std::string(flag) + " needs a non-negative number\n"};
-        }
-        return value;
-    }
-
-    // `.ai.loop [PROVIDER]` and the `.ai.<provider>.loop` aliases: the provider is
-    // the name baked into the registration, or the first bare argument.
-    std::string provider_from_name(std::string_view name) {
-        constexpr std::string_view suffix = ".loop";
-        if (!name.ends_with(suffix)) {
-            return {};
-        }
-        std::string_view body = name.substr(0, name.size() - suffix.size());
-        if (body.starts_with("ai.") || body.starts_with("chat.")) {
-            return std::string(body);
-        }
-        return {};
-    }
-
-    loop_cli parse_loop_args(view const& v) {
-        loop_cli cli;
-        cli.provider = provider_from_name(v.name);
-
-        std::size_t i = 0;
-        if (cli.provider.empty() && !v.args.empty()) {
-            std::string_view const first = v.args[0];
-            if (!first.empty() && first.front() != '-') {
-                if (auto const canonical = canonical_provider(first)) {
-                    cli.provider = *canonical;
-                    i            = 1;
-                }
-            }
-        }
-
-        auto take_value = [&](std::string_view flag) -> std::string_view {
-            if (i + 1 >= v.args.size()) {
-                throw usage_error{"ai.loop: " + std::string(flag) + " needs a value\n"};
-            }
-            return v.args[++i];
-        };
-
-        for (; i < v.args.size(); ++i) {
-            std::string_view const arg = v.args[i];
-            // Separate `if`s with `continue` rather than one `else if` chain: an
-            // init-statement per branch would shadow the previous one (-Wshadow),
-            // and assigning inside the condition is bugprone.
-            auto match_value           = [&](std::string_view flag) -> std::optional<std::string_view> {
-                auto const m = match_flag(arg, flag);
-                if (!m.hit) {
-                    return std::nullopt;
-                }
-                return m.value.empty() ? take_value(flag) : m.value;
-            };
-
-            if (auto value = match_value("--max-turns")) {
-                cli.loop.max_turns = static_cast<int>(parse_non_negative("--max-turns", *value));
-                cli.max_turns_set  = true;
-                continue;
-            }
-            if (auto value = match_value("--max-calls")) {
-                cli.loop.max_calls_per_turn = parse_positive("--max-calls", *value);
-                continue;
-            }
-            if (auto value = match_value("--tool-head")) {
-                cli.loop.tool_head_lines = parse_positive("--tool-head", *value);
-                continue;
-            }
-            if (auto value = match_value("--tool-bytes")) {
-                cli.loop.tool_max_bytes = parse_positive("--tool-bytes", *value);
-                continue;
-            }
-            if (auto value = match_value("--context-tokens")) {
-                cli.loop.context_tokens = parse_positive("--context-tokens", *value);
-                continue;
-            }
-            if (auto value = match_value("--reserve-tokens")) {
-                cli.loop.reserved_completion = parse_positive("--reserve-tokens", *value);
-                continue;
-            }
-            if (auto value = match_value("--tool-preview")) {
-                cli.tool_preview = parse_positive("--tool-preview", *value);
-                continue;
-            }
-            if (auto value = match_value("--verify")) {
-                cli.verify_command = std::string(*value);
-                continue;
-            }
-            if (auto value = match_value("--tools")) {
-                cli.tools = std::string(*value);
-                continue;
-            }
-            if (auto value = match_value("--agent")) {
-                cli.agent = std::string(*value);
-                continue;
-            }
-            if (auto value = match_value("--provider")) {
-                cli.provider = std::string(*value);
-                continue;
-            }
-            if (auto value = match_value("--fallback-model")) {
-                cli.fallback_model = std::string(*value);
-                continue;
-            }
-            if (auto value = match_value("--mcp-server")) {
-                cli.mcp = true;
-                cli.mcp_servers.emplace_back(*value);
-                continue;
-            }
-            if (arg == "--mcp") {
-                cli.mcp = true;
-                continue;
-            }
-            if (arg == "--read-only") {
-                cli.read_only = true;
-            } else if (arg == "--agents") {
-                cli.agents = true;
-            } else if (arg == "--real-paths") {
-                cli.real_paths = true;
-            } else if (arg == "--show-tools") {
-                cli.show_tools = true;
-            } else if (arg == "--no-tools") {
-                cli.no_tools = true;
-            } else if (arg == "--transcript") {
-                cli.loop.transcript = true;
-            } else if (arg == "--yes") {
-                cli.yes = true;
-            } else if (arg == "--print-prompt") {
-                cli.print_prompt = true;
-            } else if (arg == "--any" || arg == "--global") {
-                cli.any = true;
-            } else if (arg != "--here") { // --here is the default
-                cli.forward.push_back(arg);
-            }
-        }
-        // Focal paths published earlier in the chain (`keys::focus`) keep those
-        // files uncompressed and pin their tool results during compaction.
-        if (auto const prior = v.prior.get(keys::focus)) {
-            cli.loop.focus = signals::parse_focus(*prior);
-        }
-        return cli;
-    }
-
-    // The `.tools` selection for this loop, shared by the text catalog and the
-    // native tool definitions so the two transports advertise the same tools.
-    std::vector<std::string>
-    catalog_args_for(loop_cli const& cli, std::string_view audience, agents::agent const* agent = nullptr) {
-        std::vector<std::string> args{"--for", std::string(audience)};
-        std::vector<std::string> exclude;
-        if (cli.read_only) {
-            exclude = {"edit", "write", "cli", "run"};
-        }
-        if (!cli.tools.empty()) {
-            args.emplace_back("--only");
-            args.push_back(cli.tools);
-        } else if (agent != nullptr) {
-            // A restricted agent advertises only what it can see. Skip the
-            // filter when the agent sees everything, so the argument stays small.
-            auto const        visible = agents::visible_tool_names(*agent);
-            std::size_t const total   = get_all_prompts().size() + get_dynamic_prompts().size();
-            if (visible.size() < total) {
-                std::string joined;
-                for (std::size_t i = 0; i < visible.size(); ++i) {
-                    if (i != 0) {
-                        joined += ',';
-                    }
-                    joined += visible[i];
-                }
-                args.emplace_back("--only");
-                args.push_back(std::move(joined));
-            }
-        } else if (!exclude.empty()) {
-            std::string joined;
-            for (std::size_t i = 0; i < exclude.size(); ++i) {
-                if (i != 0) {
-                    joined += ',';
-                }
-                joined += exclude[i];
-            }
-            args.emplace_back("--exclude");
-            args.push_back(std::move(joined));
-        }
-        return args;
-    }
-
-    // The native `tools` array for the request body, built from the registry.
-    std::vector<nlohmann::json>
-    build_native_tools(view const& v, loop_cli const& cli, agents::agent const* agent = nullptr) {
-        std::vector<std::string> const args    = catalog_args_for(cli, "native", agent);
-        auto const                     catalog = run_sub_prompt(v, "tools", args);
-        nlohmann::json                 parsed  = nlohmann::json::parse(catalog.out, nullptr, false);
-        if (parsed.is_discarded() || !parsed.is_array()) {
-            throw soft_error{"ai.loop: could not build the native tool catalog\n"};
-        }
-        std::vector<nlohmann::json> tools;
-        tools.reserve(parsed.size());
-        for (auto& tool : parsed) {
-            tools.push_back(std::move(tool));
-        }
-        return tools;
-    }
-
-    // Whether the catalog built for this loop includes a file-editing tool.
-    // `--read-only` removes them; `--tools` is a comma-separated allow-list.
-    bool loop_can_edit(loop_cli const& cli, agents::agent const* agent = nullptr) {
-        if (agent != nullptr && (!agent->visible("edit") || !agent->visible("write"))) {
-            return false;
-        }
-        if (cli.read_only) {
-            return false;
-        }
-        if (cli.tools.empty()) {
-            return true;
-        }
-        std::string_view list = cli.tools;
-        while (!list.empty()) {
-            auto const comma = list.find(',');
-            auto       name  = list.substr(0, comma);
-            while (!name.empty() && name.front() == ' ') {
-                name.remove_prefix(1);
-            }
-            while (!name.empty() && name.back() == ' ') {
-                name.remove_suffix(1);
-            }
-            if (name == "edit" || name == "write") {
-                return true;
-            }
-            if (comma == std::string_view::npos) {
-                break;
-            }
-            list.remove_prefix(comma + 1);
-        }
-        return false;
-    }
-
-    // The text tool catalog: the `--for chat` preamble and JSON tool list. Built
-    // once per run and fingerprinted so a resumed session only receives an
-    // update when it actually changed.
-    std::string build_chat_catalog(view const& v, loop_cli const& cli, agents::agent const* agent = nullptr) {
-        std::vector<std::string> const args    = catalog_args_for(cli, "chat", agent);
-        auto const                     catalog = run_sub_prompt(v, "tools", args);
-        return catalog.out;
-    }
-
-    // A deterministic FNV-1a fingerprint (std::hash is not stable across builds).
-    std::string catalog_fingerprint(std::string_view catalog) {
-        std::uint64_t hash = 1'469'598'103'934'665'603ULL;
-        for (char const byte : catalog) {
-            hash ^= static_cast<unsigned char>(byte);
-            hash *= 1'099'511'628'211ULL;
-        }
-        return std::format("{:016x}", hash);
-    }
-
-    std::string build_agent_message(
-      view const&          v,
-      loop_cli const&      cli,
-      alias::table const&  aliases,
-      bool                 native,
-      std::string const&   catalog,
-      bool                 include_setup,
-      bool                 include_catalog,
-      agents::agent const* agent = nullptr) {
-        std::string out;
-        if (include_setup) {
-            out += "# Agent\n\n";
-            if (agent != nullptr) {
-                agents::agent_context context(v, agent->info());
-                context.set_native(native);
-                context.set_has_edit_tools(loop_can_edit(cli, agent));
-                context.set_aliases(&aliases);
-                out += agent->instructions(context);
-                out += "\n";
-            }
-
-            out += alias::workspace_header(v.env.working_dir, v.env.git_root, aliases);
-            out += "\nRules:\n";
-            out += "- Read a file before you change it; use `read`, `grep` and `glob` to find things.\n";
-            out += "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n";
-            out += "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n";
-            out += "  and `new` (plus optional `expect`) instead of repeating the old text.\n";
-            out += "- Use `cli` to run commands (build, tests, git).\n";
-            if (native) {
-                out += "- Batch independent calls in one response; split them only when one depends on another.\n";
-            } else {
-                out += "- Batch independent calls into one answer; split them only when one depends on another.\n";
-                out += "- Put several calls in one block as a `calls` array; a later item may omit `tool`\n";
-                out += "  and `path`/`file` to reuse the previous call's.\n";
-            }
-            out += "- Never guess a file's contents.\n";
-            if (!aliases.empty()) {
-                out += "- The working directory is shown as a placeholder path (for example\n";
-                out += "  `/prompt-ws-…`). It is not a real directory: the tools below translate it to\n";
-                out += "  the real workspace. Pass paths exactly as shown to `read`/`grep`/`glob`/`edit`.\n";
-            }
-            out += "- Use ONLY the tools provided. Do not use any built-in code interpreter, Python\n";
-            out += "  sandbox, browser, or file tool: they run elsewhere and cannot see this\n";
-            out += "  workspace, so they will always report that the files do not exist. If a tool\n";
-            out += "  result surprises you, call `glob` or `read` instead of giving up.\n";
-            out += "- Do not produce a report, PDF, Word document, canvas, or summary instead of\n";
-            out += "  doing the work. When the task says to edit, make the edit with `edit` (or\n";
-            out += "  `write`) and then say what changed.\n";
-            out += "- To run a build, test, or git command, use the `cli` tool; it runs in this\n";
-            out += "  workspace. Never claim a tool is unavailable before trying it.\n";
-            out += "- The files quoted in the task are a snapshot for reference. The authoritative\n";
-            out += "  files are on disk: always `read` a file before you `edit` it. A `--line`\n";
-            out += "  edit without `expect` (or `old`) is refused unless the file was read just\n";
-            out += "  before it; pass `expect`/`old` for a self-validating edit, or read again.\n";
-            if (v.prior.get(keys::clang_tidy)) {
-                out += "- This is a clang-tidy session: the `clang-tidy` tool re-runs the checks on the\n";
-                out += "  files you name, and edited files are re-checked automatically after each\n";
-                out += "  edit (only what changed is reported). Use the `nolint` tool to suppress a\n";
-                out += "  check on a line instead of hand-editing the line.\n";
-            }
-
-            if (cli.agents && !v.env.git_root.empty()) {
-                auto const agents = run_sub_prompt(v, "agents", {});
-                text::append_block(out, agents.out);
-            }
-        } // include_setup
-
-        // The native transport advertises the tools structurally, so it never
-        // pastes the text catalog. A resumed text session gets the catalog only
-        // when its fingerprint changed.
-        if (!native && include_catalog) {
-            if (!include_setup) {
-                out += "## Tools (updated)\n\n";
-            }
-            text::append_block(out, catalog);
-        }
-
-        out += "\n# Task\n\n";
-        out += v.text;
-        out += "\n\n";
-        // Say what this session can actually do. A prompt such as `.clang-tidy`
-        // must not guess whether editing tools were granted; the sink knows the
-        // catalog it built above.
-        if (loop_can_edit(cli, agent)) {
-            out += "This session HAS the edit, write and cli tools. Apply the requested\n";
-            out += "changes directly to the files named in the task; do not answer with only\n";
-            out += "an explanation, a patch, or a report.\n";
-        } else {
-            out += "This session has NO editing tools. Explain the issues and provide patches\n";
-            out += "instead of trying to edit files.\n";
-        }
-        if (!native) {
-            out += "To act, reply with a fenced ```json tool call using ONLY the tools listed\n";
-            out += "above. Do not use a built-in interpreter or sandbox.\n";
-        }
-        return aliases.hide(out);
-    }
+    // ---- the agentic loop: `.ai.<provider>.<agent>` --------------------------
 
     // The size:mtime stamp that says whether a file changed since it was read.
     // Empty for a path that is not a readable regular file.
-    std::string file_stamp(std::string const& path) {
-        std::error_code ec;
-        auto const      size = std::filesystem::file_size(path, ec);
-        if (ec) {
-            return {};
-        }
-        auto const mtime = std::filesystem::last_write_time(path, ec);
-        if (ec) {
-            return {};
-        }
-        return std::to_string(size) + ":" + std::to_string(mtime.time_since_epoch().count());
-    }
-
-    // A stable key for a path, so `./x.cpp` and `x.cpp` name the same read record.
-    std::string path_key(std::string const& path) {
-        std::error_code ec;
-        auto const      canonical = std::filesystem::weakly_canonical(path, ec);
-        return ec ? path : canonical.string();
-    }
-
-    // The string values of an operand/flag in a tool input, accepting the scalar
-    // and array shapes `schema::parse` accepts for a variadic operand.
-    std::vector<std::string> input_strings(nlohmann::json const& input, std::string_view key) {
-        std::vector<std::string> values;
-        auto const               it = input.find(std::string(key));
-        if (it == input.end()) {
-            return values;
-        }
-        if (it->is_string()) {
-            values.push_back(it->get<std::string>());
-        } else if (it->is_array()) {
-            for (auto const& item : *it) {
-                if (item.is_string()) {
-                    values.push_back(item.get<std::string>());
-                }
-            }
-        }
-        return values;
-    }
-
-    // Whether a path looks like something clang-tidy can process.
-    bool is_cpp_source(std::string_view path) {
-        auto const dot = path.rfind('.');
-        if (dot == std::string_view::npos) {
-            return false;
-        }
-        std::string_view const            ext     = path.substr(dot);
-        static constexpr std::string_view kExts[] = {
-          ".cpp",
-          ".cc",
-          ".cxx",
-          ".c++",
-          ".hpp",
-          ".hh",
-          ".hxx",
-          ".h++",
-          ".h",
-          ".ipp",
-          ".tpp",
-        };
-        for (std::string_view const candidate : kExts) {
-            if (ext == candidate) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // The C/C++ files an edit/write/nolint batch touched, in call order.
-    std::vector<std::string> edited_source_files(tool_exec::outcome const& outcome) {
-        std::vector<std::string> files;
-        for (auto const& call : outcome.calls) {
-            if (call.name != "edit" && call.name != "write" && call.name != "nolint") {
-                continue;
-            }
-            std::string path;
-            for (char const* key : {"path", "file"}) {
-                auto const it = call.input.find(key);
-                if (it != call.input.end() && it->is_string()) {
-                    path = it->get<std::string>();
-                    break;
-                }
-            }
-            if (!path.empty() && is_cpp_source(path) && std::ranges::find(files, path) == files.end()) {
-                files.push_back(path);
-            }
-        }
-        return files;
-    }
-
-    // Re-run clang-tidy on the just-edited files and return only what changed since
-    // `baseline`, which is updated in place. clang-tidy runs as an ordinary
-    // sub-prompt, so the build-dir detection and filtering match `.clang-tidy`.
-    std::string clang_tidy_recheck(view const&                           v,
-                                   std::vector<std::string> const&       files,
-                                   std::vector<diagnostics::diagnostic>& baseline) {
-        text::string_views const args(files);
-        std::string              output;
-        try {
-            output = run_sub_prompt(v, "clang-tidy", args, std::nullopt, nullptr, false).out;
-        } catch (std::exception const& failure) {
-            return "### Tool: clang-tidy (recheck)\nclang-tidy could not run: " + std::string(failure.what()) + "\n";
-        }
-        // A missing binary or a file absent from the compilation database prints an
-        // error and no diagnostics; without this guard that would read as "all fixed".
-        if (output.find("command not found") != std::string::npos ||
-            output.find("Error while processing") != std::string::npos)
-        {
-            return {};
-        }
-
-        auto const parsed = diagnostics::parse(output);
-        auto const now    = diagnostics::filter_to_targets(parsed.diagnostics, files);
-        auto const before = diagnostics::filter_to_targets(baseline, files);
-        auto const change = diagnostics::diff(before, now);
-
-        std::erase_if(baseline, [&](diagnostics::diagnostic const& d) {
-            return diagnostics::matches_targets(d.path, files);
-        });
-        baseline.insert(baseline.end(), now.begin(), now.end());
-
-        return "### Tool: clang-tidy (recheck)\n" + diagnostics::format_change(change);
-    }
 
     // ---- loop display ---------------------------------------------------------
 
@@ -1172,14 +647,10 @@ namespace {
             }
             pos = close_end;
         }
-        // A bare JSON document or inline DSML markup is the call itself. A fenced
-        // block starts with a backtick, so this only drops an answer that *is* the
-        // protocol, not prose that happens to mention JSON.
         std::string_view const trimmed = trim_left_view(answer);
         if (!trimmed.empty() && (trimmed.front() == '{' || trimmed.front() == '[' || trimmed.front() == '<')) {
             return {};
         }
-        // Inline markup has no fence to strip, so erase the call text itself.
         for (auto const& call : calls) {
             if (call.block.empty()) {
                 continue;
@@ -1261,37 +732,213 @@ namespace {
         }
     }
 
-    void execute_ai_loop(view const& v, result& r) {
-        loop_cli const cli = parse_loop_args(v);
+    // A loop flag is either `--flag value` or `--flag=value`. `value` is empty for
+    // the first form, which means "read the next argument".
+    struct flag_match {
+        bool             hit = false;
+        std::string_view value;
+    };
+
+    flag_match match_flag(std::string_view arg, std::string_view flag) {
+        if (arg == flag) {
+            return {.hit = true, .value = {}};
+        }
+        if (arg.size() > flag.size() && arg.starts_with(flag) && arg[flag.size()] == '=') {
+            return {.hit = true, .value = arg.substr(flag.size() + 1)};
+        }
+        return {};
+    }
+
+    struct loop_cli {
+        agents::agent_config config;
+        std::string          provider;
+        std::string          agent = "build";
+    };
+
+    std::size_t parse_positive(std::string_view flag, std::string_view text) {
+        std::size_t value    = 0;
+        auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (ec != std::errc{} || ptr != text.data() + text.size() || value == 0) {
+            throw usage_error{"ai.agent: " + std::string(flag) + " needs a positive number\n"};
+        }
+        return value;
+    }
+
+    // Like `parse_positive`, but 0 is allowed (`--max-turns 0` = unlimited).
+    std::size_t parse_non_negative(std::string_view flag, std::string_view text) {
+        std::size_t value    = 0;
+        auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (ec != std::errc{} || ptr != text.data() + text.size()) {
+            throw usage_error{"ai.agent: " + std::string(flag) + " needs a non-negative number\n"};
+        }
+        return value;
+    }
+
+    loop_cli parse_loop_args(view const& v, agents::agent_prompt_name const& parsed) {
+        loop_cli cli;
+        cli.provider = parsed.provider;
+        if (!parsed.agent.empty()) {
+            cli.agent = parsed.agent;
+        }
+
+        std::size_t i = 0;
+        if (cli.provider.empty() && !v.args.empty()) {
+            std::string_view const first = v.args[0];
+            if (!first.empty() && first.front() != '-' && canonical_provider(first)) {
+                cli.provider = std::string(first);
+                i            = 1;
+            }
+        }
+
+        auto take_value = [&](std::string_view flag) -> std::string_view {
+            if (i + 1 >= v.args.size()) {
+                throw usage_error{"ai.agent: " + std::string(flag) + " needs a value\n"};
+            }
+            return v.args[++i];
+        };
+
+        for (; i < v.args.size(); ++i) {
+            std::string_view const arg         = v.args[i];
+            auto                   match_value = [&](std::string_view flag) -> std::optional<std::string_view> {
+                auto const m = match_flag(arg, flag);
+                if (!m.hit) {
+                    return std::nullopt;
+                }
+                return m.value.empty() ? take_value(flag) : m.value;
+            };
+
+            if (auto value = match_value("--max-turns")) {
+                cli.config.loop.max_turns = static_cast<int>(parse_non_negative("--max-turns", *value));
+                cli.config.max_turns_set  = true;
+                continue;
+            }
+            if (auto value = match_value("--max-calls")) {
+                cli.config.loop.max_calls_per_turn = parse_positive("--max-calls", *value);
+                continue;
+            }
+            if (auto value = match_value("--tool-head")) {
+                cli.config.loop.tool_head_lines = parse_positive("--tool-head", *value);
+                continue;
+            }
+            if (auto value = match_value("--tool-bytes")) {
+                cli.config.loop.tool_max_bytes = parse_positive("--tool-bytes", *value);
+                continue;
+            }
+            if (auto value = match_value("--context-tokens")) {
+                cli.config.loop.context_tokens = parse_positive("--context-tokens", *value);
+                continue;
+            }
+            if (auto value = match_value("--reserve-tokens")) {
+                cli.config.loop.reserved_completion = parse_positive("--reserve-tokens", *value);
+                continue;
+            }
+            if (auto value = match_value("--tool-preview")) {
+                cli.config.tool_preview = parse_positive("--tool-preview", *value);
+                continue;
+            }
+            if (auto value = match_value("--verify")) {
+                cli.config.verify_command = std::string(*value);
+                continue;
+            }
+            if (auto value = match_value("--tools")) {
+                cli.config.tools = std::string(*value);
+                continue;
+            }
+            if (auto value = match_value("--agent")) {
+                cli.agent = std::string(*value);
+                continue;
+            }
+            if (auto value = match_value("--provider")) {
+                cli.provider = std::string(*value);
+                continue;
+            }
+            if (auto value = match_value("--fallback-model")) {
+                cli.config.fallback_model = std::string(*value);
+                continue;
+            }
+            if (auto value = match_value("--mcp-server")) {
+                cli.config.mcp = true;
+                cli.config.mcp_servers.emplace_back(*value);
+                continue;
+            }
+            if (arg == "--mcp") {
+                cli.config.mcp = true;
+                continue;
+            }
+            if (arg == "--read-only") {
+                cli.config.read_only = true;
+            } else if (arg == "--agents") {
+                cli.config.agents = true;
+            } else if (arg == "--real-paths") {
+                cli.config.real_paths = true;
+            } else if (arg == "--show-tools") {
+                cli.config.show_tools = true;
+            } else if (arg == "--no-tools") {
+                cli.config.no_tools = true;
+            } else if (arg == "--transcript") {
+                cli.config.loop.transcript = true;
+            } else if (arg == "--yes") {
+                cli.config.yes = true;
+            } else if (arg == "--print-prompt") {
+                cli.config.print_prompt = true;
+            } else if (arg == "--any" || arg == "--global") {
+                cli.config.any = true;
+            } else if (arg != "--here") { // --here is the default
+                cli.config.forward.push_back(arg);
+            }
+        }
+        if (auto const prior = v.prior.get(keys::focus)) {
+            cli.config.loop.focus = signals::parse_focus(*prior);
+        }
+        cli.config.explicit_model = std::ranges::any_of(cli.config.forward, [](std::string_view arg) {
+            return arg == "-m" || arg == "--model" || arg.starts_with("--model=");
+        });
+        return cli;
+    }
+
+    void execute_ai_loop(view const& v, result& r, agents::agent_prompt_name const& parsed) {
+        loop_cli const cli = parse_loop_args(v, parsed);
 
         auto agent = agents::create_agent(cli.agent);
         if (agent == nullptr) {
-            throw usage_error{"ai.loop: unknown agent '" + cli.agent + "'\n"};
+            throw usage_error{"ai.agent: unknown agent '" + cli.agent + "'\n"};
         }
-        agents::agent const* const agent_ptr = agent.get();
 
         std::string provider = cli.provider;
+        // A providerless `.chat.<agent>` / `.ai.<agent>` should reuse a provider
+        // of the same kind: the name's mode is a hint for the implicit lookup.
+        auto const mode_ok   = [&](std::string_view name) {
+            auto* const found = ai::find_provider(name);
+            return found == nullptr || found->info().api == (parsed.mode == "ai");
+        };
         if (provider.empty()) {
             if (auto const prior = v.prior.get(keys::ai_provider); prior && *prior != "debate") {
-                if (auto const canonical = canonical_provider(*prior)) {
+                if (auto const canonical = canonical_provider(*prior); canonical && mode_ok(*canonical)) {
                     provider = *canonical;
                 }
             }
         }
         if (provider.empty()) {
-            if (auto const last = last_ai_provider(cli.any); last && *last != "debate") {
-                if (auto const canonical = canonical_provider(*last)) {
+            if (auto const last = last_ai_provider(cli.config.any); last && *last != "debate") {
+                if (auto const canonical = canonical_provider(*last); canonical && mode_ok(*canonical)) {
                     provider = *canonical;
                 }
             }
         }
         if (provider.empty()) {
-            throw usage_error{"ai.loop: no provider given and no chat found; name one, e.g. `.ai.loop gap`\n"};
+            throw usage_error{"ai.agent: no provider given and no chat found; name one, e.g. `.ai.gap.build`\n"};
         }
 
-        alias::table const aliases = cli.real_paths ? alias::table{} : alias::for_environment(v.env);
+        alias::table const aliases = cli.config.real_paths ? alias::table{} : alias::for_environment(v.env);
 
-        auto setup = ai::prepare_sink(provider, cli.forward);
+        std::vector<std::string> forward;
+        forward.reserve(cli.config.forward.size());
+        for (std::string_view const arg : cli.config.forward) {
+            forward.emplace_back(arg);
+        }
+        text::string_views const forward_views(forward);
+
+        auto setup = ai::prepare_sink(provider, forward_views);
         if (setup.options.list) {
             r.out = ai::list_models_text(*setup.instance, setup.options);
             return;
@@ -1300,41 +947,34 @@ namespace {
             r.out = ai::session_report_text(*setup.instance, setup.options);
             return;
         }
-        // Connect to MCP servers before the catalog is built, so their tools are
-        // advertised alongside the native ones and dispatched by the same
-        // executor/policy.
-        if (cli.mcp) {
+        if (cli.config.mcp) {
             mcp::connect_report report;
             std::string         error;
-            if (!mcp::connect_servers(v.env.git_root, cli.mcp_servers, report, error)) {
-                throw soft_error{"ai.loop: " + error + "\n"};
+            if (!mcp::connect_servers(v.env.git_root, cli.config.mcp_servers, report, error)) {
+                throw soft_error{"ai.agent: " + error + "\n"};
             }
         }
-        // API providers that accept OpenAI-style tools use the native transport;
-        // browser providers keep the text protocol.
-        bool const        native      = setup.instance->info().native_tools;
-        std::string const catalog     = native ? std::string{} : build_chat_catalog(v, cli, agent_ptr);
-        std::string const fingerprint = catalog_fingerprint(catalog);
-        // The full message is what a fresh session receives (and what
-        // --print-prompt shows). A resumed session gets only the task, plus the
-        // catalog again when its fingerprint changed.
+
+        bool const        native       = setup.instance->info().native_tools;
+        agents::toolset   toolset      = agents::effective_toolset(agent->tools(), cli.config);
+        std::string const catalog      = native ? std::string{} : agents::build_chat_catalog(v, toolset, cli.config);
+        std::string const fingerprint  = agents::catalog_fingerprint(catalog);
+        std::string const instructions = agent->instructions(agents::agent_context(v, agent->info(), v.text));
         std::string const full_initial =
-          build_agent_message(v, cli, aliases, native, catalog, true, !native, agent_ptr);
-        if (cli.print_prompt) {
+          agents::build_agent_message(v, toolset, cli.config, aliases, native, catalog, true, !native, instructions);
+        if (cli.config.print_prompt) {
             r.out = full_initial;
             r.err = aliases.describe();
             return;
         }
         if (native) {
-            setup.tools = build_native_tools(v, cli, agent_ptr);
+            setup.tools = agents::build_native_tools(v, toolset, cli.config);
         }
-        // Freeze the advertised catalog for this turn. Chat builds the same
-        // selection in native form so the snapshot has names and schemas without
-        // parsing the prose catalog. A tool that changes or disappears mid-turn
-        // then fails as `unavailable` instead of running against a stale schema.
+
         catalog_snapshot snapshot;
         {
-            std::vector<nlohmann::json> const defs = native ? setup.tools : build_native_tools(v, cli, agent_ptr);
+            std::vector<nlohmann::json> const defs =
+              native ? setup.tools : agents::build_native_tools(v, toolset, cli.config);
             snapshot.entries.reserve(defs.size());
             for (auto const& tool : defs) {
                 auto const& fn = tool.at("function");
@@ -1346,500 +986,135 @@ namespace {
         }
         refuse_if_no_changes(v);
         if (text::strip_newlines(v.text).empty()) {
-            throw soft_error{"ai.loop: no chain context to send\n"};
+            throw soft_error{"ai.agent: no chain context to send\n"};
         }
-        setup.options.context_tokens      = cli.loop.context_tokens;
-        setup.options.reserved_completion = cli.loop.reserved_completion;
-        setup.options.focus               = cli.loop.focus;
+        setup.options.context_tokens      = cli.config.loop.context_tokens;
+        setup.options.reserved_completion = cli.config.loop.reserved_completion;
+        setup.options.focus               = cli.config.loop.focus;
         auto       session                = ai::open_sink_session(std::move(setup));
         bool const color                  = stderr_wants_color(session.options.no_color);
+        bool const json                   = session.options.json;
+        bool const no_color               = session.options.no_color;
+        bool const raw                    = session.options.raw;
 
-        // Send the text catalog once per browser-chat session. A resumed session
-        // already has it in history; only a changed catalog is sent again, and
-        // then as a compact update rather than the whole preamble.
-        bool const        resumed         = !session.chat->history().empty();
-        bool const        catalog_changed = session.chat->catalog_fingerprint() != fingerprint;
-        std::string const initial =
-          resumed ? build_agent_message(v, cli, aliases, native, catalog, false, !native && catalog_changed, agent_ptr)
-                  : full_initial;
-        session.chat->set_catalog_fingerprint(fingerprint);
+        std::string           pending_usage;
+        agents::bridge_config bridge_config;
+        bridge_config.cli       = session.options;
+        bridge_config.summarize = ai::make_summarizer(session);
+        bridge_config.out       = [&v, &r, json](std::string_view chunk) {
+            if (json) {
+                write_stdout(v, r, chunk);
+            }
+        };
+        bridge_config.err = [&v, &r, &pending_usage](std::string_view chunk) {
+            if (chunk.find("[usage]") != std::string_view::npos) {
+                pending_usage.append(chunk);
+                return;
+            }
+            write_stderr(v, r, chunk);
+        };
+        auto transport = agents::make_bridge(std::move(session), std::move(bridge_config));
 
-        // Web providers can route a task to their own site agent (GapGPT's
-        // `code-run`/`canvas`), which ignores the JSON tool protocol and repeats
-        // itself. A different model usually follows the protocol; fall back to
-        // one after the first site-tool turn unless the user chose a model.
-        std::string fallback_model = cli.fallback_model;
-        bool const  explicit_model = std::ranges::any_of(cli.forward, [](std::string_view arg) {
-            return arg == "-m" || arg == "--model" || arg.starts_with("--model=");
-        });
-        if (fallback_model.empty() && !explicit_model && session.canonical == "gap") {
-            fallback_model = "A-GPT-4.1";
-        }
+        agents::agent_context context(v, agent->info(), v.text);
+        context.set_bridge(std::move(transport));
+        context.set_config(cli.config);
+        context.set_aliases(&aliases);
+        context.set_native(native);
+        context.set_has_edit_tools(toolset.can_edit());
+        context.set_tools_visible(toolset);
+        context.set_catalog(catalog);
+        context.set_fingerprint(fingerprint);
+        context.set_snapshot(&snapshot);
+        context.set_permission(agent->permission());
 
-        int                    turn_number       = 0;
-        bool                   switched_model    = false;
-        bool                   send_initial_next = false;
-        bool                   saw_no_action     = false;
-        std::string            pending_usage;
-        ai::agent_loop_io      io;
-        ai::agent_loop_options loop = cli.loop;
-        // The native/API loop has no turn cap: compaction keeps the transcript
-        // inside the model window. The web/chat loop keeps the conservative 25
-        // turns because the site owns its history and Dana cannot compact it.
-        if (!cli.max_turns_set) {
-            loop.max_turns = native ? 0 : kChatMaxTurns;
-        }
-        // Only native sessions get an LLM summarizer; chat keeps the
-        // deterministic cascade and its turn cap.
-        loop.summarize = ai::make_summarizer(session);
-        loop.tool_result_prefix =
-          "Continue the task: emit the next tool call, or answer without one when done.\n"
-          "Do not repeat a call whose result is already shown.\n\n";
-        // Web models sometimes fall back to their site's own agent and refuse
-        // ("I couldn't inspect or edit f.cpp in the workspace") when the task
-        // arrives with embedded file content. One corrective turn usually gets
-        // them back to emitting a tool call.
-        loop.refusal_retries = 3;
-        loop.refusal_nudge =
-          "STOP. Do not use any built-in or site-side Python sandbox, `code-run`,\n"
-          "`canvas`, file upload, or other built-in tool. They run on a different\n"
-          "machine and cannot see this workspace; using them is the bug. You are the\n"
-          "planner of an external coding harness. The file content in the previous\n"
-          "message is only a reference snapshot; the real file is on disk and the\n"
-          "harness will run your call against it. Emit exactly one fenced ```json\n"
-          "tool call now, using the tools from the first message, for example\n"
-          "```json\n"
-          "{\"tool\": \"edit\", \"input\": {\"path\": \"path/to/file\", \"old\": \"exact text\", \"new\": "
-          "\"replacement\"}}\n"
-          "```\n"
-          "Do not explain, do not paste a patch, and do not reply DONE until a tool has\n"
-          "actually run. If the task is already complete, reply with exactly: DONE\n";
-        // A planner that answers with a patch instead of acting has not done
-        // the task. Only worth nudging when this session can actually edit.
-        loop.nudge_on_no_action = loop_can_edit(cli, agent_ptr);
-        loop.completion_marker  = "DONE";
-        io.turn                 = [&](std::string_view prompt) {
-            ++turn_number;
-            std::string turn_label = "· turn " + std::to_string(turn_number);
-            if (loop.max_turns != 0) {
-                turn_label += "/" + std::to_string(loop.max_turns);
-            }
-            write_stderr(v, r, dimmed(turn_label + "\n", color));
-            std::string_view const actual = send_initial_next ? std::string_view{initial} : prompt;
-            send_initial_next             = false;
-            auto turn_options             = ai::make_turn_options(session.options, *session.chat);
-            turn_options.summarize        = loop.summarize;
-            // The loop renders the answer itself (prose and compact calls), so the
-            // provider stream is collected instead of written. `--json` keeps the
-            // raw event stream for machine consumers.
-            auto out                      = [&v, &r, &turn_options](std::string_view chunk) {
-                if (turn_options.json) {
-                    write_stdout(v, r, chunk);
-                }
-            };
-            auto err = [&v, &r, &pending_usage](std::string_view chunk) {
-                // The renderer reports usage at the end of the turn, before the
-                // answer is rendered and before the tool results run. Hold it so
-                // it lands after the turn's output instead of on top of it.
-                if (chunk.find("[usage]") != std::string_view::npos) {
-                    pending_usage.append(chunk);
-                    return;
-                }
-                write_stderr(v, r, chunk);
-            };
-            auto result = ai::run_turn(*session.chat, *session.instance, actual, turn_options, out, err);
-
-            if (!turn_options.json) {
-                write_prose(v,
-                            r,
-                            prose_of(aliases.reveal(result.answer)),
-                            session.options.no_color,
-                            session.options.raw);
-            }
-
-            bool const no_action = !result.used_site_tools && tool_call::extract(result.answer).empty();
-            if (!switched_model && !fallback_model.empty() &&
-                (result.used_site_tools || (saw_no_action && no_action && loop.nudge_on_no_action)))
-            {
-                switched_model = true;
-                std::vector<std::string> args;
-                for (std::size_t j = 0; j < cli.forward.size(); ++j) {
-                    std::string_view const arg = cli.forward[j];
-                    if (arg == "-m" || arg == "--model") {
-                        ++j;
-                        continue;
-                    }
-                    if (arg.starts_with("--model=")) {
-                        continue;
-                    }
-                    args.emplace_back(arg);
-                }
-                args.emplace_back("-m");
-                args.push_back(fallback_model);
-                text::string_views const fallback_args(args);
-                try {
-                    auto fallback     = ai::open_sink_session(ai::prepare_sink(provider, fallback_args));
-                    session           = std::move(fallback);
-                    send_initial_next = true;
-                    write_stderr(
-                      v,
-                      r,
-                      dimmed("! the model did not use the tools; retrying with " + fallback_model + "\n", color));
-                } catch (std::exception const& failure) {
-                    write_stderr(
-                      v,
-                      r,
-                      dimmed("! could not switch to " + fallback_model + ": " + failure.what() + "\n", color));
-                }
-            }
-            saw_no_action = no_action;
-            return result;
-        };
-        // Durability: persist after each turn so a killed process resumes from
-        // the last completed assistant message (and repairs an interrupted turn).
-        io.after_turn = [&session] {
-            ai::save_sink_state(session);
-        };
-        std::unordered_set<std::size_t> seen_results;
-        int                             repeated_results       = 0;
-        int                             consecutive_repeats    = 0;
-        constexpr int                   kMaxConsecutiveRepeats = 8;
-        bool                            last_edit_failed       = false;
-        // A clang-tidy session (set by `.clang-tidy`) gets its edited files re-checked
-        // automatically; `tidy_baseline` holds the diagnostics reported so far so each
-        // re-check can send back only what changed.
-        bool const                           tidy_active       = v.prior.get(keys::clang_tidy).has_value();
-        std::vector<diagnostics::diagnostic> tidy_baseline;
-        if (auto const blob = v.prior.get(keys::clang_tidy_baseline)) {
-            tidy_baseline = diagnostics::parse(*blob).diagnostics;
-        }
-        // The version of every file the session has read, so a line edit can be
-        // refused when the model never read the file or the file changed since.
-        std::unordered_map<std::string, std::string> read_versions;
-        io.tools_failed = [&last_edit_failed] {
-            return last_edit_failed;
-        };
-
-        // One batch through the shared executor. Returns nullopt when there was
-        // nothing to run; `blocks` is the model-facing text for the text
-        // transport, `extra` the verify/tidy output not tied to a single call.
-        struct batch_result {
-            std::vector<tool_exec::outcome::call_result> results;
-            std::string                                  blocks;
-            std::string                                  extra;
-        };
-
-        auto execute_batch =
-          [&v,
-           &r,
-           &cli,
-           &aliases,
-           &seen_results,
-           &repeated_results,
-           &consecutive_repeats,
-           kMaxConsecutiveRepeats,
-           &last_edit_failed,
-           &pending_usage,
-           &tidy_baseline,
-           &read_versions,
-           &snapshot,
-           tidy_active,
-           agent_ptr,
-           color](std::vector<tool_call::call> calls, std::size_t found) -> std::optional<batch_result> {
-            tool_exec::options exec_options;
-            exec_options.yes       = cli.yes;
-            exec_options.max_calls = cli.loop.max_calls_per_turn;
-            exec_options.snapshot  = &snapshot;
-            if (agent_ptr != nullptr) {
-                exec_options.authorize = [agent_ptr](tool_call::call const& call, std::string& reason) {
-                    if (!agent_ptr->authorize(call)) {
-                        reason = "tool '" + call.name + "' is not allowed by agent '" +
-                                 std::string(agent_ptr->info().name) + "'\n";
-                        return false;
-                    }
-                    return true;
-                };
-            }
-            // Refuse a blind line edit: `--line` without `--expect`/`--old` edits
-            // whatever now sits at that line, which is how a model that never read
-            // the file (or read a stale copy) corrupts it. A self-validating edit
-            // (`--old`, or `--line` + `--expect`) is allowed, since a stale
-            // snapshot then fails loudly instead of editing the wrong lines.
-            exec_options.guard = [&read_versions](tool_call::call const& call, std::string& reason) {
-                if (call.name != "edit" || !call.input.contains("line") || call.input.contains("expect") ||
-                    call.input.contains("old") || call.input.contains("old-file"))
-                {
-                    return true;
-                }
-                auto const paths = input_strings(call.input, "path");
-                if (paths.empty()) {
-                    return true; // let the parser report the missing operand
-                }
-                std::string const& path = paths.front();
-                std::string const  key  = path_key(path);
-                auto const         it   = read_versions.find(key);
-                if (it == read_versions.end()) {
-                    reason = "edit: read " + path +
-                             " before a line edit, or pass `expect`/`old` so a stale line fails loudly\n";
-                    return false;
-                }
-                if (it->second != file_stamp(key)) {
-                    reason = "edit: " + path + " changed since it was read; read it again, or pass `expect`/`old`\n";
-                    return false;
-                }
-                return true;
-            };
-            if (calls.empty()) {
-                write_stderr(v, r, pending_usage);
-                pending_usage.clear();
-                return std::nullopt;
-            }
-            // A web model can get stuck re-emitting a call whose result it has
-            // already seen. Feeding the same block back repeats our own text
-            // and burns turns, so skip it and tell the model plainly to move on.
-            // The key is built before running, so a repeated batch is not executed
-            // again. Key on the calls, not on the rendered blocks: the compact
-            // result omits the input, so two different edits can render identically.
-            // A read's key includes the file's current size/mtime, so re-reading a
-            // file that changed since the last read is not mistaken for a repeat.
-            std::string       key;
-            std::size_t const limit = cli.loop.max_calls_per_turn;
-            std::size_t const count = limit != 0 && calls.size() > limit ? limit : calls.size();
-            for (std::size_t index = 0; index < count; ++index) {
-                auto const& call  = calls[index];
-                key              += call.name;
-                key              += '\0';
-                key              += call.input.dump();
-                key              += '\0';
-                if (call.name == "read") {
-                    for (auto const& path : input_strings(call.input, "file")) {
-                        key += path_key(path);
-                        key += '=';
-                        key += file_stamp(path_key(path));
-                        key += '\0';
-                    }
-                }
-            }
-            auto const key_hash = std::hash<std::string>{}(key);
-            auto const inserted = seen_results.insert(key_hash);
-            if (!inserted.second) {
-                ++repeated_results;
-                ++consecutive_repeats;
-                // A model stuck in a repeat loop must not run forever now that
-                // the native loop has no turn cap. Stop and keep the last answer.
-                if (consecutive_repeats >= kMaxConsecutiveRepeats) {
-                    write_stderr(v, r, pending_usage);
-                    pending_usage.clear();
-                    write_stderr(v, r, dimmed("! stopping: the model repeated the same call too many times\n", color));
-                    return std::nullopt;
-                }
-                if (!cli.no_tools) {
-                    write_stderr(v, r, dimmed("  ! repeat call skipped\n", color));
-                }
-                std::string note  = "### Tool: repeat (skipped ";
-                note             += std::to_string(repeated_results);
-                note             += ")\nThis exact call already ran; its result is above. Do not call it again. ";
-                note             += "Make a different call or answer without a tool block.\n";
-                write_stderr(v, r, pending_usage);
-                pending_usage.clear();
-                return batch_result{{}, aliases.hide(note), {}};
-            }
-            consecutive_repeats = 0;
-            auto const outcome  = tool_exec::run_calls(v, std::move(calls), exec_options);
-            if (outcome.calls.empty()) {
-                seen_results.erase(key_hash);
-                write_stderr(v, r, pending_usage);
-                pending_usage.clear();
-                return std::nullopt;
-            }
-            // A batch that failed entirely is retryable: forget it, so the model
-            // can resend a corrected call or retry a transient failure.
-            if (outcome.failed_calls.size() == outcome.calls.size()) {
-                seen_results.erase(key_hash);
-            }
-            // Remember the version of every file this batch read or wrote, so the
-            // next line edit can tell a fresh view from a stale one. A successful
-            // `write` counts: the model authored the whole file.
-            for (auto const& result : outcome.results) {
-                if ((result.name != "read" && result.name != "write") || !result.ok) {
-                    continue;
-                }
-                for (auto const& path : input_strings(result.input, "file")) {
-                    if (auto const stamp = file_stamp(path_key(path)); !stamp.empty()) {
-                        read_versions[path_key(path)] = stamp;
-                    }
-                }
-            }
-            // A failed edit/write/read means the task is not done, so a later
-            // "DONE" must not end the loop; let the agent loop nudge instead.
-            last_edit_failed   = std::ranges::any_of(outcome.failed_calls, [](std::string const& name) {
-                return name == "edit" || name == "write" || name == "read";
-            });
-            std::string blocks = aliases.hide(outcome.blocks);
-            std::string extra;
-            if (!cli.no_tools) {
-                if (found > outcome.calls.size()) {
-                    write_stderr(
-                      v,
-                      r,
-                      dimmed("  ! dropped " + std::to_string(found - outcome.calls.size()) +
-                               " call(s); the per-turn limit is " + std::to_string(cli.loop.max_calls_per_turn) + "\n",
-                             color));
-                }
-                write_tool_results(v, r, outcome, cli.tool_preview, cli.show_tools, color);
-            }
-            // Optionally re-check the tree after an edit batch and feed the result
-            // back in the same turn, so the model does not spend a separate turn
-            // discovering that the change broke something.
-            bool const edited = std::ranges::any_of(outcome.calls, [](tool_call::call const& call) {
-                return call.name == "edit" || call.name == "write" || call.name == "nolint";
-            });
-            if (edited && !cli.verify_command.empty()) {
-                try {
-                    std::vector<std::string> verify_args{cli.verify_command};
-                    text::string_views const verify_views(verify_args);
-                    auto const  checked       = run_sub_prompt(v, "cli", verify_views, std::nullopt, nullptr, false);
-                    std::string verify_block  = "### Tool: verify\n";
-                    verify_block             += aliases.hide(checked.out);
-                    if (!verify_block.ends_with('\n')) {
-                        verify_block += '\n';
-                    }
-                    blocks += verify_block;
-                    extra  += verify_block;
-                    if (!cli.no_tools) {
-                        write_stderr(v, r, dimmed("  ⚙ verify " + cli.verify_command + "\n", color));
-                    }
-                } catch (std::exception const& failure) {
-                    write_stderr(v, r, dimmed("  ! verify failed: " + std::string(failure.what()) + "\n", color));
-                }
-            }
-            // In a clang-tidy session, re-check the edited C/C++ files automatically and
-            // feed back only what changed, so the model does not spend a turn asking for
-            // a full re-run (or trust a diagnostic the edit already removed).
-            if (edited && tidy_active) {
-                auto const files = edited_source_files(outcome);
-                if (!files.empty()) {
-                    std::string change = clang_tidy_recheck(v, files, tidy_baseline);
-                    if (!change.empty()) {
-                        std::string const hidden  = aliases.hide(change);
-                        blocks                   += hidden;
-                        extra                    += hidden;
-                        if (!cli.no_tools) {
-                            write_stderr(
-                              v,
-                              r,
-                              dimmed("  ⚙ clang-tidy recheck (" + std::to_string(files.size()) + " file(s))\n", color));
-                        }
-                    }
-                }
-            }
-            write_stderr(v, r, pending_usage);
-            pending_usage.clear();
-            batch_result batch;
-            batch.results = outcome.results;
-            batch.blocks  = std::move(blocks);
-            batch.extra   = std::move(extra);
-            return batch;
-        };
-        io.run_tools = [&aliases, &execute_batch](std::string_view answer) -> std::optional<std::string> {
-            std::string const revealed = aliases.reveal(answer);
-            auto              calls    = tool_call::extract(revealed);
-            std::size_t const found    = calls.size();
-            auto              batch    = execute_batch(std::move(calls), found);
-            if (!batch) {
-                return std::nullopt;
-            }
-            return std::move(batch->blocks);
-        };
-        io.run_native_tools = [&aliases, &session, &execute_batch](
-                                std::vector<ai::native_call> const& calls) -> std::optional<std::string> {
-            std::vector<tool_call::call>    batch;
-            std::unordered_set<std::string> answered;
-            batch.reserve(calls.size());
-            for (std::size_t index = 0; index < calls.size(); ++index) {
-                auto const& call = calls[index];
-                // A resumed transcript may already answer this id (a call issued
-                // before the previous process died). Never execute it twice, but
-                // still answer the current assistant message below so the
-                // transcript stays valid.
-                if (session.chat->is_answered(call.id)) {
-                    answered.insert(call.id);
-                    continue;
-                }
-                // The model sees the placeholder workspace; translate any path back
-                // before the executor resolves it.
-                nlohmann::json    input = call.arguments;
-                std::string const raw   = input.dump();
-                if (auto const revealed = aliases.reveal(raw); revealed != raw) {
-                    input = nlohmann::json::parse(revealed, nullptr, false);
-                    if (input.is_discarded() || !input.is_object()) {
-                        input = call.arguments;
-                    }
-                }
-                tool_call::call converted;
-                converted.name   = call.name;
-                converted.input  = std::move(input);
-                converted.id     = call.id;
-                converted.source = tool_call::call_source::native;
-                batch.push_back(std::move(converted));
-            }
-            auto const skip_note = std::string{"call already answered earlier; not re-executed"};
-            if (batch.empty()) {
-                // Every emitted call was already answered: answer the current
-                // assistant message without re-running anything.
-                std::vector<ai::tool_result_message> messages;
-                messages.reserve(calls.size());
-                for (auto const& call : calls) {
-                    messages.push_back({call.id, skip_note});
-                }
-                session.chat->append_tool_results(messages);
-                ai::save_sink_state(session);
-                return std::string{};
-            }
-            auto batch_out = execute_batch(std::move(batch), calls.size());
-            if (!batch_out) {
-                return std::nullopt;
-            }
-            // Answer every call id in emission order so the next assistant turn
-            // is valid. A repeated or dropped batch has no per-call results, so
-            // the note goes to each.
-            std::vector<ai::tool_result_message> messages;
-            messages.reserve(calls.size());
-            std::size_t slot = 0;
-            for (auto const& call : calls) {
-                if (answered.contains(call.id)) {
-                    messages.push_back({call.id, skip_note});
-                    continue;
-                }
-                std::string content;
-                if (slot < batch_out->results.size()) {
-                    content = aliases.hide(batch_out->results[slot].output);
-                } else if (batch_out->results.empty()) {
-                    content = batch_out->blocks;
-                } else {
-                    content = "call skipped (per-turn limit)";
-                }
-                messages.push_back({call.id, std::move(content)});
-                ++slot;
-            }
-            if (!batch_out->extra.empty() && !messages.empty()) {
-                messages.back().content += '\n';
-                messages.back().content += batch_out->extra;
-            }
-            session.chat->append_tool_results(messages);
-            // Persist the completed batch so a later resume sees these ids as
-            // answered and never re-executes them.
-            ai::save_sink_state(session);
-            return std::move(batch_out->blocks);
-        };
-        io.status = [&v, &r, color](std::string_view text) {
+        agents::agent_display display;
+        display.status = [&v, &r, color](std::string_view text) {
             write_stderr(v, r, dimmed(text, color));
         };
+        display.usage = [&v, &r, &pending_usage](std::string_view) {
+            if (!pending_usage.empty()) {
+                write_stderr(v, r, pending_usage);
+                pending_usage.clear();
+            }
+        };
+        display.prose = [&v, &r, no_color, raw, json](std::string_view text) {
+            if (!json) {
+                write_prose(v, r, prose_of(text), no_color, raw);
+            }
+        };
+        display.results = [&v, &r, &pending_usage, color, no_tools = cli.config.no_tools](
+                            tool_exec::outcome const& outcome,
+                            std::size_t               preview,
+                            bool                      full) {
+            if (!pending_usage.empty()) {
+                write_stderr(v, r, pending_usage);
+                pending_usage.clear();
+            }
+            if (!no_tools) {
+                write_tool_results(v, r, outcome, preview, full, color);
+            }
+        };
+        display.turn_start = [&v, &r, color](int number, int max_turns) {
+            std::string label = "· turn " + std::to_string(number);
+            if (max_turns != 0) {
+                label += "/" + std::to_string(max_turns);
+            }
+            write_stderr(v, r, dimmed(label + "\n", color));
+        };
+        context.set_display(std::move(display));
 
-        auto const result = ai::run_agent_loop(initial, loop, io);
+        context.set_tools(std::make_unique<agents::tool_runner>(
+          v,
+          aliases,
+          context.config(),
+          context.display(),
+          context.permission(),
+          &snapshot));
+
+        context.set_reopen_bridge([&v, &r, &pending_usage, provider, json, forward = cli.config.forward](
+                                    std::string_view model) -> std::unique_ptr<agents::bridge> {
+            std::vector<std::string> args;
+            for (std::size_t index = 0; index < forward.size(); ++index) {
+                std::string_view const arg = forward[index];
+                if (arg == "-m" || arg == "--model") {
+                    ++index;
+                    continue;
+                }
+                if (arg.starts_with("--model=")) {
+                    continue;
+                }
+                args.emplace_back(arg);
+            }
+            args.emplace_back("-m");
+            args.emplace_back(model);
+            text::string_views const views(args);
+            try {
+                auto                  fallback = ai::open_sink_session(ai::prepare_sink(provider, views));
+                agents::bridge_config config;
+                config.cli       = fallback.options;
+                config.summarize = ai::make_summarizer(fallback);
+                config.out       = [&v, &r, json](std::string_view chunk) {
+                    if (json) {
+                        write_stdout(v, r, chunk);
+                    }
+                };
+                config.err = [&v, &r, &pending_usage](std::string_view chunk) {
+                    if (chunk.find("[usage]") != std::string_view::npos) {
+                        pending_usage.append(chunk);
+                        return;
+                    }
+                    write_stderr(v, r, chunk);
+                };
+                return agents::make_bridge(std::move(fallback), std::move(config));
+            } catch (std::exception const&) {
+                return nullptr;
+            }
+        });
+
+        auto const result = agents::sync_wait(agent->run(context));
 
         if (result.status != 0) {
-            throw prompt_error{result.status, "ai.loop: " + result.error + "\n", r.out, r.no_clipboard, v.in.piped()};
+            throw prompt_error{result.status, "ai.agent: " + result.error + "\n", r.out, r.no_clipboard, v.in.piped()};
         }
         if (result.exhausted) {
             write_stderr(
@@ -1850,124 +1125,16 @@ namespace {
                 color));
         }
 
-        ai::save_sink_state(session);
-        r.out = aliases.reveal(cli.loop.transcript ? result.transcript : result.answer);
+        context.transport().save();
+        r.out = aliases.reveal(cli.config.loop.transcript ? result.transcript : result.answer);
         r.published.set(keys::ai_provider, provider);
+        r.published.set(keys::agent, cli.agent);
         if (!aliases.empty()) {
             r.published.set(keys::path_alias, alias::encode(aliases));
         }
         if (!r.out.empty()) {
             r.published.set(keys::ai_answer, r.out);
         }
-    }
-
-    void render_help_ai_loop(std::ostream& out) {
-        out << "Usage: prompt <other prompts...> .ai.loop [PROVIDER] [LOOP-OPTIONS] [SINK-OPTIONS] [PROVIDER-OPTIONS]\n"
-            << "       prompt .ai.<provider>.loop [LOOP-OPTIONS] [SINK-OPTIONS] [PROVIDER-OPTIONS]\n"
-            << "\n"
-            << "Run an agentic tool loop: send the task to the AI, run the tool calls in its\n"
-            << "answer, feed the results back, and repeat until it answers without a call.\n"
-            << "\n"
-            << "  prompt .note \"add a --dry-run flag to the save prompt\" .chat.gap.loop\n"
-            << "\n"
-            << "The first message carries the agent preamble, the `.tools --for chat` catalog\n"
-            << "(read, grep, glob, files, edit, write, cli, run), the project's AGENTS.md\n"
-            << "(`--agents`) and the chain context. Absolute paths are replaced with a stable\n"
-            << "placeholder workspace (`/prompt-ws-…`) and translated back on every tool call;\n"
-            << "`--real-paths` sends the real ones. Read-only tools and edits inside the\n"
-            << "workspace run without asking; anything else goes through the policy\n"
-            << "(`--yes` allows asks but never a deny). Each later turn carries only the\n"
-            << "`### Tool:` results, so the conversation stays coherent. The final answer\n"
-            << "becomes the chain context and the clipboard; the streamed turns are\n"
-            << "display-only. The chat is saved, so a later `.ai.reply` continues it.\n"
-            << "\n"
-            << "The provider is the one baked into the alias (`.chat.gap.loop`, `.ai.gap.loop`\n"
-            << "for the API), else a leading PROVIDER or --provider, else the AI sink earlier\n"
-            << "in the chain, else the chat this terminal used last. `--any` reads the\n"
-            << "globally newest chat.\n"
-            << "\n";
-        render_sink_help(out);
-        out << "\n"
-            << "Loop options:\n"
-            << "  --max-turns N            Assistant turns (default 25 chat, unlimited AI; 0 = unlimited)\n"
-            << "  --max-calls N            Tool calls per turn (default 64; 0 = unlimited)\n"
-            << "  --tool-head N            Lines kept per tool result (default 400)\n"
-            << "  --tool-bytes N           Bytes kept per tool result (default 65536)\n"
-            << "  --context-tokens N       Model context window used for compaction (0 = default)\n"
-            << "  --reserve-tokens N       Completion tokens reserved from the window (default 4096)\n"
-            << "  --mcp                    Connect the configured MCP servers and advertise their tools\n"
-            << "  --mcp-server NAME        Connect only the named MCP server (repeatable)\n"
-            << "  --tools NAME[,NAME...]   Only these tools in the catalog\n"
-            << "  --agent NAME             Agent controller: build (default), plan\n"
-            << "  --read-only              Drop edit/write/cli/run from the catalog\n"
-            << "  --agents                 Embed the project's AGENTS.md and friends\n"
-            << "  --real-paths             Send real absolute paths, not a placeholder workspace\n"
-            << "  --show-tools             Show the full tool result, not a preview\n"
-            << "  --no-tools               Do not show tool results at all\n"
-            << "  --tool-preview N         Lines of each tool result to show (default 12)\n"
-            << "  --verify CMD             After an edit/write batch, run CMD and feed its output\n"
-            << "                           back in the same turn (e.g. a build or clang-tidy)\n"
-            << "  --transcript             Final context is the whole loop, not the last answer\n"
-            << "  --yes                    Turn policy asks into allows (never a deny)\n"
-            << "  --print-prompt           Print the assembled first message and exit\n"
-            << "  --provider NAME          Use this provider\n"
-            << "  --fallback-model NAME    Switch to NAME if the model uses its site tools\n"
-            << "                           or refuses to act (GapGPT defaults to A-GPT-4.1\n"
-            << "                           when no -m is given)\n"
-            << "  --any, --global          Infer the provider from the globally newest chat\n"
-            << "  --here                   Infer it from this terminal (the default)\n"
-            << "\n"
-            << "Notes:\n"
-            << "  - Native API loops have no turn cap: the transcript is compacted, and older\n"
-            << "    turns are summarized, to fit the model window. Web/chat loops stop at 25\n"
-            << "    turns unless --max-turns says otherwise.\n"
-            << "  - Read-only tools run freely; edit/write/cli/run go through the policy\n"
-            << "    (~/.config/prompt/policy, <git-root>/.prompt/policy), which asks by default.\n"
-            << "  - A failed tool call is fed back as `Status: failed`, so the model can retry.\n"
-            << "  - Every provider option (`-m`, `-s`, `-c`, `--new`, `--timeout`, …) is forwarded.\n"
-            << "\n"
-            << "Examples:\n"
-            << "  prompt .note \"fix the failing test\" .chat.gap.loop\n"
-            << "  prompt .note \"review app/prompt/main.cpp\" .chat.dseek.loop --read-only\n"
-            << "  prompt .note \"...\" .ai.loop gap --max-turns 10 --yes\n"
-            << "  prompt .note \"...\" .ai.gap.loop --print-prompt\n";
-    }
-
-    void complete_ai_loop(dana::completion_request const& request, std::ostream& out) {
-        using dana::completion::item;
-        static constexpr std::array<item, 25> kProviders = {
-          {
-           {.value = "chatgpt", .description = "ChatGPT"},
-           {.value = "claude", .description = "Claude"},
-           {.value = "dseek", .description = "DeepSeek"},
-           {.value = "deepseek", .description = "DeepSeek (alias)"},
-           {.value = "gap", .description = "GapGPT"},
-           {.value = "gemini", .description = "Gemini"},
-           {.value = "grok", .description = "Grok"},
-           {.value = "kimi", .description = "Kimi"},
-           {.value = "perplexity", .description = "Perplexity (web)"},
-           {.value = "pplx", .description = "Perplexity (web, alias)"},
-           {.value = "avalai", .description = "AvalAI Chat"},
-           {.value = "chatgpt-api", .description = "ChatGPT API"},
-           {.value = "claude-api", .description = "Claude API"},
-           {.value = "dseek-api", .description = "DeepSeek API"},
-           {.value = "gap-api", .description = "GapGPT API"},
-           {.value = "gemini-api", .description = "Gemini API"},
-           {.value = "grok-api", .description = "Grok API"},
-           {.value = "kimi-api", .description = "Kimi API"},
-           {.value = "perplexity-api", .description = "Perplexity API"},
-           {.value = "avalai-api", .description = "AvalAI API"},
-           {.value = "lms", .description = "LM Studio (local)"},
-           {.value = "lmstudio", .description = "LM Studio (alias)"},
-           {.value = "openai", .description = "OpenAI API"},
-           {.value = "oai", .description = "OpenAI API (alias)"},
-           {.value = "openrouter", .description = "OpenRouter"},
-           },
-        };
-        if (dana::completion::write_values_after_flag(out, request, "--provider", kReplyProviders)) {
-            return;
-        }
-        dana::completion::write_items(out, request.prefix, kProviders);
     }
 
     void execute_ai_argv(
@@ -2074,6 +1241,7 @@ namespace {
                 r.out = aliases.reveal(r.out);
             }
             r.published.set(keys::ai_provider, provider);
+            r.published.set(keys::agent, "plain");
             if (!r.out.empty()) {
                 r.published.set(keys::ai_answer, r.out);
             }
@@ -2723,6 +1891,42 @@ namespace {
 
 } // namespace
 
+namespace dana {
+
+    // The single dispatcher behind every generated `.ai.*` / `.chat.*` name.
+    void execute_agent_prompt(view const& v, result& r) {
+        auto const parsed = agents::parse_agent_prompt(v.name);
+        if (parsed.agent == "plain") {
+            std::string provider = parsed.provider;
+            auto const  mode_ok  = [&](std::string_view name) {
+                auto* const found = ai::find_provider(name);
+                return found == nullptr || found->info().api == (parsed.mode == "ai");
+            };
+            if (provider.empty()) {
+                if (auto const prior = v.prior.get(keys::ai_provider); prior && *prior != "debate") {
+                    if (auto const canonical = canonical_provider(*prior); canonical && mode_ok(*canonical)) {
+                        provider = *canonical;
+                    }
+                }
+            }
+            if (provider.empty()) {
+                if (auto const last = last_ai_provider(false); last && *last != "debate") {
+                    if (auto const canonical = canonical_provider(*last); canonical && mode_ok(*canonical)) {
+                        provider = *canonical;
+                    }
+                }
+            }
+            if (provider.empty()) {
+                throw usage_error{"ai.plain: no provider given and no chat found; name one, e.g. `.ai.gap`\n"};
+            }
+            execute_ai_argv(v, r, provider, v.args, v.text);
+            return;
+        }
+        execute_ai_loop(v, r, parsed);
+    }
+
+} // namespace dana
+
 namespace {
 
     DANA_PROMPT({
@@ -2953,215 +2157,6 @@ namespace {
       .render_help_fn = &render_help_ai_debate,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_debate,
-    });
-
-    // The agentic loop: `.ai.loop` plus one alias per provider, so the provider is
-    // part of the prompt name and the model sees the same tools either way.
-    DANA_PROMPT({
-      .name           = "ai.loop",
-      .summary        = "Let the AI read and edit files and run commands, turn after turn, until the task is done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "chat.loop",
-      .summary        = "Let a browser-chat AI read and edit files and run commands, turn after turn, until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "chat.chatgpt.loop",
-      .summary        = "Agentic tool loop on ChatGPT: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "chat.claude.loop",
-      .summary        = "Agentic tool loop on Claude: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "chat.dseek.loop",
-      .summary        = "Agentic tool loop on DeepSeek: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "chat.gap.loop",
-      .summary        = "Agentic tool loop on GapGPT: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "chat.gemini.loop",
-      .summary        = "Agentic tool loop on Gemini: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "chat.grok.loop",
-      .summary        = "Agentic tool loop on Grok: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "chat.kimi.loop",
-      .summary        = "Agentic tool loop on Kimi: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "chat.perplexity.loop",
-      .summary        = "Agentic tool loop on Perplexity: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "chat.avalai.loop",
-      .summary        = "Agentic tool loop on AvalAI Chat: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.chatgpt.loop",
-      .summary        = "Agentic tool loop on the OpenAI API (ChatGPT): it reads and edits files and runs commands.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.claude.loop",
-      .summary        = "Agentic tool loop on the Claude API: it reads and edits files and runs commands.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.dseek.loop",
-      .summary        = "Agentic tool loop on the DeepSeek API: it reads and edits files and runs commands.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.gap.loop",
-      .summary        = "Agentic tool loop on the GapGPT API: it reads and edits files and runs commands.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.gemini.loop",
-      .summary        = "Agentic tool loop on the Gemini API: it reads and edits files and runs commands.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.grok.loop",
-      .summary        = "Agentic tool loop on the xAI API (Grok): it reads and edits files and runs commands.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.kimi.loop",
-      .summary        = "Agentic tool loop on the Moonshot API (Kimi): it reads and edits files and runs commands.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.perplexity.loop",
-      .summary        = "Agentic tool loop on the Perplexity API: it reads and edits files and runs commands.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.avalai.loop",
-      .summary        = "Agentic tool loop on the AvalAI API: it reads and edits files and runs commands.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.lms.loop",
-      .summary        = "Agentic tool loop on a local LM Studio model: it reads and edits files and runs commands.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.openai.loop",
-      .summary        = "Agentic tool loop on the OpenAI API: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
-    });
-
-    DANA_PROMPT({
-      .name           = "ai.openrouter.loop",
-      .summary        = "Agentic tool loop on OpenRouter: it reads and edits files and runs commands until done.",
-      .execute_fn     = &execute_ai_loop,
-      .render_help_fn = &render_help_ai_loop,
-      .role           = chain_role::sink,
-      .complete_fn    = &complete_ai_loop,
     });
 
 } // namespace

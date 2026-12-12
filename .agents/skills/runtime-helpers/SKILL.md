@@ -84,7 +84,7 @@ Use these instead of re-open-coding the same loops:
   will run, nested bodies included) and `validate_exec_template` (a
   malformed `.exec`, before any child runs).
 - `alias.hpp`: the path-aliasing table behind `.paths.hide`/`.paths.reveal` and
-  the `.ai.loop` workspace — `table` (`add`, `add_hide_only`, `add_path`,
+  the `.ai.<provider>.<agent>` workspace — `table` (`add`, `add_hide_only`, `add_path`,
   `hide`, `reveal`, `show_path`, `describe`), `placeholder_for`,
   `workspace_header`, `for_environment` and the `keys::path_alias` codec
   `encode`/`decode`. See the `agents` skill.

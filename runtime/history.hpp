@@ -47,6 +47,7 @@ namespace dana {
         std::string                 cwd;
         std::string                 git_root;
         std::string                 parent;
+        std::string                 agent;    // the controller that produced the answer
         terminal::id                terminal; // where the invocation ran (empty for older runs)
         std::size_t                 exit_code    = 0;
         bool                        finished     = false;

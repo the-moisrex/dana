@@ -277,6 +277,7 @@ CREATE TABLE IF NOT EXISTS turn (
   terminal_sid INTEGER DEFAULT 0 NOT NULL,
   terminal_tty TEXT,
   terminal_key TEXT,
+  agent TEXT DEFAULT '' NOT NULL,
   finished INTEGER DEFAULT 0 NOT NULL,
   UNIQUE (session_id, seq)
 );
@@ -424,6 +425,15 @@ CREATE TABLE IF NOT EXISTS kv (
                     return false;
                 }
             }
+            if (version_value < 2) {
+                // Idempotent: a fresh schema already has the column, so a
+                // duplicate-column error is expected and ignored.
+                (void) exec_locked("ALTER TABLE turn ADD COLUMN agent TEXT NOT NULL DEFAULT ''");
+                if (!exec_locked("PRAGMA user_version = 2")) {
+                    error = "state: could not record the schema version: " + sqlite_error();
+                    return false;
+                }
+            }
             if (!exec_locked("INSERT OR IGNORE INTO migration(id, time_completed) VALUES ('20261210_initial', " +
                              std::to_string(now_seconds()) + ")"))
             {
@@ -495,14 +505,15 @@ CREATE TABLE IF NOT EXISTS kv (
             out.terminal_sid = column_int(stmt, 20);
             out.terminal_tty = column_text(stmt, 21);
             out.terminal_key = column_text(stmt, 22);
-            out.finished     = column_int(stmt, 23) != 0;
+            out.agent        = column_text(stmt, 23);
+            out.finished     = column_int(stmt, 24) != 0;
             return out;
         }
 
         constexpr std::string_view kTurnColumns =
           "id, session_id, parent_id, seq, ts, kind, input, output, merge, facts_delta, exit, incomplete, redacted, "
           "output_bytes, time_created, time_updated, argv, started, cwd, git_root, terminal_sid, terminal_tty, "
-          "terminal_key, finished";
+          "terminal_key, agent, finished";
 
         segment_record read_segment(sqlite3_stmt* stmt) {
             segment_record out;
@@ -876,7 +887,7 @@ CREATE TABLE IF NOT EXISTS kv (
               statement stmt;
               if (!stmt.prepare(
                     "INSERT INTO turn (" + std::string(kTurnColumns) +
-                    ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                    ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id, seq=excluded.seq, "
                     "ts=excluded.ts, kind=excluded.kind, input=excluded.input, output=excluded.output, "
                     "merge=excluded.merge, facts_delta=excluded.facts_delta, exit=excluded.exit, "
@@ -885,7 +896,7 @@ CREATE TABLE IF NOT EXISTS kv (
                     "argv=excluded.argv, started=excluded.started, cwd=excluded.cwd, "
                     "git_root=excluded.git_root, terminal_sid=excluded.terminal_sid, "
                     "terminal_tty=excluded.terminal_tty, terminal_key=excluded.terminal_key, "
-                    "finished=excluded.finished"))
+                    "agent=excluded.agent, finished=excluded.finished"))
               {
                   return false;
               }
@@ -912,7 +923,8 @@ CREATE TABLE IF NOT EXISTS kv (
               bind_int(stmt.ptr, 21, turn.terminal_sid);
               bind_text(stmt.ptr, 22, turn.terminal_tty);
               bind_text(stmt.ptr, 23, turn.terminal_key);
-              bind_int(stmt.ptr, 24, turn.finished ? 1 : 0);
+              bind_text(stmt.ptr, 24, turn.agent);
+              bind_int(stmt.ptr, 25, turn.finished ? 1 : 0);
               return stmt.done();
           },
           error);

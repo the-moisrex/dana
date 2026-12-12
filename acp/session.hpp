@@ -18,6 +18,7 @@ namespace dana::acp {
         std::string           title;
         std::string           provider;
         std::string           model;
+        std::string           agent    = "build";
         nlohmann::json        history  = nlohmann::json::array();
         nlohmann::json        messages = nlohmann::json::array();
         // Chain-mode facts that must survive a `session/load` (currently the

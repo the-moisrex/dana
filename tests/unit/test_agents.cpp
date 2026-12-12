@@ -72,35 +72,43 @@ int main() {
     check(create_agent("does-not-exist") == nullptr, "creating an unknown agent returns null");
 
     if (plan != nullptr) {
-        check(!plan->visible("edit"), "plan hides edit");
-        check(!plan->visible("write"), "plan hides write");
-        check(!plan->visible("run"), "plan hides run");
-        check(plan->visible("read"), "plan sees read");
-        check(plan->visible("grep"), "plan sees grep");
+        auto const tools = plan->tools();
+        check(!tools.visible("edit"), "plan hides edit");
+        check(!tools.visible("write"), "plan hides write");
+        check(!tools.visible("run"), "plan hides run");
+        check(tools.visible("read"), "plan sees read");
+        check(tools.visible("grep"), "plan sees grep");
 
-        check(!plan->authorize(make_call("edit")), "plan denies edit");
-        check(!plan->authorize(make_call("cli",
-                                         {
-                                           {"command", "rm -rf build"}
-        })),
+        auto const  gate = plan->permission();
+        std::string reason;
+        check(!gate.allow(make_call("edit"), reason), "plan denies edit");
+        check(!gate.allow(make_call("cli",
+                                    {
+                                      {"command", "rm -rf build"}
+        }),
+                          reason),
               "plan denies a write command");
-        check(plan->authorize(make_call("cli",
-                                        {
-                                          {"command", "git status"}
-        })),
+        check(gate.allow(make_call("cli",
+                                   {
+                                     {"command", "git status"}
+        }),
+                         reason),
               "plan allows a read command");
-        check(!plan->authorize(make_call("cli",
-                                         {
-                                           {"command", "sed -i s/a/b/ f"}
-        })),
+        check(!gate.allow(make_call("cli",
+                                    {
+                                      {"command", "sed -i s/a/b/ f"}
+        }),
+                          reason),
               "plan denies sed -i");
     }
 
     if (build != nullptr) {
-        check(build->visible("edit"), "build sees edit");
-        check(build->visible("write"), "build sees write");
-        check(build->visible("cli"), "build sees cli");
-        check(build->authorize(make_call("edit")), "build allows edit");
+        auto const tools = build->tools();
+        check(tools.visible("edit"), "build sees edit");
+        check(tools.visible("write"), "build sees write");
+        check(tools.visible("cli"), "build sees cli");
+        std::string reason;
+        check(build->permission().allow(make_call("edit"), reason), "build allows edit");
     }
 
     // Coroutines: a lazy task is driven to completion by `sync_wait`.

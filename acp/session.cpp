@@ -63,6 +63,7 @@ namespace dana::acp {
         session.title        = record.title;
         session.provider     = record.provider;
         session.model        = record.model;
+        session.agent        = record.agent;
         session.metadata     = metadata.dump();
         session.time_created = static_cast<std::int64_t>(record.created);
         session.time_updated = static_cast<std::int64_t>(record.updated);
@@ -122,6 +123,7 @@ namespace dana::acp {
         record.title               = session->title;
         record.provider            = session->provider;
         record.model               = session->model;
+        record.agent               = session->agent.empty() ? "build" : session->agent;
         record.catalog_fingerprint = metadata.value("catalog_fingerprint", std::string{});
         record.created             = metadata.value("created", 0.0);
         record.updated             = metadata.value("updated", 0.0);

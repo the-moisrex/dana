@@ -169,7 +169,7 @@ namespace dana {
 
     // The fixed registry capacity. A build that registers more prompts than this
     // fails loudly (see register_prompt) instead of silently dropping one.
-    inline constexpr std::size_t prompt_registry_capacity = 250;
+    inline constexpr std::size_t prompt_registry_capacity = 512;
 
     // Every prompt registers itself: each prompts/<name>.cpp ends with one
     // `DANA_PROMPT({ .name = ..., ... });` call, which runs at static-init time,

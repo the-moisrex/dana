@@ -1,6 +1,6 @@
 #include "agent.hpp"
 
-#include "../ai/agent_loop.hpp"
+#include "../agents/turn_loop.hpp"
 #include "../ai/cli.hpp"
 #include "../ai/session.hpp"
 #include "../ai/sink_session.hpp"
@@ -53,7 +53,7 @@ namespace dana::acp {
 
         // A chat submission is a turn too: it gives the TUI a command history
         // and keeps the session's timeline uniform with chain runs.
-        std::string begin_chat_turn(std::string const& session_id, std::string const& input) {
+        std::string begin_chat_turn(std::string const& session_id, std::string const& input, std::string_view agent) {
             std::string error;
             auto const  turns = state::session_turns(session_id, error);
             auto const  ts    = state::now_seconds();
@@ -66,6 +66,7 @@ namespace dana::acp {
             turn.ts           = ts;
             turn.kind         = "chat";
             turn.input        = input;
+            turn.agent        = std::string(agent);
             turn.finished     = false;
             turn.time_created = ts;
             turn.time_updated = ts;
@@ -1385,11 +1386,11 @@ namespace dana::acp {
             std::string run_prompt(session_state& session, std::string const& user_text) {
                 bool const        resumed = !session.record.history.empty() || !session.record.messages.empty();
                 std::string const initial = initial_message(session, user_text, resumed);
-                std::string const turn_id = begin_chat_turn(session.record.id, user_text);
+                std::string const turn_id = begin_chat_turn(session.record.id, user_text, session.record.agent);
                 session.current_turn      = turn_id;
 
-                ai::agent_loop_options loop;
-                bool const             native_transport = session.chat->native_tools();
+                agents::loop_options loop;
+                bool const           native_transport = session.chat->native_tools();
                 if (m_options.max_turns_set) {
                     loop.max_turns = m_options.max_turns;
                 } else {
@@ -1412,7 +1413,7 @@ namespace dana::acp {
                   "Continue the task: emit the next tool call, or answer without one when done.\n"
                   "Do not repeat a call whose result is already shown.\n\n";
 
-                ai::agent_loop_io io;
+                agents::loop_io io;
                 io.status = [](std::string_view) {};
                 io.turn   = [&](std::string_view prompt) {
                     // One unique message id per model turn. It must be unique
@@ -1485,7 +1486,7 @@ namespace dana::acp {
                     return blocks;
                 };
 
-                auto const  result = ai::run_agent_loop(initial, loop, io);
+                auto const  result = agents::run_loop(initial, loop, io);
                 std::string reason;
                 int         exit_code = 0;
                 if (session.cancelled) {
