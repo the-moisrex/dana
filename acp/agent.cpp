@@ -1,5 +1,6 @@
 #include "agent.hpp"
 
+#include "../agents/agent.hpp"
 #include "../agents/turn_loop.hpp"
 #include "../ai/cli.hpp"
 #include "../ai/session.hpp"
@@ -626,6 +627,15 @@ namespace dana::acp {
             return run_sub_prompt(*session.current, "tools", text::string_views(args)).out;
         }
 
+        // The tool names a read-only agent may use. The catalog itself is shared;
+        // the agent only narrows the advertised set.
+        [[nodiscard]] bool agent_allows_tool(std::string_view agent, std::string_view tool) {
+            if (agent != "plan") {
+                return true;
+            }
+            return tool != "edit" && tool != "write" && tool != "run";
+        }
+
         [[nodiscard]] std::vector<nlohmann::json> build_native_tools(session_state& session) {
             std::string const catalog = build_catalog(session, "native");
             nlohmann::json    parsed  = nlohmann::json::parse(catalog, nullptr, false);
@@ -635,9 +645,44 @@ namespace dana::acp {
             std::vector<nlohmann::json> tools;
             tools.reserve(parsed.size());
             for (auto& tool : parsed) {
-                tools.push_back(std::move(tool));
+                if (!tool.is_object()) {
+                    continue;
+                }
+                std::string const name = tool.value("name", std::string{});
+                if (agent_allows_tool(session.record.agent, name)) {
+                    tools.push_back(std::move(tool));
+                }
             }
             return tools;
+        }
+
+        // The agent's instruction block for the first turn. `plain` adds nothing
+        // (one turn, no tools); `plan` is read-only; `build` is the full coding
+        // agent. The text mirrors the chain agents so the ACP and the prompts
+        // behave the same way.
+        [[nodiscard]] std::string_view agent_instructions(std::string_view agent, bool native) {
+            if (agent == "plain") {
+                return {};
+            }
+            if (agent == "plan") {
+                return "You are in PLAN MODE. Your goal is to produce a detailed, decision-complete\n"
+                       "implementation plan before writing any code. You are READ-ONLY: do NOT edit or\n"
+                       "write files and do NOT run a command that changes the workspace. Use the\n"
+                       "provided read-only tools to inspect the code, ask the user when something is\n"
+                       "unclear, then answer with a structured plan (goal, approach, files, risks,\n"
+                       "test plan). Do not emit a tool call in the final answer.\n";
+            }
+            if (native) {
+                return "You are the planner of a coding agent. Call the provided tools to inspect\n"
+                       "and change the workspace. The harness runs each call and returns its\n"
+                       "output as a tool result. Work until the task is complete, then answer in\n"
+                       "plain prose with no tool call.\n";
+            }
+            return "You are the planner of a coding agent. You do NOT run anything yourself and\n"
+                   "you have no terminal of your own. Instead you emit a JSON tool call; an\n"
+                   "external harness runs it in the user's workspace and sends you the output as a\n"
+                   "`### Tool: <name>` message. Work until the task is complete, then answer in\n"
+                   "plain prose with NO tool block.\n";
         }
 
         [[nodiscard]] bool open_conversation(session_state& session, std::string& error) {
@@ -686,7 +731,9 @@ namespace dana::acp {
                 open.reserved_completion = session.cli.reserved_completion;
                 open.focus               = session.cli.focus;
 
-                session.native = session.instance->info().native_tools;
+                // `plain` is one turn with no tools, so it never advertises the
+                // native catalog even on a native provider.
+                session.native = session.instance->info().native_tools && session.record.agent != "plain";
                 if (session.native) {
                     open.tools = build_native_tools(session);
                 }
@@ -703,15 +750,17 @@ namespace dana::acp {
         [[nodiscard]] std::string initial_message(session_state& session, std::string_view user_text, bool resumed) {
             std::string out;
             if (!resumed) {
-                out += "# Agent\n\n";
-                out += "You are the planner of a coding agent. Call the provided tools to inspect\n";
-                out += "and change the workspace. The harness runs each call and returns its\n";
-                out += "output as a tool result. Work until the task is complete, then answer in\n";
-                out += "plain prose with no tool call.\n\n";
-                out += "Workspace: ";
-                out += session.record.cwd.string();
-                out += "\n\n";
-                if (!session.native) {
+                std::string_view const instructions = agent_instructions(session.record.agent, session.native);
+                if (!instructions.empty()) {
+                    out += "# Agent\n\n";
+                    out += instructions;
+                    out += "\nWorkspace: ";
+                    out += session.record.cwd.string();
+                    out += "\n\n";
+                }
+                // `plain` has no tools, so it needs neither the catalog nor the
+                // workspace header.
+                if (!session.native && session.record.agent != "plain") {
                     out += build_catalog(session, "chat");
                     out += "\n\n";
                 }
@@ -809,10 +858,19 @@ namespace dana::acp {
                     {
                         version = params["protocolVersion"].get<int>();
                     }
+                    json agents = json::array();
+                    for (auto const& info : agents::list_agents()) {
+                        agents.push_back(json{
+                          {       "name",        std::string(info.name)},
+                          {      "title",        std::string(info.name)},
+                          {"description", std::string(info.description)},
+                          {      "color",       std::string(info.color)},
+                        });
+                    }
                     return make_response(
                       request.at("id"),
                       json{
-                        {  "protocolVersion",version                  },
+                        {  "protocolVersion",version                                             },
                         {"agentCapabilities",
                          {
                          {"loadSession", true},
@@ -832,13 +890,14 @@ namespace dana::acp {
                          {"resume", json::object()},
                          {"close", json::object()},
                          }},
-                         }},
+                         }                           },
                         {        "agentInfo",
                          {
                          {"name", "dana"},
                          {"title", "Dana"},
                          {"version", "1"},
-                         }},
+                         }                           },
+                        {           "agents",  agents},
                     });
                 }
                 if (!m_initialized) {
@@ -865,6 +924,32 @@ namespace dana::acp {
                     }
                     session_state& session = *found->second;
                     session.record.title   = title;
+                    persist(session);
+                    return make_response(request.at("id"), json::object());
+                }
+                if (method == "session/set_agent") {
+                    std::string const id    = params.value("sessionId", std::string{});
+                    std::string const agent = params.value("agent", std::string{});
+                    auto const        found = m_sessions.find(id);
+                    if (found == m_sessions.end()) {
+                        return error_for(request, kInvalidParams, "session/set_agent: unknown session");
+                    }
+                    session_state& session = *found->second;
+                    if (agent.empty()) {
+                        return error_for(request, kInvalidParams, "session/set_agent: agent is required");
+                    }
+                    session.record.agent = agent;
+                    // Rebuild the conversation so the new agent's tool set takes
+                    // effect. Sync the live transcript into the record first,
+                    // then reopen; `open_conversation` replays it, so the
+                    // conversation is preserved.
+                    if (!m_options.echo && !m_options.chain && session.chat != nullptr) {
+                        persist(session);
+                        std::string open_error;
+                        if (!open_conversation(session, open_error)) {
+                            return error_for(request, kInternalError, open_error);
+                        }
+                    }
                     persist(session);
                     return make_response(request.at("id"), json::object());
                 }
@@ -902,8 +987,9 @@ namespace dana::acp {
                 if (cwd.empty() || !std::filesystem::path(cwd).is_absolute()) {
                     return error_for(request, kInvalidParams, "session/new: cwd must be an absolute path");
                 }
-                auto session       = std::make_unique<session_state>(base, cwd, m_options);
-                session->record.id = "sess_" + ai::uuid4();
+                auto session          = std::make_unique<session_state>(base, cwd, m_options);
+                session->record.id    = "sess_" + ai::uuid4();
+                session->record.agent = params.value("agent", m_options.agent);
                 session->record.created =
                   std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
                 session->record.updated = session->record.created;
@@ -939,6 +1025,12 @@ namespace dana::acp {
                     return error_for(request, kInvalidParams, "session/load: cwd must be an absolute path");
                 }
                 record->cwd = cwd;
+                if (params.contains("agent") && params["agent"].is_string()) {
+                    std::string const agent = params["agent"].get<std::string>();
+                    if (!agent.empty()) {
+                        record->agent = agent;
+                    }
+                }
 
                 auto session    = std::make_unique<session_state>(base, cwd, m_options);
                 session->record = std::move(*record);
@@ -1391,8 +1483,11 @@ namespace dana::acp {
 
                 agents::loop_options loop;
                 bool const           native_transport = session.chat->native_tools();
+                bool const           plain            = session.record.agent == "plain";
                 if (m_options.max_turns_set) {
                     loop.max_turns = m_options.max_turns;
+                } else if (plain) {
+                    loop.max_turns = 1;
                 } else {
                     loop.max_turns = native_transport ? 0 : kChatMaxTurns;
                 }
@@ -1439,7 +1534,7 @@ namespace dana::acp {
                     persist(session);
                 };
                 io.run_native_tools = [&](std::vector<ai::native_call> const& calls) -> std::optional<std::string> {
-                    if (calls.empty()) {
+                    if (plain || calls.empty()) {
                         return std::nullopt;
                     }
                     std::string                          blocks;
@@ -1467,7 +1562,7 @@ namespace dana::acp {
                 };
                 io.run_tools = [&](std::string_view answer) -> std::optional<std::string> {
                     auto calls = tool_call::extract(answer);
-                    if (calls.empty()) {
+                    if (plain || calls.empty()) {
                         return std::nullopt;
                     }
                     std::string blocks;
@@ -1560,6 +1655,14 @@ namespace dana::acp {
             }
             if (arg.starts_with("--provider=")) {
                 options.provider = std::string(arg.substr(std::string_view{"--provider="}.size()));
+                continue;
+            }
+            if (arg == "--agent" && index + 1 < argc) {
+                options.agent = argv[++index];
+                continue;
+            }
+            if (arg.starts_with("--agent=")) {
+                options.agent = std::string(arg.substr(std::string_view{"--agent="}.size()));
                 continue;
             }
             if (arg == "--max-turns" && index + 1 < argc) {

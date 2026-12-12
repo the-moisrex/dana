@@ -230,7 +230,9 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
   `output` entry (rendered unboxed).
 - `render`: computes `max_scroll_`, clamps `scroll_`, lays out
   header/body/script/composer/status, paints, then draws overlays and the
-  cursor.
+  cursor. `layout` treats a height-0 child as flexible, so the header element is
+  only added when `header_h > 0`; an empty header would otherwise take half the
+  body and push the transcript into the middle.
 
 ### Autocomplete
 
@@ -277,14 +279,38 @@ and the header draws a tab bar when more than one is open. The strip is a
 sliding window: `tab_first_` tracks the first visible tab, `‹`/`›` mark hidden
 tabs, and the mouse wheel over the strip scrolls it. Each tab carries a `×`
 close button; clicks are mapped through `tab_hits_` (filled by `header_lines`)
-to activate or close the tab under the cursor. The model line is omitted when no
-model is set, so the tab strip sits directly at the top. Only the active tab is
+to activate or close the tab under the cursor. Only a real button press acts on
+the strip (motion while dragging is ignored), and the hit boxes are cleared after
+an action so a double-click in one read cannot close a second tab. The window's
+`fits` check counts the `│` separators as well as the arrows, and the header text
+is painted with `wrap = false`, so the strip always stays on one row and the hit
+boxes match the painted cells. The model line is omitted when no model is set, so
+the tab strip sits directly at the top. Only the active tab is
 live in the agent; switching snapshots the current view and restores the target
 (marking `needs_resume_` so the next prompt calls `session/resume`). The open
 tab ids and the active one are stored per directory in `workspace` and restored
 on start, but only ids that still load are written: an unprompted tab is not a
 stored session yet, so it is not remembered across restarts. `app::start` also
 calls `state::remove_empty_sessions` to clear empty rows left by older builds.
+
+### Agents
+
+The agent is the controller that owns the turn loop and tool set: `plain` is a
+single turn with no tools, `plan` is read-only, and `build` has the full catalog.
+`Shift+Tab` (a bare `backtab` key with `mods == 0`) cycles the active agent;
+`Ctrl+Shift+Tab` still means previous tab, so the two never collide. Each tab
+remembers its agent (`app::tab::agent`) and the header/status bar paint an agent
+badge in the agent's own colour (`agents::agent_info::color`, parsed by
+`parse_hex_color`).
+
+The ACP `initialize` response advertises the available agents (name, title,
+description, colour); `app::refresh_agents` replaces the seeded fallback list
+(`plain`, `plan`, `build`) with that. `select_agent` calls `session/set_agent`
+for a live session, and a tab that still needs a resume passes its agent on
+`session/resume`. `session/new`/`load`/`resume` accept an optional `agent`, and
+`dana-tui --agent NAME` seeds the starting agent (default `build`). The engine
+applies the agent by rebuilding the conversation so the new tool set takes
+effect, replaying the stored transcript to preserve it.
 
 ### Titles and rename
 

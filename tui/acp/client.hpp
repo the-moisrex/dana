@@ -28,6 +28,15 @@ namespace dana::tui::acp {
         nlohmann::json raw = nlohmann::json::object();
     };
 
+    // One selectable agent, as advertised by the ACP `initialize` response.
+    // `color` is a "#rrggbb" token the TUI paints the agent's badge with.
+    struct [[nodiscard]] agent_entry {
+        std::string name;
+        std::string title;
+        std::string description;
+        std::string color;
+    };
+
     struct [[nodiscard]] permission_option {
         std::string id;
         std::string name;
@@ -54,15 +63,27 @@ namespace dana::tui::acp {
 
         bool spawn(std::vector<std::string> const& argv, std::string const& cwd, std::string& error);
 
-        bool                       initialize(std::string& error);
-        std::optional<std::string> new_session(std::string const& cwd, std::string& error);
-        bool                       load_session(std::string const& id, std::string const& cwd, std::string& error);
+        bool initialize(std::string& error);
+        std::optional<std::string>
+        new_session(std::string const& cwd, std::string& error, std::string const& agent = {});
+        bool
+        load_session(std::string const& id, std::string const& cwd, std::string& error, std::string const& agent = {});
         // Restore a session's state without replaying its history (the TUI already
         // rendered it from the store).
-        bool resume_session(std::string const& id, std::string const& cwd, std::string& error);
+        bool resume_session(std::string const& id,
+                            std::string const& cwd,
+                            std::string&       error,
+                            std::string const& agent = {});
         bool close_session(std::string const& id, std::string& error);
         bool reset_session(std::string const& id, std::string& error);
         bool rename_session(std::string const& id, std::string const& title, std::string& error);
+        // Change the agent for a live session. The engine reopens the
+        // conversation so the new agent's tool set applies.
+        bool set_agent(std::string const& id, std::string const& agent, std::string& error);
+
+        [[nodiscard]] std::vector<agent_entry> const& agents() const {
+            return agents_;
+        }
 
         bool send_prompt(std::string const& session, std::string const& text, std::string& error);
         bool cancel(std::string const& session, std::string& error);
@@ -108,6 +129,9 @@ namespace dana::tui::acp {
         std::int64_t               next_id_ = 1;
 
         std::unordered_map<std::int64_t, std::function<void(nlohmann::json const&)>> pending_;
+
+        // Agents advertised by the last `initialize`.
+        std::vector<agent_entry> agents_;
 
         std::function<void(update const&)>                                on_update_;
         std::function<void(permission_request const&)>                    on_permission_;

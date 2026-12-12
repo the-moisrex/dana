@@ -24,6 +24,7 @@ namespace dana::tui {
         std::string              provider = "openai";
         std::string              model;
         std::string              cwd;
+        std::string              agent = "build";
         std::vector<std::string> provider_args;
         bool                     yes = false;
     };
@@ -33,6 +34,7 @@ namespace dana::tui {
         std::string cwd;
         std::string model;
         std::string provider;
+        std::string agent;
         std::string title;
         double      updated = 0;
     };
@@ -107,6 +109,7 @@ namespace dana::tui {
         struct tab {
             std::string        session_id;
             std::string        title;
+            std::string        agent = "build";
             std::vector<entry> transcript;
             int                scroll = 0;
         };
@@ -172,6 +175,16 @@ namespace dana::tui {
         void                      restore_workspace();
         [[nodiscard]] std::string tab_title(tab const& value) const;
         void                      refresh_models();
+
+        // Agents: the ACP advertises them in `initialize`; Shift+Tab cycles the
+        // active one and the header paints its badge in the agent's colour.
+        void                                  refresh_agents();
+        void                                  cycle_agent();
+        void                                  select_agent(std::string const& name);
+        void                                  update_agent_index();
+        [[nodiscard]] acp::agent_entry const* current_agent() const;
+        [[nodiscard]] color                   agent_color() const;
+        [[nodiscard]] std::string             agent_label() const;
 
         // Rebuild a transcript from the stored messages. Chain sessions keep
         // their per-turn deltas and distinguish tool output from AI answers;
@@ -301,6 +314,10 @@ namespace dana::tui {
         std::string provider_;
         std::string model_;
         std::string script_;
+
+        std::vector<acp::agent_entry> agents_;
+        int                           agent_index_ = 0;
+        std::string                   agent_       = "build";
 
         bool busy_        = false;
         bool quit_        = false;

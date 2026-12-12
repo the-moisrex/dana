@@ -23,6 +23,7 @@ namespace {
         // only `.ai.*`/`.chat.*` (or `.reply`) talk to a provider.
         std::string              provider;
         std::string              model;
+        std::string              agent = "build";
         std::string              cwd;
         bool                     yes      = false;
         bool                     snapshot = false;
@@ -42,6 +43,7 @@ Options:
   --provider NAME     provider to drive (default: chain mode; input is a Dana
                       prompt script and `.ai.*`/`.chat.*`/`.reply` act)
   -m, --model NAME    model passed to the provider
+  --agent NAME        agent to start with (default: build; Shift+Tab cycles)
   --cwd PATH          working directory for the session (default: cwd)
   --yes               auto-allow policy asks
   --snapshot [WxH]    render a demo frame and exit (default 100x30)
@@ -50,7 +52,7 @@ Options:
 
 Keys:
   Ctrl+P palette   Ctrl+N new      Ctrl+O sessions  Ctrl+M model
-  Enter send       Alt/Shift+Enter/Ctrl+J newline
+  Shift+Tab agent  Enter send      Alt/Shift+Enter/Ctrl+J newline
   Ctrl+C cancel    Ctrl+D quit     PgUp/PgDn scroll
 )";
     }
@@ -105,6 +107,14 @@ Keys:
                 options.model = std::string(argument.substr(std::string_view{"--model="}.size()));
                 continue;
             }
+            if (argument == "--agent") {
+                options.agent = arg_value(index, argc, argv, argument);
+                continue;
+            }
+            if (argument.starts_with("--agent=")) {
+                options.agent = std::string(argument.substr(std::string_view{"--agent="}.size()));
+                continue;
+            }
             if (argument == "--cwd") {
                 options.cwd = arg_value(index, argc, argv, argument);
                 continue;
@@ -157,6 +167,10 @@ Keys:
             argv.push_back("-m");
             argv.push_back(options.model);
         }
+        if (!options.agent.empty()) {
+            argv.push_back("--agent");
+            argv.push_back(options.agent);
+        }
         for (auto const& argument : options.provider_args) {
             argv.push_back(argument);
         }
@@ -171,6 +185,7 @@ Keys:
         dana::tui::app_options app_options;
         app_options.provider = options.provider;
         app_options.model    = options.model;
+        app_options.agent    = options.agent;
         app_options.cwd      = options.cwd;
         app_options.yes      = options.yes;
 
@@ -255,6 +270,7 @@ Keys:
         dana::tui::app_options app_options;
         app_options.provider      = options.provider;
         app_options.model         = options.model;
+        app_options.agent         = options.agent;
         app_options.cwd           = options.cwd;
         app_options.yes           = options.yes;
         app_options.provider_args = options.provider_args;

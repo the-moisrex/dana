@@ -363,6 +363,39 @@ namespace dana::tui {
             return out;
         }
 
+        // Parse an agent's "#rrggbb" colour. An empty or malformed token falls
+        // back to the theme's accent so a bad registry entry never hides the
+        // agent badge.
+        [[nodiscard]] color parse_hex_color(std::string_view text, color fallback) {
+            if (text.size() != 7 || text.front() != '#') {
+                return fallback;
+            }
+            auto const nibble = [](char value) -> int {
+                if (value >= '0' && value <= '9') {
+                    return value - '0';
+                }
+                if (value >= 'a' && value <= 'f') {
+                    return value - 'a' + 10;
+                }
+                if (value >= 'A' && value <= 'F') {
+                    return value - 'A' + 10;
+                }
+                return -1;
+            };
+            int channels[3] = {0, 0, 0};
+            for (int index = 0; index < 3; ++index) {
+                int const high = nibble(text[static_cast<std::size_t>(1 + index * 2)]);
+                int const low  = nibble(text[static_cast<std::size_t>(2 + index * 2)]);
+                if (high < 0 || low < 0) {
+                    return fallback;
+                }
+                channels[index] = high * 16 + low;
+            }
+            return color::rgb(static_cast<std::uint8_t>(channels[0]),
+                              static_cast<std::uint8_t>(channels[1]),
+                              static_cast<std::uint8_t>(channels[2]));
+        }
+
         // Slice a UTF-8 string by display columns: [start, end). A wide glyph is
         // kept when any of its cells falls inside the range.
         std::string slice_columns(std::string_view text, int start_column, int end_column) {
@@ -541,7 +574,17 @@ namespace dana::tui {
         options_(std::move(options)),
         theme_(make_theme()),
         provider_(options_.provider),
-        model_(options_.model) {
+        model_(options_.model),
+        agent_(options_.agent) {
+        // Seed the agent list so the selector works before `initialize` (and in
+        // tests, which construct the app without spawning the engine). The ACP
+        // replaces this with its registry in `start`.
+        agents_ = {
+          {"plain", "plain",                      "One turn, no tools", "#a9b1d6"},
+          { "plan",  "plan",                "Read-only planning agent", "#e0af68"},
+          {"build", "build", "Full coding agent with read/write tools", "#7aa2f7"},
+        };
+        update_agent_index();
         commands_.push_back(command{"New session", "Ctrl+N", [this] {
                                         new_session();
                                     }});
@@ -553,6 +596,9 @@ namespace dana::tui {
                                     }});
         commands_.push_back(command{"Model", "Ctrl+M", [this] {
                                         open_models();
+                                    }});
+        commands_.push_back(command{"Agent", "Shift+Tab", [this] {
+                                        cycle_agent();
                                     }});
         commands_.push_back(command{"Help", "?", [this] {
                                         open_help();
@@ -587,6 +633,10 @@ namespace dana::tui {
     }
 
     bool app::start(std::string& error) {
+        // The engine advertises its agents in `initialize`; pick them up before
+        // the first render so Shift+Tab cycles the real registry.
+        refresh_agents();
+
         // Command history is derived from the stored turns, so there is no
         // separate history file to load or save.
         load_history();
@@ -612,7 +662,7 @@ namespace dana::tui {
 
         restore_workspace();
         if (tabs_.empty()) {
-            auto const id = client_.new_session(options_.cwd, error);
+            auto const id = client_.new_session(options_.cwd, error, agent_);
             if (!id) {
                 add_entry(entry_kind::error, error);
                 status_ = "no session";
@@ -622,6 +672,7 @@ namespace dana::tui {
             session_title_.clear();
             tab value;
             value.session_id = *id;
+            value.agent      = agent_;
             tabs_.push_back(std::move(value));
             active_tab_   = 0;
             needs_resume_ = false;
@@ -1239,6 +1290,12 @@ namespace dana::tui {
             previous_tab();
             return true;
         }
+        // Plain Shift+Tab (the terminal sends `CSI Z`, decoded as `backtab`
+        // with no modifier) cycles the active agent.
+        if (!ctrl && event.kind == key_kind::backtab) {
+            cycle_agent();
+            return true;
+        }
 
         if (ctrl) {
             switch (event.ch) {
@@ -1289,13 +1346,18 @@ namespace dana::tui {
                     tab_first_          = std::clamp(tab_first_ - mouse.wheel_dir, 0, max_first);
                     return true;
                 }
-                if (mouse.button == 0 && mouse.press) {
+                if (mouse.button == 0 && mouse.press && !mouse.motion) {
                     for (auto const& hit : tab_hits_) {
                         if (mouse.x >= hit.close_begin && mouse.x < hit.close_end) {
+                            // Consume the strip geometry: a double-click arrives
+                            // as several press events in one read, and the old
+                            // hit boxes would close a different tab each time.
+                            tab_hits_.clear();
                             close_tab(hit.index);
                             return true;
                         }
                         if (mouse.x >= hit.begin && mouse.x < hit.end) {
+                            tab_hits_.clear();
                             activate_tab(hit.index);
                             return true;
                         }
@@ -1502,7 +1564,7 @@ namespace dana::tui {
 
         std::string error;
         if (needs_resume_) {
-            if (!client_.resume_session(session_id_, options_.cwd, error)) {
+            if (!client_.resume_session(session_id_, options_.cwd, error, agent_)) {
                 add_entry(entry_kind::error, error);
                 return;
             }
@@ -1949,6 +2011,7 @@ namespace dana::tui {
         tab& value       = tabs_[static_cast<std::size_t>(active_tab_)];
         value.session_id = session_id_;
         value.title      = session_title_;
+        value.agent      = agent_;
         value.transcript = transcript_;
         value.scroll     = scroll_;
     }
@@ -1961,8 +2024,10 @@ namespace dana::tui {
         active_tab_    = index;
         session_id_    = tabs_[static_cast<std::size_t>(index)].session_id;
         session_title_ = tabs_[static_cast<std::size_t>(index)].title;
-        transcript_    = tabs_[static_cast<std::size_t>(index)].transcript;
-        scroll_        = tabs_[static_cast<std::size_t>(index)].scroll;
+        agent_         = tabs_[static_cast<std::size_t>(index)].agent;
+        update_agent_index();
+        transcript_ = tabs_[static_cast<std::size_t>(index)].transcript;
+        scroll_     = tabs_[static_cast<std::size_t>(index)].scroll;
         message_index_.clear();
         thought_index_.clear();
         needs_resume_ = true;
@@ -1974,11 +2039,15 @@ namespace dana::tui {
 
         tab value;
         value.session_id = id;
+        value.agent      = agent_;
         std::string error;
         bool        chain_mode = true;
         if (auto stored = state::load_session(id, error)) {
             value.title = stored->title;
             chain_mode  = stored->provider.empty();
+            if (!stored->agent.empty()) {
+                value.agent = stored->agent;
+            }
         }
         load_session_entries(value.transcript, id, chain_mode);
 
@@ -1986,8 +2055,10 @@ namespace dana::tui {
         active_tab_    = static_cast<int>(tabs_.size()) - 1;
         session_id_    = id;
         session_title_ = tabs_.back().title;
-        transcript_    = tabs_.back().transcript;
-        scroll_        = 0;
+        agent_         = tabs_.back().agent;
+        update_agent_index();
+        transcript_ = tabs_.back().transcript;
+        scroll_     = 0;
         message_index_.clear();
         thought_index_.clear();
         needs_resume_ = true;
@@ -2016,6 +2087,8 @@ namespace dana::tui {
         } else if (active_tab_ == index) {
             active_tab_ = std::min(index, static_cast<int>(tabs_.size()) - 1);
             session_id_ = tabs_[static_cast<std::size_t>(active_tab_)].session_id;
+            agent_      = tabs_[static_cast<std::size_t>(active_tab_)].agent;
+            update_agent_index();
             transcript_ = tabs_[static_cast<std::size_t>(active_tab_)].transcript;
             scroll_     = tabs_[static_cast<std::size_t>(active_tab_)].scroll;
             message_index_.clear();
@@ -2084,6 +2157,9 @@ namespace dana::tui {
             }
             value.title = stored->title;
             chain_mode  = stored->provider.empty();
+            if (!stored->agent.empty()) {
+                value.agent = stored->agent;
+            }
             load_session_entries(value.transcript, id, chain_mode);
             tabs_.push_back(std::move(value));
         }
@@ -2099,9 +2175,84 @@ namespace dana::tui {
         active_tab_    = active;
         session_id_    = tabs_[static_cast<std::size_t>(active)].session_id;
         session_title_ = tabs_[static_cast<std::size_t>(active)].title;
-        transcript_    = tabs_[static_cast<std::size_t>(active)].transcript;
-        scroll_        = tabs_[static_cast<std::size_t>(active)].scroll;
-        needs_resume_  = true;
+        agent_         = tabs_[static_cast<std::size_t>(active)].agent;
+        update_agent_index();
+        transcript_   = tabs_[static_cast<std::size_t>(active)].transcript;
+        scroll_       = tabs_[static_cast<std::size_t>(active)].scroll;
+        needs_resume_ = true;
+    }
+
+    void app::refresh_agents() {
+        auto const& advertised = client_.agents();
+        if (!advertised.empty()) {
+            agents_ = advertised;
+        }
+        update_agent_index();
+    }
+
+    void app::update_agent_index() {
+        for (std::size_t index = 0; index < agents_.size(); ++index) {
+            if (agents_[index].name == agent_) {
+                agent_index_ = static_cast<int>(index);
+                return;
+            }
+        }
+        agent_index_ = 0;
+        if (!agents_.empty()) {
+            agent_ = agents_.front().name;
+        }
+    }
+
+    acp::agent_entry const* app::current_agent() const {
+        if (agents_.empty()) {
+            return nullptr;
+        }
+        int const index = std::clamp(agent_index_, 0, static_cast<int>(agents_.size()) - 1);
+        return &agents_[static_cast<std::size_t>(index)];
+    }
+
+    color app::agent_color() const {
+        if (auto const* selected = current_agent(); selected != nullptr) {
+            return parse_hex_color(selected->color, theme_.accent);
+        }
+        return theme_.accent;
+    }
+
+    std::string app::agent_label() const {
+        if (auto const* selected = current_agent(); selected != nullptr) {
+            return selected->title.empty() ? selected->name : selected->title;
+        }
+        return agent_;
+    }
+
+    void app::select_agent(std::string const& name) {
+        if (name.empty()) {
+            return;
+        }
+        agent_ = name;
+        update_agent_index();
+        if (active_tab_ >= 0 && active_tab_ < static_cast<int>(tabs_.size())) {
+            tabs_[static_cast<std::size_t>(active_tab_)].agent = agent_;
+        }
+        // Only a session the engine currently holds can be changed; a tab that
+        // still needs a resume will pass the agent on `session/resume`.
+        if (!session_id_.empty() && !needs_resume_ && client_.alive()) {
+            std::string error;
+            if (!client_.set_agent(session_id_, agent_, error)) {
+                add_entry(entry_kind::error, error);
+                return;
+            }
+        }
+        status_ = "agent: " + agent_label();
+    }
+
+    void app::cycle_agent() {
+        if (agents_.empty()) {
+            return;
+        }
+        int const next =
+          (std::clamp(agent_index_, 0, static_cast<int>(agents_.size()) - 1) + 1) % static_cast<int>(agents_.size());
+        select_agent(agents_[static_cast<std::size_t>(next)].name);
     }
 
     void app::refresh_models() {
@@ -2133,7 +2284,7 @@ namespace dana::tui {
         }
         dismiss_completions();
         std::string error;
-        auto const  id = client_.new_session(options_.cwd, error);
+        auto const  id = client_.new_session(options_.cwd, error, agent_);
         if (!id) {
             add_entry(entry_kind::error, error);
             return;
@@ -2141,6 +2292,7 @@ namespace dana::tui {
         save_active_tab();
         tab value;
         value.session_id = *id;
+        value.agent      = agent_;
         tabs_.push_back(std::move(value));
         active_tab_ = static_cast<int>(tabs_.size()) - 1;
         session_id_ = *id;
@@ -2178,7 +2330,8 @@ namespace dana::tui {
             add_entry(entry_kind::error, error);
             return;
         }
-        auto const id = client_.new_session(options_.cwd, error);
+        refresh_agents();
+        auto const id = client_.new_session(options_.cwd, error, agent_);
         if (!id) {
             add_entry(entry_kind::error, error);
             return;
@@ -2188,6 +2341,7 @@ namespace dana::tui {
         tabs_.clear();
         tab value;
         value.session_id = *id;
+        value.agent      = agent_;
         tabs_.push_back(std::move(value));
         active_tab_   = 0;
         needs_resume_ = false;
@@ -2232,7 +2386,12 @@ namespace dana::tui {
         std::vector<styled_line> out;
         if (!model_.empty()) {
             styled_line line;
-            line.append("  /" + model_, theme_.dim().with_bg(theme_.panel));
+            style const dim = theme_.dim().with_bg(theme_.panel);
+            line.append("  ", dim);
+            // The agent badge is painted in the agent's own colour so the
+            // active controller is obvious at a glance.
+            line.append(agent_label(), style{agent_color(), theme_.panel, attr_bold});
+            line.append("  /" + model_, dim);
             out.push_back(std::move(line));
         }
 
@@ -2272,12 +2431,16 @@ namespace dana::tui {
         int const active     = std::clamp(active_tab_, 0, last_index);
         tab_first_           = std::clamp(tab_first_, 0, last_index);
 
-        // A window is feasible when its tabs plus the overflow arrows fit.
+        // A window is feasible when its tabs, the `│` separators between them,
+        // and the overflow arrows fit on one line. The separators must be
+        // counted here: otherwise the painted strip overflows `width`, the
+        // header text wraps, and the hit boxes no longer match the screen.
         auto const fits = [&](int first, int last) {
             int used = (first > 0 ? 2 : 0) + (last < last_index ? 2 : 0);
             for (int i = first; i <= last; ++i) {
                 used += items[static_cast<std::size_t>(i)].width;
             }
+            used += std::max(0, last - first);
             return used <= width;
         };
 
@@ -2338,11 +2501,7 @@ namespace dana::tui {
     }
 
     std::vector<styled_line> app::status_lines() const {
-        std::string left = " " + (provider_.empty() ? std::string("Chain Mode") : provider_);
-        if (!model_.empty()) {
-            left += "/" + model_;
-        }
-        left += "  ·  " + fs::short_path(options_.cwd, 40);
+        style const dim = theme_.dim().with_bg(theme_.panel);
 
         std::string right;
         if (busy_) {
@@ -2354,12 +2513,36 @@ namespace dana::tui {
             right = "Ctrl+P commands · Ctrl+C cancel  ";
         }
 
-        int const   padding = std::max(0, term_.width() - visible_width(left) - visible_width(right));
+        // The agent badge keeps its own colour in the status bar too, so the
+        // active controller is visible even in chain mode (no model line).
         styled_line line;
-        line.append(clip_to_width(left, std::max(0, term_.width() - static_cast<int>(right.size()))),
-                    theme_.dim().with_bg(theme_.panel));
-        line.append(std::string(static_cast<std::size_t>(padding), ' '), theme_.dim().with_bg(theme_.panel));
-        line.append(right, theme_.dim().with_bg(theme_.panel));
+        line.append(" ", dim);
+        if (!agent_.empty()) {
+            line.append(agent_label(), style{agent_color(), theme_.panel, attr_bold});
+            line.append("  ·  ", dim);
+        }
+        std::string rest = provider_.empty() ? std::string("Chain Mode") : provider_;
+        if (!model_.empty()) {
+            rest += "/" + model_;
+        }
+        rest += "  ·  " + fs::short_path(options_.cwd, 40);
+        line.append(rest, dim);
+
+        int const available = std::max(0, term_.width() - static_cast<int>(right.size()));
+        if (line.width() > available) {
+            // Drop the colour rather than overflow the row; the badge is only
+            // lost on a terminal too narrow to show the status at all.
+            std::string plain;
+            for (auto const& span : line.spans) {
+                plain += span.text;
+            }
+            line = styled_line{};
+            line.append(clip_to_width(plain, available), dim);
+        }
+
+        int const padding = std::max(0, term_.width() - line.width() - static_cast<int>(right.size()));
+        line.append(std::string(static_cast<std::size_t>(padding), ' '), dim);
+        line.append(right, dim);
         return {line};
     }
 
@@ -2866,6 +3049,7 @@ namespace dana::tui {
         int const body_h         = std::max(0, height - header_h - status_h - script_h - composer_h);
 
         element header = text(std::move(header_view), header_h, 0);
+        header.wrap    = false;
         header.st      = theme_.panel_style();
 
         auto transcript = transcript_lines(width);
@@ -2939,7 +3123,12 @@ namespace dana::tui {
         status.st      = theme_.panel_style();
 
         std::vector<element> children;
-        children.push_back(std::move(header));
+        // A zero-height element is treated as flexible by `layout`, so an empty
+        // header would steal half the body space and push the transcript into
+        // the middle. Only add it when it actually has rows.
+        if (header_h > 0) {
+            children.push_back(std::move(header));
+        }
         children.push_back(std::move(body_box));
         if (script_h > 0) {
             children.push_back(std::move(script_box));
@@ -3120,6 +3309,7 @@ namespace dana::tui {
           {               "Ctrl+N",                "new session"},
           {               "Ctrl+O",                   "sessions"},
           {               "Ctrl+M",               "model picker"},
+          {            "Shift+Tab",               "switch agent"},
           {               "Ctrl+L",           "clear transcript"},
           {             "Ctrl+C/D",              "cancel / quit"},
           {"Enter/Alt/Shift+Enter",             "send / newline"},

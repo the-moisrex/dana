@@ -5,6 +5,7 @@
 #include "../../tui/terminal/terminal.hpp"
 #include "../../tui/ui/theme.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
@@ -13,6 +14,7 @@
 #include <nlohmann/json.hpp>
 #include <print>
 #include <string>
+#include <tuple>
 #include <unistd.h>
 #include <vector>
 
@@ -44,6 +46,47 @@ namespace {
         bool   cursor_visible = false;
         ui.render(frame, cursor_x, cursor_y, cursor_visible);
         return frame.to_text();
+    }
+
+    std::pair<std::string, int> render_tab_line(app& ui, int width, int height) {
+        screen frame(width, height);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+        std::string const text = frame.to_text();
+
+        std::size_t start = 0;
+        int         row   = 0;
+        while (start <= text.size()) {
+            auto const        end  = text.find('\n', start);
+            std::string const line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (line.find("×") != std::string::npos || line.find("‹") != std::string::npos ||
+                line.find("›") != std::string::npos)
+            {
+                return {line, row};
+            }
+            ++row;
+            start = end == std::string::npos ? std::string::npos : end + 1;
+        }
+        return {std::string{}, -1};
+    }
+
+    std::string tab_label_before(std::string const& line, std::size_t close_pos) {
+        std::size_t const bar   = line.rfind("│", close_pos);
+        std::size_t       begin = 0;
+        if (bar != std::string::npos) {
+            begin = bar + std::string_view("│").size();
+        } else {
+            std::size_t const left = line.rfind("‹", close_pos);
+            if (left != std::string::npos) {
+                begin = left + std::string_view("‹").size();
+            }
+        }
+        std::string label = line.substr(begin, close_pos - begin);
+        auto const  first = label.find_first_not_of(' ');
+        auto const  last  = label.find_last_not_of(' ');
+        return first == std::string::npos ? std::string{} : label.substr(first, last - first + 1);
     }
 
     key_event character(char32_t ch) {
@@ -914,26 +957,16 @@ namespace {
             ui.handle_key(next);
         }
 
-        auto render_line = [&](std::string& line) {
-            screen frame(80, 24);
-            int    cursor_x       = 0;
-            int    cursor_y       = 0;
-            bool   cursor_visible = false;
-            ui.render(frame, cursor_x, cursor_y, cursor_visible);
-            std::string const text = frame.to_text();
-            auto const        end  = text.find('\n');
-            line                   = text.substr(0, end);
-        };
-
         std::string line;
-        render_line(line);
+        int         row     = -1;
+        std::tie(line, row) = render_tab_line(ui, 80, 24);
         check(line.find("×") != std::string::npos, "tabs have a close button");
         check(line.find("‹") != std::string::npos, "the tab strip shows a left overflow arrow");
         check(line.find("›") != std::string::npos, "the tab strip shows a right overflow arrow");
 
         // Wheel up scrolls the strip toward the newer tabs.
         ui.handle_key(wheel(1, 0, -1));
-        render_line(line);
+        std::tie(line, row) = render_tab_line(ui, 80, 24);
         check(line.find("‹") != std::string::npos, "the scrolled strip still tracks the left edge");
 
         std::size_t const close_byte = line.find("×");
@@ -944,13 +977,182 @@ namespace {
                 column += codepoint_width(cp);
             }
             std::size_t const before = count_occurrences(line, "×");
-            ui.handle_key(mouse(column, 0, true, false));
-            render_line(line);
+            ui.handle_key(mouse(column, row, true, false));
+            std::tie(line, row) = render_tab_line(ui, 80, 24);
             check(count_occurrences(line, "×") == before - 1, "clicking a tab's close button closes it");
         }
 
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_tab_bar_fits_without_wrapping() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string error;
+        for (int i = 0; i < 8; ++i) {
+            dana::state::session_record session;
+            session.id           = "sess_wide_" + std::to_string(i);
+            session.kind         = "tui";
+            session.directory    = dir.string();
+            session.title        = "Tab session alpha " + std::to_string(i);
+            session.time_updated = 100 + i;
+            check(dana::state::create_session(session, error), "a wide tab session is created");
+        }
+
+        terminal_session term;
+        term.set_size(120, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+        app ui(term, client, options);
+
+        // Open all eight sessions as tabs.
+        for (int i = 0; i < 8; ++i) {
+            ui.handle_key(ctrl(U'o'));
+            for (int down = 0; down < i; ++down) {
+                ui.handle_key(special(key_kind::down));
+            }
+            ui.handle_key(special(key_kind::enter));
+        }
+
+        // Render once so the strip window settles on the newest tab, then move
+        // the active tab left so the window has to show an overflow arrow.
+        std::string line;
+        int         row     = -1;
+        std::tie(line, row) = render_tab_line(ui, 120, 24);
+        for (int i = 0; i < 3; ++i) {
+            key_event next;
+            next.kind = key_kind::tab;
+            next.mods = mod_ctrl;
+            ui.handle_key(next);
+        }
+        std::tie(line, row) = render_tab_line(ui, 120, 24);
+
+        // The strip must stay on one line: the right overflow arrow is part of
+        // the painted bar, not wrapped onto the next row.
+        check(line.find("›") != std::string::npos, "the tab strip keeps its overflow arrow on one line");
+
+        std::size_t const close_byte = line.rfind("×");
+        check(close_byte != std::string::npos, "the last visible tab has a close button");
+        if (close_byte != std::string::npos) {
+            int column = 0;
+            for (char32_t const cp : decode_utf8(line.substr(0, close_byte))) {
+                column += codepoint_width(cp);
+            }
+
+            // The label between the previous separator and the close glyph.
+            std::string const label = tab_label_before(line, close_byte);
+
+            // A drag (motion with the button held) over the close glyph must not
+            // close anything; only a real press does.
+            ui.handle_key(mouse(column, row, true, true));
+            std::tie(line, row) = render_tab_line(ui, 120, 24);
+            check(line.find(label) != std::string::npos, "dragging over a close button does not close the tab");
+
+            ui.handle_key(mouse(column, row, true, false));
+            std::tie(line, row) = render_tab_line(ui, 120, 24);
+            check(!label.empty() && line.find(label) == std::string::npos,
+                  "closing the last visible tab works after scrolling");
+        }
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_double_press_closes_one_tab() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string error;
+        char const* titles[] = {"Alpha tab", "Bravo tab", "Charlie tab"};
+        for (int i = 0; i < 3; ++i) {
+            dana::state::session_record session;
+            session.id           = "sess_double_" + std::to_string(i);
+            session.kind         = "tui";
+            session.directory    = dir.string();
+            session.title        = titles[i];
+            session.time_updated = 100 + i;
+            check(dana::state::create_session(session, error), "a double-press session is created");
+        }
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+        app ui(term, client, options);
+
+        for (int i = 0; i < 3; ++i) {
+            ui.handle_key(ctrl(U'o'));
+            for (int down = 0; down < i; ++down) {
+                ui.handle_key(special(key_kind::down));
+            }
+            ui.handle_key(special(key_kind::enter));
+        }
+
+        auto const [line, row]        = render_tab_line(ui, 80, 24);
+        std::size_t const first_close = line.find("×");
+        std::size_t const second_close =
+          first_close == std::string::npos ? std::string::npos : line.find("×", first_close + 1);
+        check(first_close != std::string::npos && second_close != std::string::npos, "two tabs expose close buttons");
+
+        if (first_close != std::string::npos && second_close != std::string::npos) {
+            std::string const first_label  = tab_label_before(line, first_close);
+            std::string const second_label = tab_label_before(line, second_close);
+
+            int column = 0;
+            for (char32_t const cp : decode_utf8(line.substr(0, first_close))) {
+                column += codepoint_width(cp);
+            }
+
+            // Two presses in one read must not use the stale hit boxes twice.
+            ui.handle_key(mouse(column, row, true, false));
+            ui.handle_key(mouse(column, row, true, false));
+
+            auto const [after, after_row] = render_tab_line(ui, 80, 24);
+            (void) after_row;
+            check(!first_label.empty() && after.find(first_label) == std::string::npos, "the clicked tab is closed");
+            check(!second_label.empty() && after.find(second_label) != std::string::npos,
+                  "a double press closes only one tab");
+        }
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_single_tab_transcript_starts_at_top() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd   = "/tmp";
+        options.agent = ""; // no header badge: the header is empty
+
+        app ui(term, client, options);
+        ui.seed_demo();
+
+        screen frame(80, 24);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        ui.render(frame, cursor_x, cursor_y, cursor_visible); // establish max_scroll_
+
+        key_event home;
+        home.kind = key_kind::home;
+        home.mods = mod_ctrl;
+        ui.handle_key(home);
+
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+        std::string const text = frame.to_text();
+        auto const        row  = text.find("Dana TUI");
+        check(row != std::string::npos, "the demo transcript is rendered");
+        if (row != std::string::npos) {
+            int const line_index =
+              static_cast<int>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(row), '\n'));
+            check(line_index <= 2, "a single-tab transcript starts at the top, not in the middle");
+        }
     }
 
     void test_chain_history_shows_turn_deltas() {
@@ -1015,6 +1217,31 @@ namespace {
         std::filesystem::remove_all(dir, ec);
     }
 
+    void test_shift_tab_cycles_agents() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd   = "/tmp";
+        options.agent = "build";
+
+        app ui(term, client, options);
+
+        // The seeded registry starts on the requested agent.
+        check(render_text(ui).find("build") != std::string::npos, "the header shows the active agent");
+
+        // Shift+Tab arrives as a bare `backtab` (no Ctrl), so it cycles forward
+        // through the seeded order: build -> plain -> plan -> build.
+        ui.handle_key(special(key_kind::backtab));
+        check(render_text(ui).find("plain") != std::string::npos, "Shift+Tab moves to the next agent");
+
+        ui.handle_key(special(key_kind::backtab));
+        check(render_text(ui).find("plan") != std::string::npos, "Shift+Tab keeps cycling");
+
+        ui.handle_key(special(key_kind::backtab));
+        check(render_text(ui).find("build") != std::string::npos, "the agent cycle wraps around");
+    }
+
 } // namespace
 
 int main() {
@@ -1045,6 +1272,10 @@ int main() {
     test_session_preview_uses_stored_title_and_mode();
     test_session_rename_persists();
     test_tab_bar_scrolls_and_closes();
+    test_tab_bar_fits_without_wrapping();
+    test_double_press_closes_one_tab();
+    test_single_tab_transcript_starts_at_top();
     test_chain_history_shows_turn_deltas();
+    test_shift_tab_cycles_agents();
     return failures == 0 ? 0 : 1;
 }

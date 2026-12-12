@@ -55,6 +55,10 @@ send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
 result = response_for(1)["result"]
 assert result["protocolVersion"] == 1, result
 assert result["agentCapabilities"]["loadSession"] is True, result
+# The client discovers the selectable agents from `initialize`.
+advertised = {agent["name"] for agent in result["agents"]}
+assert {"build", "plain", "plan"} <= advertised, result["agents"]
+assert all(agent["color"].startswith("#") for agent in result["agents"]), result["agents"]
 
 send({"jsonrpc": "2.0", "id": 2, "method": "session/new",
       "params": {"cwd": cwd, "mcpServers": []}})
@@ -97,6 +101,11 @@ while True:
     if message.get("method") == "session/update":
         replayed.append(message["params"]["update"]["content"]["text"])
 assert "hello acp" in replayed, replayed
+
+# Switching the agent on a live session is accepted and persisted.
+send({"jsonrpc": "2.0", "id": 6, "method": "session/set_agent",
+      "params": {"sessionId": session_id, "agent": "plan"}})
+assert response_for(6)["result"] == {}, "session/set_agent failed"
 
 proc.stdin.close()
 proc.wait(timeout=10)

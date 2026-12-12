@@ -435,16 +435,37 @@ namespace dana::tui::acp {
             {"protocolVersion", dana::acp::kProtocolVersion}
         },
           error);
-        return result.has_value();
+        if (!result) {
+            return false;
+        }
+        agents_.clear();
+        if (auto const found = result->find("agents"); found != result->end() && found->is_array()) {
+            for (auto const& item : *found) {
+                if (!item.is_object()) {
+                    continue;
+                }
+                agent_entry entry;
+                entry.name        = item.value("name", std::string{});
+                entry.title       = item.value("title", entry.name);
+                entry.description = item.value("description", std::string{});
+                entry.color       = item.value("color", std::string{});
+                if (!entry.name.empty()) {
+                    agents_.push_back(std::move(entry));
+                }
+            }
+        }
+        return true;
     }
 
-    std::optional<std::string> client::new_session(std::string const& cwd, std::string& error) {
-        auto const result = request_sync(
-          "session/new",
-          nlohmann::json{
-            {"cwd", cwd}
-        },
-          error);
+    std::optional<std::string>
+    client::new_session(std::string const& cwd, std::string& error, std::string const& agent) {
+        nlohmann::json params{
+          {"cwd", cwd}
+        };
+        if (!agent.empty()) {
+            params["agent"] = agent;
+        }
+        auto const result = request_sync("session/new", params, error);
         if (!result) {
             return std::nullopt;
         }
@@ -456,24 +477,31 @@ namespace dana::tui::acp {
         return id;
     }
 
-    bool client::load_session(std::string const& id, std::string const& cwd, std::string& error) {
-        return request_sync("session/load",
-                            nlohmann::json{
-                              {"sessionId",  id},
-                              {      "cwd", cwd}
-        },
-                            error)
-          .has_value();
+    bool
+    client::load_session(std::string const& id, std::string const& cwd, std::string& error, std::string const& agent) {
+        nlohmann::json params{
+          {"sessionId",  id},
+          {      "cwd", cwd}
+        };
+        if (!agent.empty()) {
+            params["agent"] = agent;
+        }
+        return request_sync("session/load", params, error).has_value();
     }
 
-    bool client::resume_session(std::string const& id, std::string const& cwd, std::string& error) {
-        return request_sync("session/resume",
-                            nlohmann::json{
-                              {"sessionId",  id},
-                              {      "cwd", cwd}
-        },
-                            error)
-          .has_value();
+    bool client::resume_session(
+      std::string const& id,
+      std::string const& cwd,
+      std::string&       error,
+      std::string const& agent) {
+        nlohmann::json params{
+          {"sessionId",  id},
+          {      "cwd", cwd}
+        };
+        if (!agent.empty()) {
+            params["agent"] = agent;
+        }
+        return request_sync("session/resume", params, error).has_value();
     }
 
     bool client::close_session(std::string const& id, std::string& error) {
@@ -499,6 +527,16 @@ namespace dana::tui::acp {
                             nlohmann::json{
                               {"sessionId",    id},
                               {    "title", title}
+        },
+                            error)
+          .has_value();
+    }
+
+    bool client::set_agent(std::string const& id, std::string const& agent, std::string& error) {
+        return request_sync("session/set_agent",
+                            nlohmann::json{
+                              {"sessionId",    id},
+                              {    "agent", agent}
         },
                             error)
           .has_value();

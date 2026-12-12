@@ -23,6 +23,10 @@ namespace dana::acp {
         // Provider used for prompt turns (an API provider with native tools is
         // the intended case).
         std::string provider          = "openai";
+        // Default agent for new sessions (`plain`, `plan`, `build`, …). A
+        // client may override it per session through `session/new` or
+        // `session/set_agent`.
+        std::string agent             = "build";
         // Arguments forwarded to the provider's CLI parser (`-m`, `--base-url`,
         // `--api-key`, `--system`, …).
         std::vector<std::string> provider_args;
