@@ -39,6 +39,15 @@ namespace dana::tui {
         double      updated = 0;
     };
 
+    // A snapshot of the working directory's git state for the status bar.
+    // Refreshed off the render path (throttled) so libgit2 never blocks a frame.
+    struct [[nodiscard]] git_status {
+        bool        repo = false;
+        std::string branch;
+        std::string changes;
+        std::string subject;
+    };
+
     class app {
       public:
         app(terminal_session& term, acp::client& client, app_options options);
@@ -186,6 +195,9 @@ namespace dana::tui {
         [[nodiscard]] color                   agent_color() const;
         [[nodiscard]] std::string             agent_label() const;
 
+        // Refresh the cached git snapshot used by the status bar.
+        void refresh_git();
+
         // Rebuild a transcript from the stored messages. Chain sessions keep
         // their per-turn deltas and distinguish tool output from AI answers;
         // older records without a `kind` are normalized here.
@@ -320,6 +332,10 @@ namespace dana::tui {
         std::vector<acp::agent_entry> agents_;
         int                           agent_index_ = 0;
         std::string                   agent_       = "build";
+
+        // Status-bar git badge: a throttled snapshot of the working directory.
+        git_status git_;
+        int        git_refresh_in_ = 0;
 
         bool busy_        = false;
         bool quit_        = false;

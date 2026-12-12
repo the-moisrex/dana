@@ -204,6 +204,13 @@ entry.
   The composer grows up to 10 rows; past that the painted window scrolls so the
   cursor line stays visible (the first content line is view line 1, after the
   blank top padding).
+- The status bar is a chat block as well: accent `▌`, a 2-cell inset, a `panel`
+  fill, and one blank padding line above and below (three rows total). It shows
+  the capitalized agent badge, the provider/model (omitted in chain mode), the
+  working directory, and — when the cwd is a git worktree — the branch, a
+  compact change tally (`+added ~modified -deleted ?untracked`, or `clean`) and
+  the last commit subject. The git snapshot is cached and refreshed at most
+  every ~4 s, so libgit2 never runs on every frame.
 - `push_block_line`/`push_inset` clip each span to the remaining width, so a
   wide table row or long word can never spill past the block edge.
 - Chain output with tab-separated rows (`.list`) is rendered by `render_output`
@@ -301,7 +308,8 @@ single turn with no tools, `plan` is read-only, and `build` has the full catalog
 `Ctrl+Shift+Tab` still means previous tab, so the two never collide. Each tab
 remembers its agent (`app::tab::agent`) and the header/status bar paint an agent
 badge in the agent's own colour (`agents::agent_info::color`, parsed by
-`parse_hex_color`).
+`parse_hex_color`). The badge label is capitalized (`Build`, not `build`) and
+the status bar does not repeat it as an `agent: …` message.
 
 The ACP `initialize` response advertises the available agents (name, title,
 description, colour); `app::refresh_agents` replaces the seeded fallback list

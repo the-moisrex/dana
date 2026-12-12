@@ -1228,18 +1228,59 @@ namespace {
         app ui(term, client, options);
 
         // The seeded registry starts on the requested agent.
-        check(render_text(ui).find("build") != std::string::npos, "the header shows the active agent");
+        check(render_text(ui).find("Build") != std::string::npos, "the header shows the active agent, capitalized");
 
         // Shift+Tab arrives as a bare `backtab` (no Ctrl), so it cycles forward
         // through the seeded order: build -> plain -> plan -> build.
         ui.handle_key(special(key_kind::backtab));
-        check(render_text(ui).find("plain") != std::string::npos, "Shift+Tab moves to the next agent");
+        check(render_text(ui).find("Plain") != std::string::npos, "Shift+Tab moves to the next agent");
 
         ui.handle_key(special(key_kind::backtab));
-        check(render_text(ui).find("plan") != std::string::npos, "Shift+Tab keeps cycling");
+        check(render_text(ui).find("Plan") != std::string::npos, "Shift+Tab keeps cycling");
 
         ui.handle_key(special(key_kind::backtab));
-        check(render_text(ui).find("build") != std::string::npos, "the agent cycle wraps around");
+        check(render_text(ui).find("Build") != std::string::npos, "the agent cycle wraps around");
+    }
+
+    void test_status_bar_is_a_block_without_duplicates() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd      = "/tmp";
+        options.agent    = "build";
+        options.provider = ""; // chain mode: no provider/model line
+
+        app               ui(term, client, options);
+        std::string const text = render_text(ui);
+
+        check(text.find("Chain Mode") == std::string::npos, "the status bar no longer says Chain Mode");
+        check(text.find("agent: ") == std::string::npos, "the status bar does not duplicate the agent badge");
+
+        // The status bar is painted as a chat block: the accent bar appears on
+        // the last three rows (blank padding, content, blank padding).
+        std::vector<std::string> lines;
+        std::size_t              start = 0;
+        while (start <= text.size()) {
+            auto const        end  = text.find('\n', start);
+            std::string const line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            lines.push_back(line);
+            start = end == std::string::npos ? std::string::npos : end + 1;
+        }
+        // `to_text()` terminates every row with '\n', leaving one empty tail.
+        if (!lines.empty() && lines.back().empty()) {
+            lines.pop_back();
+        }
+        int const rows = static_cast<int>(lines.size());
+        check(rows >= 3, "the frame has enough rows for the status block");
+        if (rows >= 3) {
+            check(lines[static_cast<std::size_t>(rows - 3)].find("▌") != std::string::npos,
+                  "the status block has a top padding bar line");
+            check(lines[static_cast<std::size_t>(rows - 2)].find("▌") != std::string::npos,
+                  "the status content has an accent bar");
+            check(lines[static_cast<std::size_t>(rows - 1)].find("▌") != std::string::npos,
+                  "the status block has a bottom padding bar line");
+        }
     }
 
 } // namespace
@@ -1277,5 +1318,6 @@ int main() {
     test_single_tab_transcript_starts_at_top();
     test_chain_history_shows_turn_deltas();
     test_shift_tab_cycles_agents();
+    test_status_bar_is_a_block_without_duplicates();
     return failures == 0 ? 0 : 1;
 }

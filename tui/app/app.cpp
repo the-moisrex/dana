@@ -1,6 +1,7 @@
 #include "app.hpp"
 
 #include "../../core/fs.hpp"
+#include "../../core/git.hpp"
 #include "../../core/state.hpp"
 #include "../../core/strings.hpp"
 #include "../markdown/markdown.hpp"
@@ -14,6 +15,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -33,6 +35,16 @@ namespace dana::tui {
             std::string out(label.substr(0, end));
             for (char& c : out) {
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            return out;
+        }
+
+        // Capitalize the first byte of a label so the badge reads "Build"
+        // instead of the registry's lowercase "build".
+        std::string capitalize_first(std::string_view text) {
+            std::string out(text);
+            if (!out.empty()) {
+                out.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(out.front())));
             }
             return out;
         }
@@ -483,7 +495,7 @@ namespace dana::tui {
                 if (trim_view(line).empty()) {
                     continue;
                 }
-                first_has_tab = line.find('\t') != std::string::npos;
+                first_has_tab = line.contains('\t');
                 break;
             }
 
@@ -527,7 +539,7 @@ namespace dana::tui {
             for (auto const& [name, description] : rows) {
                 auto desc_lines = wrap_lines({make_line(description, md.base)}, desc_w);
                 if (desc_lines.empty()) {
-                    desc_lines.push_back(styled_line{});
+                    desc_lines.emplace_back();
                 }
                 for (std::size_t index = 0; index < desc_lines.size(); ++index) {
                     styled_line row;
@@ -543,7 +555,7 @@ namespace dana::tui {
                 }
             }
             if (!footer.empty()) {
-                out.push_back(styled_line{});
+                out.emplace_back();
                 for (auto const& line : footer) {
                     out.push_back(make_line(line, th.dim()));
                 }
@@ -723,9 +735,9 @@ namespace dana::tui {
     }
 
     app::entry* app::find_entry(std::string const& id) {
-        for (auto it = transcript_.rbegin(); it != transcript_.rend(); ++it) {
-            if (it->id == id) {
-                return &*it;
+        for (auto& it : std::views::reverse(transcript_)) {
+            if (it.id == id) {
+                return &it;
             }
         }
         return nullptr;
@@ -827,7 +839,7 @@ namespace dana::tui {
             }
             std::size_t const separator   = line.find('\t');
             std::string       value       = separator == std::string::npos ? line : line.substr(0, separator);
-            std::string       description = separator == std::string::npos ? std::string{} : line.substr(separator + 1);
+            auto const        description = separator == std::string::npos ? std::string{} : line.substr(separator + 1);
             if (value.empty()) {
                 continue;
             }
@@ -1950,7 +1962,7 @@ namespace dana::tui {
             }
 
             std::string kind    = data.is_object() ? data.value("kind", std::string{}) : std::string{};
-            std::string context = data.is_object() ? data.value("context", text) : text;
+            auto const  context = data.is_object() ? data.value("context", text) : text;
             if (kind.empty() && chain_mode) {
                 // Older records only stored the cumulative chain context. Infer
                 // what the turn was from the command and show just its delta.
@@ -2205,9 +2217,9 @@ namespace dana::tui {
 
     std::string app::agent_label() const {
         if (auto const* selected = current_agent(); selected != nullptr) {
-            return selected->title.empty() ? selected->name : selected->title;
+            return capitalize_first(selected->title.empty() ? selected->name : selected->title);
         }
-        return agent_;
+        return capitalize_first(agent_);
     }
 
     void app::select_agent(std::string const& name) {
@@ -2228,7 +2240,9 @@ namespace dana::tui {
                 return;
             }
         }
-        status_ = "agent: " + agent_label();
+        // The badge in the status bar already names the agent; a transient
+        // "agent: …" message would only duplicate it.
+        status_.clear();
     }
 
     void app::cycle_agent() {
@@ -2238,6 +2252,82 @@ namespace dana::tui {
         int const next =
           (std::clamp(agent_index_, 0, static_cast<int>(agents_.size()) - 1) + 1) % static_cast<int>(agents_.size());
         select_agent(agents_[static_cast<std::size_t>(next)].name);
+    }
+
+    void app::refresh_git() {
+        git_ = {};
+        if (options_.cwd.empty()) {
+            return;
+        }
+        try {
+            if (!git::is_inside_worktree(options_.cwd)) {
+                return;
+            }
+            git_.repo   = true;
+            git_.branch = git::current_branch(options_.cwd);
+            if (git_.branch.empty()) {
+                git_.branch = "detached";
+            }
+
+            int               added     = 0;
+            int               modified  = 0;
+            int               deleted   = 0;
+            int               untracked = 0;
+            std::string const status    = git::status_short(options_.cwd);
+            std::size_t       start     = 0;
+            while (start < status.size()) {
+                auto const        end = status.find('\n', start);
+                std::string const line =
+                  status.substr(start, end == std::string::npos ? std::string::npos : end - start);
+                start = end == std::string::npos ? status.size() : end + 1;
+                if (line.size() < 2) {
+                    continue;
+                }
+                char const x = line[0];
+                char const y = line[1];
+                if (x == '?' && y == '?') {
+                    ++untracked;
+                } else if (x == 'A' || y == 'A') {
+                    ++added;
+                } else if (x == 'D' || y == 'D') {
+                    ++deleted;
+                } else {
+                    ++modified;
+                }
+            }
+
+            auto const add = [&](int count, char sign) {
+                if (count <= 0) {
+                    return;
+                }
+                if (!git_.changes.empty()) {
+                    git_.changes.push_back(' ');
+                }
+                git_.changes.push_back(sign);
+                git_.changes += std::to_string(count);
+            };
+            add(added, '+');
+            add(modified, '~');
+            add(deleted, '-');
+            add(untracked, '?');
+            if (git_.changes.empty()) {
+                git_.changes = "clean";
+            }
+
+            std::string const log     = git::log_oneline(1, options_.cwd);
+            auto const        eol     = log.find('\n');
+            std::string       subject = log.substr(0, eol);
+            // Drop the short hash so only the commit title remains.
+            auto const space          = subject.find(' ');
+            if (space != std::string::npos) {
+                subject.erase(0, space + 1);
+            }
+            git_.subject = std::move(subject);
+        } catch (...) {
+            // A broken repository (or a libgit2 error) must never take down the
+            // render loop; just show no git badge.
+            git_ = {};
+        }
     }
 
     void app::refresh_models() {
@@ -2486,7 +2576,12 @@ namespace dana::tui {
     }
 
     std::vector<styled_line> app::status_lines() const {
-        style const dim = theme_.dim().with_bg(theme_.panel);
+        style const dim     = theme_.dim().with_bg(theme_.panel);
+        style const surface = theme_.panel_style();
+        style const bar     = theme_.accent_style().with_bg(theme_.panel);
+        int const   inset   = 2;
+        int const   width   = term_->width();
+        int const   inner   = std::max(1, width - 1 - inset);
 
         std::string right;
         if (busy_) {
@@ -2501,21 +2596,33 @@ namespace dana::tui {
         // The agent badge keeps its own colour in the status bar too, so the
         // active controller is visible even in chain mode (no model line).
         styled_line line;
-        line.append(" ", dim);
         if (!agent_.empty()) {
             line.append(agent_label(), style{agent_color(), theme_.panel, attr_bold});
             line.append("  ·  ", dim);
         }
-        std::string rest = provider_.empty() ? std::string("Chain Mode") : provider_;
-        if (!model_.empty()) {
-            rest += "/" + model_;
+        std::string rest;
+        if (!provider_.empty()) {
+            rest = provider_;
+            if (!model_.empty()) {
+                rest += "/" + model_;
+            }
+            rest += "  ·  ";
         }
-        rest += "  ·  " + fs::short_path(options_.cwd, 40);
+        rest += fs::short_path(options_.cwd, 40);
+        if (git_.repo) {
+            rest += "  ·  " + git_.branch;
+            if (!git_.changes.empty()) {
+                rest += " " + git_.changes;
+            }
+            if (!git_.subject.empty()) {
+                rest += "  ·  " + git_.subject;
+            }
+        }
         line.append(rest, dim);
 
-        int const available = std::max(0, term_->width() - static_cast<int>(right.size()));
+        int const available = std::max(0, inner - static_cast<int>(right.size()));
         if (line.width() > available) {
-            // Drop the colour rather than overflow the row; the badge is only
+            // Drop the color rather than overflow the row; the badge is only
             // lost on a terminal too narrow to show the status at all.
             std::string plain;
             for (auto const& span : line.spans) {
@@ -2525,10 +2632,17 @@ namespace dana::tui {
             line.append(clip_to_width(plain, available), dim);
         }
 
-        int const padding = std::max(0, term_->width() - line.width() - static_cast<int>(right.size()));
+        int const padding = std::max(0, inner - line.width() - static_cast<int>(right.size()));
         line.append(std::string(static_cast<std::size_t>(padding), ' '), dim);
         line.append(right, dim);
-        return {line};
+
+        // The status bar is a chat block like the composer: an accent bar, a
+        // 2-cell inset, and one blank padding line above and below the text.
+        std::vector<styled_line> out;
+        push_block_line(out, styled_line{}, width, surface, bar, inset);
+        push_block_line(out, line, width, surface, bar, inset);
+        push_block_line(out, styled_line{}, width, surface, bar, inset);
+        return out;
     }
 
     std::vector<styled_line> app::composer_lines(int width) const {
@@ -2739,7 +2853,7 @@ namespace dana::tui {
     }
 
     void app::copy_selection() {
-        std::string text = selected_text();
+        auto const text = selected_text();
         if (text.empty()) {
             clear_selection();
             return;
@@ -3024,9 +3138,19 @@ namespace dana::tui {
 
         spinner_ = (spinner_ + 1) % 4;
 
+        // Refresh the git badge at most every ~4 seconds (the loop renders at
+        // ~30 fps) so libgit2 never runs on every frame.
+        if (git_refresh_in_ <= 0) {
+            refresh_git();
+            git_refresh_in_ = 120;
+        } else {
+            --git_refresh_in_;
+        }
+
         auto      header_view    = header_lines(width);
         int const header_h       = static_cast<int>(header_view.size());
-        int const status_h       = 1;
+        auto      status_view    = status_lines();
+        int const status_h       = static_cast<int>(status_view.size());
         auto      composer_view  = composer_lines(width);
         int const composer_total = static_cast<int>(composer_view.size());
         int const composer_h     = std::clamp(composer_total, 3, 10);
@@ -3104,7 +3228,7 @@ namespace dana::tui {
         composer.scroll  = composer_start;
         composer.st      = theme_.surface_style();
 
-        element status = text(status_lines(), status_h, 0);
+        element status = text(std::move(status_view), status_h, 0);
         status.st      = theme_.panel_style();
 
         std::vector<element> children;
@@ -3135,7 +3259,7 @@ namespace dana::tui {
         cursor_x             = std::clamp(3 + cursor_column, 3, std::max(3, width - 1));
         cursor_y             = std::clamp(composer_y + 1 + cursor_row - composer_start,
                                           composer_y + 1,
-                                          std::max(composer_y + 1, height - 2));
+                                          std::max(composer_y + 1, height - status_h - 1));
         cursor_visible       = overlay_ == overlay::none;
 
         build_completions(target, width, height, composer_y);
