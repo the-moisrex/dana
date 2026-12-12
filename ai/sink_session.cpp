@@ -138,6 +138,7 @@ namespace dana::ai {
 
         open_options open;
         open.system              = options.system;
+        open.system_parts        = options.system_parts;
         open.model               = options.model;
         open.debug               = options.debug;
         open.timeout             = options.timeout;

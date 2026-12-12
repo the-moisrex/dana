@@ -55,17 +55,24 @@ namespace dana::agents {
         loop.nudge_on_no_action = ctx.has_edit_tools();
         loop.completion_marker  = "DONE";
 
-        bool const        native       = ctx.transport().native_tools();
-        std::string const full_initial = build_agent_message(
-          ctx.chain(),
-          ctx.tools_visible(),
-          config,
-          ctx.aliases(),
-          native,
-          ctx.catalog(),
-          true,
-          !native,
-          options.instructions);
+        bool const native = ctx.transport().native_tools();
+        // Native transports already carry the agent prompt as a system message
+        // (set when the session was opened), so the first user turn is only the
+        // task and its closing note. Chat transports keep the whole preamble in
+        // the first message because the site owns the conversation.
+        std::string const full_initial =
+          native
+            ? build_agent_user(ctx.chain(), ctx.tools_visible(), ctx.aliases(), true, ctx.catalog(), true, false)
+            : build_agent_message(
+                ctx.chain(),
+                ctx.tools_visible(),
+                config,
+                ctx.aliases(),
+                native,
+                ctx.catalog(),
+                true,
+                true,
+                options.instructions);
         bool const        resumed = ctx.transport().owns_history() && !ctx.transport().conversation().history().empty();
         bool const        catalog_changed = ctx.transport().conversation().catalog_fingerprint() != ctx.fingerprint();
         std::string const initial =

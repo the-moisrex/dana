@@ -128,6 +128,12 @@ namespace dana::ai {
         /// System prompt / preamble sent ahead of the first user turn.
         std::string system;
 
+        /// Ordered system parts, concatenated by the adapter into the system
+        /// message. When non-empty they take precedence over `system`, letting
+        /// the harness send the agent prompt and the instruction files as
+        /// separate parts without folding them into the user turn.
+        std::vector<std::string> system_parts;
+
         /// Requested model name; empty lets the provider resolve a default.
         std::string model;
 
@@ -249,7 +255,7 @@ namespace dana::ai {
         conversation(session::match match, std::string_view const model, open_options options)
           : match_(std::move(match)),
             model_(std::string(model)),
-            system_(options.system),
+            system_(join_system_parts(options)),
             debug_(options.debug),
             timeout_(options.timeout),
             conversation_id_(std::move(options.conversation_id)),
@@ -434,6 +440,25 @@ namespace dana::ai {
          */
         void append_message(nlohmann::json message) {
             messages_.push_back(std::move(message));
+        }
+
+        // Concatenate ordered system parts into the single system message the
+        // wire format carries. Falls back to the legacy `system` string.
+        static std::string join_system_parts(open_options const& options) {
+            if (options.system_parts.empty()) {
+                return options.system;
+            }
+            std::string out;
+            for (auto const& part : options.system_parts) {
+                if (part.empty()) {
+                    continue;
+                }
+                if (!out.empty()) {
+                    out += "\n\n";
+                }
+                out += part;
+            }
+            return out.empty() ? options.system : out;
         }
 
         session::match              match_;

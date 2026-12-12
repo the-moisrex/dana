@@ -214,6 +214,17 @@ grep -q 'changed since the catalog snapshot' "$tmp/bodies.log" \
     && fail "native loop saw a stale catalog snapshot: $(cat "$tmp/bodies.log")"
 # The call text must not be duplicated into the transcript as prose.
 grep -q '"content":"glob"' "$tmp/bodies.log" && fail "native loop replayed the call as text"
+# The agent prompt travels as a system message, not folded into the user turn.
+python3 - "$tmp/bodies.log" <<'PY' || fail "native loop did not split system and user"
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    body = json.loads(handle.readline())
+messages = body.get("messages") or []
+system = [m for m in messages if isinstance(m, dict) and m.get("role") == "system"]
+user = [m for m in messages if isinstance(m, dict) and m.get("role") == "user"]
+assert system and "# Agent" in (system[0].get("content") or ""), "system part is missing the agent prompt"
+assert user and "# Agent" not in (user[-1].get("content") or ""), "user turn repeats the agent prompt"
+PY
 
 # --- native resume: the structured transcript survives a fresh process -----
 # The previous loop persisted the assistant `tool_calls` and the `role: tool`

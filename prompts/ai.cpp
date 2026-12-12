@@ -949,11 +949,15 @@ namespace {
             }
         }
 
-        bool const        native       = setup.instance->info().native_tools;
-        agents::toolset   toolset      = agents::effective_toolset(agent->tools(), cli.config);
-        std::string const catalog      = native ? std::string{} : agents::build_chat_catalog(v, toolset, cli.config);
-        std::string const fingerprint  = agents::catalog_fingerprint(catalog);
-        std::string const instructions = agent->instructions(agents::agent_context(v, agent->info(), v.text));
+        bool const        native      = setup.instance->info().native_tools;
+        agents::toolset   toolset     = agents::effective_toolset(agent->tools(), cli.config);
+        std::string const catalog     = native ? std::string{} : agents::build_chat_catalog(v, toolset, cli.config);
+        std::string const fingerprint = agents::catalog_fingerprint(catalog);
+        // The instructions may differ between transports (the build agent has a
+        // native and a text variant), so resolve them with the real mode set.
+        agents::agent_context prompt_context(v, agent->info(), v.text);
+        prompt_context.set_native(native);
+        std::string const instructions = agent->instructions(prompt_context);
         std::string const full_initial =
           agents::build_agent_message(v, toolset, cli.config, aliases, native, catalog, true, !native, instructions);
         if (cli.config.print_prompt) {
@@ -963,6 +967,14 @@ namespace {
         }
         if (native) {
             setup.tools = agents::build_native_tools(v, toolset, cli.config);
+            // Native requests carry the agent prompt as a real system message
+            // instead of folding it into the first user turn.
+            if (!setup.options.system.empty()) {
+                setup.options.system_parts.push_back(setup.options.system);
+                setup.options.system.clear();
+            }
+            setup.options.system_parts.push_back(
+              agents::build_agent_system(v, toolset, cli.config, aliases, native, instructions));
         }
 
         catalog_snapshot snapshot;

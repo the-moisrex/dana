@@ -23,29 +23,33 @@ namespace dana::ai {
         std::optional<std::int64_t> prompt_limit;
         std::string                 model;
         std::string                 system;
-        bool                        interactive = false;
-        bool                        continue_   = false;
-        bool                        new_        = false;
-        std::optional<bool>         thinking;
-        bool                        json     = false;
-        bool                        raw      = false;
-        bool                        tty      = false;
-        bool                        copy     = false;
-        bool                        no_color = false;
-        bool                        debug    = false;
-        long                        timeout  = 600;
-        std::string                 base_url;
-        std::string                 api_key;
-        std::vector<std::string>    params;
-        std::vector<std::string>    browser;
-        std::string                 profile;
-        std::string                 family;
-        bool                        open_only     = false;
-        bool                        exact         = false;
-        bool                        print_session = false;
-        bool                        print_prompt  = false;
-        bool                        stdin_only    = false;
-        std::string                 context_file;
+        // Ordered system parts. The agent path fills this so a native request
+        // carries the agent prompt as a real system message; empty for a plain
+        // sink, which keeps using `system`.
+        std::vector<std::string> system_parts;
+        bool                     interactive = false;
+        bool                     continue_   = false;
+        bool                     new_        = false;
+        std::optional<bool>      thinking;
+        bool                     json     = false;
+        bool                     raw      = false;
+        bool                     tty      = false;
+        bool                     copy     = false;
+        bool                     no_color = false;
+        bool                     debug    = false;
+        long                     timeout  = 600;
+        std::string              base_url;
+        std::string              api_key;
+        std::vector<std::string> params;
+        std::vector<std::string> browser;
+        std::string              profile;
+        std::string              family;
+        bool                     open_only     = false;
+        bool                     exact         = false;
+        bool                     print_session = false;
+        bool                     print_prompt  = false;
+        bool                     stdin_only    = false;
+        std::string              context_file;
         // Model context window in tokens (0 = provider default). Phase 7 uses it
         // to compact the transcript before a request approaches the limit.
         std::size_t context_tokens      = 0;

@@ -104,18 +104,15 @@ namespace dana::agents {
         return std::format("{:016x}", hash);
     }
 
-    std::string build_agent_message(
-      view const&         v,
-      toolset const&      tools,
-      agent_config const& config,
-      alias::table const& aliases,
-      bool                native,
-      std::string const&  catalog,
-      bool                include_setup,
-      bool                include_catalog,
-      std::string_view    instructions) {
-        std::string out;
-        if (include_setup) {
+    namespace {
+
+        std::string agent_system_raw(
+          view const&         v,
+          agent_config const& config,
+          alias::table const& aliases,
+          bool                native,
+          std::string_view    instructions) {
+            std::string out;
             out += "# Agent\n\n";
             out += instructions;
             out += "\n";
@@ -163,30 +160,80 @@ namespace dana::agents {
                 auto const agents = run_sub_prompt(v, "agents", {});
                 text::append_block(out, agents.out);
             }
+            return out;
         }
 
-        if (!native && include_catalog) {
-            if (!include_setup) {
-                out += "## Tools (updated)\n\n";
+        std::string agent_user_raw(
+          view const&        v,
+          toolset const&     tools,
+          bool               native,
+          std::string const& catalog,
+          bool               include_setup,
+          bool               include_catalog) {
+            std::string out;
+            if (!native && include_catalog) {
+                if (!include_setup) {
+                    out += "## Tools (updated)\n\n";
+                }
+                text::append_block(out, catalog);
             }
-            text::append_block(out, catalog);
+
+            out += "\n# Task\n\n";
+            out += v.text;
+            out += "\n\n";
+            if (tools.can_edit()) {
+                out += "This session HAS the edit, write and cli tools. Apply the requested\n";
+                out += "changes directly to the files named in the task; do not answer with only\n";
+                out += "an explanation, a patch, or a report.\n";
+            } else {
+                out += "This session has NO editing tools. Explain the issues and provide patches\n";
+                out += "instead of trying to edit files.\n";
+            }
+            if (!native) {
+                out += "To act, reply with a fenced ```json tool call using ONLY the tools listed\n";
+                out += "above. Do not use a built-in interpreter or sandbox.\n";
+            }
+            return out;
         }
 
-        out += "\n# Task\n\n";
-        out += v.text;
-        out += "\n\n";
-        if (tools.can_edit()) {
-            out += "This session HAS the edit, write and cli tools. Apply the requested\n";
-            out += "changes directly to the files named in the task; do not answer with only\n";
-            out += "an explanation, a patch, or a report.\n";
-        } else {
-            out += "This session has NO editing tools. Explain the issues and provide patches\n";
-            out += "instead of trying to edit files.\n";
+    } // namespace
+
+    std::string build_agent_system(
+      view const& v,
+      toolset const& /*tools*/,
+      agent_config const& config,
+      alias::table const& aliases,
+      bool                native,
+      std::string_view    instructions) {
+        return aliases.hide(agent_system_raw(v, config, aliases, native, instructions));
+    }
+
+    std::string build_agent_user(
+      view const&         v,
+      toolset const&      tools,
+      alias::table const& aliases,
+      bool                native,
+      std::string const&  catalog,
+      bool                include_setup,
+      bool                include_catalog) {
+        return aliases.hide(agent_user_raw(v, tools, native, catalog, include_setup, include_catalog));
+    }
+
+    std::string build_agent_message(
+      view const&         v,
+      toolset const&      tools,
+      agent_config const& config,
+      alias::table const& aliases,
+      bool                native,
+      std::string const&  catalog,
+      bool                include_setup,
+      bool                include_catalog,
+      std::string_view    instructions) {
+        std::string out;
+        if (include_setup) {
+            out += agent_system_raw(v, config, aliases, native, instructions);
         }
-        if (!native) {
-            out += "To act, reply with a fenced ```json tool call using ONLY the tools listed\n";
-            out += "above. Do not use a built-in interpreter or sandbox.\n";
-        }
+        out += agent_user_raw(v, tools, native, catalog, include_setup, include_catalog);
         return aliases.hide(out);
     }
 
