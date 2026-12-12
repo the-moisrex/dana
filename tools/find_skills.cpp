@@ -405,4 +405,36 @@ namespace dana::tools {
         };
     }
 
+    json flatten_skill_results(json const& data) {
+        json merged = json::array();
+        if (!data.is_object()) {
+            return merged;
+        }
+
+        auto const add = [&](json const& list, bool has_slug, bool has_installs) {
+            if (!list.is_array()) {
+                return;
+            }
+            for (auto const& item : list) {
+                json rec;
+                rec["idx"]      = merged.size() + 1;
+                rec["name"]     = json_string(item, "name");
+                rec["board"]    = json_string(item, "board");
+                rec["repo"]     = json_or_null(item, "repo");
+                rec["slug"]     = has_slug ? json_or_null(item, "slug") : json(nullptr);
+                rec["url"]      = json_string(item, "url");
+                rec["installs"] = has_installs ? json_or_null(item, "installs") : json(nullptr);
+                rec["stars"]    = json_or_null(item, "stars");
+                rec["match"]    = json_number(item, "match");
+                rec["summary"]  = json_or_null(item, "summary");
+                merged.push_back(std::move(rec));
+            }
+        };
+
+        add(data.value("skills_sh", json::array()), true, true);
+        add(data.value("clawhub", json::array()), true, true);
+        add(data.value("github", json::array()), false, false);
+        return merged;
+    }
+
 } // namespace dana::tools

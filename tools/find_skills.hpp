@@ -17,4 +17,11 @@ namespace dana::tools {
     // `--json` mode exposes.
     [[nodiscard]] nlohmann::json find_skills(std::string_view query, find_skills_options const& options = {});
 
+    // Flatten the three registry arrays from a `find_skills` document into one
+    // indexed list for the skill prompt. Fields a registry does not carry stay
+    // `null` (skills.sh has no slug, clawhub has no repo, GitHub has neither a
+    // slug nor an install count), and missing/non-object input yields an empty
+    // array instead of throwing.
+    [[nodiscard]] nlohmann::json flatten_skill_results(nlohmann::json const& data);
+
 } // namespace dana::tools

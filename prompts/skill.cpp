@@ -311,37 +311,10 @@ namespace dana {
         // Flatten the three registries into one indexed result list. The field
         // shape mirrors what the download path consumes: skills.sh carries a repo
         // and slug, clawhub has no repo, and GitHub has no slug or install count.
+        // `flatten_skill_results` keeps the registry's nulls as nulls, so a
+        // missing slug/repo/installs never throws.
         nlohmann::json search_skills(std::string_view query) {
-            auto const     data   = tools::find_skills(query, {.scan = 0});
-            nlohmann::json merged = nlohmann::json::array();
-
-            auto const add = [&](nlohmann::json const& list, bool has_repo, bool has_slug, bool has_installs) {
-                if (!list.is_array()) {
-                    return;
-                }
-                for (auto const& item : list) {
-                    nlohmann::json rec;
-                    rec["idx"]   = merged.size() + 1;
-                    rec["name"]  = item.value("name", std::string{});
-                    rec["board"] = item.value("board", std::string{});
-                    rec["repo"] =
-                      has_repo ? nlohmann::json(item.value("repo", std::string{})) : nlohmann::json(nullptr);
-                    rec["slug"] =
-                      has_slug ? nlohmann::json(item.value("slug", std::string{})) : nlohmann::json(nullptr);
-                    rec["url"] = item.value("url", std::string{});
-                    rec["installs"] =
-                      has_installs ? nlohmann::json(item.value("installs", 0LL)) : nlohmann::json(nullptr);
-                    rec["stars"]   = item.contains("stars") ? item["stars"] : nlohmann::json(nullptr);
-                    rec["match"]   = item.value("match", 0);
-                    rec["summary"] = item.contains("summary") ? item["summary"] : nlohmann::json(nullptr);
-                    merged.push_back(std::move(rec));
-                }
-            };
-
-            add(data["skills_sh"], true, true, true);
-            add(data["clawhub"], false, true, true);
-            add(data["github"], true, false, false);
-            return merged;
+            return tools::flatten_skill_results(tools::find_skills(query, {.scan = 0}));
         }
 
         // Exact name first, then a case-insensitive regex match, like the jq
