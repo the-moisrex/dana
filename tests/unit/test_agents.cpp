@@ -59,7 +59,7 @@ int main() {
     auto const* build_info = find_agent_info("build");
     check(build_info != nullptr, "build is registered");
     if (plan_info != nullptr && build_info != nullptr) {
-        check(plan_info->color != build_info->color, "plan and build have distinct colors");
+        check(plan_info->name != build_info->name, "plan and build are distinct agents");
         check(!plan_info->description.empty(), "plan has a description");
     }
 

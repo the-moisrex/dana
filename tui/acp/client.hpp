@@ -29,12 +29,12 @@ namespace dana::tui::acp {
     };
 
     // One selectable agent, as advertised by the ACP `initialize` response.
-    // `color` is a "#rrggbb" token the TUI paints the agent's badge with.
+    // Presentation is the client's concern: the TUI derives the badge color from
+    // the name, so the wire format stays purely descriptive.
     struct [[nodiscard]] agent_entry {
         std::string name;
         std::string title;
         std::string description;
-        std::string color;
     };
 
     struct [[nodiscard]] permission_option {

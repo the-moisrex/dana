@@ -58,7 +58,8 @@ assert result["agentCapabilities"]["loadSession"] is True, result
 # The client discovers the selectable agents from `initialize`.
 advertised = {agent["name"] for agent in result["agents"]}
 assert {"build", "plain", "plan"} <= advertised, result["agents"]
-assert all(agent["color"].startswith("#") for agent in result["agents"]), result["agents"]
+# Presentation is the client's concern, so the wire format carries no style.
+assert all("color" not in agent for agent in result["agents"]), result["agents"]
 
 send({"jsonrpc": "2.0", "id": 2, "method": "session/new",
       "params": {"cwd": cwd, "mcpServers": []}})

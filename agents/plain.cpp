@@ -12,11 +12,14 @@ namespace dana::agents {
     class plain_agent final : public agent {
       public:
         agent_info info() const override {
-            return {.name = "plain", .description = "One turn, no tools", .color = "#a9b1d6"};
+            return {.name = "plain", .description = "One turn, no tools"};
         }
 
+        // The context is a stack object in the caller that outlives the drained
+        // task; the reference is safe here, so silence the generic lint.
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters)
         task<agent_result> run(agent_context& ctx) override {
-            auto result = ctx.transport().send(ctx.input());
+            auto const result = ctx.transport().send(ctx.input());
             ctx.transport().save();
 
             agent_result out;
@@ -31,4 +34,4 @@ namespace dana::agents {
 } // namespace dana::agents
 
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp, fuchsia-statically-constructed-objects)
-DANA_AGENT("plain", "One turn, no tools", "#a9b1d6", ::dana::agents::plain_agent)
+DANA_AGENT("plain", "One turn, no tools", ::dana::agents::plain_agent)

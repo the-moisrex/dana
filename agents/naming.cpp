@@ -5,8 +5,10 @@
 #include "agent.hpp"
 #include "dispatch.hpp"
 
+#include <cstdlib>
 #include <deque>
 #include <ostream>
+#include <print>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -73,6 +75,24 @@ namespace dana::agents {
             return std::string(name);
         }
 
+        // `.ai.<token>` is resolved by guessing whether the token is a provider
+        // or an agent, so the two namespaces must not overlap. A collision is a
+        // programming error: abort with a message a developer can act on.
+        void validate_agent_names() {
+            for (auto const& value : list_agents()) {
+                for (auto const& provider : ai::all_providers()) {
+                    auto const& info = provider->info();
+                    if (value.name == info.name || value.name == strip_api(info.name)) {
+                        std::println(stderr,
+                                     "prompt: agent '{}' collides with provider '{}'; rename one of them",
+                                     value.name,
+                                     info.name);
+                        std::abort();
+                    }
+                }
+            }
+        }
+
     } // namespace
 
     agent_prompt_name parse_agent_prompt(std::string_view name) {
@@ -110,6 +130,7 @@ namespace dana::agents {
         }
         registered = true;
 
+        validate_agent_names();
         auto const agents = list_agents();
         for (auto const& provider : ai::all_providers()) {
             auto const&       info  = provider->info();

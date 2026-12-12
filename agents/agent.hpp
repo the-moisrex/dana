@@ -47,9 +47,6 @@ namespace dana::agents {
     struct [[nodiscard]] agent_info {
         std::string_view name;
         std::string_view description;
-        // A unique "#rrggbb" color for the TUI and any other client that shows
-        // the agent. The registry rejects a duplicate.
-        std::string_view color;
     };
 
     struct [[nodiscard]] agent_result {
@@ -340,8 +337,8 @@ namespace dana::agents {
 
     using agent_factory = std::unique_ptr<agent> (*)();
 
-    // Register a per-session factory. Fails loudly (aborts) on a duplicate name
-    // or color, exactly like the prompt registry fails on capacity.
+    // Register a per-session factory. Fails loudly (aborts) on a duplicate name,
+    // exactly like the prompt registry fails on capacity.
     bool register_agent(agent_info info, agent_factory factory) noexcept;
 
     [[nodiscard]] std::unique_ptr<agent>  create_agent(std::string_view name);
@@ -355,13 +352,15 @@ namespace dana::agents {
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define DANA_CAT_AGENT(a, b) DANA_CAT_AGENT_I(a, b)
 
-// Register an agent: DANA_AGENT("plan", "description", "#rrggbb", plan_agent);
+// Register an agent: DANA_AGENT("plan", "description", plan_agent);
+// Presentation (a color, an icon, …) is the client's concern, not the domain
+// registry's, so no style token lives here.
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
-#define DANA_AGENT(NAME, DESC, COLOR, TYPE)                                                                     \
-    namespace {                                                                                                 \
-        [[maybe_unused]] bool const DANA_CAT_AGENT(dana_agent_reg_, __LINE__) = ::dana::agents::register_agent( \
-          {NAME, DESC, COLOR},                                                                                  \
-          []() -> std::unique_ptr<::dana::agents::agent> {                                                      \
-              return std::make_unique<TYPE>();                                                                  \
-          });                                                                                                   \
+#define DANA_AGENT(NAME, DESC, TYPE)                                                                                \
+    namespace {                                                                                                     \
+        [[maybe_unused]] bool const DANA_CAT_AGENT(                                                                 \
+          dana_agent_reg_,                                                                                          \
+          __LINE__) = ::dana::agents::register_agent({NAME, DESC}, []() -> std::unique_ptr<::dana::agents::agent> { \
+            return std::make_unique<TYPE>();                                                                        \
+        });                                                                                                         \
     }

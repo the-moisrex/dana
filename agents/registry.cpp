@@ -37,9 +37,6 @@ namespace dana::agents {
             if (registry.at(index).info.name == info.name) {
                 fail("duplicate name", info.name);
             }
-            if (registry.at(index).info.color == info.color) {
-                fail("duplicate color for", info.name);
-            }
         }
         if (count >= kCapacity) {
             fail("registry capacity exceeded at", info.name);

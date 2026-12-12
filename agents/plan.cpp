@@ -102,7 +102,7 @@ namespace dana::agents {
     class plan_agent final : public agent {
       public:
         agent_info info() const override {
-            return {.name = "plan", .description = "Read-only planning agent", .color = "#e0af68"};
+            return {.name = "plan", .description = "Read-only planning agent"};
         }
 
         toolset tools() const override {
@@ -206,4 +206,4 @@ Produce a structured plan with these sections:
 } // namespace dana::agents
 
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp, fuchsia-statically-constructed-objects)
-DANA_AGENT("plan", "Read-only planning agent", "#e0af68", ::dana::agents::plan_agent)
+DANA_AGENT("plan", "Read-only planning agent", ::dana::agents::plan_agent)

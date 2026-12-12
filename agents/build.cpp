@@ -10,7 +10,7 @@ namespace dana::agents {
     class build_agent final : public agent {
       public:
         agent_info info() const override {
-            return {.name = "build", .description = "Full coding agent with read/write tools", .color = "#7aa2f7"};
+            return {.name = "build", .description = "Full coding agent with read/write tools"};
         }
 
         [[nodiscard]] std::string instructions(agent_context const& ctx) const override {
@@ -44,4 +44,4 @@ namespace dana::agents {
 } // namespace dana::agents
 
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp, fuchsia-statically-constructed-objects)
-DANA_AGENT("build", "Full coding agent with read/write tools", "#7aa2f7", ::dana::agents::build_agent)
+DANA_AGENT("build", "Full coding agent with read/write tools", ::dana::agents::build_agent)

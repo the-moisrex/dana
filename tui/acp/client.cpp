@@ -448,7 +448,6 @@ namespace dana::tui::acp {
                 entry.name        = item.value("name", std::string{});
                 entry.title       = item.value("title", entry.name);
                 entry.description = item.value("description", std::string{});
-                entry.color       = item.value("color", std::string{});
                 if (!entry.name.empty()) {
                     agents_.push_back(std::move(entry));
                 }

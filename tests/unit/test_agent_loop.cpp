@@ -196,6 +196,24 @@ namespace {
         check(bytes.find("[truncated: ") != std::string::npos, "a byte truncation is noted");
 
         check_equal(dana::agents::truncate_tool_result(many, 0, 0), many, "no limits means no change");
+
+        // A byte cap must never split a multibyte code point ("aé" is 3 bytes:
+        // 'a', 0xC3, 0xA9). Cutting at 2 would keep the lead byte alone.
+        auto const split = dana::agents::truncate_tool_result(
+          "ab\xC3\xA9"
+          "cd",
+          0,
+          3);
+        check(split.starts_with("ab"), "truncation backs off to the code-point boundary");
+        check(split.find('\xC3') == std::string::npos, "a split lead byte is not emitted");
+
+        // A complete sequence that fits is kept intact.
+        auto const whole = dana::agents::truncate_tool_result(
+          "a\xC3\xA9"
+          "b",
+          0,
+          3);
+        check(whole.starts_with("a\xC3\xA9"), "a complete multibyte sequence survives");
     }
 
     void test_truncate_blocks() {

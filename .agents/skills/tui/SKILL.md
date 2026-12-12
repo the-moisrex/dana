@@ -307,12 +307,14 @@ single turn with no tools, `plan` is read-only, and `build` has the full catalog
 `Shift+Tab` (a bare `backtab` key with `mods == 0`) cycles the active agent;
 `Ctrl+Shift+Tab` still means previous tab, so the two never collide. Each tab
 remembers its agent (`app::tab::agent`) and the header/status bar paint an agent
-badge in the agent's own colour (`agents::agent_info::color`, parsed by
-`parse_hex_color`). The badge label is capitalized (`Build`, not `build`) and
-the status bar does not repeat it as an `agent: …` message.
+badge in an agent-specific colour. Presentation lives in the TUI, not the
+registry: `agent_color_for` maps `plain`/`plan`/`build` to palette entries and
+derives a stable mid-tone from a fixed FNV-1a hash of any other name. The badge
+label is capitalized (`Build`, not `build`) and the status bar does not repeat
+it as an `agent: …` message.
 
 The ACP `initialize` response advertises the available agents (name, title,
-description, colour); `app::refresh_agents` replaces the seeded fallback list
+description); `app::refresh_agents` replaces the seeded fallback list
 (`plain`, `plan`, `build`) with that. `select_agent` calls `session/set_agent`
 for a live session, and a tab that still needs a resume passes its agent on
 `session/resume`. `session/new`/`load`/`resume` accept an optional `agent`, and

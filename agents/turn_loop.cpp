@@ -14,6 +14,14 @@ namespace dana::agents {
 
     namespace {
 
+        // UTF-8 continuation bytes are 10xxxxxx; the mask isolates the two high
+        // bits so a byte cap can back off to a code-point boundary.
+        constexpr unsigned char kUtf8ContinuationMask = 0xC0U;
+        constexpr unsigned char kUtf8ContinuationBits = 0x80U;
+        // Snap to a newline only when it is within the last fifth of the prefix.
+        constexpr std::size_t kNewlineSnapNumerator   = 4U;
+        constexpr std::size_t kNewlineSnapDenominator = 5U;
+
         // A web model sometimes falls back to its site's own agent and refuses
         // ("I can't access the workspace", "the tools aren't connected"). Detect
         // that so the loop can nudge it instead of ending on the refusal.
@@ -98,7 +106,25 @@ namespace dana::agents {
         }
 
         if (max_bytes != 0 && kept.size() > max_bytes) {
-            kept = kept.substr(0, max_bytes);
+            std::size_t cut = max_bytes;
+            // Never split a UTF-8 sequence: a byte at the cut that is a
+            // continuation byte (10xxxxxx) means the lead byte is just before
+            // it, so back off until the prefix ends on a code-point boundary.
+            while (
+              cut > 0 && (static_cast<unsigned char>(kept.at(cut)) & kUtf8ContinuationMask) == kUtf8ContinuationBits)
+            {
+                --cut;
+            }
+            // Prefer a line boundary when one is close, so a truncated block
+            // does not end mid-line. `head_lines` already handles the explicit
+            // line cap; this only tidies the byte cap.
+            auto const last_newline = kept.substr(0, cut).rfind('\n');
+            if (last_newline != std::string_view::npos &&
+                last_newline >= cut * kNewlineSnapNumerator / kNewlineSnapDenominator)
+            {
+                cut = last_newline;
+            }
+            kept = kept.substr(0, cut);
         }
 
         if (kept.size() == text.size()) {

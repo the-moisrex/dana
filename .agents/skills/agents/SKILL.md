@@ -32,7 +32,7 @@ they never register tools. Adding a tool is still one `DANA_PROMPT`.
 agents/
   task.hpp                 # minimal coroutine task<T> + awaitables
   agent.hpp                # agent_info, agent, agent_context, agent_run, registry
-  registry.cpp             # DANA_AGENT, lookup, name/color uniqueness
+  registry.cpp             # DANA_AGENT, lookup, name uniqueness
   context.cpp              # agent_context: facts, fold, permission, session ops
   naming.cpp               # generated .ai.* / .chat.* prompt names
   bridge/
@@ -64,7 +64,8 @@ namespace dana::agents {
 struct agent_info {
     std::string_view name;
     std::string_view description;
-    std::string_view color;   // "#rrggbb", unique across the registry
+    // No style token: a color/icon is the client's concern. The TUI maps a
+    // known name to a palette entry and hashes anything else.
 };
 
 class agent {
@@ -308,19 +309,20 @@ std::unique_ptr<agent> create_agent(std::string_view name);
 std::vector<agent_info> list_agents();
 agent_info const*       find_agent_info(std::string_view name);
 
-#define DANA_AGENT(NAME, DESC, COLOR, TYPE)                                          \
+#define DANA_AGENT(NAME, DESC, TYPE)                                                 \
     namespace {                                                                      \
         [[maybe_unused]] bool const dana_agent_reg_##__LINE__ =                      \
-          ::dana::agents::register_agent({NAME, DESC, COLOR},                        \
+          ::dana::agents::register_agent({NAME, DESC},                               \
                                          []() -> std::unique_ptr<::dana::agents::agent> { \
                                              return std::make_unique<TYPE>();        \
                                          });                                         \
     }
 ```
 
-Registration fails loudly on duplicate names **and duplicate colors**. The TUI
-converts the hex color through its theme; the agent list is the single source
-for name/description/color.
+Registration fails loudly on duplicate names. Presentation is not part of the
+domain registry: the TUI derives an agent badge color from the name (a fixed
+palette for the built-ins, a stable FNV-1a hash otherwise), so two agents may
+share a color without aborting startup.
 
 ## The shipped agents
 
@@ -343,8 +345,9 @@ for name/description/color.
 3. Compose the reusable pieces: build a `toolset`, call `turn_loop` (or drive
    `ctx.transport()` yourself), run tools through `ctx.tools()`, gate through
    `ctx.permission()`.
-4. End the file with `DANA_AGENT("name", "description", "#rrggbb", class_name);`.
-5. Add a naming test if the name could collide with a provider token.
+4. End the file with `DANA_AGENT("name", "description", class_name);`.
+5. Pick a name that does not collide with a provider token: `naming.cpp`
+   aborts at startup if it does. Add a naming test if it is close.
 
 ## Path aliasing (`runtime/alias.*`, `.paths.hide`, `.paths.reveal`)
 

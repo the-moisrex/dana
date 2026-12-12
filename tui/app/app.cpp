@@ -9,6 +9,7 @@
 #include "../ui/fuzzy.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -359,37 +360,50 @@ namespace dana::tui {
             return out;
         }
 
-        // Parse an agent's "#rrggbb" colour. An empty or malformed token falls
-        // back to the theme's accent so a bad registry entry never hides the
-        // agent badge.
-        [[nodiscard]] color parse_hex_color(std::string_view text, color fallback) {
-            if (text.size() != 7 || text.front() != '#') {
-                return fallback;
-            }
-            auto const nibble = [](char value) -> int {
-                if (value >= '0' && value <= '9') {
-                    return value - '0';
-                }
-                if (value >= 'a' && value <= 'f') {
-                    return value - 'a' + 10;
-                }
-                if (value >= 'A' && value <= 'F') {
-                    return value - 'A' + 10;
-                }
-                return -1;
+        // The badge colour for an agent. Presentation lives in the client, so the
+        // registry carries no style token: the built-ins get a hand-picked colour
+        // and anything else gets a stable mid-tone derived from its name. A fixed
+        // FNV-1a hash (not `std::hash`) keeps the colour identical across builds
+        // and standard libraries.
+        [[nodiscard]] color agent_color_for(std::string_view name) {
+            struct known {
+                std::string_view name;
+                std::uint8_t     red;
+                std::uint8_t     green;
+                std::uint8_t     blue;
             };
-            int channels[3] = {0, 0, 0};
-            for (int index = 0; index < 3; ++index) {
-                int const high = nibble(text[static_cast<std::size_t>(1 + index * 2)]);
-                int const low  = nibble(text[static_cast<std::size_t>(2 + index * 2)]);
-                if (high < 0 || low < 0) {
-                    return fallback;
+
+            static constexpr std::array<known, 3> palette{
+              {
+               {.name = "plain", .red = 0xa9, .green = 0xb1, .blue = 0xd6},
+               {.name = "plan", .red = 0xe0, .green = 0xaf, .blue = 0x68},
+               {.name = "build", .red = 0x7a, .green = 0xa2, .blue = 0xf7},
+               },
+            };
+            for (auto const& item : palette) {
+                if (item.name == name) {
+                    return color::rgb(item.red, item.green, item.blue);
                 }
-                channels[index] = high * 16 + low;
             }
-            return color::rgb(static_cast<std::uint8_t>(channels[0]),
-                              static_cast<std::uint8_t>(channels[1]),
-                              static_cast<std::uint8_t>(channels[2]));
+
+            // FNV-1a, fixed here rather than `std::hash` so a name maps to the
+            // same colour across builds and standard libraries.
+            constexpr std::uint32_t kFnvOffsetBasis = 2'166'136'261U;
+            constexpr std::uint32_t kFnvPrime       = 16'777'619U;
+            constexpr std::uint8_t  kChannelFloor   = 96U;
+            constexpr std::uint8_t  kChannelSpan    = 0x7FU;
+            constexpr unsigned      kChannelShift   = 8U;
+
+            std::uint32_t hash = kFnvOffsetBasis;
+            for (char const value : name) {
+                hash ^= static_cast<std::uint8_t>(value);
+                hash *= kFnvPrime;
+            }
+            // Keep every channel in a readable mid-tone range.
+            auto const channel = [&hash](unsigned shift) {
+                return static_cast<std::uint8_t>(kChannelFloor + ((hash >> shift) & kChannelSpan));
+            };
+            return color::rgb(channel(0U), channel(kChannelShift), channel(2U * kChannelShift));
         }
 
         // Slice a UTF-8 string by display columns: [start, end). A wide glyph is
@@ -577,9 +591,9 @@ namespace dana::tui {
         // tests, which construct the app without spawning the engine). The ACP
         // replaces this with its registry in `start`.
         agents_ = {
-          {"plain", "plain",                      "One turn, no tools", "#a9b1d6"},
-          { "plan",  "plan",                "Read-only planning agent", "#e0af68"},
-          {"build", "build", "Full coding agent with read/write tools", "#7aa2f7"},
+          {"plain", "plain",                      "One turn, no tools"},
+          { "plan",  "plan",                "Read-only planning agent"},
+          {"build", "build", "Full coding agent with read/write tools"},
         };
         update_agent_index();
         commands_.push_back(command{"New session", "Ctrl+N", [this] {
@@ -2210,9 +2224,9 @@ namespace dana::tui {
 
     color app::agent_color() const {
         if (auto const* selected = current_agent(); selected != nullptr) {
-            return parse_hex_color(selected->color, theme_.accent);
+            return agent_color_for(selected->name);
         }
-        return theme_.accent;
+        return agent_color_for(agent_);
     }
 
     std::string app::agent_label() const {

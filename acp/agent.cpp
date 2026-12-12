@@ -864,7 +864,6 @@ namespace dana::acp {
                           {       "name",        std::string(info.name)},
                           {      "title",        std::string(info.name)},
                           {"description", std::string(info.description)},
-                          {      "color",       std::string(info.color)},
                         });
                     }
                     return make_response(
