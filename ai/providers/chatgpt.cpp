@@ -860,7 +860,7 @@ namespace dana::ai {
                                  std::string_view const model,
                                  open_options const&    options)
               : conversation(std::move(match), model, options),
-                owner_(owner),
+                owner_(&owner),
                 headers_(owner.build_headers(match_)) {
                 parent_message_id_ = std::string(kRootMessage);
                 if (options.resume.is_object() && options.resume.contains("parent_message_id") &&
@@ -890,7 +890,7 @@ namespace dana::ai {
                 std::vector<json> uploaded;
                 for (auto const& file : attachments) {
                     try {
-                        uploaded.push_back(owner_.upload(headers_, file));
+                        uploaded.push_back(owner_->upload(headers_, file));
                     } catch (std::exception const& failure) {
                         sink(error(failure.what()));
                         return;
@@ -903,14 +903,14 @@ namespace dana::ai {
 
                 json gate;
                 try {
-                    gate = owner_.sentinel_headers(headers_, fingerprint_, debug_);
+                    gate = owner_->sentinel_headers(headers_, fingerprint_, debug_);
                 } catch (std::exception const& failure) {
                     sink(error("sentinel: " + std::string(failure.what())));
                     return;
                 }
                 std::string conduit;
                 try {
-                    conduit = owner_.conduit_token(headers_, message, model_);
+                    conduit = owner_->conduit_token(headers_, message, model_);
                 } catch (std::exception const& failure) {
                     sink(error(failure.what()));
                     return;
@@ -928,14 +928,14 @@ namespace dana::ai {
                 bool           emitted = false;
 
                 http_request request;
-                request.url    = owner_.origin() + path;
+                request.url    = owner_->origin() + path;
                 request.method = "POST";
                 request.json_body =
                   owner_
-                    .stream_body(json::array({owner_.message_body(message, "user", uploaded)}),
-                                 model_,
-                                 conversation_id_,
-                                 parent_message_id_)
+                    ->stream_body(json::array({owner_->message_body(message, "user", uploaded)}),
+                                  model_,
+                                  conversation_id_,
+                                  parent_message_id_)
                     .dump(-1, ' ', false, json::error_handler_t::replace);
                 request.timeout_seconds = timeout_;
                 request.retry_forever   = true;
@@ -998,8 +998,8 @@ namespace dana::ai {
 
           private:
             void prepare() {
-                owner_.authorize(headers_);
-                auto const [script, build] = owner_.bootstrap(headers_, debug_);
+                owner_->authorize(headers_);
+                auto const [script, build] = owner_->bootstrap(headers_, debug_);
                 std::string user_agent;
                 for (auto const& header : headers_) {
                     if (header.first == "User-Agent") {
@@ -1017,7 +1017,7 @@ namespace dana::ai {
                     json data;
                     try {
                         http_request request;
-                        request.url = std::string(owner_.origin()) + "/backend-api/conversation/" + conversation_id_;
+                        request.url = std::string(owner_->origin()) + "/backend-api/conversation/" + conversation_id_;
                         request.timeout_seconds = 60;
                         apply_headers(request, headers_);
                         data = request_json(request);
@@ -1044,7 +1044,7 @@ namespace dana::ai {
                 }
             }
 
-            chatgpt_provider&                                owner_;
+            chatgpt_provider*                                owner_;
             std::vector<std::pair<std::string, std::string>> headers_;
             std::string                                      parent_message_id_;
             json                                             fingerprint_ = json::array();

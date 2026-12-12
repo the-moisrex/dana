@@ -180,9 +180,9 @@ namespace dana {
             expander(std::filesystem::path const& git_root,
                      std::filesystem::path        base_dir,
                      std::vector<std::string>&    storage)
-              : git_root_(git_root),
+              : git_root_(&git_root),
                 base_dir_(std::move(base_dir)),
-                storage_(storage) {}
+                storage_(&storage) {}
 
             // `sequence` and `file` recurse into each other, but the chain is bounded:
             // `file` rejects a cycle before recursing and refuses depth >=
@@ -194,14 +194,16 @@ namespace dana {
                     if (token == "--") {
                         // Explicit end of expansion: the rest belongs to another tool
                         // (`.exec -- …`) and must reach it untouched.
-                        storage_.insert(storage_.end(), tokens.begin() + static_cast<std::ptrdiff_t>(i), tokens.end());
+                        storage_->insert(storage_->end(),
+                                         tokens.begin() + static_cast<std::ptrdiff_t>(i),
+                                         tokens.end());
                         return true;
                     }
                     if (!has_prompt_file_suffix(token)) {
-                        storage_.emplace_back(token);
+                        storage_->emplace_back(token);
                         continue;
                     }
-                    auto const resolved = resolve(token, base_dir_, git_root_);
+                    auto const resolved = resolve(token, base_dir_, *git_root_);
                     if (!resolved) {
                         // Only the head position is unambiguously a prompt-file
                         // request; elsewhere the prompt owning the argument decides
@@ -210,7 +212,7 @@ namespace dana {
                             error_ = missing_file_message(token);
                             return false;
                         }
-                        storage_.emplace_back(token);
+                        storage_->emplace_back(token);
                         continue;
                     }
                     if (!file(*resolved, token, depth)) {
@@ -287,9 +289,10 @@ namespace dana {
                 return std::format("prompt: cannot find prompt file '{}'", token);
             }
 
-            std::filesystem::path const& git_root_;
+            // Borrowed: the caller owns both and outlives the expander.
+            std::filesystem::path const* git_root_;
             std::filesystem::path        base_dir_;
-            std::vector<std::string>&    storage_;
+            std::vector<std::string>*    storage_;
             std::vector<frame>           active_;
             std::string                  error_;
         };

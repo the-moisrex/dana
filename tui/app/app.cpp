@@ -554,8 +554,8 @@ namespace dana::tui {
     } // namespace
 
     app::app(terminal_session& term, acp::client& client, app_options options)
-      : term_(term),
-        client_(client),
+      : term_(&term),
+        client_(&client),
         options_(std::move(options)),
         theme_(make_theme()),
         provider_(options_.provider),
@@ -594,7 +594,7 @@ namespace dana::tui {
                                         // replay the old script.
                                         if (!busy_ && !session_id_.empty()) {
                                             std::string error;
-                                            (void) client_.reset_session(session_id_, error);
+                                            (void) client_->reset_session(session_id_, error);
                                         }
                                         clear_transcript();
                                         scroll_ = 0;
@@ -603,12 +603,12 @@ namespace dana::tui {
         commands_.push_back(command{"Cancel turn", "Ctrl+C", [this] {
                                         if (busy_ && !session_id_.empty()) {
                                             std::string error;
-                                            (void) client_.cancel(session_id_, error);
+                                            (void) client_->cancel(session_id_, error);
                                         }
                                     }});
         commands_.push_back(command{"Mouse capture", "wheel + drag-select", [this] {
                                         mouse_ = !mouse_;
-                                        term_.set_mouse(mouse_);
+                                        term_->set_mouse(mouse_);
                                         status_ = mouse_ ? "mouse capture on · wheel scrolls, drag selects + copies"
                                                          : "mouse capture off · native selection works";
                                     }});
@@ -632,22 +632,22 @@ namespace dana::tui {
         (void) state::backfill_titles(title_error);
         (void) state::remove_empty_sessions(title_error);
 
-        client_.set_on_update([this](acp::update const& update) {
+        client_->set_on_update([this](acp::update const& update) {
             on_update(update);
         });
-        client_.set_on_permission([this](acp::permission_request const& request) {
+        client_->set_on_permission([this](acp::permission_request const& request) {
             on_permission(request);
         });
-        client_.set_on_prompt_done([this](bool ok, std::string const& reason, std::string const& message) {
+        client_->set_on_prompt_done([this](bool ok, std::string const& reason, std::string const& message) {
             on_prompt_done(ok, reason, message);
         });
-        client_.set_on_log([this](std::string_view text) {
+        client_->set_on_log([this](std::string_view text) {
             on_log(text);
         });
 
         restore_workspace();
         if (tabs_.empty()) {
-            auto const id = client_.new_session(options_.cwd, error, agent_);
+            auto const id = client_->new_session(options_.cwd, error, agent_);
             if (!id) {
                 add_entry(entry_kind::error, error);
                 status_ = "no session";
@@ -667,7 +667,7 @@ namespace dana::tui {
         // Mouse reporting drives wheel scrolling and in-app drag selection; the
         // palette can turn capture off to fall back to the terminal's own
         // selection.
-        term_.set_mouse(mouse_);
+        term_->set_mouse(mouse_);
 
         add_entry(entry_kind::info, "");
         status_.clear();
@@ -677,7 +677,7 @@ namespace dana::tui {
     void app::shutdown() {
         if (!session_id_.empty()) {
             std::string error;
-            (void) client_.close_session(session_id_, error);
+            (void) client_->close_session(session_id_, error);
         }
     }
 
@@ -1012,7 +1012,7 @@ namespace dana::tui {
     bool app::handle_overlay_key(key_event const& event) {
         if (event.kind == key_kind::escape) {
             if (overlay_ == overlay::permission && has_permission_) {
-                client_.respond_permission(permission_.id, "reject-once");
+                client_->respond_permission(permission_.id, "reject-once");
                 has_permission_ = false;
             }
             clear_preview();
@@ -1074,7 +1074,7 @@ namespace dana::tui {
                         overlay_index_ < static_cast<int>(permission_.options.size()))
                     {
                         auto const option = permission_.options[static_cast<std::size_t>(overlay_index_)].id;
-                        client_.respond_permission(permission_.id, option);
+                        client_->respond_permission(permission_.id, option);
                         has_permission_ = false;
                         overlay_        = overlay::none;
                     }
@@ -1300,7 +1300,7 @@ namespace dana::tui {
                 case U'l':
                     if (!busy_ && !session_id_.empty()) {
                         std::string error;
-                        (void) client_.reset_session(session_id_, error);
+                        (void) client_->reset_session(session_id_, error);
                     }
                     clear_transcript();
                     scroll_ = 0;
@@ -1309,7 +1309,7 @@ namespace dana::tui {
                 case U'c':
                     if (busy_ && !session_id_.empty()) {
                         std::string error;
-                        (void) client_.cancel(session_id_, error);
+                        (void) client_->cancel(session_id_, error);
                         status_ = "cancelling…";
                     } else {
                         quit_ = true;
@@ -1418,7 +1418,7 @@ namespace dana::tui {
             }
         }
 
-        int const composer_width = std::max(1, term_.width() - 3);
+        int const composer_width = std::max(1, term_->width() - 3);
 
         switch (event.kind) {
             case key_kind::enter:
@@ -1549,13 +1549,13 @@ namespace dana::tui {
 
         std::string error;
         if (needs_resume_) {
-            if (!client_.resume_session(session_id_, options_.cwd, error, agent_)) {
+            if (!client_->resume_session(session_id_, options_.cwd, error, agent_)) {
                 add_entry(entry_kind::error, error);
                 return;
             }
             needs_resume_ = false;
         }
-        if (!client_.send_prompt(session_id_, text, error)) {
+        if (!client_->send_prompt(session_id_, text, error)) {
             add_entry(entry_kind::error, error);
             return;
         }
@@ -1885,8 +1885,8 @@ namespace dana::tui {
 
         std::string error;
         bool        stored = false;
-        if (client_.alive() && !needs_resume_) {
-            stored = client_.rename_session(session_id_, title, error);
+        if (client_->alive() && !needs_resume_) {
+            stored = client_->rename_session(session_id_, title, error);
         }
         if (!stored && !state::set_session_title(session_id_, title, error)) {
             add_entry(entry_kind::error, error);
@@ -2057,7 +2057,7 @@ namespace dana::tui {
         if (index == active_tab_) {
             if (!session_id_.empty()) {
                 std::string error;
-                (void) client_.close_session(session_id_, error);
+                (void) client_->close_session(session_id_, error);
             }
         }
         tabs_.erase(tabs_.begin() + index);
@@ -2168,7 +2168,7 @@ namespace dana::tui {
     }
 
     void app::refresh_agents() {
-        auto const& advertised = client_.agents();
+        auto const& advertised = client_->agents();
         if (!advertised.empty()) {
             agents_ = advertised;
         }
@@ -2221,9 +2221,9 @@ namespace dana::tui {
         }
         // Only a session the engine currently holds can be changed; a tab that
         // still needs a resume will pass the agent on `session/resume`.
-        if (!session_id_.empty() && !needs_resume_ && client_.alive()) {
+        if (!session_id_.empty() && !needs_resume_ && client_->alive()) {
             std::string error;
-            if (!client_.set_agent(session_id_, agent_, error)) {
+            if (!client_->set_agent(session_id_, agent_, error)) {
                 add_entry(entry_kind::error, error);
                 return;
             }
@@ -2269,7 +2269,7 @@ namespace dana::tui {
         }
         dismiss_completions();
         std::string error;
-        auto const  id = client_.new_session(options_.cwd, error, agent_);
+        auto const  id = client_->new_session(options_.cwd, error, agent_);
         if (!id) {
             add_entry(entry_kind::error, error);
             return;
@@ -2308,15 +2308,15 @@ namespace dana::tui {
             return;
         }
         dismiss_completions();
-        client_.stop();
+        client_->stop();
         std::string error;
         auto const argv = agent_argv(acp::find_prompt_binary(), provider_, model, options_.provider_args, options_.yes);
-        if (!client_.spawn(argv, options_.cwd, error) || !client_.initialize(error)) {
+        if (!client_->spawn(argv, options_.cwd, error) || !client_->initialize(error)) {
             add_entry(entry_kind::error, error);
             return;
         }
         refresh_agents();
-        auto const id = client_.new_session(options_.cwd, error, agent_);
+        auto const id = client_->new_session(options_.cwd, error, agent_);
         if (!id) {
             add_entry(entry_kind::error, error);
             return;
@@ -2513,7 +2513,7 @@ namespace dana::tui {
         rest += "  ·  " + fs::short_path(options_.cwd, 40);
         line.append(rest, dim);
 
-        int const available = std::max(0, term_.width() - static_cast<int>(right.size()));
+        int const available = std::max(0, term_->width() - static_cast<int>(right.size()));
         if (line.width() > available) {
             // Drop the colour rather than overflow the row; the badge is only
             // lost on a terminal too narrow to show the status at all.
@@ -2525,7 +2525,7 @@ namespace dana::tui {
             line.append(clip_to_width(plain, available), dim);
         }
 
-        int const padding = std::max(0, term_.width() - line.width() - static_cast<int>(right.size()));
+        int const padding = std::max(0, term_->width() - line.width() - static_cast<int>(right.size()));
         line.append(std::string(static_cast<std::size_t>(padding), ' '), dim);
         line.append(right, dim);
         return {line};
@@ -2754,7 +2754,7 @@ namespace dana::tui {
         // OSC 52: ask the terminal to put the text on the system clipboard. It
         // works over SSH and needs no external helper, which keeps the TUI free
         // of engine/clipboard dependencies.
-        term_.write("\x1b]52;c;" + base64_encode(text) + "\x07");
+        term_->write("\x1b]52;c;" + base64_encode(text) + "\x07");
         status_ = "copied " + std::to_string(text.size()) + " bytes";
     }
 
@@ -2769,7 +2769,7 @@ namespace dana::tui {
             for (auto const& span : last_transcript_[index].spans) {
                 text += span.text;
             }
-            std::string piece = slice_columns(text, 3, term_.width());
+            std::string piece = slice_columns(text, 3, term_->width());
             while (!piece.empty() && (piece.back() == ' ' || piece.back() == '\t')) {
                 piece.pop_back();
             }
@@ -2819,7 +2819,7 @@ namespace dana::tui {
             // bar plus its inset, or plain spaces), so a selection that starts
             // at the left edge copies the content without the decoration.
             int const   start_column = std::max(y == y1 ? x1 : 0, 3);
-            int const   end_column   = y == y2 ? x2 + 1 : std::max(start_column, term_.width());
+            int const   end_column   = y == y2 ? x2 + 1 : std::max(start_column, term_->width());
             std::string piece        = slice_columns(text, start_column, end_column);
             while (!piece.empty() && (piece.back() == ' ' || piece.back() == '\t')) {
                 piece.pop_back();

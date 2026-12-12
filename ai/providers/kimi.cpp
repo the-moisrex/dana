@@ -364,8 +364,8 @@ namespace dana::ai {
                               std::string_view    model,
                               open_options const& options)
               : conversation(std::move(match), model, options),
-                owner_(owner) {
-                api_origin_ = owner_.info().origin;
+                owner_(&owner) {
+                api_origin_ = owner_->info().origin;
                 if (auto const stored = kimi_provider::token(match_)) {
                     token_ = *stored;
                 }
@@ -377,7 +377,7 @@ namespace dana::ai {
                     sink(error("no Kimi token in web storage; log in to www.kimi.ai"));
                     return;
                 }
-                auto values = owner_.build_headers(match_, token_, api_origin_);
+                auto values = owner_->build_headers(match_, token_, api_origin_);
                 set_header(values, "Accept", "text/event-stream");
 
                 std::vector<attachment> attachments;
@@ -405,7 +405,7 @@ namespace dana::ai {
                         }
                         api_origin_ = std::string(kFallbackOrigin);
                         conversation_id_.clear();
-                        values = owner_.build_headers(match_, token_, api_origin_);
+                        values = owner_->build_headers(match_, token_, api_origin_);
                         set_header(values, "Accept", "text/event-stream");
                     }
 
@@ -413,11 +413,11 @@ namespace dana::ai {
                     for (auto const& file : attachments) {
                         for (int attempt = 0;; ++attempt) {
                             try {
-                                refs.push_back(owner_.upload(values, file, api_origin_));
+                                refs.push_back(owner_->upload(values, file, api_origin_));
                                 break;
                             } catch (std::exception const& failure) {
                                 if (attempt < 2 && is_auth_failure(failure.what()) && refresh_auth()) {
-                                    values = owner_.build_headers(match_, token_, api_origin_);
+                                    values = owner_->build_headers(match_, token_, api_origin_);
                                     set_header(values, "Accept", "text/event-stream");
                                     continue;
                                 }
@@ -433,7 +433,7 @@ namespace dana::ai {
                       {      "refs",                                                        refs},
                       {"use_search",                                                       false},
                     };
-                    if (!model_.empty() && model_ != owner_.info().default_model) {
+                    if (!model_.empty() && model_ != owner_->info().default_model) {
                         body["model"] = model_;
                     }
 
@@ -443,7 +443,7 @@ namespace dana::ai {
                         stopped = false;
                         try {
                             if (conversation_id_.empty()) {
-                                conversation_id_ = owner_.create_chat(values, prompt, api_origin_);
+                                conversation_id_ = owner_->create_chat(values, prompt, api_origin_);
                             }
                             std::string const path = replace_all(std::string(kStreamPath), "{chat}", conversation_id_);
                             http_request      request;
@@ -513,7 +513,7 @@ namespace dana::ai {
                             // A stale token can be refreshed and the request
                             // replayed as long as nothing has been shown yet.
                             if (attempt < 2 && answer.empty() && is_auth_failure(failure.what()) && refresh_auth()) {
-                                values = owner_.build_headers(match_, token_, api_origin_);
+                                values = owner_->build_headers(match_, token_, api_origin_);
                                 set_header(values, "Accept", "text/event-stream");
                                 continue;
                             }
@@ -571,7 +571,7 @@ namespace dana::ai {
             std::string status(std::vector<std::pair<std::string, std::string>> const& values,
                                std::string_view                                        message_id) {
                 try {
-                    return owner_.message_status(values, conversation_id_, message_id, api_origin_);
+                    return owner_->message_status(values, conversation_id_, message_id, api_origin_);
                 } catch (std::exception const& failure) {
                     note(std::format("status lookup for message {} failed: {}; not asking for a continuation",
                                      message_id,
@@ -699,7 +699,7 @@ namespace dana::ai {
             // Force a refresh after the server rejects the current token.
             bool refresh_auth() {
                 try {
-                    if (auto const refreshed = owner_.refresh(match_)) {
+                    if (auto const refreshed = owner_->refresh(match_)) {
                         token_ = *refreshed;
                         return true;
                     }
@@ -709,7 +709,7 @@ namespace dana::ai {
                 return false;
             }
 
-            kimi_provider& owner_;
+            kimi_provider* owner_;
             std::string    token_;
             std::string    api_origin_;
         };

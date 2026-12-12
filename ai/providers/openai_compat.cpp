@@ -184,7 +184,7 @@ namespace dana::ai {
                                 std::string_view const model,
                                 open_options const&    options)
               : conversation(std::move(match), model, options),
-                owner_(owner),
+                owner_(&owner),
                 base_url_(owner.base_url(options.base_url)),
                 api_key_(owner.api_key(options.api_key)),
                 params_(parse_params(options.params)) {}
@@ -225,7 +225,7 @@ namespace dana::ai {
                     }
                     auto const text = as_text(attachment);
                     if (!text) {
-                        sink(error(attachment.name + ": " + owner_.info().label +
+                        sink(error(attachment.name + ": " + owner_->info().label +
                                    " takes text and image attachments inline; convert it to text, embed it in the "
                                    "chain with `.files`, or mention its path"));
                         return;
@@ -324,7 +324,7 @@ namespace dana::ai {
                 }
 
                 http_request request;
-                request.url             = owner_.chat_url(base_url_);
+                request.url             = owner_->chat_url(base_url_);
                 request.method          = "POST";
                 request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                 request.timeout_seconds = timeout_;
@@ -333,7 +333,7 @@ namespace dana::ai {
                 // layer retries forever until the first byte reaches the caller;
                 // after that the CLI continues the partial answer.
                 request.retry_forever   = true;
-                for (auto const& header : owner_.headers(api_key_)) {
+                for (auto const& header : owner_->headers(api_key_)) {
                     request.headers.push_back(header);
                 }
 
@@ -363,7 +363,7 @@ namespace dana::ai {
                             return;
                         }
                         if (data.contains("error") && !data["error"].is_null()) {
-                            sink(error(owner_.error_hint(error_text(data["error"]), base_url_)));
+                            sink(error(owner_->error_hint(error_text(data["error"]), base_url_)));
                             return;
                         }
                         if (data.contains("choices") && data["choices"].is_array()) {
@@ -428,7 +428,7 @@ namespace dana::ai {
                         }
                     });
                 } catch (std::exception const& failure) {
-                    sink(error(owner_.error_hint(failure.what(), base_url_)));
+                    sink(error(owner_->error_hint(failure.what(), base_url_)));
                     return;
                 }
 
@@ -502,7 +502,7 @@ namespace dana::ai {
             }
 
           private:
-            provider&   owner_;
+            provider*   owner_;
             std::string base_url_;
             std::string api_key_;
             json        params_;

@@ -254,8 +254,10 @@ namespace dana::tui {
 
         [[nodiscard]] std::vector<command> filtered_commands() const;
 
-        terminal_session& term_;
-        acp::client&      client_;
+        // Borrowed for the app's lifetime; pointers keep the app assignable and
+        // make the non-owning contract explicit.
+        terminal_session* term_;
+        acp::client*      client_;
         app_options       options_;
         theme             theme_;
         input             composer_;

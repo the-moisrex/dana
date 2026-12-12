@@ -363,10 +363,10 @@ namespace dana::ai {
                              std::string_view    model,
                              open_options const& options)
               : conversation(std::move(match), model, options),
-                owner_(owner),
-                headers_(owner_.history_headers(match_)) {
+                owner_(&owner),
+                headers_(owner_->history_headers(match_)) {
                 if (model_.empty()) {
-                    model_ = owner_.info().default_model;
+                    model_ = owner_->info().default_model;
                 }
                 if (resume_.is_object() && resume_.contains("title") && resume_["title"].is_string()) {
                     title_ = resume_["title"].get<std::string>();
@@ -433,7 +433,7 @@ namespace dana::ai {
                         synth.name = "prompt.txt";
                         synth.data = synth_body;
                         synth.mime = "text/plain";
-                        file_tokens.push_back(owner_.upload(match_, synth));
+                        file_tokens.push_back(owner_->upload(match_, synth));
                         sink(tool_call("upload", "done", "prompt.txt (auto)"));
                     } catch (std::exception const& failure) {
                         sink(error("GapGPT rejected the prompt inline (" + dana::text::join(attempts, "; ") +
@@ -486,7 +486,7 @@ namespace dana::ai {
                 bool                     upload_failed = false;
                 for (auto const& file : attachments) {
                     try {
-                        file_tokens.push_back(owner_.upload(match_, file));
+                        file_tokens.push_back(owner_->upload(match_, file));
                         sink(tool_call("upload", "done", file.name));
                     } catch (std::exception const& failure) {
                         upload_failed = true;
@@ -547,7 +547,7 @@ namespace dana::ai {
                 if (!match_.cookie_header.empty()) {
                     headers.emplace_back("Cookie", match_.cookie_header);
                 }
-                socket_.connect(owner_.ws_url(), headers, owner_.origin(), 20);
+                socket_.connect(owner_->ws_url(), headers, owner_->origin(), 20);
             }
 
             std::int64_t send_event(std::string_view event, json const& data) {
@@ -565,7 +565,7 @@ namespace dana::ai {
 
             [[nodiscard]] json action(std::string_view text, text::string_views file_tokens) const {
                 json mode_extra = json::object();
-                if (model_ == owner_.info().default_model) {
+                if (model_ == owner_->info().default_model) {
                     mode_extra = json{
                       {               "model_mode",  "auto"},
                       { "model_routing_preference",  "auto"},
@@ -904,7 +904,7 @@ namespace dana::ai {
                             if (!args.empty()) {
                                 args += "\n";
                             }
-                            std::string const origin{owner_.origin()};
+                            std::string const origin{owner_->origin()};
                             args += origin + "/api/v1/canvas_pdf/" + token + ".pdf";
                             args += "\n";
                             args += origin + "/api/v1/canvas_docx/" + token + ".docx";
@@ -974,7 +974,7 @@ namespace dana::ai {
                 json data;
                 try {
                     http_request request;
-                    request.url             = owner_.origin() + path;
+                    request.url             = owner_->origin() + path;
                     request.timeout_seconds = 30;
                     request.headers         = headers_;
                     data                    = request_json(request);
@@ -1018,7 +1018,7 @@ namespace dana::ai {
                 record("assistant", answer);
             }
 
-            gap_provider&                                    owner_;
+            gap_provider*                                    owner_;
             std::vector<std::pair<std::string, std::string>> headers_;
             websocket                                        socket_;
             std::string                                      turn_token_;

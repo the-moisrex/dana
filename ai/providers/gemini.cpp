@@ -736,7 +736,7 @@ namespace dana::ai {
                                 std::string_view    model,
                                 open_options const& options)
               : conversation(std::move(match), model, options),
-                owner_(owner) {
+                owner_(&owner) {
                 if (options.resume.is_object()) {
                     if (auto const it = options.resume.find("metadata");
                         it != options.resume.end() && it->is_array() && !it->empty())
@@ -765,7 +765,7 @@ namespace dana::ai {
             void send(std::string_view prompt, text::string_views files, event_sink const& sink) override {
                 init_tokens tokens;
                 try {
-                    tokens = owner_.init(match_);
+                    tokens = owner_->init(match_);
                 } catch (std::exception const& failure) {
                     sink(error(failure.what()));
                     return;
@@ -787,11 +787,11 @@ namespace dana::ai {
                 }
                 if (!attachments.empty()) {
                     json       uploaded = json::array();
-                    auto const headers  = owner_.base_headers(match_);
+                    auto const headers  = owner_->base_headers(match_);
                     for (auto const& file : attachments) {
                         std::string identifier;
                         try {
-                            identifier = owner_.upload(headers, file, tokens.push_id);
+                            identifier = owner_->upload(headers, file, tokens.push_id);
                         } catch (std::exception const& failure) {
                             sink(error(failure.what()));
                             return;
@@ -840,11 +840,11 @@ namespace dana::ai {
                 // request with a bare HTTP 400.
                 inner[96] = turns_ == 0 ? 1 : 0;
 
-                auto headers = owner_.base_headers(match_);
+                auto headers = owner_->base_headers(match_);
                 set_header(headers, "Accept", "*/*");
                 set_header(headers, "Content-Type", "application/x-www-form-urlencoded;charset=utf-8");
-                set_header(headers, "Origin", std::string(owner_.origin()));
-                set_header(headers, "Referer", owner_.origin() + std::string(kInitPath));
+                set_header(headers, "Origin", std::string(owner_->origin()));
+                set_header(headers, "Referer", owner_->origin() + std::string(kInitPath));
                 set_header(headers, "X-Same-Domain", "1");
                 if (!spec.header.is_null()) {
                     set_header(headers, kModelHeaderKey, spec.header.dump());
@@ -918,7 +918,7 @@ namespace dana::ai {
                         // bound to the cookies; adopt it and resend.
                         if (!fresh.empty() && fresh != access) {
                             access = fresh;
-                            owner_.remember_token(access);
+                            owner_->remember_token(access);
                             continue;
                         }
                         if (!access.empty() && !tried_anon) {
@@ -977,7 +977,7 @@ namespace dana::ai {
                 return distribution(rng);
             }
 
-            gemini_provider& owner_;
+            gemini_provider* owner_;
             json             metadata_;
             std::string      cid_;
             std::string      rid_;

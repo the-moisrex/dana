@@ -567,7 +567,7 @@ namespace dana::ai {
               std::string_view const model,
               open_options const&    options)
               : conversation(std::move(match), model, options),
-                owner_(owner),
+                owner_(&owner),
                 headers_(owner.build_headers(match_)) {
                 if (auto const stored = deepseek_provider::token(match_)) {
                     token_ = *stored;
@@ -587,9 +587,9 @@ namespace dana::ai {
                 set_header(headers, "Authorization", "Bearer " + token_);
                 try {
                     if (conversation_id_.empty()) {
-                        conversation_id_ = owner_.create_session(headers);
+                        conversation_id_ = owner_->create_session(headers);
                     }
-                    std::string const pow = owner_.pow_header(headers, kCompletionPath);
+                    std::string const pow = owner_->pow_header(headers, kCompletionPath);
                     if (!pow.empty()) {
                         set_header(headers, "x-ds-pow-response", pow);
                     }
@@ -609,7 +609,7 @@ namespace dana::ai {
                 for (auto const& file : attachments) {
                     json record;
                     try {
-                        record = owner_.upload(headers, file, debug_);
+                        record = owner_->upload(headers, file, debug_);
                     } catch (std::exception const& failure) {
                         sink(error(failure.what()));
                         return;
@@ -659,7 +659,7 @@ namespace dana::ai {
                     auto continue_headers = headers_;
                     set_header(continue_headers, "Authorization", "Bearer " + token_);
                     try {
-                        std::string const pow = owner_.pow_header(continue_headers, kContinuePath);
+                        std::string const pow = owner_->pow_header(continue_headers, kContinuePath);
                         if (!pow.empty()) {
                             set_header(continue_headers, "x-ds-pow-response", pow);
                         }
@@ -707,7 +707,7 @@ namespace dana::ai {
               std::string&                                            thinking_text,
               event_sink const&                                       sink) {
                 http_request request;
-                request.url             = owner_.origin() + std::string(path);
+                request.url             = owner_->origin() + std::string(path);
                 request.method          = "POST";
                 request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                 request.timeout_seconds = timeout_;
@@ -747,7 +747,7 @@ namespace dana::ai {
                 }
             }
 
-            deepseek_provider&                               owner_;
+            deepseek_provider*                               owner_;
             std::vector<std::pair<std::string, std::string>> headers_;
             std::string                                      token_;
             bool                                             thinking_          = false;

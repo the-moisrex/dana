@@ -310,9 +310,9 @@ namespace dana::ai {
                                 std::string_view const model,
                                 open_options const&    options)
               : conversation(std::move(match), model, options),
-                owner_(owner),
-                headers_(base_headers(match_, owner_.origin())) {
-                std::string const requested = model_.empty() ? owner_.info().default_model : model_;
+                owner_(&owner),
+                headers_(base_headers(match_, owner_->origin())) {
+                std::string const requested = model_.empty() ? owner_->info().default_model : model_;
                 model_preference_           = model_alias(requested);
                 if (options.resume.is_object() && options.resume.contains("parent_message_uuid") &&
                     options.resume["parent_message_uuid"].is_string())
@@ -342,7 +342,7 @@ namespace dana::ai {
                 json              created;
                 std::vector<json> attachments;
                 try {
-                    org     = owner_.org_uuid(headers, match_);
+                    org     = owner_->org_uuid(headers, match_);
                     created = ensure_chat(headers, org, prompt);
                     std::vector<attachment> uploaded;
                     try {
@@ -352,7 +352,7 @@ namespace dana::ai {
                         return;
                     }
                     for (auto const& file : uploaded) {
-                        json record = owner_.upload(headers, org, conversation_id_, file);
+                        json record = owner_->upload(headers, org, conversation_id_, file);
                         attachments.push_back(attachment_entry(record, file));
                         sink(tool_call("upload", "done", file.name));
                     }
@@ -365,7 +365,7 @@ namespace dana::ai {
                 std::string path = replace_all(std::string(kCompletionPath), "{org}", org);
                 path             = replace_all(std::move(path), "{chat}", conversation_id_);
                 http_request request;
-                request.url             = owner_.origin() + path;
+                request.url             = owner_->origin() + path;
                 request.method          = "POST";
                 request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                 request.timeout_seconds = timeout_;
@@ -438,7 +438,7 @@ namespace dana::ai {
                              std::string_view                                        prompt) {
                 if (!conversation_id_.empty()) {
                     if (!model_preference_ || parent_uuid_.empty()) {
-                        json data = owner_.fetch_chat(headers, org, conversation_id_);
+                        json data = owner_->fetch_chat(headers, org, conversation_id_);
                         if (!model_preference_ && data.contains("model") && data["model"].is_string()) {
                             model_ = data["model"].get<std::string>();
                         }
@@ -454,7 +454,7 @@ namespace dana::ai {
                     }
                     return json::object();
                 }
-                json data        = owner_.create_chat(headers, org, prompt);
+                json data        = owner_->create_chat(headers, org, prompt);
                 conversation_id_ = data["uuid"].get<std::string>();
                 if (!model_preference_ && data.contains("model") && data["model"].is_string()) {
                     model_ = data["model"].get<std::string>();
@@ -580,7 +580,7 @@ namespace dana::ai {
                 }
             }
 
-            claude_provider&                                 owner_;
+            claude_provider*                                 owner_;
             std::vector<std::pair<std::string, std::string>> headers_;
             std::optional<std::string>                       model_preference_;
             std::string                                      parent_uuid_;

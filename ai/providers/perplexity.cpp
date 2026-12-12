@@ -868,9 +868,9 @@ namespace dana::ai {
               std::string_view const model,
               open_options const&    options)
               : conversation(std::move(match), model, options),
-                owner_(owner),
-                headers_(owner_.ask_headers(match_)) {
-                std::string const requested = model_.empty() ? owner_.info().default_model : model_;
+                owner_(&owner),
+                headers_(owner_->ask_headers(match_)) {
+                std::string const requested = model_.empty() ? owner_->info().default_model : model_;
                 model_preference_           = model_alias(requested);
                 backend_uuid_               = resume_string(options.resume, "backend_uuid");
                 read_write_token_           = resume_string(options.resume, "read_write_token");
@@ -909,7 +909,7 @@ namespace dana::ai {
                 for (auto const& file : uploaded) {
                     std::string url;
                     try {
-                        url = owner_.upload(owner_.base_headers(match_), file, debug_);
+                        url = owner_->upload(owner_->base_headers(match_), file, debug_);
                     } catch (std::exception const& failure) {
                         sink(error(failure.what()));
                         return;
@@ -926,7 +926,7 @@ namespace dana::ai {
                 bool              stopped = false;
                 try {
                     http_request request;
-                    request.url             = owner_.origin() + std::string(kAskPath);
+                    request.url             = owner_->origin() + std::string(kAskPath);
                     request.method          = "POST";
                     request.json_body       = body.dump(-1, ' ', false, json::error_handler_t::replace);
                     request.timeout_seconds = timeout_;
@@ -1100,7 +1100,7 @@ namespace dana::ai {
                 };
             }
 
-            perplexity_provider&                             owner_;
+            perplexity_provider*                             owner_;
             std::vector<std::pair<std::string, std::string>> headers_;
             std::string                                      model_preference_;
             std::string                                      backend_uuid_;
