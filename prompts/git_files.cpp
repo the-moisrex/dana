@@ -26,17 +26,17 @@ namespace dana {
         auto opts = file_options_or_throw(v);
 
         auto              file_args = positional_args(v);
-        file_filter const filter    = file_filter::from(v.prior, v.env);
+        file_filter const filter    = file_filter::from(prior_of(v), env_of(v));
 
         // Resolve inputs. With no args the script falls back to `select_files`
-        // (fzf -m); the native dispatcher wires select_files(v.env) to that.
+        // (fzf -m); the native dispatcher wires select_files(env_of(v)) to that.
         std::vector<std::filesystem::path> selected;
         std::string                        errors;
         if (file_args.empty()) {
-            selected = filter.empty() ? select_files(v.env) : select_files(v.env, filter);
+            selected = filter.empty() ? select_files(env_of(v)) : select_files(env_of(v), filter);
         } else {
             for (auto const& arg : file_args) {
-                auto resolved = filter.resolve(v.env, arg);
+                auto resolved = filter.resolve(env_of(v), arg);
                 if (!resolved) {
                     errors += std::format("prompt git.files: file not found: {}\n", arg);
                     continue;
@@ -51,12 +51,12 @@ namespace dana {
         }
 
         std::optional<std::filesystem::path> git_root;
-        if (!v.env.git_root.empty()) {
-            git_root = v.env.git_root;
+        if (!env_of(v).git_root.empty()) {
+            git_root = env_of(v).git_root;
         }
 
         std::string output;
-        file_scope  scope(v.prior);
+        file_scope  scope(prior_of(v));
         for (auto const& file : selected) {
             if (!std::filesystem::exists(file) || !std::filesystem::is_regular_file(file)) {
                 continue;

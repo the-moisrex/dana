@@ -460,10 +460,10 @@ than inventing missing source or hunk coordinates.
         // ones, and a scope becomes an extra AND group. git-dirty inherits the
         // chain facts itself, so the forwarded arguments only need the flags
         // given to `.verify`.
-        file_filter const chain = file_filter::from(v.prior, v.env);
+        file_filter const chain = file_filter::from(prior_of(v), env_of(v));
         std::string       scope_spec;
-        if (chain.has_root() && !v.env.git_root.empty()) {
-            scope_spec = chain.root().lexically_relative(v.env.git_root).generic_string();
+        if (chain.has_root() && !env_of(v).git_root.empty()) {
+            scope_spec = chain.root().lexically_relative(env_of(v).git_root).generic_string();
             if (scope_spec == ".") {
                 scope_spec.clear();
             }
@@ -478,7 +478,8 @@ than inventing missing source or hunk coordinates.
         // Earlier `.files`/`.read`/`.spp` steps narrow the context unless `+all`.
         // This is another AND group, so explicit `--only`/FILE arguments intersect
         // with the earlier selection instead of replacing it.
-        std::vector<std::string> const prior_files = opts.all ? std::vector<std::string>{} : prior_scope_files(v.prior);
+        std::vector<std::string> const prior_files =
+          opts.all ? std::vector<std::string>{} : prior_scope_files(prior_of(v));
         if (!prior_files.empty()) {
             filter = filter.with(prior_files, {});
         }
@@ -498,7 +499,7 @@ than inventing missing source or hunk coordinates.
             return arg == "--full" || arg == "-f" || arg == "--full-diff" || arg == "-F";
         });
         std::vector<symbol_range> const ranges =
-          (opts.all || opts.file || explicit_full) ? std::vector<symbol_range>{} : parse_symbol_ranges(v.prior);
+          (opts.all || opts.file || explicit_full) ? std::vector<symbol_range>{} : parse_symbol_ranges(prior_of(v));
 
         // Piped stdin wins; otherwise run git-dirty with the forwarded arguments.
         // Preserve context formatting: file rendering belongs to git-dirty, and
@@ -508,7 +509,7 @@ than inventing missing source or hunk coordinates.
         // `piped()` alone is not enough: only non-empty piped input replaces the
         // git-dirty context. Otherwise `.verify` would silently verify nothing.
         std::string context;
-        bool const  piped = v.in.piped() && !v.in.text().empty();
+        bool const  piped = in_of(v).piped() && !in_of(v).text().empty();
 
         // With nothing to verify, `.verify` contributes no block: the chain keeps
         // whatever earlier steps produced (a note, a file selection, a symbol) and
@@ -527,7 +528,7 @@ than inventing missing source or hunk coordinates.
         };
 
         if (piped) {
-            context = v.in.text();
+            context = in_of(v).text();
         } else {
             std::vector<std::string_view> args;
             args.reserve(parsed.forward.size() + parsed.opts.only.size() + parsed.opts.exclude.size() + 4);

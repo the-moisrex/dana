@@ -62,12 +62,12 @@ skill is saved under, so keep it short and kebab-case.
         // `.save` with no explicit target wants a derived name, so ask the AI for
         // one and publish the binding; `.save` itself is skill-aware because of the
         // `save.kind` fact below.
-        bool const want_name = v.prior.get(keys::save_wants_name).has_value();
+        bool const want_name = prior_of(v).get(keys::save_wants_name).has_value();
 
         std::string out;
-        if (v.in.available()) {
-            std::string_view const task = v.in.text();
-            v.in.spend();
+        if (in_of(v).available()) {
+            std::string_view const task = in_of(v).text();
+            in_of(v).spend();
             if (!task.empty()) {
                 out += "The skill should cover the following task:\n\n";
                 out += std::string(task);

@@ -158,12 +158,12 @@ namespace dana {
 
     static void execute_auto(view const& v, result& r) {
         std::string input_buffer;
-        bool        has_stdin = v.in.piped();
+        bool        has_stdin = in_of(v).piped();
 
         if (has_stdin) {
             // Command substitution strips every trailing newline; drop a trailing
             // carriage return too.
-            input_buffer = v.in.text();
+            input_buffer = in_of(v).text();
             while (!input_buffer.empty() && input_buffer.back() == '\n') {
                 input_buffer.pop_back();
             }
@@ -173,7 +173,7 @@ namespace dana {
         }
 
         if (input_buffer.empty()) {
-            input_buffer = clipboard_content(v.env);
+            input_buffer = clipboard_content(env_of(v));
         }
 
         std::string target_script              = "summarize";
@@ -277,8 +277,8 @@ namespace dana {
             }
         }
 
-        if (!v.in.piped() && target_script != "tse") {
-            if (auto id = clipboard_identifier(v.env)) {
+        if (!in_of(v).piped() && target_script != "tse") {
+            if (auto id = clipboard_identifier(env_of(v))) {
                 target_script = "tse";
                 want_analysis = true;
                 extra_args.push_back(*id);
@@ -363,7 +363,7 @@ namespace dana {
             r.err          = std::move(errors);
             r.no_clipboard = no_clipboard;
             if (has_stdin) {
-                v.in.spend();
+                in_of(v).spend();
             }
             return;
         }

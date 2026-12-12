@@ -105,9 +105,9 @@ namespace {
           .name   = "test",
           .args   = args,
           .text   = {},
-          .prior  = prior,
-          .env    = env,
-          .in     = in,
+          .prior_ = &prior,
+          .env_   = &env,
+          .in_    = &in,
           .stream = stream,
         };
 

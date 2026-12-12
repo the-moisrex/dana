@@ -96,7 +96,7 @@ namespace dana {
                     config.symbol = *id;
                 }
                 if (config.symbol.empty()) {
-                    if (auto id = clipboard_identifier(v.env)) {
+                    if (auto id = clipboard_identifier(env_of(v))) {
                         config.symbol = *id;
                     }
                 }

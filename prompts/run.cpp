@@ -60,8 +60,8 @@ namespace dana {
         // without a sink barrier). The *focus* needs the run output, so it is published
         // as an artifact instead — visible to a later batch.
         void declare_run(declaration& d) {
-            if (!d.prior.get(keys::mode)) {
-                d.declared.set(keys::mode, signals::to_string(signals::intent::debug));
+            if (!prior_of(d).get(keys::mode)) {
+                declared_of(d).set(keys::mode, signals::to_string(signals::intent::debug));
             }
         }
 
@@ -87,11 +87,11 @@ namespace dana {
         std::string description;
 
         if (!run_args.empty()) {
-            bool const had_stdin = v.in.available();
+            bool const had_stdin = in_of(v).available();
 
             auto result = tools::run_target(run_args);
             if (had_stdin) {
-                v.in.spend();
+                in_of(v).spend();
             }
             run_output = dana::sanitize::strip_osc(result.output);
             while (!run_output.empty() && run_output.back() == '\n') {
@@ -99,10 +99,10 @@ namespace dana {
             }
             status_text = std::to_string(result.exit_code);
             description = "the `run` command";
-        } else if (v.in.available()) {
+        } else if (in_of(v).available()) {
             // Piped input is the run output: `make test 2>&1 | prompt run`.
-            run_output = std::string(v.in.text());
-            v.in.spend();
+            run_output = std::string(in_of(v).text());
+            in_of(v).spend();
             while (!run_output.empty() && run_output.back() == '\n') {
                 run_output.pop_back();
             }

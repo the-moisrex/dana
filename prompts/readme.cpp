@@ -37,9 +37,9 @@ Guidelines:
         // readme.sh: `git rev-parse --is-inside-work-tree` gates the project
         // structure block; the listing is the locale-collated `ls -1 <root> |
         // head -30` the script runs, so run it verbatim.
-        if (!v.env.git_root.empty()) {
+        if (!env_of(v).git_root.empty()) {
             output                           += "Project structure:\n\n```text\n";
-            std::string              root     = v.env.git_root.string();
+            std::string              root     = env_of(v).git_root.string();
             std::vector<std::string> storage  = {"bash", "-c", "ls -1 \"$1\" 2>/dev/null | head -30"};
             storage.push_back(root); // $0
             storage.push_back(root); // $1

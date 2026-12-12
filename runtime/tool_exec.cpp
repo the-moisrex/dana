@@ -188,7 +188,7 @@ namespace dana::tool_exec {
             std::unique_ptr<policy::engine> owned_engine;
             policy::engine*                 engine = opts.engine;
             if (engine == nullptr) {
-                owned_engine = std::make_unique<policy::engine>(current.env);
+                owned_engine = std::make_unique<policy::engine>(env_of(current));
                 engine       = owned_engine.get();
             }
             engine->set_yes(opts.yes);
@@ -239,7 +239,7 @@ namespace dana::tool_exec {
         std::unique_ptr<policy::engine> owned_engine;
         policy::engine*                 engine = opts.engine;
         if (engine == nullptr) {
-            owned_engine = std::make_unique<policy::engine>(current.env);
+            owned_engine = std::make_unique<policy::engine>(env_of(current));
             engine       = owned_engine.get();
         }
         engine->set_yes(opts.yes);
@@ -322,13 +322,13 @@ namespace dana::tool_exec {
 
         catalog_context const ctx{
           .session_id = {},
-          .workspace  = current.env.working_dir.string(),
-          .prior      = &current.prior,
+          .workspace  = env_of(current).working_dir.string(),
+          .prior      = &prior_of(current),
         };
 
         // One engine for the whole turn: `[a]lways`/`[d]eny` answers and the
         // loaded policy files persist across the calls below.
-        policy::engine engine(current.env);
+        policy::engine engine(env_of(current));
         engine.set_yes(opts.yes);
 
         nlohmann::ordered_json report = nlohmann::ordered_json::array();

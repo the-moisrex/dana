@@ -13,8 +13,8 @@ namespace dana {
 
         // bash's `embed_stdin || true` prints a blank block for an empty (but
         // still piped) stdin too — the separator tweets.sh relies on.
-        if (v.in.piped()) {
-            output += embed_stdin(v.in.text(), head_lines);
+        if (in_of(v).piped()) {
+            output += embed_stdin(in_of(v).text(), head_lines);
         }
 
         output += R"PROMPT(Based on the input content, generate several high-quality tweet ideas.

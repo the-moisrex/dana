@@ -76,9 +76,9 @@ namespace dana {
 
         void print_agents(view const& v, result& r) {
             std::string error;
-            auto const  agents  = acp::load_agents(v.env.git_root, error);
+            auto const  agents  = acp::load_agents(env_of(v).git_root, error);
             r.out              += "config: ";
-            r.out              += acp::agents_path(v.env.git_root).string();
+            r.out              += acp::agents_path(env_of(v).git_root).string();
             r.out              += '\n';
             if (agents.empty()) {
                 r.out += "no agents configured\n";
@@ -100,14 +100,14 @@ namespace dana {
 
         acp::agent_config find_agent(view const& v, std::string const& name) {
             std::string error;
-            auto const  agents = acp::load_agents(v.env.git_root, error);
+            auto const  agents = acp::load_agents(env_of(v).git_root, error);
             for (auto const& agent : agents) {
                 if (agent.name == name) {
                     return agent;
                 }
             }
-            throw soft_error{
-              "prompt acp: no agent named '" + name + "' (see " + acp::agents_path(v.env.git_root).string() + ")\n"};
+            throw soft_error{"prompt acp: no agent named '" + name + "' (see " +
+                             acp::agents_path(env_of(v).git_root).string() + ")\n"};
         }
 
         void run_agent(view const& v, acp_options const& opts, result& r) {
@@ -124,7 +124,7 @@ namespace dana {
                 config.cwd = opts.cwd;
             }
             std::filesystem::path const cwd =
-              config.cwd.empty() ? v.env.working_dir : std::filesystem::absolute(config.cwd);
+              config.cwd.empty() ? env_of(v).working_dir : std::filesystem::absolute(config.cwd);
 
             std::string error;
             auto        connection = acp::client::connect(config, error);
@@ -135,7 +135,7 @@ namespace dana {
                 throw soft_error{error + "\n"};
             }
 
-            policy::engine engine(v.env);
+            policy::engine engine(env_of(v));
             connection->set_policy(&engine, cwd);
 
             std::string session_id = opts.session;

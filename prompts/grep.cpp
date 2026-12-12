@@ -195,7 +195,7 @@ namespace {
     }
 
     void execute_grep(view const& inp, dana::result& res) {
-        file_filter const filter = file_filter::from(inp.prior, inp.env);
+        file_filter const filter = file_filter::from(prior_of(inp), env_of(inp));
         grep_options      opts   = parse_grep(inp);
         if (opts.path.empty()) {
             opts.path = filter.has_root() ? filter.root().string() : ".";

@@ -171,7 +171,7 @@ namespace dana::acp {
             session_state(environment base, std::filesystem::path cwd, agent_options const& settings)
               : env(session_environment(std::move(base), cwd)),
                 engine(env),
-                options(settings) {
+                options(&settings) {
                 record.cwd = std::move(cwd);
             }
 
@@ -182,7 +182,7 @@ namespace dana::acp {
             catalog_context                   ctx;
             std::optional<view>               current;
             policy::engine                    engine;
-            agent_options const&              options;
+            agent_options const*              options;
             std::unique_ptr<ai::conversation> chat;
             ai::provider*                     instance = nullptr;
             ai::cli_options                   cli;
@@ -211,13 +211,13 @@ namespace dana::acp {
                   .prior      = &prior,
                 };
                 current.emplace(view{
-                  .name  = {},
-                  .args  = {},
-                  .text  = {},
-                  .index = 0,
-                  .prior = prior,
-                  .env   = env,
-                  .in    = in,
+                  .name   = {},
+                  .args   = {},
+                  .text   = {},
+                  .index  = 0,
+                  .prior_ = &prior,
+                  .env_   = &env,
+                  .in_    = &in,
                 });
             }
         };
@@ -688,7 +688,7 @@ namespace dana::acp {
         [[nodiscard]] bool open_conversation(session_state& session, std::string& error) {
             try {
                 auto setup =
-                  ai::prepare_sink(session.options.provider, text::string_views(session.options.provider_args));
+                  ai::prepare_sink(session.options->provider, text::string_views(session.options->provider_args));
                 session.instance = setup.instance;
                 session.cli      = setup.options;
 

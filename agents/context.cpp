@@ -71,7 +71,7 @@ namespace dana::agents {
 
         catalog_context const catalog{
           .session_id = {},
-          .workspace  = chain_->env.working_dir.string(),
+          .workspace  = env_of(*chain_).working_dir.string(),
           .prior      = &published_,
         };
         return tool_exec::execute(*chain_, call, catalog, options);

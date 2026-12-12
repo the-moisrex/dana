@@ -33,7 +33,7 @@ Use these instead of re-open-coding the same loops:
 - `file_scope.hpp`: the chain-wide file record behind `keys::files` —
   `file_key(path)` (the canonical absolute key), and `file_scope` with
   `seen(path)`, `mark(path)` and `fact()` (the ordered union to publish). A file
-  prompt constructs it from `v.prior`, skips `seen()` files, marks what it emits
+  prompt constructs it from `prior_of(v)`, skips `seen()` files, marks what it emits
   and publishes `fact()`; `--no-dedup` (`opts.dedup == false`) bypasses the skip.
 - `file_filter.hpp`: the chain-wide file selection filter behind
   `keys::excluded_files`/`keys::file_root` — `file_filter::from(prior, env)`,

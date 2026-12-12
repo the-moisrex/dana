@@ -40,7 +40,7 @@ namespace dana {
             throw prompt_error{3, "prompt: prompt '" + std::string(name) + "' not found\n"};
         }
 
-        facts prior = parent.prior;
+        facts prior = prior_of(parent);
         if (extra_facts != nullptr) {
             prior.merge(*extra_facts, true);
         }
@@ -58,12 +58,12 @@ namespace dana {
         result out;
         try {
             view const child{
-              .name  = desc->name,
-              .args  = args,
-              .text  = {},
-              .prior = prior,
-              .env   = parent.env,
-              .in    = in,
+              .name   = desc->name,
+              .args   = args,
+              .text   = {},
+              .prior_ = &prior,
+              .env_   = &env_of(parent),
+              .in_    = &in,
             };
             desc->execute_fn(child, out);
         } catch (prompt_error const& err) {

@@ -16,7 +16,7 @@ namespace dana {
           "Restrict every file prompt in the same batch to one directory (fuzzy-picked when no directory is given).";
 
         void execute_files_scope(view const& v, result& r) {
-            file_filter const filter = file_filter::from(v.prior, v.env);
+            file_filter const filter = file_filter::from(prior_of(v), env_of(v));
 
             bool        clear = false;
             bool        list  = false;
@@ -40,7 +40,7 @@ namespace dana {
             if (clear) {
                 root.clear();
             } else if (!wanted.empty()) {
-                auto const resolved = filter.resolve(v.env, wanted);
+                auto const resolved = filter.resolve(env_of(v), wanted);
                 if (!resolved) {
                     throw usage_error{"files.scope: directory not found: " + wanted};
                 }
@@ -53,7 +53,7 @@ namespace dana {
                     root = resolved->lexically_normal();
                 }
             } else {
-                auto const picked = select_directories(v.env, filter);
+                auto const picked = select_directories(env_of(v), filter);
                 if (picked.empty()) {
                     r.err = "files.scope: no directory selected\n";
                     return;

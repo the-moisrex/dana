@@ -40,7 +40,7 @@ namespace dana {
         std::string       issue_body;
         std::string       issue_labels;
         std::string       issue_comments;
-        std::string const stdin_content = strip_trailing_newlines(v.in.text());
+        std::string const stdin_content = strip_trailing_newlines(in_of(v).text());
         std::string       error;
 
         if (!issue_number.empty()) {

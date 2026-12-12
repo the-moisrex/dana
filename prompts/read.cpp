@@ -237,9 +237,9 @@ namespace dana {
         bool const  force = has_force_flag(v.args);
 
         // Piped stdin is consumed once and shared with subsequent chain segments.
-        if (v.in.available() && paths.empty()) {
-            std::string_view const text = v.in.text();
-            v.in.spend();
+        if (in_of(v).available() && paths.empty()) {
+            std::string_view const text = in_of(v).text();
+            in_of(v).spend();
 
             std::vector<std::string_view> lines;
             lines.reserve(static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1);
@@ -284,8 +284,8 @@ namespace dana {
             throw usage_error("read: no FILE or DIRECTORY arguments\n");
         }
 
-        file_scope        scope(v.prior);
-        file_filter const filter = file_filter::from(v.prior, v.env);
+        file_scope        scope(prior_of(v));
+        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
 
         for (auto const& original_path : paths) {
             std::string const&                   path_str = original_path;
@@ -293,7 +293,7 @@ namespace dana {
             if (path_str.starts_with("http://") || path_str.starts_with("https://")) {
                 resolved = download_url(path_str, error);
             } else {
-                resolved = filter.resolve(v.env, path_str);
+                resolved = filter.resolve(env_of(v), path_str);
             }
             if (!resolved) {
                 warn_missing_file(error, path_str);

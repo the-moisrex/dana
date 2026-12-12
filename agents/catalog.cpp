@@ -120,7 +120,7 @@ namespace dana::agents {
             out += instructions;
             out += "\n";
 
-            out += alias::workspace_header(v.env.working_dir, v.env.git_root, aliases);
+            out += alias::workspace_header(env_of(v).working_dir, env_of(v).git_root, aliases);
             out += "\nRules:\n";
             out += "- Read a file before you change it; use `read`, `grep` and `glob` to find things.\n";
             out += "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n";
@@ -153,13 +153,13 @@ namespace dana::agents {
             out += "  files are on disk: always `read` a file before you `edit` it. A `--line`\n";
             out += "  edit without `expect` (or `old`) is refused unless the file was read just\n";
             out += "  before it; pass `expect`/`old` for a self-validating edit, or read again.\n";
-            if (v.prior.get(keys::clang_tidy)) {
+            if (prior_of(v).get(keys::clang_tidy)) {
                 out += "- This is a clang-tidy session: the `clang-tidy` tool re-runs the checks on the\n";
                 out += "  files you name, and edited files are re-checked automatically after each\n";
                 out += "  edit (only what changed is reported). Use the `nolint` tool to suppress a\n";
                 out += "  check on a line instead of hand-editing the line.\n";
             }
-            if (config.agents && !v.env.git_root.empty()) {
+            if (config.agents && !env_of(v).git_root.empty()) {
                 auto const agents = run_sub_prompt(v, "agents", {});
                 text::append_block(out, agents.out);
             }

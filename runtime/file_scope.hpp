@@ -17,7 +17,7 @@ namespace dana {
     [[nodiscard]] std::string file_key(std::filesystem::path const& path);
 
     // The chain-wide record of files whose content has already been emitted. A file
-    // prompt builds one from `v.prior`, skips `seen()` files, `mark()`s the ones it
+    // prompt builds one from `prior_of(v)`, skips `seen()` files, `mark()`s the ones it
     // emits, and publishes `fact()` — the union, because artifact merging keeps the
     // last writer and a prompt must not drop what an earlier segment recorded.
     //

@@ -122,13 +122,13 @@ namespace dana {
         }
 
         std::string output;
-        if (v.in.piped()) {
-            output += embed_stdin(v.in.text(), head_lines);
+        if (in_of(v).piped()) {
+            output += embed_stdin(in_of(v).text(), head_lines);
         }
 
-        std::string                          stdin_content = strip_trailing_newlines(v.in.text());
+        std::string                          stdin_content = strip_trailing_newlines(in_of(v).text());
         std::optional<std::filesystem::path> git_root_opt =
-          v.env.git_root.empty() ? std::nullopt : std::optional(v.env.git_root);
+          env_of(v).git_root.empty() ? std::nullopt : std::optional(env_of(v).git_root);
 
         // First-seen path -> line number, stdin hits first, then args.
         std::vector<std::string>                         order;
@@ -173,10 +173,10 @@ namespace dana {
         }
 
         // Resolve each unique path and keep only readable, git-tracked files.
-        file_filter const        filter = file_filter::from(v.prior, v.env);
+        file_filter const        filter = file_filter::from(prior_of(v), env_of(v));
         std::vector<std::string> resolved_files;
         for (auto const& clean : order) {
-            auto resolved = filter.resolve(v.env, clean);
+            auto resolved = filter.resolve(env_of(v), clean);
             if (!resolved) {
                 continue;
             }

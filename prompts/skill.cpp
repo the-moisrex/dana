@@ -426,7 +426,7 @@ namespace dana {
     static void execute_skill(view const& v, result& r) {
         using namespace std::string_literals;
         auto opts = file_options_or_throw(v);
-        auto dirs = search_dirs(v.env);
+        auto dirs = search_dirs(env_of(v));
 
         std::string first = v.args.empty() ? std::string() : std::string(v.args[0]);
 
@@ -561,8 +561,8 @@ namespace dana {
             }
         }
 
-        if (v.in.piped()) {
-            std::string content(v.in.text());
+        if (in_of(v).piped()) {
+            std::string content(in_of(v).text());
             while (!content.empty() && content.back() == '\n') {
                 content.pop_back();
             }

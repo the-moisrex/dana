@@ -51,9 +51,9 @@ Report findings as a compact list, most severe first.
             warn_missing_file(error, arg);
         }
 
-        if (v.in.piped()) {
-            std::string_view const in_text = v.in.text();
-            v.in.spend();
+        if (in_of(v).piped()) {
+            std::string_view const in_text = in_of(v).text();
+            in_of(v).spend();
             if (!in_text.empty()) {
                 output += embed_stdin(in_text, opts.head_lines);
             }

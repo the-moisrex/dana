@@ -834,13 +834,13 @@ namespace dana {
             }
 
             struct cleanup_guard {
-                fs::path const& path;
+                fs::path const* path;
 
                 ~cleanup_guard() noexcept {
                     std::error_code ignored;
-                    fs::remove_all(path, ignored);
+                    fs::remove_all(*path, ignored);
                 }
-            } cleanup{directory};
+            } cleanup{&directory};
 
             fs::permissions(directory, fs::perms::owner_all, fs::perm_options::replace, ec);
             if (ec) {
@@ -967,15 +967,15 @@ namespace dana {
             auto const temporary_file = temporary_directory / "replacement";
 
             struct cleanup_guard {
-                fs::path const& file;
-                fs::path const& directory;
+                fs::path const* file;
+                fs::path const* directory;
 
                 ~cleanup_guard() noexcept {
                     std::error_code ignored;
-                    fs::remove(file, ignored);
-                    fs::remove(directory, ignored);
+                    fs::remove(*file, ignored);
+                    fs::remove(*directory, ignored);
                 }
-            } cleanup{temporary_file, temporary_directory};
+            } cleanup{&temporary_file, &temporary_directory};
 
             {
                 std::ofstream output(temporary_file, std::ios::binary | std::ios::out);
@@ -1199,12 +1199,12 @@ namespace dana {
 
             // The option validation above guarantees from_path is engaged here.
             if (*from_path == "-") {
-                if (v.in.spent() || !v.in.piped()) [[unlikely]] {
+                if (in_of(v).spent() || !in_of(v).piped()) [[unlikely]] {
                     throw usage_error{"--" + std::string{what} + "-file - requires piped stdin.\n"};
                 }
 
-                std::string text{v.in.text()};
-                v.in.spend();
+                std::string text{in_of(v).text()};
+                in_of(v).spend();
                 return text;
             }
 

@@ -17,7 +17,7 @@ namespace dana {
         std::vector<std::string> git_ls_files(view const& v, text::string_views patterns) {
             std::vector<std::string> const pathspec(patterns.begin(), patterns.end());
             try {
-                return git::tracked_files(v.env.git_root.string(), pathspec);
+                return git::tracked_files(env_of(v).git_root.string(), pathspec);
             } catch (...) {
                 return {};
             }
@@ -49,15 +49,15 @@ namespace dana {
           "excessive runner minutes, artifact retention\n\nProvide specific improvements as a git diff.\n\n";
 
         std::vector<std::string> ci_files;
-        if (!v.env.git_root.empty()) {
+        if (!env_of(v).git_root.empty()) {
             auto const append = [&](auto const& lines) {
                 for (auto const& line : lines) {
-                    ci_files.push_back(v.env.git_root.string() + "/" + line);
+                    ci_files.push_back(env_of(v).git_root.string() + "/" + line);
                 }
             };
             for (auto const& f : git_ls_files(v, {"*.yml", "*.yaml"})) {
                 if (contains_ci_path(f)) {
-                    ci_files.push_back(v.env.git_root.string() + "/" + f);
+                    ci_files.push_back(env_of(v).git_root.string() + "/" + f);
                 }
             }
             append(git_ls_files(
@@ -83,7 +83,7 @@ Searched for: GitHub Actions, GitLab CI, Jenkins, Docker, CircleCI, Travis CI.
         }
 
         std::vector<std::string> seen;
-        file_scope               scope(v.prior);
+        file_scope               scope(prior_of(v));
         for (auto const& file : ci_files) {
             bool dup = false;
             for (auto const& s : seen) {
@@ -104,7 +104,7 @@ Searched for: GitHub Actions, GitLab CI, Jenkins, Docker, CircleCI, Travis CI.
                 }
                 std::filesystem::path p(file);
                 auto                  label =
-                  fs::relative_path(p, v.env.git_root.empty() ? std::nullopt : std::optional(v.env.git_root));
+                  fs::relative_path(p, env_of(v).git_root.empty() ? std::nullopt : std::optional(env_of(v).git_root));
                 scope.mark(p);
                 output += std::format("File: {}\n\n```{}\n", label.string(), infer_lang(p));
                 output += number_lines(trim_context_nl(read_file(p), opts.head_lines), opts.numbered);

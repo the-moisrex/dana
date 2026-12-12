@@ -470,13 +470,13 @@ namespace dana::lsp {
         }
 
         struct cleanup {
-            std::filesystem::path const& directory;
+            std::filesystem::path const* directory;
 
             ~cleanup() {
                 std::error_code ignored;
-                std::filesystem::remove_all(directory, ignored);
+                std::filesystem::remove_all(*directory, ignored);
             }
-        } guard{directory};
+        } guard{&directory};
 
         auto const old_file = directory / "old";
         auto const new_file = directory / "new";

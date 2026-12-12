@@ -76,13 +76,13 @@ namespace dana {
         // facts a preceding `.fix`/`.debug`/`.run` published. `--for` wins over the fact.
         compress::signals base_signals(view const& v, std::string_view mode_override) {
             compress::signals base;
-            if (auto const prior = v.prior.get(keys::mode)) {
+            if (auto const prior = prior_of(v).get(keys::mode)) {
                 base.mode = signals::intent_from(*prior);
             }
             if (!mode_override.empty()) {
                 base.mode = signals::intent_from(mode_override);
             }
-            if (auto const prior = v.prior.get(keys::focus)) {
+            if (auto const prior = prior_of(v).get(keys::focus)) {
                 base.focus = signals::parse_focus(*prior);
             }
             return base;
@@ -172,8 +172,8 @@ namespace dana {
                 // then under the git root, then a fuzzy `git ls-files | fzf` match,
                 // so `prompt .compress history` finds `runtime/history.hpp`.
                 std::optional<std::filesystem::path> resolved;
-                if (v.env.resolve_input_file != nullptr) {
-                    resolved = v.env.resolve_input_file(arg);
+                if (env_of(v).resolve_input_file != nullptr) {
+                    resolved = env_of(v).resolve_input_file(arg);
                 }
                 if (!resolved) {
                     std::filesystem::path const literal(arg);
@@ -184,7 +184,7 @@ namespace dana {
                 if (!resolved) {
                     throw usage_error{"compress: no such file: " + std::string(arg)};
                 }
-                if (!file_filter::from(v.prior, v.env).selected(*resolved)) {
+                if (!file_filter::from(prior_of(v), env_of(v)).selected(*resolved)) {
                     continue;
                 }
                 files.push_back(*resolved);
@@ -193,14 +193,14 @@ namespace dana {
 
         compress::signals base = base_signals(v, mode_override);
         if (want_project || base.mode != signals::intent::general || !base.focus.empty()) {
-            base.project = project::detect(v.env.git_root, v.env);
+            base.project = project::detect(env_of(v).git_root, env_of(v));
             publish_project(base.project, r);
         }
 
         // Drop the files an earlier chain segment already emitted and record the
         // ones this prompt keeps, so `.files X .compress X` does not repeat X.
         bool const had_files = !files.empty();
-        file_scope scope(v.prior);
+        file_scope scope(prior_of(v));
         if (dedup && !explain && had_files) {
             std::erase_if(files, [&](std::filesystem::path const& file) {
                 return scope.seen(file);
@@ -211,7 +211,7 @@ namespace dana {
             r.published.set(keys::files, scope.fact());
         }
 
-        bool const have_stdin = v.in.available();
+        bool const have_stdin = in_of(v).available();
         if (files.empty() && !have_stdin) {
             if (had_files) {
                 return; // every requested file was already emitted
@@ -221,8 +221,8 @@ namespace dana {
 
         std::string document;
         if (files.empty()) {
-            document = std::string(v.in.text());
-            v.in.spend();
+            document = std::string(in_of(v).text());
+            in_of(v).spend();
             if (!document.contains("```") && !document.contains("~~~")) {
                 std::string wrapped  = "```";
                 wrapped             += guess_lang(document);
@@ -296,8 +296,8 @@ namespace dana {
                     throw usage_error{"compress.delegate: " + std::string(arg) + " is a directory, not a file"};
                 }
                 std::optional<std::filesystem::path> resolved;
-                if (v.env.resolve_input_file != nullptr) {
-                    resolved = v.env.resolve_input_file(arg);
+                if (env_of(v).resolve_input_file != nullptr) {
+                    resolved = env_of(v).resolve_input_file(arg);
                 }
                 if (!resolved) {
                     std::filesystem::path const literal(arg);
@@ -308,7 +308,7 @@ namespace dana {
                 if (!resolved) {
                     throw usage_error{"compress.delegate: no such file: " + std::string(arg)};
                 }
-                if (!file_filter::from(v.prior, v.env).selected(*resolved)) {
+                if (!file_filter::from(prior_of(v), env_of(v)).selected(*resolved)) {
                     continue;
                 }
                 files.push_back(*resolved);
@@ -316,18 +316,18 @@ namespace dana {
         }
 
         compress::signals base = base_signals(v, mode_override);
-        base.project           = project::detect(v.env.git_root, v.env);
+        base.project           = project::detect(env_of(v).git_root, env_of(v));
         publish_project(base.project, r);
 
-        bool const have_stdin = v.in.available();
+        bool const have_stdin = in_of(v).available();
         if (files.empty() && !have_stdin) {
             throw soft_error{"compress.delegate: no FILE arguments and no piped input"};
         }
 
         std::string document;
         if (files.empty()) {
-            document = std::string(v.in.text());
-            v.in.spend();
+            document = std::string(in_of(v).text());
+            in_of(v).spend();
             if (!document.contains("```") && !document.contains("~~~")) {
                 std::string wrapped  = "```";
                 wrapped             += guess_lang(document);
@@ -454,22 +454,22 @@ Options:
             }
         }
 
-        if (auto const lang = v.prior.get(keys::project_language)) {
+        if (auto const lang = prior_of(v).get(keys::project_language)) {
             r.out = "language: " + std::string(*lang);
-            if (auto const b = v.prior.get(keys::project_build)) {
+            if (auto const b = prior_of(v).get(keys::project_build)) {
                 r.out += " · build: " + std::string(*b);
             }
-            if (auto const d = v.prior.get(keys::project_build_dir)) {
+            if (auto const d = prior_of(v).get(keys::project_build_dir)) {
                 r.out += " (" + std::string(*d) + ")";
             }
-            if (auto const p = v.prior.get(keys::project_package)) {
+            if (auto const p = prior_of(v).get(keys::project_package)) {
                 r.out += " · pkg: " + std::string(*p);
             }
-            if (auto const t = v.prior.get(keys::project_tests)) {
+            if (auto const t = prior_of(v).get(keys::project_tests)) {
                 r.out += " · tests: " + std::string(*t);
             }
         } else {
-            r.out = project::summary_line(project::detect(v.env.git_root, v.env));
+            r.out = project::summary_line(project::detect(env_of(v).git_root, env_of(v)));
         }
         r.out += "\n\n";
 

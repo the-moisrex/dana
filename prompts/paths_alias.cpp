@@ -17,8 +17,8 @@ namespace dana {
         // context in place (so nothing is printed or copied) and publishes the mapping
         // for every later `.ai.*` sink.
         void execute_paths_hide(view const& v, result& r) {
-            alias::table table = alias::for_environment(v.env);
-            if (auto const prior = v.prior.get(keys::path_alias)) {
+            alias::table table = alias::for_environment(env_of(v));
+            if (auto const prior = prior_of(v).get(keys::path_alias)) {
                 if (auto const decoded = alias::decode(*prior)) {
                     for (auto const& item : decoded->entries()) {
                         table.add(item.real, item.shown);
@@ -46,7 +46,7 @@ namespace dana {
                 throw usage_error{"prompt paths.reveal: does not take arguments\n"};
             }
 
-            auto const fact = v.prior.get(keys::path_alias);
+            auto const fact = prior_of(v).get(keys::path_alias);
             if (!fact) {
                 throw soft_error{"prompt paths.reveal: no .paths.hide earlier in the chain\n"};
             }

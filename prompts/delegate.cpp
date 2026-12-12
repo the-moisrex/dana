@@ -62,7 +62,7 @@ namespace dana {
 
         // `.save` without an explicit target declares that it needs a derived file
         // name, so this prompt asks the AI to supply one and publishes the binding.
-        bool const want_name = v.prior.get(keys::save_wants_name).has_value();
+        bool const want_name = prior_of(v).get(keys::save_wants_name).has_value();
 
         std::string out;
 

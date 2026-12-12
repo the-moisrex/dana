@@ -74,7 +74,7 @@ namespace dana {
 
         void execute_policy_list(view const& v, result& r) {
             policy_list_options const opts = parse_list_args(v.args);
-            policy::engine const      engine(v.env);
+            policy::engine const      engine(env_of(v));
 
             std::vector<policy::engine::rule_info> const rules = engine.rules();
             nlohmann::json                               array = nlohmann::json::array();
@@ -124,7 +124,7 @@ namespace dana {
                 throw soft_error{"prompt policy.reset: this clears your user policy; pass --yes to confirm\n"};
             }
 
-            policy::engine engine(v.env);
+            policy::engine engine(env_of(v));
             if (engine.user_policy().empty()) {
                 throw soft_error{"prompt policy.reset: no user policy location (set XDG_CONFIG_HOME or HOME)\n"};
             }

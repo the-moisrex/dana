@@ -330,8 +330,8 @@ namespace dana {
         auto const flags = parse_flags(v.args);
 
         // Listing and completion are cheap paths that do not need a snippet.
-        source_file source = load_guidelines(v.env, flags.refresh);
-        auto const  idx    = build_index(source, v.env, flags);
+        source_file source = load_guidelines(env_of(v), flags.refresh);
+        auto const  idx    = build_index(source, env_of(v), flags);
 
         if (flags.list) {
             std::string filter;
@@ -414,8 +414,8 @@ namespace dana {
             snippet = read_snippet_file(*flags.snippet_file);
         } else if (!v.text.empty()) {
             snippet = std::string(v.text);
-        } else if (v.in.available()) {
-            snippet = std::string(v.in.text());
+        } else if (in_of(v).available()) {
+            snippet = std::string(in_of(v).text());
         }
 
         if (snippet.empty()) {

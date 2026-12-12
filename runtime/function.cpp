@@ -58,7 +58,7 @@ namespace dana {
         }
 
         struct expand_context {
-            function_table& table;
+            function_table* table;
             bool            allow_chain;
             bool            override_ok;
             string_list     active;         // functions being expanded (cycle guard)
@@ -67,7 +67,7 @@ namespace dana {
             std::string     error;
 
             expand_context(function_table& table_ref, bool chain, bool overrides)
-              : table(table_ref),
+              : table(&table_ref),
                 allow_chain(chain),
                 override_ok(overrides) {}
         };
@@ -300,7 +300,7 @@ namespace dana {
                         ctx.error = "prompt: function '" + name + "' is defined twice in one place";
                         return false;
                     }
-                    if (!ctx.table.add(std::move(def), ctx.override_ok, ctx.error)) {
+                    if (!ctx.table->add(std::move(def), ctx.override_ok, ctx.error)) {
                         return false;
                     }
                     ctx.defined_here.push_back(name);
@@ -339,11 +339,11 @@ namespace dana {
                     call = token;
                 }
 
-                if (call && ctx.table.contains(*call)) {
-                    function_def const* def = ctx.table.find(*call);
+                if (call && ctx.table->contains(*call)) {
+                    function_def const* def = ctx.table->find(*call);
                     std::size_t         j   = i + 1;
                     string_list         args;
-                    while (j < tokens.size() && !is_boundary(tokens[j], ctx.table)) {
+                    while (j < tokens.size() && !is_boundary(tokens[j], *ctx.table)) {
                         args.push_back(tokens[j]);
                         ++j;
                     }

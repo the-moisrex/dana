@@ -77,7 +77,7 @@ namespace dana {
                         request.callers_outline = true;
                     } else if (arg == "+callers.all.outline") {
                         request.callers_all_outline = true;
-                    } else {
+                    } else [[unlikely]] {
                         throw usage_error{std::format(
                           "spp: unknown modifier: {}\n"
                           "Valid modifiers: +file, +deps, +deps.all, +deps.outline, +deps.all.outline, "
@@ -381,7 +381,7 @@ namespace dana {
         // A modifier-only step (`.spp +deps.all`) continues the previous symbol
         // step instead of failing, so `.spp X .spp +deps` means `.spp X .spp X +deps`.
         if (request.symbols.empty()) {
-            if (auto const prior = v.prior.get(keys::symbol_names)) {
+            if (auto const prior = prior_of(v).get(keys::symbol_names)) {
                 request.symbols = text::split_lines(*prior);
             }
         }
@@ -389,7 +389,7 @@ namespace dana {
             throw usage_error{"Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]\n"};
         }
 
-        std::filesystem::path const root = v.env.git_root;
+        std::filesystem::path const root = env_of(v).git_root;
 
         std::string output;
         output += "Additional C++ symbol context:\n\n";
@@ -410,7 +410,7 @@ namespace dana {
                 scope_paths.push_back(path);
             }
         };
-        if (auto const prior = v.prior.get(keys::symbol_files)) {
+        if (auto const prior = prior_of(v).get(keys::symbol_files)) {
             for (auto const& path : text::split_lines(*prior)) {
                 add_scope(path);
             }
@@ -443,7 +443,7 @@ namespace dana {
             }
             return count;
         };
-        if (auto const prior = v.prior.get(keys::symbol_ranges)) {
+        if (auto const prior = prior_of(v).get(keys::symbol_ranges)) {
             for (auto const& line : text::split_lines(*prior)) {
                 if (range_seen.insert(line).second) {
                     range_lines.push_back(line);
@@ -520,7 +520,7 @@ namespace dana {
 
         std::unordered_set<std::string> emitted_outlines;
         if (request.deps_outline) {
-            append_outline_entries(output, "Dependencies (outline)", dep_direct, root, v.env, emitted_outlines);
+            append_outline_entries(output, "Dependencies (outline)", dep_direct, root, env_of(v), emitted_outlines);
         }
         if (request.deps_all_outline) {
             append_outline_entries(
@@ -528,20 +528,26 @@ namespace dana {
               "Dependencies (transitive, outline)",
               dep_all,
               root,
-              v.env,
+              env_of(v),
               emitted_outlines);
         }
         if (request.callers_outline) {
-            append_outline_entries(output, "Callers (outline)", caller_direct, root, v.env, emitted_outlines);
+            append_outline_entries(output, "Callers (outline)", caller_direct, root, env_of(v), emitted_outlines);
         }
         if (request.callers_all_outline) {
-            append_outline_entries(output, "Callers (transitive, outline)", caller_all, root, v.env, emitted_outlines);
+            append_outline_entries(
+              output,
+              "Callers (transitive, outline)",
+              caller_all,
+              root,
+              env_of(v),
+              emitted_outlines);
         }
         if (request.file) {
             output += "## File context (outline)\n\n";
             for (auto const& path : file_paths) {
                 if (emitted_outlines.insert(path).second) {
-                    append_outline(output, path, root, v.env);
+                    append_outline(output, path, root, env_of(v));
                 }
             }
         }

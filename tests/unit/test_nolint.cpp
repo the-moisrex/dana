@@ -55,7 +55,7 @@ namespace {
         }
 
         [[nodiscard]] view make() {
-            return view{.name = "test", .args = {}, .text = {}, .prior = prior, .env = env, .in = in};
+            return view{.name = "test", .args = {}, .text = {}, .prior_ = &prior, .env_ = &env, .in_ = &in};
         }
     };
 

@@ -41,7 +41,7 @@ namespace dana {
         // The continued chat already holds the previous answer; tell the actor
         // so it drops that prefix and sends only the newly appended text. An
         // in-chain actor (e.g. `.chat.gap … .reply`) already published the fact.
-        facts prior = v.prior;
+        facts prior = prior_of(v);
         if (!prior.get(keys::ai_answer)) {
             std::string answer;
             if (char const* const path = std::getenv("DANA_REPLY_ANSWER_FILE"); path != nullptr && *path != '\0') {
@@ -63,13 +63,13 @@ namespace dana {
         }
 
         view child{
-          .name  = desc->name,
-          .args  = v.args,
-          .text  = v.text,
-          .index = v.index,
-          .prior = prior,
-          .env   = v.env,
-          .in    = v.in,
+          .name   = desc->name,
+          .args   = v.args,
+          .text   = v.text,
+          .index  = v.index,
+          .prior_ = &prior,
+          .env_   = &env_of(v),
+          .in_    = &in_of(v),
         };
         desc->execute_fn(child, r);
     }

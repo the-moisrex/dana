@@ -171,7 +171,7 @@ namespace {
     // `no_changes`. An AI sink must not spend a turn on the context a selector
     // step leaves behind (`.spp X .verify .ai.*`, `.files X .verify .chat.*`).
     void refuse_if_no_changes(view const& v) {
-        if (auto const flag = v.prior.get(keys::no_changes); flag && !flag->empty()) {
+        if (auto const flag = prior_of(v).get(keys::no_changes); flag && !flag->empty()) {
             throw soft_error{std::string(v.name) + ": no changes to verify; nothing to send\n"};
         }
     }
@@ -557,7 +557,7 @@ namespace {
                            "ai." + std::string(provider) + ": the turn failed\n",
                            r.out,
                            r.no_clipboard,
-                           v.in.piped()};
+                           in_of(v).piped()};
     }
 
     // ---- the agentic loop: `.ai.<provider>.<agent>` --------------------------
@@ -881,7 +881,7 @@ namespace {
                 cli.config.forward.push_back(arg);
             }
         }
-        if (auto const prior = v.prior.get(keys::focus)) {
+        if (auto const prior = prior_of(v).get(keys::focus)) {
             cli.config.loop.focus = signals::parse_focus(*prior);
         }
         cli.config.explicit_model = std::ranges::any_of(cli.config.forward, [](std::string_view arg) {
@@ -906,7 +906,7 @@ namespace {
             return found == nullptr || found->info().api == (parsed.mode == "ai");
         };
         if (provider.empty()) {
-            if (auto const prior = v.prior.get(keys::ai_provider); prior && *prior != "debate") {
+            if (auto const prior = prior_of(v).get(keys::ai_provider); prior && *prior != "debate") {
                 if (auto const canonical = canonical_provider(*prior); canonical && mode_ok(*canonical)) {
                     provider = *canonical;
                 }
@@ -923,7 +923,7 @@ namespace {
             throw usage_error{"ai.agent: no provider given and no chat found; name one, e.g. `.ai.gap.build`\n"};
         }
 
-        alias::table const aliases = cli.config.real_paths ? alias::table{} : alias::for_environment(v.env);
+        alias::table const aliases = cli.config.real_paths ? alias::table{} : alias::for_environment(env_of(v));
 
         std::vector<std::string> forward;
         forward.reserve(cli.config.forward.size());
@@ -944,7 +944,7 @@ namespace {
         if (cli.config.mcp) {
             mcp::connect_report report;
             std::string         error;
-            if (!mcp::connect_servers(v.env.git_root, cli.config.mcp_servers, report, error)) {
+            if (!mcp::connect_servers(env_of(v).git_root, cli.config.mcp_servers, report, error)) {
                 throw soft_error{"ai.agent: " + error + "\n"};
             }
         }
@@ -1108,7 +1108,11 @@ namespace {
         auto const result = agents::sync_wait(agent->run(context));
 
         if (result.status != 0) {
-            throw prompt_error{result.status, "ai.agent: " + result.error + "\n", r.out, r.no_clipboard, v.in.piped()};
+            throw prompt_error{result.status,
+                               "ai.agent: " + result.error + "\n",
+                               r.out,
+                               r.no_clipboard,
+                               in_of(v).piped()};
         }
         if (result.exhausted) {
             write_stderr(
@@ -1141,7 +1145,7 @@ namespace {
         // model reads, reveal what the user gets back. `--print-prompt` must show
         // exactly what would be sent, so it keeps the hidden form.
         alias::table aliases;
-        if (auto const fact = v.prior.get(keys::path_alias)) {
+        if (auto const fact = prior_of(v).get(keys::path_alias)) {
             if (auto decoded = alias::decode(*fact)) {
                 aliases = std::move(*decoded);
             }
@@ -1167,7 +1171,7 @@ namespace {
             return;
         }
         std::string const tool_name = "ai." + std::string(provider);
-        auto const        tool      = fs::bin_tool(tool_name, v.env.exe_path, v.env.git_root);
+        auto const        tool      = fs::bin_tool(tool_name, env_of(v).exe_path, env_of(v).git_root);
         if (tool.empty() || !std::filesystem::exists(tool)) {
             throw soft_error{"ai." + std::string(provider) + ": " + tool_name + " not found\n"};
         }
@@ -1224,7 +1228,7 @@ namespace {
             } else {
                 message += "exited with status " + std::to_string(result.exit_code) + "\n";
             }
-            throw prompt_error{code, std::move(message), r.out, r.no_clipboard, v.in.piped()};
+            throw prompt_error{code, std::move(message), r.out, r.no_clipboard, in_of(v).piped()};
         }
 
         if (chainable) {
@@ -1288,7 +1292,7 @@ namespace {
         }
 
         if (provider.empty()) {
-            if (auto const prior = v.prior.get(keys::ai_provider)) {
+            if (auto const prior = prior_of(v).get(keys::ai_provider)) {
                 if (*prior == "debate") {
                     throw usage_error{prefix + "the last AI here was a debate; name a provider, e.g. .ai.reply grok\n"};
                 }
@@ -1319,7 +1323,7 @@ namespace {
         // duplicate it. Drop it when it is exactly the context prefix (the usual
         // `<answer> + blank line + new instruction` shape) and send only the rest.
         std::string_view context = v.text;
-        if (auto const previous = v.prior.get(keys::ai_answer)) {
+        if (auto const previous = prior_of(v).get(keys::ai_answer)) {
             std::string_view answer = *previous;
             while (!answer.empty() && (answer.back() == '\n' || answer.back() == '\r')) {
                 answer.remove_suffix(1);
@@ -1897,7 +1901,7 @@ namespace dana {
                 return found == nullptr || found->info().api == (parsed.mode == "ai");
             };
             if (provider.empty()) {
-                if (auto const prior = v.prior.get(keys::ai_provider); prior && *prior != "debate") {
+                if (auto const prior = prior_of(v).get(keys::ai_provider); prior && *prior != "debate") {
                     if (auto const canonical = canonical_provider(*prior); canonical && mode_ok(*canonical)) {
                         provider = *canonical;
                     }

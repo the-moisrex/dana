@@ -64,10 +64,10 @@ namespace dana {
     static void execute_summarize(view const& v, result& r) {
         // bash checks `[ -t 0 ]`: a piped stdin wins over the clipboard.
         std::string input;
-        if (v.in.piped()) {
-            input = strip_trailing_newlines(v.in.text());
+        if (in_of(v).piped()) {
+            input = strip_trailing_newlines(in_of(v).text());
         } else {
-            input = strip_trailing_newlines(clipboard_content(v.env));
+            input = strip_trailing_newlines(clipboard_content(env_of(v)));
             if (input.empty()) {
                 throw soft_error{"No input. Pipe a URL or clipboard content.\n"};
             }

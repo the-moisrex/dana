@@ -111,10 +111,10 @@ Do not wrap the message in a code fence or add any other formatting.
 
         // The chain-wide filter: its exclusions and includes join the explicit
         // ones, and a scope becomes an extra AND group.
-        file_filter const chain = file_filter::from(v.prior, v.env);
+        file_filter const chain = file_filter::from(prior_of(v), env_of(v));
         std::string       scope_spec;
-        if (chain.has_root() && !v.env.git_root.empty()) {
-            scope_spec = chain.root().lexically_relative(v.env.git_root).generic_string();
+        if (chain.has_root() && !env_of(v).git_root.empty()) {
+            scope_spec = chain.root().lexically_relative(env_of(v).git_root).generic_string();
             if (scope_spec == ".") {
                 scope_spec.clear();
             }
@@ -224,7 +224,7 @@ Do not wrap the message in a code fence or add any other formatting.
     // stage, because the message comes from a later AI sink. The dispatcher runs
     // this once the chain has finished, with the final facts.
     static void finalize_commit(finalize_view const& v) {
-        auto const mode = v.known.get(keys::commit_apply);
+        auto const mode = known_of(v).get(keys::commit_apply);
         if (!mode) {
             return; // `.commit` without +apply: nothing deferred
         }
@@ -232,7 +232,7 @@ Do not wrap the message in a code fence or add any other formatting.
         // Models often wrap the message in a Markdown fence; commit the block
         // body, not the fence. The message is the AI's plain answer, never the
         // accumulated context (so --with-context cannot leak the diff into it).
-        auto const answer  = v.known.get(keys::ai_answer);
+        auto const answer  = known_of(v).get(keys::ai_answer);
         auto const message = answer ? text::extract_fenced_block(*answer) : std::string{};
         if (message.empty()) {
             if (!answer) {
@@ -244,7 +244,7 @@ Do not wrap the message in a code fence or add any other formatting.
         try {
             if (*mode != "index") {
                 std::vector<std::string> paths;
-                if (auto const encoded = v.known.get(keys::commit_paths)) {
+                if (auto const encoded = known_of(v).get(keys::commit_paths)) {
                     paths = text::split_lines(*encoded);
                 }
                 git::stage(".", paths, *mode == "all");

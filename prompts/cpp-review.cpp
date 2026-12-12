@@ -11,8 +11,8 @@ namespace dana {
         (void) head_lines; // cpp-reviewer.sh only embeds stdin, which --head never trims
 
         std::string output;
-        if (v.in.piped()) {
-            output += embed_stdin(v.in.text(), head_lines);
+        if (in_of(v).piped()) {
+            output += embed_stdin(in_of(v).text(), head_lines);
         }
 
         output +=

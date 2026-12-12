@@ -142,8 +142,8 @@ namespace dana {
             throw soft_error{"prompt git-dirty: Error: Not inside a git repository.\n"};
         }
 
-        std::filesystem::path git_root = v.env.git_root;
-        file_filter const     filter   = file_filter::from(v.prior, v.env).with(only, exclude);
+        std::filesystem::path git_root = env_of(v).git_root;
+        file_filter const     filter   = file_filter::from(prior_of(v), env_of(v)).with(only, exclude);
 
         // A scope is an implicit pathspec: the git commands only look below it.
         std::string spec;
@@ -271,7 +271,7 @@ namespace dana {
         std::string output;
         output += '\n'; // the unconditional `echo` after the content check
 
-        file_scope scope(v.prior);
+        file_scope scope(prior_of(v));
 
         // Reads GIT_ROOT/filepath as a full file block with the given heading
         // suffix (e.g. "(new)" or "(status: M)"); returns false when the file is

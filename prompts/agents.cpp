@@ -48,7 +48,7 @@ namespace dana {
             return arg == kNoDedupFlag;
         });
 
-        if (v.env.git_root.empty()) {
+        if (env_of(v).git_root.empty()) {
             throw soft_error{"Error: not inside a git repository.\n"};
         }
 
@@ -64,7 +64,7 @@ namespace dana {
 
         std::string           output;
         std::set<std::string> seen;
-        file_scope            scope(v.prior);
+        file_scope            scope(prior_of(v));
 
         // maybe_embed: -f (regular after following symlinks), dedup by inode.
         auto maybe_embed = [&](std::filesystem::path const& path) -> bool {
@@ -88,12 +88,12 @@ namespace dana {
         };
 
         for (auto const* name : agent_files) {
-            maybe_embed(v.env.git_root / name);
+            maybe_embed(env_of(v).git_root / name);
         }
 
         // .opencode/*.md, maxdepth 1, regular files only, sorted like `sort -z`.
         std::error_code ec;
-        auto            opencode = v.env.git_root / ".opencode";
+        auto            opencode = env_of(v).git_root / ".opencode";
         if (std::filesystem::is_directory(opencode, ec)) {
             std::vector<std::string> md_paths;
             std::error_code          it_ec;

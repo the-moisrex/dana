@@ -29,7 +29,7 @@ namespace dana {
     } // namespace
 
     static void execute_project(view const& v, result& r) {
-        std::filesystem::path root = v.env.git_root;
+        std::filesystem::path root = env_of(v).git_root;
         if (root.empty()) {
             root = std::filesystem::current_path();
         }
@@ -45,7 +45,7 @@ namespace dana {
             }
         }
 
-        project::info const info = project::detect(root, v.env);
+        project::info const info = project::detect(root, env_of(v));
         publish_project(info, r);
 
         r.out = project::summary_line(info);

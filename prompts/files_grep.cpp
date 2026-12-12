@@ -73,7 +73,7 @@ namespace dana {
                 fail("expected PATTERN [PATH]");
             }
 
-            file_filter const filter = file_filter::from(v.prior, v.env);
+            file_filter const filter = file_filter::from(prior_of(v), env_of(v));
 
             // Probe availability, not search success: invalid regexes and I/O errors
             // must not silently switch engines. Explicit choices never fall back.

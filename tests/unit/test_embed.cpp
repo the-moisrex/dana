@@ -44,7 +44,7 @@ namespace {
         fixture(std::initializer_list<std::string_view> arguments) : args(arguments) {}
 
         [[nodiscard]] view make() {
-            return view{.name = "test", .args = args, .text = {}, .prior = prior, .env = env, .in = in};
+            return view{.name = "test", .args = args, .text = {}, .prior_ = &prior, .env_ = &env, .in_ = &in};
         }
     };
 

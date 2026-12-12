@@ -32,9 +32,9 @@ namespace dana {
         }
 
         auto const        files  = positional_args(v);
-        file_filter const filter = file_filter::from(v.prior, v.env);
+        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
 
-        std::filesystem::path git_root = v.env.git_root;
+        std::filesystem::path git_root = env_of(v).git_root;
 
         // A scope is an implicit pathspec.
         std::string spec;

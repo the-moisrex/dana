@@ -37,7 +37,7 @@ namespace dana {
         // null-terminated `char const*` vector: the trailing nullptr would be
         // turned into a `string_view` (and crash in strlen).
         std::array<std::string_view, 4> const argv{"bash", "-c", "eval \"$0\" 2>&1", command};
-        auto                                  result = process::run_command(argv, v.in.text());
+        auto                                  result = process::run_command(argv, in_of(v).text());
 
         std::string output;
         output += std::format("Output of command `{}`:\n\n", command);

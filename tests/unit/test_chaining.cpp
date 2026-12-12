@@ -175,15 +175,16 @@ namespace {
         std::array<std::string_view, 0> none{};
         facts                           declared;
         {
-            declaration d{.args = foolad, .env = env, .prior = declared, .declared = declared};
+            declaration d{.args = foolad, .env_ = &env, .prior_ = &declared, .declared_ = &declared};
             tse_data::declare_identifier(d);
         }
         check(declared.get(keys::tse_symbol) == "foolad", "tse declare: the symbol is published for siblings");
 
         stdin_source in;
         {
-            view const sibling{.name = "tse.codal", .args = none, .text = {}, .prior = declared, .env = env, .in = in};
-            auto       id = tse_data::prior_identifier(sibling);
+            view const
+                 sibling{.name = "tse.codal", .args = none, .text = {}, .prior_ = &declared, .env_ = &env, .in_ = &in};
+            auto id = tse_data::prior_identifier(sibling);
             check(id && *id == "foolad", "tse declare: a sibling with no identifier borrows the declared one");
         }
 
@@ -191,7 +192,7 @@ namespace {
         // second identifier in the chain cannot silently retarget the batch.
         std::array<std::string_view, 1> khodro = {"khodro"};
         {
-            declaration d{.args = khodro, .env = env, .prior = declared, .declared = declared};
+            declaration d{.args = khodro, .env_ = &env, .prior_ = &declared, .declared_ = &declared};
             tse_data::declare_identifier(d);
         }
         check(declared.get(keys::tse_symbol) == "foolad", "tse declare: the first declaration wins");
@@ -200,7 +201,7 @@ namespace {
         facts                           fresh;
         std::array<std::string_view, 3> flagged = {"--top", "3", "khodro"};
         {
-            declaration d{.args = flagged, .env = env, .prior = fresh, .declared = fresh};
+            declaration d{.args = flagged, .env_ = &env, .prior_ = &fresh, .declared_ = &fresh};
             tse_data::declare_identifier(d);
         }
         check(fresh.get(keys::tse_symbol) == "khodro", "tse declare: flag values are skipped");
@@ -209,7 +210,7 @@ namespace {
         facts                           snapshot;
         std::array<std::string_view, 1> file = {"stocks/14050717_فولاد_IRO1FOLD0009.stock"};
         {
-            declaration d{.args = file, .env = env, .prior = snapshot, .declared = snapshot};
+            declaration d{.args = file, .env_ = &env, .prior_ = &snapshot, .declared_ = &snapshot};
             tse_data::declare_identifier(d);
         }
         check(!snapshot.get(keys::tse_symbol), "tse declare: a .stock snapshot is not borrowed as a symbol");

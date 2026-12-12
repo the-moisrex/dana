@@ -135,7 +135,7 @@ namespace dana {
     } // namespace
 
     static void execute_glob(view const& v, result& r) {
-        file_filter const filter = file_filter::from(v.prior, v.env);
+        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
         glob_options      opts   = parse_glob(v);
         if (opts.path.empty()) {
             opts.path = filter.has_root() ? filter.root().string() : ".";

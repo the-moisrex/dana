@@ -17,7 +17,7 @@ namespace dana {
           "Exclude files from every file prompt in the same batch (fuzzy-picked when no pattern is given).";
 
         void execute_files_exclude(view const& v, result& r) {
-            file_filter const filter = file_filter::from(v.prior, v.env);
+            file_filter const filter = file_filter::from(prior_of(v), env_of(v));
 
             bool                     clear = false;
             bool                     list  = false;
@@ -39,8 +39,8 @@ namespace dana {
                 patterns.clear();
             } else if (patterns.empty() && !list) {
                 // No pattern names a file to exclude: pick them.
-                for (auto const& picked : select_files(v.env, filter)) {
-                    patterns.push_back(display_path(v.env, picked));
+                for (auto const& picked : select_files(env_of(v), filter)) {
+                    patterns.push_back(display_path(env_of(v), picked));
                 }
                 if (patterns.empty()) {
                     r.err = "files.exclude: no files selected\n";

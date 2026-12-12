@@ -199,7 +199,7 @@ namespace {
         // Piped stdin is spent by the first executed segment, exactly as before:
         // the pipe is shared, and a segment that has already inherited it is the
         // only one that can read it.
-        outcome.stdin_consumed = in.in.piped();
+        outcome.stdin_consumed = in_of(in).piped();
         return outcome;
     }
 
@@ -851,10 +851,10 @@ Notes:
         dana::facts local;
         try {
             dana::declaration declaration{
-              .args     = segments.at(i).args,
-              .env      = env,
-              .prior    = declared,
-              .declared = local,
+              .args      = segments.at(i).args,
+              .env_      = &env,
+              .prior_    = &declared,
+              .declared_ = &local,
             };
             segments.at(i).desc->declare(declaration);
         } catch (dana::prompt_error const&) { // NOLINT(bugprone-empty-catch) — best effort
@@ -925,14 +925,14 @@ Notes:
                          dana::facts const&             prior,
                          std::size_t                    index) {
         return dana::view{
-          .name  = name,
-          .args  = args,
-          .text  = {},
-          .index = index,
-          .body  = body,
-          .prior = prior,
-          .env   = env,
-          .in    = stdin,
+          .name   = name,
+          .args   = args,
+          .text   = {},
+          .index  = index,
+          .body   = body,
+          .prior_ = &prior,
+          .env_   = &env,
+          .in_    = &stdin,
         };
     };
 
@@ -1087,9 +1087,9 @@ Notes:
           .text   = text,
           .index  = index,
           .body   = seg.body,
-          .prior  = prior,
-          .env    = env,
-          .in     = stdin,
+          .prior_ = &prior,
+          .env_   = &env,
+          .in_    = &stdin,
           .stream = stream,
         };
     };

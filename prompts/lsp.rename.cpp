@@ -119,7 +119,7 @@ namespace dana {
                 throw soft_error(parse_error + "\n");
             }
             if (!force) {
-                auto const      base = v.env.git_root.empty() ? resolved.root : v.env.git_root;
+                auto const      base = env_of(v).git_root.empty() ? resolved.root : env_of(v).git_root;
                 std::error_code ec;
                 auto const      canonical_base = std::filesystem::weakly_canonical(base, ec);
                 auto const      base_path      = ec ? base : canonical_base;

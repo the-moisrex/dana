@@ -24,8 +24,8 @@ namespace dana {
             ran.push_back(desc);
             finalize_view const hook_view{
               .args       = target.args,
-              .env        = env,
-              .known      = known,
+              .env_       = &env,
+              .known_     = &known,
               .text       = text,
               .incomplete = incomplete,
             };

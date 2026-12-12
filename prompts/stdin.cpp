@@ -10,12 +10,12 @@ namespace dana {
         auto head_lines = head_lines_or_throw(v);
 
         // bash's `if ! embed_stdin` branch: no piped stdin is a hard error.
-        if (!v.in.piped()) {
+        if (!in_of(v).piped()) {
             throw soft_error{"prompt stdin: No input. Pipe something to stdin.\n"};
         }
 
-        r.out = embed_stdin(v.in.text(), head_lines);
-        v.in.spend();
+        r.out = embed_stdin(in_of(v).text(), head_lines);
+        in_of(v).spend();
     }
 
     static void render_help_stdin(std::ostream& os) {

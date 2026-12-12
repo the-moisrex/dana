@@ -25,7 +25,7 @@ namespace dana {
     //     picker's candidate root, and the first place a relative FILE argument is
     //     resolved.
     //
-    // The filter is read-only: a prompt builds one from `v.prior` and publishes
+    // The filter is read-only: a prompt builds one from `prior_of(v)` and publishes
     // whatever it wants to change.
     struct [[nodiscard]] file_filter {
         static file_filter from(facts const& prior, environment const& env);

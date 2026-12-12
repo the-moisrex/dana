@@ -68,9 +68,9 @@ namespace dana {
 
         void print_config(view const& v, result& r) {
             std::string error;
-            auto const  servers  = mcp::load_servers(v.env.git_root, error);
+            auto const  servers  = mcp::load_servers(env_of(v).git_root, error);
             r.out               += "config: ";
-            r.out               += mcp::config_path(v.env.git_root).string();
+            r.out               += mcp::config_path(env_of(v).git_root).string();
             r.out               += '\n';
             if (servers.empty()) {
                 r.out += "no servers configured\n";
@@ -113,7 +113,7 @@ namespace dana {
 
             std::string         error;
             mcp::connect_report report;
-            if (!mcp::connect_servers(v.env.git_root, opts.servers, report, error)) {
+            if (!mcp::connect_servers(env_of(v).git_root, opts.servers, report, error)) {
                 throw soft_error{error + "\n"};
             }
 
@@ -138,8 +138,8 @@ namespace dana {
 
             catalog_context const ctx{
               .session_id = {},
-              .workspace  = v.env.working_dir.string(),
-              .prior      = &v.prior,
+              .workspace  = env_of(v).working_dir.string(),
+              .prior      = &prior_of(v),
             };
             tool_exec::run_options run_opts;
             run_opts.yes             = opts.yes;

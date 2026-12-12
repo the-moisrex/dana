@@ -666,7 +666,7 @@ namespace dana {
         std::optional<extract::selection> sel;
         if (!opts.selector.empty()) {
             sel = extract::parse_selection(opts.selector);
-        } else if (auto expected = v.prior.get(keys::expect)) {
+        } else if (auto expected = prior_of(v).get(keys::expect)) {
             sel = extract::primary(*expected);
         }
         // `--list` is the inventory path: show every candidate instead of making
@@ -729,7 +729,7 @@ namespace dana {
 
         std::vector<std::string> grants = inherited_grants();
         if (!opts.print_only) {
-            policy::engine policy_engine(v.env);
+            policy::engine policy_engine(env_of(v));
             policy_engine.set_yes(opts.yes);
             for (auto const& command : agent::static_exec_commands(body_tokens)) {
                 if (command.empty() || command.front().contains('{')) {
@@ -747,7 +747,7 @@ namespace dana {
         for (std::size_t i = 0; i < total; ++i) {
             std::vector<std::string> argv;
             argv.reserve(body_tokens.size() + 1);
-            argv.push_back(v.env.exe_path.string());
+            argv.push_back(env_of(v).exe_path.string());
             for (auto const& token : body_tokens) {
                 argv.push_back(substitute(token, items[i], i + 1, total, files[i]));
             }
@@ -792,7 +792,7 @@ namespace dana {
           std::min<std::size_t>(opts.jobs != 0 ? opts.jobs : std::min<std::size_t>(total, 8), 64);
         auto const results = run_jobs(
           argvs,
-          v.env.exe_path.string(),
+          env_of(v).exe_path.string(),
           jobs,
           opts.timeout,
           child_env,

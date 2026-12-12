@@ -36,12 +36,12 @@ namespace dana {
         // the batch forks, so a sibling `.compress` in the same batch reads the intent
         // even without a sink barrier.
         void declare_regression(declaration& d) {
-            if (!d.prior.get(keys::mode)) {
-                d.declared.set(keys::mode, signals::to_string(signals::intent::review));
+            if (!prior_of(d).get(keys::mode)) {
+                declared_of(d).set(keys::mode, signals::to_string(signals::intent::review));
             }
             std::vector<std::string> const files = focus_files(d.args);
             if (!files.empty()) {
-                d.declared.set(keys::focus, signals::join_focus(files));
+                declared_of(d).set(keys::focus, signals::join_focus(files));
             }
         }
 
@@ -57,9 +57,9 @@ Prefer high-signal findings over speculation; say plainly when no likely regress
 
 )PROMPT";
 
-        if (v.in.piped()) {
-            output += embed_stdin(v.in.text(), opts.head_lines);
-            v.in.spend();
+        if (in_of(v).piped()) {
+            output += embed_stdin(in_of(v).text(), opts.head_lines);
+            in_of(v).spend();
         }
 
         std::string error;

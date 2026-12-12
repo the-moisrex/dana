@@ -42,19 +42,19 @@ namespace dana {
     struct [[nodiscard]] stdin_source {
         void load(std::string inp_content);
 
-        [[nodiscard]] bool piped() const {
+        [[nodiscard]] bool piped() const noexcept {
             return m_piped;
         }
 
-        [[nodiscard]] bool spent() const {
+        [[nodiscard]] bool spent() const noexcept {
             return m_spent;
         }
 
-        [[nodiscard]] bool available() const {
+        [[nodiscard]] bool available() const noexcept {
             return m_piped && !m_spent;
         }
 
-        [[nodiscard]] std::string_view text() const {
+        [[nodiscard]] std::string_view text() const noexcept {
             return m_spent ? std::string_view{} : m_content;
         }
 
@@ -62,7 +62,7 @@ namespace dana {
             m_content = new_text;
         }
 
-        void spend() {
+        void spend() noexcept {
             m_spent = true;
         }
 
@@ -87,9 +87,11 @@ namespace dana {
         // NOLINTNEXTLINE(readability-redundant-member-init) — keep `view{...}` aggregates warning-free.
         text::string_views body{};
         // Declarations for this batch plus the artifacts of completed segments.
-        facts const&       prior;
-        environment const& env;
-        stdin_source&      in;
+        // Borrowed pointers (not references) keep the struct assignable; the
+        // `prior_of`/`env_of`/`in_of` free functions read them.
+        facts const*       prior_ = nullptr;
+        environment const* env_   = nullptr;
+        stdin_source*      in_    = nullptr;
         // Default-constructed unless the dispatcher is streaming this segment, so a
         // segment only reads it and an in-process child inherits the defaults.
         stream_config stream{};
@@ -134,9 +136,9 @@ namespace dana {
     // as its only inputs.
     struct [[nodiscard]] declaration {
         text::string_views args;
-        environment const& env;
-        facts const&       prior;
-        facts&             declared;
+        environment const* env_      = nullptr;
+        facts const*       prior_    = nullptr;
+        facts*             declared_ = nullptr;
     };
 
     // The post-chain hook: run once after every segment has finished, in argv
@@ -146,11 +148,45 @@ namespace dana {
     // like `preflight`; the dispatcher prints it and sets the exit code.
     struct [[nodiscard]] finalize_view {
         text::string_views args;
-        environment const& env;
-        facts const&       known;
+        environment const* env_   = nullptr;
+        facts const*       known_ = nullptr;
         std::string_view   text;
         bool               incomplete = false;
     };
+
+    // Read the borrowed fields of the aggregate views. Free functions keep the
+    // structs plain (no member functions) while still naming the intent.
+    [[nodiscard]] inline facts const& prior_of(view const& v) noexcept {
+        return *v.prior_;
+    }
+
+    [[nodiscard]] inline environment const& env_of(view const& v) noexcept {
+        return *v.env_;
+    }
+
+    [[nodiscard]] inline stdin_source& in_of(view const& v) noexcept {
+        return *v.in_;
+    }
+
+    [[nodiscard]] inline environment const& env_of(declaration const& d) noexcept {
+        return *d.env_;
+    }
+
+    [[nodiscard]] inline facts const& prior_of(declaration const& d) noexcept {
+        return *d.prior_;
+    }
+
+    [[nodiscard]] inline facts& declared_of(declaration const& d) noexcept {
+        return *d.declared_;
+    }
+
+    [[nodiscard]] inline environment const& env_of(finalize_view const& f) noexcept {
+        return *f.env_;
+    }
+
+    [[nodiscard]] inline facts const& known_of(finalize_view const& f) noexcept {
+        return *f.known_;
+    }
 
     // The dispatcher-injected services, as free functions taking the environment.
     [[nodiscard]] std::string                          clipboard_content(environment const& env);

@@ -247,7 +247,7 @@ namespace dana {
         // displays "$*" — the MAIN positional params, which parse_arguments never
         // touches (a bash function's `set --`/`shift` is local). So `$*` keeps
         // --head verbatim. The `if [ $# -eq 0 ]` guard tests the raw arg count.
-        file_filter const        filter = file_filter::from(v.prior, v.env);
+        file_filter const        filter = file_filter::from(prior_of(v), env_of(v));
         std::vector<std::string> run_args;     // ARGS
         std::vector<std::string> display_args; // $*
         if (!file_args.empty()) {
@@ -265,7 +265,7 @@ namespace dana {
                     run_args.push_back(arg);
                     continue;
                 }
-                if (auto const resolved = filter.resolve(v.env, arg)) {
+                if (auto const resolved = filter.resolve(env_of(v), arg)) {
                     std::error_code rel_ec;
                     auto const      relative = fs::relative(*resolved, fs::current_path(), rel_ec);
                     run_args.push_back(rel_ec ? resolved->string() : relative.string());
@@ -276,15 +276,15 @@ namespace dana {
         } else {
             // No FILE arguments: reuse the files the chain already mentioned
             // (`.read a.cpp b.hpp .clang-tidy`), so they need not be repeated.
-            file_scope const scope(v.prior);
+            file_scope const scope(prior_of(v));
             auto const&      chain_files = scope.files();
             if (!chain_files.empty()) {
                 for (auto const& path : chain_files) {
                     run_args.push_back(path);
-                    display_args.push_back(display_path(v.env, path));
+                    display_args.push_back(display_path(env_of(v), path));
                 }
             } else {
-                auto const selected = filter.empty() ? select_files(v.env) : select_files(v.env, filter);
+                auto const selected = filter.empty() ? select_files(env_of(v)) : select_files(env_of(v), filter);
                 if (selected.empty()) {
                     r.out.clear();
                     r.err = "No files specified or selected.\n";

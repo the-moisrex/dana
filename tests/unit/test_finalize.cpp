@@ -35,7 +35,7 @@ namespace {
 
     void finalize_a(finalize_view const& hook_view) {
         calls().emplace_back("a");
-        check(hook_view.known.get(keys::commit_apply).has_value(), "a: sees the final facts");
+        check(known_of(hook_view).get(keys::commit_apply).has_value(), "a: sees the final facts");
     }
 
     void finalize_b(finalize_view const&) {

@@ -518,8 +518,8 @@ namespace dana {
         // gtest-case.sh embeds stdin before it validates the test names, so a
         // usage error still ships the piped context on stdout.
         std::string output;
-        if (v.in.piped()) {
-            output += embed_stdin(v.in.text(), head_lines);
+        if (in_of(v).piped()) {
+            output += embed_stdin(in_of(v).text(), head_lines);
         }
 
         if (raw_args.empty()) {
@@ -569,7 +569,7 @@ namespace dana {
         std::string tests_output;
         std::string errors;
 
-        if (files.empty() && v.env.git_root.empty()) {
+        if (files.empty() && env_of(v).git_root.empty()) {
             errors += "Error: Not in a git repository; provide files explicitly\n";
         } else {
             try {

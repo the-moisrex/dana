@@ -148,8 +148,8 @@ namespace dana::agents {
         display_(&display),
         permission_(std::move(permission)),
         snapshot_(snapshot),
-        tidy_active_(chain.prior.get(keys::clang_tidy).has_value()) {
-        if (auto const blob = chain.prior.get(keys::clang_tidy_baseline)) {
+        tidy_active_(prior_of(chain).get(keys::clang_tidy).has_value()) {
+        if (auto const blob = prior_of(chain).get(keys::clang_tidy_baseline)) {
             tidy_baseline_ = diagnostics::parse(*blob).diagnostics;
         }
     }

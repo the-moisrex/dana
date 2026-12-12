@@ -59,7 +59,7 @@ namespace dana {
             if (program == "prompt") {
                 return true;
             }
-            return program == agent::program_name(v.env.exe_path.string());
+            return program == agent::program_name(env_of(v).exe_path.string());
         }
 
         // `.extract .exec` leaves the context as exactly the selected command. Running
@@ -87,7 +87,7 @@ namespace dana {
                     return std::nullopt;
                 }
             }
-            std::string const exe = agent::program_name(v.env.exe_path.string());
+            std::string const exe = agent::program_name(env_of(v).exe_path.string());
             bool const        prompt_line =
               first == "prompt" || first.starts_with("prompt ") || first == exe || first.starts_with(exe + " ");
             if (!prompt_line) {
@@ -132,7 +132,7 @@ namespace dana {
     static void execute_exec(view const& v, result& r) {
         auto spec = agent::parse_exec_args(v.args);
 
-        policy::engine policy_engine(v.env);
+        policy::engine policy_engine(env_of(v));
         policy_engine.set_yes(spec.yes);
 
         std::optional<std::string> const direct =
@@ -154,7 +154,7 @@ namespace dana {
             std::optional<extract::selection> sel;
             if (!spec.selector.empty()) {
                 sel = extract::parse_selection(spec.selector);
-            } else if (auto expected = v.prior.get(keys::expect)) {
+            } else if (auto expected = prior_of(v).get(keys::expect)) {
                 sel = extract::primary(*expected);
             }
             if (!sel.has_value()) {
@@ -197,7 +197,7 @@ namespace dana {
                 std::vector<std::string> tokens(argv.begin() + 1, argv.end());
                 validate_chain(tokens);
                 policy_engine.require_chain(tokens);
-                argv.front() = v.env.exe_path.string();
+                argv.front() = env_of(v).exe_path.string();
                 extra_env    = {"PROMPT_INNER=1", "PROMPT_INNER_DEPTH=" + child_depth()};
                 if (char const* current = std::getenv("PROMPT_HISTORY_CURRENT"); current != nullptr && *current != '\0')
                 {

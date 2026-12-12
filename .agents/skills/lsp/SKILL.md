@@ -32,7 +32,7 @@ Common flags: `--server CMD` (override the registry command), `--lang ID`
 ### Chain composition
 
 Like `.clang-tidy`, the `lsp.*` prompts fall back to the files the chain already
-mentioned. When no FILE argument is given, they use `file_scope(v.prior).files()`
+mentioned. When no FILE argument is given, they use `file_scope(prior_of(v)).files()`
 and apply `.files.exclude` / `.files.scope`, so these work:
 
 ```bash

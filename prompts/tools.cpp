@@ -363,11 +363,11 @@ without a tool block.
         // availability hook may read them).
         catalog_context const ctx{
           .session_id = {},
-          .workspace  = v.env.working_dir.string(),
-          .prior      = &v.prior,
+          .workspace  = env_of(v).working_dir.string(),
+          .prior      = &prior_of(v),
         };
-        auto const extra    = v.prior.get(keys::tool_extra);
-        auto const excluded = v.prior.get(keys::tool_exclude);
+        auto const extra    = prior_of(v).get(keys::tool_extra);
+        auto const excluded = prior_of(v).get(keys::tool_exclude);
 
         std::vector<prompt_descriptor const*> prompts;
         auto                                  add_desc = [&](prompt_descriptor const& desc) {

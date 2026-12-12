@@ -269,7 +269,7 @@ namespace dana {
             if (!ec) {
                 rec.cwd = cwd.string();
             }
-            rec.git_root = v.env.git_root.string();
+            rec.git_root = env_of(v).git_root.string();
             rec.terminal = terminal::current();
             if (char const* run = std::getenv("PROMPT_HISTORY_CURRENT"); run != nullptr) {
                 rec.source_run = run;
@@ -280,7 +280,7 @@ namespace dana {
             if (v.head) {
                 rec.text = std::string(trim_context_lines(rec.text, *v.head));
             }
-            rec.known = cfg.artifacts_only ? v.chain->known : v.prior;
+            rec.known = cfg.artifacts_only ? v.chain->known : prior_of(v);
 
             bool const here    = cfg.here.value_or(false);
             auto const path    = stash::path_for(cfg.name, here);

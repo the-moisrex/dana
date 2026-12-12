@@ -34,14 +34,14 @@ namespace dana {
             }
             // bash's `embed_stdin || true` prints a blank block for an empty
             // (but piped) stdin too — note.sh relies on that separator.
-            if (v.in.piped()) {
-                output += embed_stdin(v.in.text(), head_lines);
+            if (in_of(v).piped()) {
+                output += embed_stdin(in_of(v).text(), head_lines);
             }
         } else {
             // bash's `embed_stdin || true` prints a blank block for an empty
             // (but piped) stdin too — note.sh relies on that separator.
-            if (v.in.piped()) {
-                output += embed_stdin(v.in.text(), head_lines);
+            if (in_of(v).piped()) {
+                output += embed_stdin(in_of(v).text(), head_lines);
             }
             if (!notes.empty()) {
                 output += '\n';

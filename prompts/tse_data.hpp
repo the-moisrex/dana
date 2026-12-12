@@ -150,7 +150,7 @@ namespace dana::tse_data {
     // run before any batch forks, so this is order-independent: `.tse foolad
     // .tse.codal` and `.tse.codal foolad` both resolve one instrument, once.
     inline std::optional<std::string> prior_identifier(view const& v) {
-        if (auto id = v.prior.get(keys::tse_symbol)) {
+        if (auto id = prior_of(v).get(keys::tse_symbol)) {
             return std::string(*id);
         }
         return std::nullopt;
@@ -160,7 +160,7 @@ namespace dana::tse_data {
     // spelled on this invocation's command line so parallel siblings agree. `.stock`
     // snapshot files are not identifiers.
     inline void declare_identifier(declaration& d) {
-        if (d.prior.get(keys::tse_symbol)) {
+        if (prior_of(d).get(keys::tse_symbol)) {
             return;
         }
         auto const id = identifier_in_args(d.args);
@@ -172,7 +172,7 @@ namespace dana::tse_data {
         if (path.extension() == ".stock" || std::filesystem::is_regular_file(path, ec)) {
             return;
         }
-        d.declared.set(keys::tse_symbol, *id);
+        declared_of(d).set(keys::tse_symbol, *id);
     }
 
     // Publish the resolved instrument identity so later prompts read it instead of
@@ -326,7 +326,7 @@ namespace dana::tse_data {
                 cfg.inputs.push_back(*id);
             }
             if (cfg.inputs.empty()) {
-                if (auto id = clipboard_identifier(v.env)) {
+                if (auto id = clipboard_identifier(env_of(v))) {
                     cfg.inputs.push_back(*id);
                 }
             }

@@ -122,7 +122,7 @@ namespace dana::agents {
         }
 
         [[nodiscard]] facts const& prior() const noexcept {
-            return chain_->prior;
+            return prior_of(*chain_);
         }
 
         [[nodiscard]] facts& published() noexcept {

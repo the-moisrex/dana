@@ -60,7 +60,7 @@ namespace dana {
                 flags.pick = true;
                 continue;
             }
-            if (options && arg.starts_with('-')) {
+            if (options && arg.starts_with('-')) [[unlikely]] {
                 throw usage_error{
                   std::format("prompt extract: unknown option {}\n{}", arg, help_text(render_help_extract))};
             }
@@ -69,7 +69,7 @@ namespace dana {
             }
         }
         if (entries.empty()) {
-            if (auto expected = v.prior.get(keys::expect)) {
+            if (auto expected = prior_of(v).get(keys::expect)) {
                 entries = extract::parse_plan(*expected);
             }
         }
@@ -82,12 +82,12 @@ namespace dana {
         auto const primaries = std::count_if(entries.begin(), entries.end(), [](extract::selection const& entry) {
             return entry.bind.empty();
         });
-        if (primaries == 0 && entries.size() > 1) {
+        if (primaries == 0 && entries.size() > 1) [[unlikely]] {
             throw usage_error{
               "prompt extract: the plan needs an unnamed (primary) selector\n" + help_text(render_help_extract)};
         }
 
-        if (v.text.empty()) {
+        if (v.text.empty()) [[unlikely]] {
             throw soft_error{"prompt extract: no accumulated context to extract from\n"};
         }
 
@@ -98,7 +98,7 @@ namespace dana {
                 continue;
             }
             auto const matches = extract::run(v.text, entry);
-            if (matches.size() != 1) {
+            if (matches.size() != 1) [[unlikely]] {
                 if (matches.empty()) {
                     throw soft_error{"prompt extract: no block matches --one\n"};
                 }
@@ -183,11 +183,9 @@ Examples:
     }
 
     DANA_PROMPT({
-      .name = "extract",
-      .summary =
-        "Take tables, code blocks, sections, commands or labelled values out of the chain context, using the shape the "
-        "AI "
-        "was asked for.",
+      .name           = "extract",
+      .summary        = "Take tables, code blocks, sections, commands or labelled values out of the chain context, "
+                        "using the shape the AI was asked for.",
       .execute_fn     = &execute_extract,
       .render_help_fn = &render_help_extract,
       .role           = chain_role::sink,

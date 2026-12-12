@@ -70,9 +70,9 @@ namespace dana {
 
         base_branch = detect_base_branch(base_branch);
 
-        file_filter const filter = file_filter::from(v.prior, v.env);
+        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
         std::string       spec;
-        if (filter.has_root() && !v.env.git_root.empty()) {
+        if (filter.has_root() && !env_of(v).git_root.empty()) {
             spec = filter.root().string();
         }
 
@@ -93,7 +93,7 @@ namespace dana {
 
         if (filter.has_patterns()) {
             std::erase_if(changed_files, [&](std::string_view file) {
-                return !filter.selected(v.env.git_root / file);
+                return !filter.selected(env_of(v).git_root / file);
             });
         }
 
@@ -104,15 +104,15 @@ namespace dana {
         }
 
         std::optional<std::filesystem::path> git_root;
-        if (!v.env.git_root.empty()) {
-            git_root = v.env.git_root;
+        if (!env_of(v).git_root.empty()) {
+            git_root = env_of(v).git_root;
         }
 
         std::string output;
         std::string error;
-        file_scope  scope(v.prior);
+        file_scope  scope(prior_of(v));
         for (auto const& file : changed_files) {
-            auto resolved = resolve_input_file(v.env, file);
+            auto resolved = resolve_input_file(env_of(v), file);
             if (!resolved) {
                 error += std::format("prompt git.worktree.files: file not found: {}\n", file);
                 continue;

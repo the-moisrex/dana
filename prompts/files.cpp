@@ -59,16 +59,16 @@ namespace dana {
     static void execute_files(view const& v, result& r) {
         auto              opts      = file_options_or_throw(v);
         auto const        file_args = positional_args(v);
-        file_filter const filter    = file_filter::from(v.prior, v.env);
+        file_filter const filter    = file_filter::from(prior_of(v), env_of(v));
 
         std::vector<fs_std::path> selected_files;
         std::string               errors;
 
         if (file_args.empty()) [[unlikely]] {
-            selected_files = filter.empty() ? select_files(v.env) : select_files(v.env, filter);
+            selected_files = filter.empty() ? select_files(env_of(v)) : select_files(env_of(v), filter);
         } else {
             for (auto const& arg : file_args) {
-                auto resolved = filter.resolve(v.env, arg);
+                auto resolved = filter.resolve(env_of(v), arg);
                 if (!resolved) {
                     errors += std::format("prompt files: file or directory not found: {}\n", std::string(arg));
                     continue;
@@ -98,7 +98,7 @@ namespace dana {
 
         std::string              output;
         std::vector<std::string> embedded_paths;
-        file_scope               scope(v.prior);
+        file_scope               scope(prior_of(v));
 
         for (auto const& file : selected_files) {
             if (!fs_std::exists(file) || !fs_std::is_regular_file(file)) {
@@ -111,8 +111,9 @@ namespace dana {
                 continue;
             }
 
-            auto rel  = fs::relative_path(file, v.env.git_root.empty() ? std::nullopt : std::optional(v.env.git_root));
-            auto lang = infer_lang(file);
+            auto rel =
+              fs::relative_path(file, env_of(v).git_root.empty() ? std::nullopt : std::optional(env_of(v).git_root));
+            auto lang    = infer_lang(file);
             auto content = read_file(file);
 
             if (!content.empty()) {

@@ -34,12 +34,12 @@ namespace dana {
         // A declaration (argv-only, pre-batch), so `.compress` in the same batch sees
         // the intent without a sink barrier.
         void declare_debug(declaration& d) {
-            if (!d.prior.get(keys::mode)) {
-                d.declared.set(keys::mode, signals::to_string(signals::intent::debug));
+            if (!prior_of(d).get(keys::mode)) {
+                declared_of(d).set(keys::mode, signals::to_string(signals::intent::debug));
             }
             std::vector<std::string> const files = focus_files(d.args);
             if (!files.empty()) {
-                d.declared.set(keys::focus, signals::join_focus(files));
+                declared_of(d).set(keys::focus, signals::join_focus(files));
             }
         }
 

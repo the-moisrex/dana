@@ -44,8 +44,8 @@ namespace {
         auto opts = file_options_or_throw(v);
 
         std::string output;
-        if (v.in.piped()) {
-            std::string content(v.in.text());
+        if (in_of(v).piped()) {
+            std::string content(in_of(v).text());
             while (!content.empty() && content.back() == '\n') {
                 content.pop_back();
             }
@@ -71,7 +71,7 @@ Requirements for the generated prompt:
   CMake globs prompts/*.cpp, so the file registers itself and no other file changes.
 - "<summary>" is the first paragraph of render_help_<name>'s help (verbatim), and it is what `prompt list` prints; it must read as a complete standalone summary.
 - The prompt is invoked as `prompt <name> ...`, so the help's Usage line must say `Usage: prompt <name>`.
-- The `view` is read-only: `v.args`, `v.in.text()`, `v.env.git_root`/`v.env.exe_path`, `v.text` (the chain context when this prompt is a sink) and `v.prior` (facts earlier segments declared or published). Never mutate chain state.
+- The `view` is read-only: `v.args`, `in_of(v).text()`, `env_of(v).git_root`/`env_of(v).exe_path`, `v.text` (the chain context when this prompt is a sink) and `prior_of(v)` (facts earlier segments declared or published). Never mutate chain state.
 - Write the result onto the `result`: r.out for stdout (sanitised, piped onward and copied to the clipboard), r.err for stderr (the exit status stays 0). Set r.no_clipboard = true to opt this output out of the clipboard.
 DANA_PROMPT({
     .name = ...,
@@ -79,7 +79,7 @@ DANA_PROMPT({
 });` so the dispatcher runs a batch containing it in argv order. `--no-dedup` (parsed by `file_options`) bypasses the skip for a continuation read.
 - To tell later segments something, publish facts on the result: `r.published.set(key, value)`, with the key spelled as a `dana::keys::` constant when one exists. Sibling prompts that must agree before they fork (like the `tse` family's instrument) also register a cheap `declare_fn` that publishes argv-derived facts; see `facts.hpp`/`stage.hpp` below.
 - Report failures by throwing usage_error (exit 2) or soft_error (exit 1) with a message ending in a newline; never call std::exit and never return a non-zero status directly. A segment may run in parallel with unrelated siblings in a forked child: it must not assume it is alone or that it runs first.
-- Accept `--head N`, the value-less `--num`/`--numbered` and `--no-dedup` with file_options_or_throw(v); pass the returned file_options to the embedding helpers (embed_file_block, or number_lines + trim_context_nl + infer_lang) so --num prefixes each embedded line with its line number; split the file arguments with collect_file_args(v) (or positional_args(v) when each token needs custom handling) and embed stdin with embed_stdin(v.in.text(), opts.head_lines) when v.in.piped().
+- Accept `--head N`, the value-less `--num`/`--numbered` and `--no-dedup` with file_options_or_throw(v); pass the returned file_options to the embedding helpers (embed_file_block, or number_lines + trim_context_nl + infer_lang) so --num prefixes each embedded line with its line number; split the file arguments with collect_file_args(v) (or positional_args(v) when each token needs custom handling) and embed stdin with embed_stdin(in_of(v).text(), opts.head_lines) when in_of(v).piped().
 - Render the help from the shared pieces: file_usage_help("<name>"[, tail, pipe, prefix]) for the usage lines and file_options_help("<what>"[, show_help]) for the --head/--num options, so they stay consistent with the other file prompts.
 - Locate repository tools with dana::fs::bin_tool and run subprocesses with dana::process::command / run_command (argv arrays, no shell quoting).
 - Optional shell completion: a prompt that knows its own operands can register a fifth argument, a `completion_fn` (`void complete_<name>(dana::completion_request const&, std::ostream&)`), and print `value<TAB>description` candidates for `prompt <name> --complete <prefix> [args...]`. Flags are completed automatically from the help's Options block, so the callback only adds positional/flag-value candidates (see completion.hpp below).
@@ -102,7 +102,7 @@ Return:
         std::string error;
         for (auto const& wanted : positional_args(v)) {
             std::filesystem::path resolved;
-            if (auto found = resolve_input_file(v.env, wanted)) {
+            if (auto found = resolve_input_file(env_of(v), wanted)) {
                 resolved = *found;
             }
             if (!resolved.empty() && std::filesystem::is_regular_file(resolved)) {

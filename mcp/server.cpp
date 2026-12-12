@@ -223,13 +223,13 @@ namespace dana::mcp {
           .prior      = &prior,
         };
         view const current{
-          .name  = {},
-          .args  = {},
-          .text  = {},
-          .index = 0,
-          .prior = prior,
-          .env   = env,
-          .in    = in,
+          .name   = {},
+          .args   = {},
+          .text   = {},
+          .index  = 0,
+          .prior_ = &prior,
+          .env_   = &env,
+          .in_    = &in,
         };
         // One engine for the whole session, so an `[a]lways` approval persists
         // across calls instead of asking again for every request.

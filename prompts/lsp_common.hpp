@@ -91,7 +91,7 @@ namespace dana::lsp_prompt {
     [[nodiscard]] inline resolved
     resolve_server(view const& v, common const& opt, std::filesystem::path const& file_hint) {
         std::string error;
-        auto const  config_root = v.env.git_root.empty() ? v.env.working_dir : v.env.git_root;
+        auto const  config_root = env_of(v).git_root.empty() ? env_of(v).working_dir : env_of(v).git_root;
         auto        cfg         = lsp::load_config(config_root, opt.config, error);
         if (!error.empty()) {
             throw soft_error(error + "\n");
@@ -111,7 +111,8 @@ namespace dana::lsp_prompt {
               std::format("lsp: no language server configured for {} (pass --lang or --server)\n", detail));
         }
 
-        auto const root = lsp::find_root(*found, file_hint.empty() ? v.env.working_dir : file_hint, v.env.git_root);
+        auto const root =
+          lsp::find_root(*found, file_hint.empty() ? env_of(v).working_dir : file_hint, env_of(v).git_root);
         return resolved{
           .config = std::move(cfg),
           .server = *found,
@@ -135,8 +136,9 @@ namespace dana::lsp_prompt {
                 std::filesystem::path path(params.at("path").get<std::string>());
                 if (!path.is_absolute()) {
                     std::error_code ec;
-                    auto const base = v.env.working_dir.empty() ? std::filesystem::current_path(ec) : v.env.working_dir;
-                    params["path"]  = (base / path).lexically_normal().string();
+                    auto const      base =
+                      env_of(v).working_dir.empty() ? std::filesystem::current_path(ec) : env_of(v).working_dir;
+                    params["path"] = (base / path).lexically_normal().string();
                 }
             }
             return params;
@@ -222,15 +224,15 @@ namespace dana::lsp_prompt {
 
     [[nodiscard]] inline std::string display_path(view const& v, std::filesystem::path const& path) {
         std::optional<std::filesystem::path> root =
-          v.env.git_root.empty() ? std::nullopt : std::optional<std::filesystem::path>(v.env.git_root);
+          env_of(v).git_root.empty() ? std::nullopt : std::optional<std::filesystem::path>(env_of(v).git_root);
         return fs::relative_path(path, root).generic_string();
     }
 
     // Resolve a FILE argument through the chain's `.files.scope`, falling back to
     // the normal resolver. A path that does not exist is returned unchanged.
     [[nodiscard]] inline std::filesystem::path resolve_file(view const& v, std::filesystem::path const& path) {
-        file_filter const filter = file_filter::from(v.prior, v.env);
-        if (auto const resolved = filter.resolve(v.env, path.string())) {
+        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
+        if (auto const resolved = filter.resolve(env_of(v), path.string())) {
             return *resolved;
         }
         return path;
@@ -242,19 +244,19 @@ namespace dana::lsp_prompt {
     [[nodiscard]] inline std::vector<std::filesystem::path> target_files(
       view const&                               v,
       std::vector<std::filesystem::path> const& explicit_files) {
-        file_filter const                  filter = file_filter::from(v.prior, v.env);
+        file_filter const                  filter = file_filter::from(prior_of(v), env_of(v));
         std::vector<std::filesystem::path> files;
         if (!explicit_files.empty()) {
             files.reserve(explicit_files.size());
             for (auto const& path : explicit_files) {
-                if (auto const resolved = filter.resolve(v.env, path.string())) {
+                if (auto const resolved = filter.resolve(env_of(v), path.string())) {
                     files.push_back(*resolved);
                 } else {
                     files.push_back(path);
                 }
             }
         } else {
-            for (auto const& key : file_scope(v.prior).files()) {
+            for (auto const& key : file_scope(prior_of(v)).files()) {
                 files.emplace_back(key);
             }
         }

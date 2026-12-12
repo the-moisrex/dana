@@ -66,9 +66,9 @@ namespace dana {
 
         base_branch = detect_base_branch(base_branch);
 
-        file_filter const filter = file_filter::from(v.prior, v.env);
+        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
         std::string       spec;
-        if (filter.has_root() && !v.env.git_root.empty()) {
+        if (filter.has_root() && !env_of(v).git_root.empty()) {
             spec = filter.root().string();
         }
 
@@ -78,7 +78,7 @@ namespace dana {
         request.exclude_revision = not_commit;
         if (!files.empty()) {
             for (auto const& f : files) {
-                if (filter.selected(v.env.git_root / f)) {
+                if (filter.selected(env_of(v).git_root / f)) {
                     request.pathspec.push_back(f);
                 }
             }

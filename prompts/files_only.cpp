@@ -16,7 +16,7 @@ namespace dana {
           "pattern is given).";
 
         void execute_files_only(view const& v, result& r) {
-            file_filter const filter = file_filter::from(v.prior, v.env);
+            file_filter const filter = file_filter::from(prior_of(v), env_of(v));
 
             bool                     clear = false;
             bool                     list  = false;
@@ -39,8 +39,8 @@ namespace dana {
             } else if (patterns.empty() && !list) {
                 // Add another AND group: the picker must show every non-excluded
                 // candidate, not only the files the earlier groups already allow.
-                for (auto const& picked : select_files(v.env, filter.without_includes())) {
-                    patterns.push_back(display_path(v.env, picked));
+                for (auto const& picked : select_files(env_of(v), filter.without_includes())) {
+                    patterns.push_back(display_path(env_of(v), picked));
                 }
                 if (patterns.empty()) {
                     r.err = "files.only: no files selected\n";

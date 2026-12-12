@@ -385,7 +385,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
                         out.run_args    = std::move(screen_files);
                     } else {
                         for (auto const& file : screen_files) {
-                            auto resolved = resolve_exact_file(file, v.env.git_root);
+                            auto resolved = resolve_exact_file(file, env_of(v).git_root);
                             if (!resolved) {
                                 out.error     = "prompt tse.find: screen file not found: " + file + "\n";
                                 out.exit_code = 2;
@@ -412,7 +412,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             } else {
                 out.read_stdin     = true;
                 // read_stdin captures through `$(cat)`, which drops trailing newlines.
-                out.review_payload = text::strip_trailing_newlines(v.in.text());
+                out.review_payload = text::strip_trailing_newlines(in_of(v).text());
                 if (out.review_payload.empty()) {
                     out.error     = no_query();
                     out.exit_code = 2;
@@ -580,7 +580,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
         }
 
         auto const input          = classify_input(v, parsed);
-        bool const stdin_consumed = input.read_stdin && v.in.piped();
+        bool const stdin_consumed = input.read_stdin && in_of(v).piped();
         if (!input.error.empty()) {
             throw prompt_error{input.exit_code, std::move(input.error)};
         }
@@ -590,9 +590,12 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             output += "---\n\n";
             if (!input.review_files.empty()) {
                 for (auto const& file : input.review_files) {
-                    auto const payload = text::strip_trailing_newlines(read_file(file));
-                    auto       rendered =
-                      emit_review("doc", fs::relative_path(file, v.env.git_root).string(), payload, parsed.head_lines);
+                    auto const payload  = text::strip_trailing_newlines(read_file(file));
+                    auto       rendered = emit_review(
+                      "doc",
+                      fs::relative_path(file, env_of(v).git_root).string(),
+                      payload,
+                      parsed.head_lines);
                     output += rendered.output;
                     if (rendered.exit_code != 0) {
                         throw usage_error{std::move(rendered.error), std::move(output)};
@@ -609,7 +612,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             }
             r.out = std::move(output);
             if (stdin_consumed) {
-                v.in.spend();
+                in_of(v).spend();
             }
             return;
         }
@@ -630,7 +633,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             }
             r.out = std::move(output);
             if (stdin_consumed) {
-                v.in.spend();
+                in_of(v).spend();
             }
             return;
         }
@@ -656,7 +659,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
 
         r.out = std::move(output);
         if (stdin_consumed) {
-            v.in.spend();
+            in_of(v).spend();
         }
     }
 

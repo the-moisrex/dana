@@ -31,7 +31,7 @@ namespace dana {
                 }
             }
 
-            auto const  config_root = v.env.git_root.empty() ? v.env.working_dir : v.env.git_root;
+            auto const  config_root = env_of(v).git_root.empty() ? env_of(v).working_dir : env_of(v).git_root;
             std::string error;
             auto        cfg = lsp::load_config(config_root, opt.config, error);
             if (!error.empty()) {
@@ -45,8 +45,8 @@ namespace dana {
                     auto const override = lsp::make_command_override(*opt.server);
                     auto const root     = lsp::find_root(
                       override,
-                      file_hint.empty() ? v.env.working_dir : std::filesystem::path(file_hint),
-                      v.env.git_root);
+                      file_hint.empty() ? env_of(v).working_dir : std::filesystem::path(file_hint),
+                      env_of(v).git_root);
                     if (lsp::stop_broker(root, override, error)) {
                         stopped.push_back("override");
                     }
@@ -63,8 +63,8 @@ namespace dana {
                         }
                         auto const root = lsp::find_root(
                           server,
-                          file_hint.empty() ? v.env.working_dir : std::filesystem::path(file_hint),
-                          v.env.git_root);
+                          file_hint.empty() ? env_of(v).working_dir : std::filesystem::path(file_hint),
+                          env_of(v).git_root);
                         if (lsp::stop_broker(root, server, error)) {
                             stopped.push_back(key);
                         }
@@ -96,7 +96,7 @@ namespace dana {
                       {  "transport",   server.transport},
                       {     "shared",      server.shared},
                     };
-                    auto const root  = lsp::find_root(server, v.env.working_dir, v.env.git_root);
+                    auto const root  = lsp::find_root(server, env_of(v).working_dir, env_of(v).git_root);
                     entry["running"] = lsp::broker_running(root, server);
                     out.push_back(std::move(entry));
                 }

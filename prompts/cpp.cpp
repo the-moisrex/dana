@@ -30,7 +30,7 @@ namespace dana {
         auto head_lines = head_lines_or_throw(v);
         (void) head_lines; // cpp.sh never embeds files, so --head has no effect
 
-        std::string content = v.in.piped() ? strip_trailing_newlines(v.in.text()) : std::string{};
+        std::string content = in_of(v).piped() ? strip_trailing_newlines(in_of(v).text()) : std::string{};
 
         std::string output;
         if (!content.empty()) {

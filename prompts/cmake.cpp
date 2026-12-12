@@ -87,13 +87,13 @@ Please review the build setup, dependencies, and target structures.
 
         std::vector<std::string> files;
         std::string              search_dir;
-        if (!v.env.git_root.empty()) {
+        if (!env_of(v).git_root.empty()) {
             try {
-                files = git::tracked_files(v.env.git_root.string(), {"*CMakeLists.txt", "*.cmake"});
+                files = git::tracked_files(env_of(v).git_root.string(), {"*CMakeLists.txt", "*.cmake"});
             } catch (...) {
                 files.clear();
             }
-            search_dir = v.env.git_root.string();
+            search_dir = env_of(v).git_root.string();
         } else {
             for (auto& f :
                  split_lines(dana::process::run_command(

@@ -14,12 +14,16 @@ Two types, one direction each: `dana::view` is everything a segment may
 mutates chain state, which is what makes forked parallel segments safe.
 
 - **Reading** (`runtime/stage.hpp`): `v.name`, `v.args` (a span — `.empty()`,
-  `.size()`, indexed), `v.in.text()` (the shared stdin, a `string_view`),
-  `v.env.git_root`/`v.env.exe_path`, `v.text` (the accumulated chain context,
-  which a sink reads), `v.body` (the raw `.each` body tokens, empty for every
-  prompt that is not registered with `takes_body`) and `v.prior` (the facts
-  earlier segments declared or published). `v.stream` is the live-terminal
-  writers, set by the dispatcher for a streaming sink only.
+  `.size()`, indexed), `v.text` (the accumulated chain context, which a sink
+  reads), `v.body` (the raw `.each` body tokens, empty for every prompt that is
+  not registered with `takes_body`) and `v.stream` (the live-terminal writers,
+  set by the dispatcher for a streaming sink only). The borrowed fields are
+  plain pointers (`v.prior_`, `v.env_`, `v.in_`) so the struct stays an
+  assignable aggregate; read them through the free functions
+  `prior_of(v)` (facts earlier segments declared or published),
+  `env_of(v)` (`git_root`/`exe_path`/…) and `in_of(v)` (the shared stdin).
+  `declaration`/`finalize_view` follow the same pattern with
+  `prior_of`/`env_of`/`declared_of` and `env_of`/`known_of`.
 - **Writing** (`r.`): `r.out` (stdout — sanitised, piped onward, clipboarded),
   `r.err` (stderr, exit stays 0), `r.stderr_buffer` (sink streaming only),
   `r.published` (facts later segments read), `r.no_clipboard`, `r.clear`
@@ -29,10 +33,10 @@ mutates chain state, which is what makes forked parallel segments safe.
   `no_clipboard`, `stdin_consumed`. `main.cpp` catches them once; a failed
   prompt's partial stdout is still accumulated and the chain continues.
 - **Stdin:** chained prompts share the **original** piped stdin, and it is
-  spend-once: a prompt that reads it calls `v.in.spend()` (`v.in.text()`, then
-  `v.in.spend()`, with `embed_stdin(v.in.text(), …)` formatting it).
-  `v.in.piped()` says a pipe was attached at all; `v.in.available()` says nobody
-  has read it yet.
+  spend-once: a prompt that reads it calls `in_of(v).spend()`
+  (`in_of(v).text()`, then `in_of(v).spend()`, with
+  `embed_stdin(in_of(v).text(), …)` formatting it). `in_of(v).piped()` says a
+  pipe was attached at all; `in_of(v).available()` says nobody has read it yet.
 - **Parallelism:** with no piped stdin the dispatcher runs independent segments
   in parallel (forked children; prompts must not assume they are the only
   segment running) and emits their results in argv order. Piped stdin keeps the
@@ -70,7 +74,7 @@ order resolve the same instrument. `.delegate` and `.expect` publish
 `keys::save_wants_name` (a presence-only marker, with no target of its own) so
 `.delegate` can ask the AI to name the file. File prompts share `keys::files`
 (`files.emitted`), the newline-separated canonical paths whose content the chain
-has already embedded: a prompt builds a `file_scope` from `v.prior`
+has already embedded: a prompt builds a `file_scope` from `prior_of(v)`
 (`runtime/file_scope.hpp`), skips `seen()` files, `mark()`s what it embeds and
 publishes the ordered union as its artifact, so
 `prompt .read.grep X .files.grep X .files X .read X` embeds each file once. A
@@ -87,7 +91,7 @@ newline-separated OR patterns), `.files.exclude` publishes
 `keys::excluded_files` (`files.excluded`, newline-separated patterns that
 accumulate) and `.files.scope` publishes `keys::file_root` (`files.root`, an
 absolute directory, last writer wins). Every file prompt builds a
-`file_filter` from `v.prior` (`runtime/file_filter.hpp`) and applies
+`file_filter` from `prior_of(v)` (`runtime/file_filter.hpp`) and applies
 `selected()` before `file_scope` dedup and emission; a filter step sets
 `.files = file_effect::filters` (also serializing a batch). See the `file-filter` skill.
 

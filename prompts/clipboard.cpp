@@ -54,7 +54,7 @@ namespace dana {
             // both sides here too, so `--head N` counts real content lines rather than
             // the blank edges a terminal copy carries (the dispatcher trims the emitted
             // block the same way).
-            std::string content(dana::text::strip_newlines(clipboard_content(v.env)));
+            std::string content(dana::text::strip_newlines(clipboard_content(env_of(v))));
             if (content.empty()) {
                 throw soft_error{std::format("prompt {}: Clipboard is empty or unavailable.\n", v.name)};
             }
