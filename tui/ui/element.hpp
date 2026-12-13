@@ -15,7 +15,7 @@ namespace dana::tui {
 
     enum struct [[nodiscard]] direction : std::uint8_t {
         vertical,
-        horizontal
+        horizontal,
     };
 
     struct [[nodiscard]] element {
@@ -23,7 +23,7 @@ namespace dana::tui {
             box,
             text,
             fill,
-            spacer
+            spacer,
         } k = kind::box;
 
         direction                dir    = direction::vertical;

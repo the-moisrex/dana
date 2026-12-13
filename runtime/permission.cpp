@@ -1,5 +1,7 @@
 #include "permission.hpp"
 
+#include "ask_bridge.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -23,9 +25,24 @@ namespace dana::permission {
 #endif
         }
 
-        bool is_path_action(std::string_view action) {
+        bool is_path_action(std::string_view const action) {
             return action == "read" || action == "write" || action == "edit" || action == "external_directory" ||
                    action == "grep" || action == "glob";
+        }
+
+        // A pattern made only of `*` and spaces matches every resource. The
+        // target treats `*`, `**` and `* *` as universal; a mixed pattern such
+        // as `*.cpp` stays path-aware.
+        bool is_universal_pattern(std::string_view pattern) {
+            bool saw_star = false;
+            for (char const value : pattern) {
+                if (value == '*') {
+                    saw_star = true;
+                } else if (value != ' ') {
+                    return false;
+                }
+            }
+            return saw_star;
         }
 
         char fold(char value, bool path) {
@@ -63,9 +80,9 @@ namespace dana::permission {
     }
 
     bool wildcard_match(std::string_view pattern, std::string_view text, bool path) {
-        // A bare `*` is the universal pattern: it means "any resource", so it
-        // matches across path separators too. `*.cpp` stays path-aware.
-        if (pattern == "*") {
+        // A universal pattern means "any resource", so it matches across path
+        // separators too. `*.cpp` stays path-aware.
+        if (is_universal_pattern(pattern)) {
             return true;
         }
         std::size_t const rows = pattern.size() + 1;
@@ -219,8 +236,13 @@ namespace dana::permission {
     }
 
     decision policy::evaluate_all(std::string_view action, std::span<std::string const> resources) const {
+        // No resources means there is nothing to deny: the effect lattice over
+        // an empty set is `allow`. This matches the target's `evaluateAll`.
         if (resources.empty()) {
-            return evaluate(action, "*");
+            decision out;
+            out.action  = std::string(action);
+            out.verdict = effect::allow;
+            return out;
         }
         // The lattice is deny > ask > allow: evaluate every resource and keep
         // the strictest verdict.
@@ -302,7 +324,7 @@ namespace dana::permission {
         auto ask = [&](std::string_view action) {
             rules.push_back({std::string(action), "*", effect::ask});
         };
-        for (char const* action : {"edit", "write", "patch", "shell", "external_directory", "task"}) {
+        for (char const* action : {"edit", "write", "patch", "shell", "external_directory", "subagent"}) {
             ask(action);
         }
         if (read_only) {
@@ -321,6 +343,30 @@ namespace dana::permission {
         }
         std::vector<rule> rules(grants.begin(), grants.end());
         return policy::fallback(std::move(base), policy::from_rules(std::move(rules)));
+    }
+
+    policy override_with(policy base, std::vector<rule> rules) {
+        if (rules.empty()) {
+            return base;
+        }
+        return policy::override_with(std::move(base), policy::from_rules(std::move(rules)));
+    }
+
+    bool allows(policy const& subject, std::string_view action, std::string_view resource) {
+        return subject.evaluate(action, resource).verdict == effect::allow;
+    }
+
+    outcome assert_not_denied(policy const& subject, request const& req) {
+        decision const evaluated = subject.evaluate_all(req.action, req.resources);
+        outcome        out;
+        out.verdict = evaluated.verdict;
+        if (evaluated.verdict == effect::deny) {
+            out.approved = false;
+            out.feedback = "tool call denied by permission policy";
+            return out;
+        }
+        out.approved = true;
+        return out;
     }
 
     std::string_view action_for(std::string_view tool, std::string_view declared) noexcept {
@@ -346,10 +392,18 @@ namespace dana::permission {
         } else if (tool == "websearch") {
             collect_strings(input, "query", out);
         } else if (tool == "grep" || tool == "glob") {
-            collect_strings(input, "path", out);
+            // The search pattern is the permission subject; the directory is
+            // metadata. This matches the target's `resources: [input.pattern]`.
+            collect_strings(input, "pattern", out);
             if (out.empty()) {
-                collect_strings(input, "pattern", out);
+                collect_strings(input, "path", out);
             }
+        } else if (tool == "subagent") {
+            collect_strings(input, "agent", out);
+        } else if (tool == "todo" || tool == "todowrite" || tool == "question") {
+            // These tools act on the session, not a path: `*` is the resource
+            // and the save pattern, as in the target.
+            out.emplace_back("*");
         } else if (tool == "patch") {
             // A patch names its files in the diff headers, not a `path` field.
             auto const text = input.find("patchText");
@@ -386,7 +440,60 @@ namespace dana::permission {
         return out;
     }
 
+    std::vector<std::string> site(std::string_view url) {
+        // The origin before the first `/`, `\`, `?` or `#`, so an "always"
+        // answer covers the site without covering every URL. A URL with
+        // credentials or whitespace in its authority saves only itself.
+        std::size_t const scheme = url.find("://");
+        if (scheme == std::string_view::npos || !url.starts_with("http")) {
+            return {std::string(url)};
+        }
+        std::size_t const authority = scheme + 3;
+        std::size_t       end       = url.size();
+        for (std::size_t index = authority; index < url.size(); ++index) {
+            char const value = url.at(index);
+            if (value == '@' || value == ' ' || value == '\t' || value == '\n' || value == '\r') {
+                return {std::string(url)};
+            }
+            if (value == '/' || value == '\\' || value == '?' || value == '#') {
+                end = index;
+                break;
+            }
+        }
+        if (end == authority) {
+            return {std::string(url)};
+        }
+        std::string const origin{url.substr(0, end)};
+        return {origin, origin + "/*"};
+    }
+
+    std::vector<std::string> save_for(std::string_view tool, nlohmann::json const& input) {
+        if (tool == "webfetch" || tool == "read_url") {
+            std::vector<std::string> urls;
+            collect_strings(input, "url", urls);
+            if (!urls.empty()) {
+                std::vector<std::string> out;
+                for (auto const& url : urls) {
+                    auto const origin = site(url);
+                    out.insert(out.end(), origin.begin(), origin.end());
+                }
+                return out;
+            }
+        }
+        if (tool == "read" || tool == "grep" || tool == "glob" || tool == "websearch" || tool == "todo" ||
+            tool == "todowrite" || tool == "question" || tool == "skill")
+        {
+            return {"*"};
+        }
+        return resources_for(tool, input);
+    }
+
     reply tty_ask(request const& req) {
+        // A chain child talks to the editor through the parent instead of the
+        // terminal it shares with the TUI.
+        if (ask_bridge::available()) {
+            return ask_bridge::ask_permission(req);
+        }
         std::FILE* tty = std::fopen("/dev/tty", "r+");
         if (tty == nullptr) {
             return {reply_kind::reject, "tool call needs approval but no terminal is available; pass --yes\n"};

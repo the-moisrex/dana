@@ -89,6 +89,9 @@ namespace dana::agents {
         // completion marker after a failed edit is premature, so the loop
         // nudges instead of stopping.
         std::function<bool()> tools_failed;
+        // True when the user declined a call (or a hard policy deny stopped the
+        // batch). The loop ends the turn instead of feeding the refusal back.
+        std::function<bool()> tools_cancelled;
         // Called after a successful turn and before its tool calls run, so the
         // assistant message (and any native `tool_calls`) is durably persisted.
         // A resumed session can then repair an interrupted turn instead of

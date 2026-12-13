@@ -6,6 +6,7 @@
 #include "../runtime/prompt_registry.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <format>
 #include <string>
@@ -106,8 +107,45 @@ namespace dana::agents {
 
     namespace {
 
+        bool model_contains(std::string_view model, std::string_view needle) {
+            std::string lower;
+            lower.reserve(model.size());
+            for (char const value : model) {
+                lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(value))));
+            }
+            return lower.contains(needle);
+        }
+
+        // A small family-specific appendix. The shared preamble carries the
+        // behavior; this only tunes tone for the model that will read it.
+        std::string_view model_appendix(std::string_view model) {
+            if (model.empty()) {
+                return {};
+            }
+            if (model_contains(model, "claude") || model_contains(model, "anthropic")) {
+                return "\n# Tone\n"
+                       "- Be concise, direct, and to the point. Avoid preachy refusals; offer a\n"
+                       "  helpful alternative in one or two sentences when you cannot help.\n"
+                       "- Do not use emojis unless the user explicitly asks.\n";
+            }
+            if (model_contains(model, "gpt-5") || model_contains(model, "gpt-6") || model_contains(model, "o3") ||
+                model_contains(model, "o4"))
+            {
+                return "\n# Final answer\n"
+                       "- Treat the final answer as the user's first look at the work: make it\n"
+                       "  self-contained, lead with the outcome, and mention assumptions or flaws.\n";
+            }
+            if (model_contains(model, "kimi") || model_contains(model, "meta") || model_contains(model, "llama")) {
+                return "\n# Style\n"
+                       "- Keep responses short and scannable. Prefer short paragraphs over long\n"
+                       "  lists unless the content is genuinely list-shaped.\n";
+            }
+            return {};
+        }
+
         std::string agent_system_raw(
           view const&         v,
+          toolset const&      tools,
           agent_config const& config,
           alias::table const& aliases,
           bool                native,
@@ -115,17 +153,29 @@ namespace dana::agents {
             std::string out;
             out += "# Agent\n\n";
             out += instructions;
-            out += "\n";
+            out += model_appendix(config.model);
+            out += '\n';
 
             out += alias::workspace_header(env_of(v).working_dir, env_of(v).git_root, aliases);
             out += "\nRules:\n";
             out += "- Read a file before you change it; use `read`, `grep` and `glob` to find things.\n";
-            out += "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n";
-            out += "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n";
-            out += "  and `new` (plus optional `expect`) instead of repeating the old text.\n";
-            out += "- Use `cli` to run commands (build, tests, git).\n";
+            bool const can_edit = tools.visible("edit") || tools.visible("write");
+            if (can_edit) {
+                out += "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n";
+            }
+            if (tools.visible("edit")) {
+                out += "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n";
+                out += "  and `new` (plus optional `expect`) instead of repeating the old text.\n";
+                out += "- `edit` also accepts exact `old`/`new` text; `--all` replaces every occurrence.\n";
+            }
+            if (tools.visible("cli") || tools.visible("shell") || tools.visible("run")) {
+                out += "- Prefer dedicated tools over shell commands; fall back to the shell when a tool\n";
+                out += "  cannot do what you need. Do not chain commands with separators like\n";
+                out += "  `echo \"====\";` or `printf '---'`; the output becomes noisy.\n";
+            }
             if (native) {
-                out += "- Batch independent calls in one response; split them only when one depends on another.\n";
+                out += "- Run independent tool calls in parallel; they run at the same time, so they\n";
+                out += "  cannot depend on each other. Split dependent calls into separate steps.\n";
             } else {
                 out += "- Batch independent calls into one answer; split them only when one depends on another.\n";
                 out += "- Put several calls in one block as a `calls` array; a later item may omit `tool`\n";
@@ -199,13 +249,13 @@ namespace dana::agents {
     } // namespace
 
     std::string build_agent_system(
-      view const& v,
-      toolset const& /*tools*/,
+      view const&         v,
+      toolset const&      tools,
       agent_config const& config,
       alias::table const& aliases,
       bool                native,
       std::string_view    instructions) {
-        return aliases.hide(agent_system_raw(v, config, aliases, native, instructions));
+        return aliases.hide(agent_system_raw(v, tools, config, aliases, native, instructions));
     }
 
     std::string build_agent_user(
@@ -231,7 +281,7 @@ namespace dana::agents {
       std::string_view    instructions) {
         std::string out;
         if (include_setup) {
-            out += agent_system_raw(v, config, aliases, native, instructions);
+            out += agent_system_raw(v, tools, config, aliases, native, instructions);
         }
         out += agent_user_raw(v, tools, native, catalog, include_setup, include_catalog);
         return aliases.hide(out);

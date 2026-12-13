@@ -248,6 +248,11 @@ namespace dana::agents {
                     io.status(*native_blocks);
                 }
                 text::append_block(result.transcript, *native_blocks);
+                if (io.tools_cancelled && io.tools_cancelled()) {
+                    result.status = 130;
+                    result.error  = "the tool call was cancelled";
+                    return finish(std::move(result));
+                }
                 prompt = {};
                 continue;
             }
@@ -305,6 +310,11 @@ namespace dana::agents {
             }
 
             text::append_block(result.transcript, *blocks);
+            if (io.tools_cancelled && io.tools_cancelled()) {
+                result.status = 130;
+                result.error  = "the tool call was cancelled";
+                return finish(std::move(result));
+            }
             std::string const tool_text =
               truncate_tool_blocks(*blocks, options.tool_head_lines, options.tool_max_bytes);
             auto const compacted = ai::compaction::compact_text(tool_text, limits, compact_options);

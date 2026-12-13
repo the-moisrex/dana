@@ -1,5 +1,6 @@
 #include "policy.hpp"
 
+#include "ask_bridge.hpp"
 #include "core/strings.hpp"
 #include "errors.hpp"
 
@@ -926,6 +927,25 @@ namespace dana::policy {
         }
         if (yes_ || std::getenv("PROMPT_INNER_YES") != nullptr) {
             return;
+        }
+
+        // A chain child talks to the editor through its parent instead of the
+        // terminal the TUI owns.
+        if (ask_bridge::available()) {
+            permission::request req;
+            req.action        = "shell";
+            req.resources     = {display};
+            req.save          = {agent::program_name(argv[0])};
+            req.message       = "run this command?\n  " + display;
+            auto const answer = ask_bridge::ask_permission(req);
+            if (answer.kind == permission::reply_kind::once) {
+                return;
+            }
+            if (answer.kind == permission::reply_kind::always) {
+                add(action::allow, agent::program_name(argv[0]), {}, source_session);
+                return;
+            }
+            throw soft_error{"prompt: command cancelled: " + display + "\n"};
         }
 
         std::FILE* tty = std::fopen("/dev/tty", "r+");

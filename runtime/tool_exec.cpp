@@ -102,7 +102,7 @@ namespace dana::tool_exec {
                 permission::request req;
                 req.action    = std::string(permission::action_for(call.name, desc.permission_action));
                 req.resources = permission::resources_for(call.name, call.input);
-                req.save      = req.resources;
+                req.save      = permission::save_for(call.name, call.input);
                 req.message   = "allow " + req.action + "?";
                 auto const verdict =
                   permission::assert_request(*opts.permission_policy, req, opts.ask, opts.yes, opts.on_always);

@@ -350,6 +350,36 @@ namespace dana::tui::acp {
                 }
                 return;
             }
+            if (method == "session/request_question") {
+                auto const       params = message.value("params", nlohmann::json::object());
+                question_request request;
+                request.id         = id;
+                request.session_id = params.value("sessionId", std::string{});
+                if (auto const questions = params.find("questions"); questions != params.end() && questions->is_array())
+                {
+                    for (auto const& raw : *questions) {
+                        question_item item;
+                        item.question = raw.value("question", std::string{});
+                        item.header   = raw.value("header", std::string{});
+                        item.multiple = raw.value("multiple", false);
+                        if (auto const options = raw.find("options"); options != raw.end() && options->is_array()) {
+                            for (auto const& option : *options) {
+                                item.options.push_back(question_option{
+                                  option.value("label", std::string{}),
+                                  option.value("description", std::string{}),
+                                });
+                            }
+                        }
+                        request.items.push_back(std::move(item));
+                    }
+                }
+                if (on_question_) {
+                    on_question_(request);
+                } else {
+                    cancel_question(id);
+                }
+                return;
+            }
             std::string ignored;
             (void) write(dana::acp::make_error_response(id, dana::acp::kMethodNotFound, "not supported"));
             return;
@@ -589,6 +619,21 @@ namespace dana::tui::acp {
         (void) write(dana::acp::make_response(request_id, result));
     }
 
+    void client::respond_question(std::int64_t request_id, nlohmann::json const& answers) {
+        nlohmann::json const result{
+          {"cancelled",   false},
+          {  "answers", answers},
+        };
+        (void) write(dana::acp::make_response(request_id, result));
+    }
+
+    void client::cancel_question(std::int64_t request_id) {
+        (void) write(dana::acp::make_response(request_id,
+                                              nlohmann::json{
+                                                {"cancelled", true}
+        }));
+    }
+
     void client::stop() {
         if (in_fd_ >= 0) {
             ::close(in_fd_);
@@ -627,6 +672,10 @@ namespace dana::tui::acp {
 
     void client::set_on_permission(std::function<void(permission_request const&)> callback) {
         on_permission_ = std::move(callback);
+    }
+
+    void client::set_on_question(std::function<void(question_request const&)> callback) {
+        on_question_ = std::move(callback);
     }
 
     void client::set_on_prompt_done(std::function<void(bool, std::string const&, std::string const&)> callback) {

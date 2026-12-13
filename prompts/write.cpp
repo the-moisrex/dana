@@ -170,7 +170,7 @@ Examples:
        .role              = chain_role::sink,
        .preflight         = &preflight_write,
        .stream_output     = false,
-       .permission_action = "write",
+       .permission_action = "edit",
        .input             = schema::make_input(
          {
            schema::str_flag("content", "The exact text to write (byte for byte).", "TEXT"),

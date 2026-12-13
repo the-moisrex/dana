@@ -134,6 +134,11 @@ namespace dana::permission {
     // an ask, never a deny or an allow.
     [[nodiscard]] policy with_saved_grants(policy base, std::span<rule const> grants);
 
+    // Compose an agent's own ruleset over the default policy. The agent layer
+    // uses this to widen a read-only default for tools its predicate already
+    // guards (for example, read-only `cli` commands).
+    [[nodiscard]] policy override_with(policy base, std::vector<rule> rules);
+
     // The semantic action a tool asserts: its declared action, else its name.
     [[nodiscard]] std::string_view action_for(std::string_view tool, std::string_view declared) noexcept;
 
@@ -141,6 +146,20 @@ namespace dana::permission {
     // return their paths; `shell` returns the command string; `webfetch` the URL;
     // `websearch` the query; anything else falls back to the tool name.
     [[nodiscard]] std::vector<std::string> resources_for(std::string_view tool, nlohmann::json const& input);
+
+    // The patterns an "always" answer should persist. Most tools save their
+    // resources; path searches and universal tools save `*`, `webfetch` saves
+    // the site origin, and `subagent` saves the target agent.
+    [[nodiscard]] std::vector<std::string> save_for(std::string_view tool, nlohmann::json const& input);
+
+    // The origin of an HTTP(S) URL, with and without a path, or the URL itself
+    // when it cannot be parsed safely. Used by `save_for` for `webfetch`.
+    [[nodiscard]] std::vector<std::string> site(std::string_view url);
+
+    // Evaluate without asking. `allows` is true only for a definite allow;
+    // `assert_not_denied` fails only on a deny and never prompts.
+    [[nodiscard]] bool    allows(policy const& subject, std::string_view action, std::string_view resource);
+    [[nodiscard]] outcome assert_not_denied(policy const& subject, request const& req);
 
     // A TTY approval prompt. Returns `reject` when no terminal is available.
     [[nodiscard]] reply tty_ask(request const& req);

@@ -54,6 +54,24 @@ namespace dana::tui::acp {
         std::vector<permission_option> options;
     };
 
+    struct [[nodiscard]] question_option {
+        std::string label;
+        std::string description;
+    };
+
+    struct [[nodiscard]] question_item {
+        std::string                  question;
+        std::string                  header;
+        bool                         multiple = false;
+        std::vector<question_option> options;
+    };
+
+    struct [[nodiscard]] question_request {
+        std::int64_t               id = 0;
+        std::string                session_id;
+        std::vector<question_item> items;
+    };
+
     struct [[nodiscard]] client {
         client() = default;
         ~client();
@@ -88,6 +106,11 @@ namespace dana::tui::acp {
         bool send_prompt(std::string const& session, std::string const& text, std::string& error);
         bool cancel(std::string const& session, std::string& error);
         void respond_permission(std::int64_t request_id, std::string const& option_id);
+        // Answer a `session/request_question` request. `answers` is one object
+        // per question with `selected` labels and optional `custom` text; an
+        // empty optional cancels the question.
+        void respond_question(std::int64_t request_id, nlohmann::json const& answers);
+        void cancel_question(std::int64_t request_id);
 
         // Drain whatever the child has written. `timeout_ms` only bounds the
         // wait for the first byte.
@@ -103,6 +126,7 @@ namespace dana::tui::acp {
 
         void set_on_update(std::function<void(update const&)> callback);
         void set_on_permission(std::function<void(permission_request const&)> callback);
+        void set_on_question(std::function<void(question_request const&)> callback);
         void set_on_prompt_done(std::function<void(bool, std::string const&, std::string const&)> callback);
         void set_on_log(std::function<void(std::string_view)> callback);
 
@@ -135,6 +159,7 @@ namespace dana::tui::acp {
 
         std::function<void(update const&)>                                on_update_;
         std::function<void(permission_request const&)>                    on_permission_;
+        std::function<void(question_request const&)>                      on_question_;
         std::function<void(bool, std::string const&, std::string const&)> on_prompt_done_;
         std::function<void(std::string_view)>                             on_log_;
     };

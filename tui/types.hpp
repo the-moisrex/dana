@@ -17,7 +17,7 @@ namespace dana::tui {
         enum struct kind : std::uint8_t {
             def,
             indexed,
-            rgb
+            rgb,
         } type             = kind::def;
         std::uint8_t index = 0;
         std::uint8_t r     = 0;

@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace dana::agents {
 
@@ -25,6 +26,10 @@ namespace dana::agents {
 
         // The semantic policy. Null keeps the legacy command policy engine.
         std::shared_ptr<permission::policy const> policy;
+        // The agent's own ruleset, composed over the default policy before
+        // saved grants. A read-only agent uses this to widen a default for
+        // tools its predicate already guards (for example read-only `cli`).
+        std::vector<permission::rule> rules;
         // The transport's approval callback (`tty_ask` for the CLI, an ACP
         // request for the editor, a reject for an unattended run).
         permission::ask_fn ask;

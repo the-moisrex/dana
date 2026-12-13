@@ -28,6 +28,9 @@ namespace dana::agents {
         std::vector<tool_exec::outcome::call_result> results;
         std::string                                  blocks;
         std::string                                  extra;
+        // The user declined a call (or a hard policy deny stopped the batch).
+        // The loop ends the turn instead of feeding the refusal back.
+        bool cancelled = false;
     };
 
     class tool_runner {
@@ -51,6 +54,10 @@ namespace dana::agents {
             return last_failed_;
         }
 
+        [[nodiscard]] bool last_cancelled() const noexcept {
+            return last_cancelled_;
+        }
+
       private:
         [[nodiscard]] std::optional<tool_batch> execute_batch(std::vector<tool_call::call> calls, std::size_t found);
 
@@ -72,6 +79,7 @@ namespace dana::agents {
         int                                  repeated_results_    = 0;
         int                                  consecutive_repeats_ = 0;
         bool                                 last_failed_         = false;
+        bool                                 last_cancelled_      = false;
         bool                                 tidy_active_         = false;
         std::vector<diagnostics::diagnostic> tidy_baseline_;
     };

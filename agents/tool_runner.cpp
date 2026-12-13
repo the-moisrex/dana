@@ -2,6 +2,7 @@
 
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
+#include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/tool_call.hpp"
 #include "bridge.hpp"
@@ -125,15 +126,25 @@ namespace dana::agents {
             return ec ? path.string() : canonical.string();
         }
 
+        // True when `dir` is `root` or a descendant of it. Comparing path
+        // components avoids the `/repo2` vs `/repo` prefix trap.
+        bool is_under(std::filesystem::path const& dir, std::filesystem::path const& root) {
+            auto const relative = dir.lexically_relative(root);
+            if (relative.empty()) {
+                return false;
+            }
+            auto const first = relative.begin();
+            return first == relative.end() || *first != "..";
+        }
+
         // The directories from `dir` up to `root`, nearest first. Empty when
         // `dir` is not under `root`.
         std::vector<std::filesystem::path> upward_chain(std::filesystem::path dir, std::filesystem::path const& root) {
             std::vector<std::filesystem::path> chain;
-            if (root.empty()) {
+            if (root.empty() || !is_under(dir, root)) {
                 return chain;
             }
-            auto const root_text = root.string();
-            while (!dir.empty() && dir.string().starts_with(root_text)) {
+            while (!dir.empty()) {
                 chain.push_back(dir);
                 if (dir == root) {
                     break;
@@ -301,6 +312,7 @@ namespace dana::agents {
     }
 
     std::optional<tool_batch> tool_runner::execute_batch(std::vector<tool_call::call> calls, std::size_t found) {
+        last_cancelled_ = false;
         tool_exec::options exec_options;
         exec_options.yes       = config_->yes;
         exec_options.max_calls = config_->loop.max_calls_per_turn;
@@ -384,7 +396,18 @@ namespace dana::agents {
         }
         consecutive_repeats_ = 0;
 
-        auto const outcome = tool_exec::run_calls(*chain_, std::move(calls), exec_options);
+        tool_exec::outcome outcome;
+        try {
+            outcome = tool_exec::run_calls(*chain_, std::move(calls), exec_options);
+        } catch (prompt_error const& cancelled) {
+            // A decline (or a hard policy deny) stops the batch. The loop ends
+            // the turn instead of letting the exception escape; the partial
+            // blocks still describe what ran before the refusal.
+            last_cancelled_ = true;
+            last_failed_    = true;
+            seen_results_.erase(key_hash);
+            return tool_batch{{}, std::string{cancelled.partial_output()}, {}, true};
+        }
         if (outcome.calls.empty()) {
             seen_results_.erase(key_hash);
             return std::nullopt;

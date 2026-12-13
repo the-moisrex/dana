@@ -132,6 +132,9 @@ namespace dana::agents {
         io.tools_failed = [&ctx] {
             return ctx.tools().last_failed();
         };
+        io.tools_cancelled = [&ctx] {
+            return ctx.tools().last_cancelled();
+        };
         io.run_tools = [&ctx](std::string_view answer) -> std::optional<std::string> {
             auto batch = ctx.tools().run_text(answer);
             if (!batch) {

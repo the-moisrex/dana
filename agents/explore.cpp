@@ -112,6 +112,7 @@ namespace dana::agents {
             value.exclude_tool("run");
             value.exclude_tool("question");
             value.exclude_tool("subagent");
+            value.exclude_tool("todowrite");
             return value;
         }
 
@@ -121,6 +122,13 @@ namespace dana::agents {
 
         permission_gate permission() const override {
             permission_gate gate;
+            // The read-only default denies shell; the predicate below already
+            // rejects mutating commands, so widen shell back to allow for the
+            // read-only inspection commands the agent is meant to run.
+            gate.rules = {
+              {             .action = "shell", .resource = "*", .verdict = permission::effect::allow},
+              {.action = "external_directory", .resource = "*", .verdict = permission::effect::allow},
+            };
             gate.predicate = [](tool_call::call const& call, std::string& reason) {
                 if (call.name == "edit" || call.name == "write" || call.name == "run") {
                     reason = "the explore agent is read-only: '" + call.name + "' is not available\n";

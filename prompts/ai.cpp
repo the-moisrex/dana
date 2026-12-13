@@ -771,9 +771,27 @@ namespace {
         return value;
     }
 
+    // Resolve a provider token in the mode the prompt name selected: `ai.gap`
+    // means the API variant (`gap-api`) when one exists, while `chat.gap`
+    // always means the browser-session provider.
+    std::string canonical_for_mode(std::string_view mode, std::string_view name) {
+        // A name that already carries a mode prefix keeps it; a bare name takes
+        // the prompt name's mode (`ai.gap` -> `gap-api`, `chat.gap` -> `gap`).
+        if (name.starts_with("ai.") || name.starts_with("chat.")) {
+            if (auto const canonical = canonical_provider(name); canonical) {
+                return *canonical;
+            }
+        }
+        std::string const qualified = std::string(mode) + "." + std::string(name);
+        if (auto const canonical = canonical_provider(qualified); canonical) {
+            return *canonical;
+        }
+        return std::string(name);
+    }
+
     loop_cli parse_loop_args(view const& v, agents::agent_prompt_name const& parsed) {
         loop_cli cli;
-        cli.provider = parsed.provider;
+        cli.provider = parsed.provider.empty() ? std::string{} : canonical_for_mode(parsed.mode, parsed.provider);
         if (!parsed.agent.empty()) {
             cli.agent = parsed.agent;
         }
@@ -782,7 +800,7 @@ namespace {
         if (cli.provider.empty() && !v.args.empty()) {
             std::string_view const first = v.args[0];
             if (!first.empty() && first.front() != '-' && canonical_provider(first)) {
-                cli.provider = std::string(first);
+                cli.provider = canonical_for_mode(parsed.mode, first);
                 i            = 1;
             }
         }
@@ -896,7 +914,8 @@ namespace {
     // The semantic policy for an agent turn: read-only inspection is allowed,
     // mutation and shell ask, and a project-scoped "always" grant is a fallback
     // that can only settle an ask (never widen a deny or override an allow).
-    permission::policy build_agent_permission_policy(view const& v, bool read_only) {
+    permission::policy
+    build_agent_permission_policy(view const& v, bool read_only, std::span<permission::rule const> agent_rules = {}) {
         std::string                   error;
         auto const                    project = env_of(v).working_dir.string();
         auto const                    saved   = state::permission_list(project, error);
@@ -905,11 +924,16 @@ namespace {
         for (auto const& record : saved) {
             grants.push_back({record.action, record.resource, permission::effect::allow});
         }
-        return permission::with_saved_grants(permission::default_agent_policy(read_only), grants);
+        auto base = permission::default_agent_policy(read_only);
+        if (!agent_rules.empty()) {
+            base = permission::override_with(std::move(base),
+                                             std::vector<permission::rule>(agent_rules.begin(), agent_rules.end()));
+        }
+        return permission::with_saved_grants(std::move(base), grants);
     }
 
     void execute_ai_loop(view const& v, result& r, agents::agent_prompt_name const& parsed) {
-        loop_cli const cli = parse_loop_args(v, parsed);
+        loop_cli cli = parse_loop_args(v, parsed);
 
         auto agent = agents::create_agent(cli.agent);
         if (agent == nullptr) {
@@ -950,7 +974,8 @@ namespace {
         }
         text::string_views const forward_views(forward);
 
-        auto setup = ai::prepare_sink(provider, forward_views);
+        auto setup       = ai::prepare_sink(provider, forward_views);
+        cli.config.model = setup.options.model.empty() ? setup.instance->info().default_model : setup.options.model;
         if (setup.options.list) {
             r.out = ai::list_models_text(*setup.instance, setup.options);
             return;
@@ -1052,7 +1077,7 @@ namespace {
         {
             agents::permission_gate gate = agent->permission();
             gate.policy                  = std::make_shared<permission::policy const>(
-              build_agent_permission_policy(v, cli.config.read_only || agent->read_only()));
+              build_agent_permission_policy(v, cli.config.read_only || agent->read_only(), gate.rules));
             gate.ask           = &permission::tty_ask;
             gate.ask_question  = &question::tty_ask;
             auto const project = env_of(v).working_dir.string();

@@ -17,6 +17,7 @@
 #include "../runtime/permission.hpp"
 #include "../runtime/policy.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "../runtime/question.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_exec.hpp"
@@ -39,6 +40,7 @@
 #include <poll.h>
 #include <string>
 #include <string_view>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <unordered_map>
@@ -409,15 +411,16 @@ namespace dana::acp {
         // `DANA_REPLY_ANSWER_FILE` path, so a `.reply` token can resolve the last
         // `.ai.*`/`.chat.*` used in this session and drop its old answer.
         int run_chain_process(
-          std::vector<std::string> const&              tokens,
-          std::string const&                           stdin_text,
-          std::string const&                           reply_actor,
-          std::string const&                           reply_answer,
-          facts const&                                 facts_in,
-          facts&                                       facts_out,
-          std::string const&                           session_id,
-          std::function<void(std::string_view)> const& on_stdout,
-          std::string&                                 stderr_text) {
+          std::vector<std::string> const&                             tokens,
+          std::string const&                                          stdin_text,
+          std::string const&                                          reply_actor,
+          std::string const&                                          reply_answer,
+          facts const&                                                facts_in,
+          facts&                                                      facts_out,
+          std::string const&                                          session_id,
+          std::function<nlohmann::json(nlohmann::json const&)> const& on_ask,
+          std::function<void(std::string_view)> const&                on_stdout,
+          std::string&                                                stderr_text) {
             // A large context would block a pipe, so stage stdin in an unlinked
             // temp file and hand the child the fd.
             char      tmpl[]   = "/tmp/dana-chain-XXXXXX";
@@ -514,8 +517,26 @@ namespace dana::acp {
                 return -1;
             }
 
+            // Interactive prompts (permission/question) travel back over a
+            // socketpair: the child sends a JSON line, the parent forwards it to
+            // the editor and writes the answer back. Without a handler the child
+            // keeps its TTY fallback.
+            int ask_fds[2] = {-1, -1};
+            if (on_ask) {
+                if (::socketpair(AF_UNIX, SOCK_STREAM, 0, ask_fds) != 0) {
+                    ask_fds[0] = -1;
+                    ask_fds[1] = -1;
+                }
+            }
+
             pid_t const pid = ::fork();
             if (pid < 0) {
+                if (ask_fds[0] >= 0) {
+                    ::close(ask_fds[0]);
+                }
+                if (ask_fds[1] >= 0) {
+                    ::close(ask_fds[1]);
+                }
                 ::close(input_fd);
                 if (!answer_path.empty()) {
                     ::unlink(answer_path.c_str());
@@ -542,6 +563,12 @@ namespace dana::acp {
                 ::close(out_pipe[1]);
                 ::close(err_pipe[0]);
                 ::close(err_pipe[1]);
+
+                if (ask_fds[1] >= 0) {
+                    ::close(ask_fds[0]);
+                    std::string const fd_text = std::to_string(ask_fds[1]);
+                    ::setenv("DANA_ASK_FD", fd_text.c_str(), 1);
+                }
 
                 if (!reply_actor.empty()) {
                     ::setenv("DANA_REPLY_ACTOR", reply_actor.c_str(), 1);
@@ -576,26 +603,76 @@ namespace dana::acp {
             ::close(input_fd);
             ::close(out_pipe[1]);
             ::close(err_pipe[1]);
+            if (ask_fds[1] >= 0) {
+                ::close(ask_fds[1]);
+                ask_fds[1] = -1;
+            }
 
-            pollfd fds[2] = {
+            pollfd fds[3] = {
               {out_pipe[0], POLLIN, 0},
-              {err_pipe[0], POLLIN, 0}
+              {err_pipe[0], POLLIN, 0},
+              { ask_fds[0], POLLIN, 0}
             };
-            int  open_count = 2;
-            char buffer[4096];
+            int         open_count = 2;
+            char        buffer[4096];
+            std::string ask_buffer;
+            // The child's stdout/stderr reaching EOF means it has finished (or is
+            // finishing), so stop watching the ask channel then. Its peer may
+            // outlive the child in a sanitizer helper, and polling it forever
+            // would hang the turn.
             while (open_count > 0) {
-                int const ready = ::poll(fds, 2, -1);
+                int const ready = ::poll(fds, 3, -1);
                 if (ready < 0) {
                     if (errno == EINTR) {
                         continue;
                     }
                     break;
                 }
-                for (int i = 0; i < 2; ++i) {
+                for (int i = 0; i < 3; ++i) {
                     if (fds[i].fd < 0 || (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) == 0) {
                         continue;
                     }
                     ssize_t const n = ::read(fds[i].fd, buffer, sizeof(buffer));
+                    if (i == 2) {
+                        // The child's ask channel: answer each complete line.
+                        if (n > 0) {
+                            ask_buffer.append(buffer, static_cast<std::size_t>(n));
+                            std::size_t newline = 0;
+                            while ((newline = ask_buffer.find('\n')) != std::string::npos) {
+                                std::string const line = ask_buffer.substr(0, newline);
+                                ask_buffer.erase(0, newline + 1);
+                                auto           request = nlohmann::json::parse(line, nullptr, false);
+                                nlohmann::json response{
+                                  {     "kind", "error"},
+                                  {"cancelled",    true}
+                                };
+                                if (!request.is_discarded() && request.is_object()) {
+                                    response = on_ask(request);
+                                }
+                                std::string payload = response.dump();
+                                payload.push_back('\n');
+                                std::size_t sent = 0;
+                                while (sent < payload.size()) {
+                                    ssize_t const count =
+                                      ::write(fds[2].fd, payload.data() + sent, payload.size() - sent);
+                                    if (count < 0) {
+                                        if (errno == EINTR) {
+                                            continue;
+                                        }
+                                        break;
+                                    }
+                                    if (count == 0) {
+                                        break;
+                                    }
+                                    sent += static_cast<std::size_t>(count);
+                                }
+                            }
+                        } else if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
+                            ::close(fds[2].fd);
+                            fds[2].fd = -1;
+                        }
+                        continue;
+                    }
                     if (n > 0) {
                         if (i == 0) {
                             on_stdout(std::string_view(buffer, static_cast<std::size_t>(n)));
@@ -608,6 +685,11 @@ namespace dana::acp {
                         --open_count;
                     }
                 }
+            }
+
+            if (fds[2].fd >= 0) {
+                ::close(fds[2].fd);
+                fds[2].fd = -1;
             }
 
             int status = 0;
@@ -1147,7 +1229,8 @@ namespace dana::acp {
                 return session.cancelled;
             }
 
-            permission_result request_permission(session_state& session, tool_call::call const& call) {
+            permission_result
+            request_permission(session_state& session, tool_call::call const& call, std::string const& title = {}) {
                 json const options = json::array({
                   json{  {"optionId", "allow-once"},             {"name", "Allow once"},   {"kind", "allow_once"}},
                   json{{"optionId", "allow-always"}, {"name", "Allow for this session"}, {"kind", "allow_always"}},
@@ -1158,7 +1241,7 @@ namespace dana::acp {
                   { "toolCall",
                    {
                    {"toolCallId", call.id},
-                   {"title", tool_title(call)},
+                   {"title", title.empty() ? tool_title(call) : title},
                    {"name", call.name},
                    {"kind", kind_for(call.name)},
                    {"rawInput", call.input},
@@ -1204,6 +1287,140 @@ namespace dana::acp {
                 }
             }
 
+            // Ask the editor a structured question. The client answers with one
+            // entry per question (`selected` labels plus optional `custom` text)
+            // or cancels the turn.
+            std::optional<question::answer> request_question(session_state&                     session,
+                                                             std::vector<question::item> const& items) {
+                nlohmann::json questions = json::array();
+                for (auto const& item : items) {
+                    nlohmann::json options = json::array();
+                    for (auto const& option : item.options) {
+                        options.push_back({
+                          {      "label",       option.label},
+                          {"description", option.description},
+                        });
+                    }
+                    questions.push_back({
+                      {"question",      item.question},
+                      {  "header",        item.header},
+                      {"multiple",      item.multiple},
+                      { "options", std::move(options)},
+                    });
+                }
+                json const params{
+                  {"sessionId",    session.record.id},
+                  {"questions", std::move(questions)},
+                };
+                std::int64_t const request_id = m_next_request_id++;
+                m_connection.write(make_request(request_id, "session/request_question", params));
+
+                for (;;) {
+                    auto message = m_connection.read(-1);
+                    if (!message) {
+                        session.cancelled = true;
+                        return std::nullopt;
+                    }
+                    if (message->contains("method")) {
+                        if (message->value("method", "") == "session/cancel") {
+                            session.cancelled = true;
+                            return std::nullopt;
+                        }
+                        continue;
+                    }
+                    if (!message->contains("id") || !(*message)["id"].is_number_integer() ||
+                        (*message)["id"].get<std::int64_t>() != request_id)
+                    {
+                        continue;
+                    }
+                    auto const result = message->value("result", json::object());
+                    if (result.value("cancelled", false)) {
+                        return std::nullopt;
+                    }
+                    question::answer answer;
+                    auto const       entries = result.value("answers", json::array());
+                    answer.selected.resize(entries.size());
+                    answer.custom.resize(entries.size());
+                    for (std::size_t index = 0; index < entries.size(); ++index) {
+                        auto const& entry = entries[index];
+                        for (auto const& label : entry.value("selected", json::array())) {
+                            if (label.is_string()) {
+                                answer.selected[index].push_back(label.get<std::string>());
+                            }
+                        }
+                        answer.custom[index] = entry.value("custom", std::string{});
+                    }
+                    return answer;
+                }
+            }
+
+            // A chain child asks through the socketpair; translate its request
+            // into the same editor round-trips the in-process turn uses.
+            nlohmann::json handle_ask(session_state& session, nlohmann::json const& request) {
+                std::string const kind = request.value("kind", "");
+                if (kind == "permission") {
+                    tool_call::call call;
+                    call.id                 = "ask";
+                    call.name               = request.value("action", std::string("tool"));
+                    call.input              = json::object();
+                    call.input["resources"] = request.value("resources", json::array());
+                    json response{
+                      {"kind", "permission"}
+                    };
+                    switch (request_permission(session, call, request.value("message", std::string{}))) {
+                        case permission_result::allow_once: response["reply"] = "once"; break;
+                        case permission_result::allow_always: response["reply"] = "always"; break;
+                        case permission_result::reject:
+                            response["reply"]    = "reject";
+                            response["feedback"] = "rejected by the user";
+                            break;
+                        case permission_result::cancelled:
+                            response["reply"]    = "reject";
+                            response["feedback"] = "cancelled";
+                            break;
+                    }
+                    return response;
+                }
+                if (kind == "question") {
+                    std::vector<question::item> items;
+                    for (auto const& raw : request.value("items", json::array())) {
+                        if (!raw.is_object()) {
+                            continue;
+                        }
+                        question::item item;
+                        item.question = raw.value("question", std::string{});
+                        item.header   = raw.value("header", std::string{});
+                        item.multiple = raw.value("multiple", false);
+                        for (auto const& option : raw.value("options", json::array())) {
+                            item.options.push_back(
+                              {option.value("label", std::string{}), option.value("description", std::string{})});
+                        }
+                        items.push_back(std::move(item));
+                    }
+                    auto const answer = request_question(session, items);
+                    json       response{
+                      {"kind", "question"}
+                    };
+                    if (!answer) {
+                        response["cancelled"] = true;
+                        return response;
+                    }
+                    response["cancelled"] = false;
+                    response["answers"]   = json::array();
+                    for (std::size_t index = 0; index < answer->selected.size(); ++index) {
+                        response["answers"].push_back({
+                          {"selected", answer->selected[index]},
+                          {  "custom",   answer->custom[index]},
+                        });
+                    }
+                    return response;
+                }
+                return json{
+                  {     "kind", kind},
+                  {"cancelled", true}
+                };
+            }
+
             tool_result execute_call(session_state& session, tool_call::call const& call) {
                 tool_result result;
                 result.call_id = call.id;
@@ -1227,7 +1444,7 @@ namespace dana::acp {
                 req.action = std::string(
                   permission::action_for(call.name, desc != nullptr ? desc->permission_action : std::string_view{}));
                 req.resources = permission::resources_for(call.name, call.input);
-                req.save      = req.resources;
+                req.save      = permission::save_for(call.name, call.input);
                 req.message   = "allow " + req.action + "?";
 
                 permission::ask_fn ask = [this, &session, &call](permission::request const&) -> permission::reply {
@@ -1280,7 +1497,10 @@ namespace dana::acp {
                 run_options.yes               = false;
                 run_options.authorized        = true;
                 run_options.max_content_bytes = m_options.max_content_bytes;
-                tool_result const executed    = tool_exec::execute(*session.current, call, session.ctx, run_options);
+                run_options.ask_question      = [this, &session](std::vector<question::item> const& items) {
+                    return request_question(session, items);
+                };
+                tool_result const executed = tool_exec::execute(*session.current, call, session.ctx, run_options);
 
                 m_connection.write(session_update(
                   session.record.id,
@@ -1414,6 +1634,10 @@ namespace dana::acp {
                     }
                 };
 
+                auto const on_ask = [this, &session](nlohmann::json const& request) {
+                    return handle_ask(session, request);
+                };
+
                 facts     next_facts;
                 int const status = run_chain_process(
                   tokens,
@@ -1423,6 +1647,7 @@ namespace dana::acp {
                   session.chain_facts,
                   next_facts,
                   session.record.id,
+                  on_ask,
                   on_stdout,
                   errors);
                 if (status != 0) {

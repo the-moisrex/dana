@@ -7,6 +7,7 @@
 // field selects a registered agent; `general` and `explore` are the intended
 // targets, and both exclude this tool so a child cannot recurse without bound.
 
+#include "../agents/agent.hpp"
 #include "../ai/providers/registry.hpp"
 #include "../runtime/catalog_context.hpp"
 #include "../runtime/errors.hpp"
@@ -26,6 +27,28 @@
 namespace dana {
 
     namespace {
+
+        // Child runs are synchronous, so a thread-local depth counter is enough
+        // to stop unbounded nesting. The target exposes this as a configurable
+        // limit; keep a conservative default until a setting exists.
+        constexpr int kMaxSubagentDepth   = 3;
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) — per-thread depth counter.
+        thread_local int g_subagent_depth = 0;
+
+        struct depth_guard {
+            depth_guard() {
+                ++g_subagent_depth;
+            }
+
+            ~depth_guard() {
+                --g_subagent_depth;
+            }
+
+            depth_guard(depth_guard const&)            = delete;
+            depth_guard& operator=(depth_guard const&) = delete;
+            depth_guard(depth_guard&&)                 = delete;
+            depth_guard& operator=(depth_guard&&)      = delete;
+        };
 
         tool_result fail(tool_call::call const& call, error_kind kind, std::string message) {
             tool_result out;
@@ -58,10 +81,19 @@ namespace dana {
             if (task.empty()) {
                 return fail(call, error_kind::invalid_arguments, "subagent: `prompt` must be a non-empty string\n");
             }
-            if (agent == "build") {
+            auto const child_agent = agents::create_agent(agent);
+            if (child_agent == nullptr) {
+                return fail(call, error_kind::invalid_arguments, "subagent: unknown agent '" + agent + "'\n");
+            }
+            if (!child_agent->info().subagent) {
                 return fail(call,
                             error_kind::invalid_arguments,
-                            "subagent: `build` cannot be spawned as a subagent; use `general` or `explore`\n");
+                            "subagent: '" + agent + "' is a primary agent and cannot run as a subagent\n");
+            }
+            if (g_subagent_depth >= kMaxSubagentDepth) {
+                return fail(call,
+                            error_kind::permission_denied,
+                            "subagent: depth limit reached (" + std::to_string(kMaxSubagentDepth) + ")\n");
             }
             if (ctx.chain == nullptr) {
                 return fail(call, error_kind::unavailable, "subagent: no chain context to run the child under\n");
@@ -82,6 +114,7 @@ namespace dana {
             }
 
             text::string_views const views(args);
+            depth_guard const        guard;
             try {
                 auto const  child = run_sub_prompt_text(*ctx.chain, "ai." + agent, views, task);
                 tool_result out;

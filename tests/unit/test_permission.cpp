@@ -145,6 +145,93 @@ namespace {
         check(dana::permission::action_for("read", "") == "read", "action: tool name fallback");
     }
 
+    void test_universal_patterns() {
+        check(dana::permission::wildcard_match("**", "src/a/b.cpp", true), "universal: **");
+        check(dana::permission::wildcard_match("* *", "anything at all", true), "universal: * *");
+        check(dana::permission::wildcard_match(" * ", "anything", true), "universal: spaced star");
+        check(!dana::permission::wildcard_match("*.cpp", "src/a.cpp", true), "universal: mixed stays path-aware");
+    }
+
+    void test_empty_resources_allow() {
+        auto       subject  = policy::from_rules({
+          {"read", "*", effect::deny}
+        });
+        auto const decision = subject.evaluate_all("read", {});
+        check(decision.verdict == effect::allow, "empty resources: allow");
+    }
+
+    void test_resources_for_tools() {
+        auto const grep = dana::permission::resources_for(
+          "grep",
+          {
+            {"pattern", "TODO"},
+            {   "path",  "src"}
+        });
+        check(grep.size() == 1 && grep.front() == "TODO", "resources: grep pattern wins over path");
+
+        auto const glob = dana::permission::resources_for(
+          "glob",
+          {
+            {"pattern", "**/*.cpp"}
+        });
+        check(glob.size() == 1 && glob.front() == "**/*.cpp", "resources: glob pattern");
+
+        auto const subagent = dana::permission::resources_for(
+          "subagent",
+          {
+            {"agent",     "explore"},
+            { "task", "look around"}
+        });
+        check(subagent.size() == 1 && subagent.front() == "explore", "resources: subagent agent");
+
+        auto const todo = dana::permission::resources_for("todo", nlohmann::json::object());
+        check(todo.size() == 1 && todo.front() == "*", "resources: todo is universal");
+
+        auto const question = dana::permission::resources_for("question", nlohmann::json::object());
+        check(question.size() == 1 && question.front() == "*", "resources: question is universal");
+    }
+
+    void test_save_for() {
+        auto const read = dana::permission::save_for(
+          "read",
+          {
+            {"path", "src/a.cpp"}
+        });
+        check(read.size() == 1 && read.front() == "*", "save: read is universal");
+
+        auto const grep = dana::permission::save_for(
+          "grep",
+          {
+            {"pattern", "TODO"}
+        });
+        check(grep.size() == 1 && grep.front() == "*", "save: grep is universal");
+
+        auto const subagent = dana::permission::save_for(
+          "subagent",
+          {
+            {"agent", "explore"}
+        });
+        check(subagent.size() == 1 && subagent.front() == "explore", "save: subagent agent");
+
+        auto const fetch = dana::permission::save_for(
+          "webfetch",
+          {
+            {"url", "https://example.com/docs/page?q=1"}
+        });
+        check(fetch.size() == 2 && fetch.front() == "https://example.com" && fetch.back() == "https://example.com/*",
+              "save: webfetch site origin");
+    }
+
+    void test_site() {
+        auto const origin = dana::permission::site("https://example.com/a/b");
+        check(origin.size() == 2 && origin.front() == "https://example.com", "site: origin");
+        auto const credentials = dana::permission::site("https://user:pass@example.com/a");
+        check(credentials.size() == 1 && credentials.front() == "https://user:pass@example.com/a",
+              "site: credentials save the url");
+        auto const plain = dana::permission::site("not a url");
+        check(plain.size() == 1 && plain.front() == "not a url", "site: non-http unchanged");
+    }
+
 } // namespace
 
 int main() {
@@ -158,6 +245,11 @@ int main() {
     test_assert_request();
     test_resources_for();
     test_action_for();
+    test_universal_patterns();
+    test_empty_resources_allow();
+    test_resources_for_tools();
+    test_save_for();
+    test_site();
 
     if (failures != 0) {
         std::cerr << failures << " permission test(s) failed\n";

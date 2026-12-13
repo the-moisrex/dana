@@ -1,5 +1,7 @@
 #include "question.hpp"
 
+#include "ask_bridge.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -69,6 +71,10 @@ namespace dana::question {
     } // namespace
 
     std::optional<answer> tty_ask(std::vector<item> const& items) {
+        // A chain child asks the editor through its parent, not the shared TTY.
+        if (ask_bridge::available()) {
+            return ask_bridge::ask_question(items);
+        }
         std::FILE* tty = std::fopen("/dev/tty", "r+");
         if (tty == nullptr) {
             return std::nullopt;

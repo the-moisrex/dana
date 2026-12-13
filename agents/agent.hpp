@@ -47,6 +47,9 @@ namespace dana::agents {
     struct [[nodiscard]] agent_info {
         std::string_view name;
         std::string_view description;
+        // False for a primary agent (build/plan): it may run at the top level
+        // but cannot be spawned as a subagent.
+        bool subagent = true;
     };
 
     struct [[nodiscard]] agent_result {
@@ -83,6 +86,9 @@ namespace dana::agents {
         std::string tools;
         std::string verify_command;
         std::string fallback_model;
+        // The selected model id, when known. Used only to pick a small
+        // family-specific system appendix; empty means the generic prompt.
+        std::string model;
 
         std::vector<std::string_view> forward;
         bool                          mcp = false;

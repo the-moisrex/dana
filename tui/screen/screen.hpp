@@ -15,7 +15,7 @@ namespace dana::tui {
     enum struct [[nodiscard]] color_mode : std::uint8_t {
         truecolor,
         ansi256,
-        ansi16
+        ansi16,
     };
 
     class screen {

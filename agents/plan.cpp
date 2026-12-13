@@ -102,7 +102,7 @@ namespace dana::agents {
     class plan_agent final : public agent {
       public:
         agent_info info() const override {
-            return {.name = "plan", .description = "Read-only planning agent"};
+            return {.name = "plan", .description = "Read-only planning agent", .subagent = false};
         }
 
         toolset tools() const override {
@@ -119,6 +119,13 @@ namespace dana::agents {
 
         permission_gate permission() const override {
             permission_gate gate;
+            // The read-only default denies shell; the predicate below already
+            // rejects mutating commands, so widen shell back to allow for the
+            // read-only inspection commands the plan agent is meant to run.
+            gate.rules = {
+              {             .action = "shell", .resource = "*", .verdict = permission::effect::allow},
+              {.action = "external_directory", .resource = "*", .verdict = permission::effect::allow},
+            };
             gate.predicate = [](tool_call::call const& call, std::string& reason) {
                 if (call.name == "edit" || call.name == "write" || call.name == "run") {
                     reason = "the plan agent is read-only: '" + call.name + "' is not available\n";
