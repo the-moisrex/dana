@@ -43,6 +43,7 @@
 #include <string_view>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <system_error>
 #include <unistd.h>
 #include <unordered_map>
 #include <utility>
@@ -599,6 +600,23 @@ namespace dana::acp {
                 }
                 argv.push_back(nullptr);
                 ::execvp(argv.front(), argv.data());
+                // Report why the chain could not start: without this the parent
+                // only sees an opaque "exited with status 127".
+                int const         exec_error = errno;
+                std::string const reason     = std::system_category().message(exec_error);
+                std::string const message =
+                  std::string("prompt: could not exec ") + storage.front() + ": " + reason + "\n";
+                std::string_view remaining(message);
+                while (!remaining.empty()) {
+                    ssize_t const count = ::write(STDERR_FILENO, remaining.data(), remaining.size());
+                    if (count < 0) {
+                        if (errno == EINTR) {
+                            continue;
+                        }
+                        break;
+                    }
+                    remaining.remove_prefix(static_cast<std::size_t>(count));
+                }
                 ::_exit(127);
             }
 

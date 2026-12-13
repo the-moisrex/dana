@@ -335,7 +335,21 @@ namespace dana::fs {
     [[nodiscard]] std::string_view self_binary() noexcept {
         static auto const path = [] noexcept -> std::string {
             try {
-                return read_self_binary();
+                std::string resolved                      = read_self_binary();
+                // Rebuilding or reinstalling a running binary unlinks its image
+                // and writes a new file at the same path. Linux then reports the
+                // executable as "... (deleted)", which cannot be exec'd even
+                // though the path resolves again. Prefer the live file; if the
+                // path is really gone, fall back to PATH ("prompt").
+                constexpr std::string_view deleted_suffix = " (deleted)";
+                std::error_code            exists_error;
+                if (resolved.ends_with(deleted_suffix) && !std::filesystem::exists(resolved, exists_error)) {
+                    resolved.resize(resolved.size() - deleted_suffix.size());
+                    if (!std::filesystem::exists(resolved, exists_error)) {
+                        return {};
+                    }
+                }
+                return resolved;
             } catch (...) {
                 // Keep the public API non-throwing, including on allocation failure.
                 return {};
