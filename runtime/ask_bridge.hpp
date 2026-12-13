@@ -12,9 +12,11 @@
 
 #include "permission.hpp"
 #include "question.hpp"
+#include "tool_call.hpp"
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dana::ask_bridge {
@@ -29,5 +31,17 @@ namespace dana::ask_bridge {
     // Ask the user structured questions through the bridge. `nullopt` means the
     // user dismissed the prompt.
     [[nodiscard]] std::optional<question::answer> ask_question(std::vector<question::item> const& items);
+
+    // Fire-and-forget progress. A chain child tells the editor what it is doing
+    // (which tool started, and how it finished) without waiting for a reply, so
+    // chain-mode runs show the same per-call activity as an in-process turn.
+    // Both are no-ops when the bridge is unavailable.
+    void tool_started(tool_call::call const& call);
+    void tool_finished(
+      std::string_view call_id,
+      std::string_view tool_name,
+      std::string_view output,
+      int              exit_code,
+      bool             succeeded);
 
 } // namespace dana::ask_bridge

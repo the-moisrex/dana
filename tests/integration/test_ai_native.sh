@@ -222,6 +222,8 @@ dry=$(printf 'the context' | "$prompt" .ai.openai --print-prompt 2>/dev/null)
 loop=$(printf 'find the text files' | "$prompt" .note "find the text files" .ai.openai.build \
     --base-url "$base" --api-key test -m stub-model --no-thinking --max-turns 3 2>"$tmp/loop.err")
 [[ $loop == *"native loop done"* ]] || fail "native loop answer: $loop"
+# Progress: the call is announced before it runs, so a long call is visible.
+grep -q '⚙ glob' "$tmp/loop.err" || fail "native loop did not report the tool start: $(cat "$tmp/loop.err")"
 grep -q '"role":"tool"' "$tmp/bodies.log" || fail "native loop did not send a tool message: $(cat "$tmp/bodies.log")"
 grep -q '"tool_call_id":"call_1"' "$tmp/bodies.log" || fail "native loop lost the call id"
 grep -q '"tool_calls"' "$tmp/bodies.log" || fail "native loop did not replay the assistant tool_calls"
@@ -279,5 +281,67 @@ grep -q 'native tool calls were incomplete' "$tmp/incomplete.err" \
     || fail "incomplete stream error missing: $(cat "$tmp/incomplete.err")"
 grep -q '"role":"tool"' "$tmp/bodies.log" && fail "incomplete stream dispatched a tool"
 grep -q 'glob' "$tmp/incomplete.out" && fail "incomplete stream fell back to text parsing"
+
+# --- chain mode forwards tool progress to the editor ---------------------
+# The ACP chain agent runs `.ai.*` as a child process. The child reports each
+# tool call over the ask bridge, so the editor sees structured tool updates
+# instead of only the final answer.
+cat >"$tmp/chain_progress.py" <<'PY'
+import json
+import subprocess
+import sys
+
+prompt, cwd, base = sys.argv[1], sys.argv[2], sys.argv[3]
+proc = subprocess.Popen([prompt, "--acp-agent", "--chain"], cwd=cwd,
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+
+def send(message):
+    proc.stdin.write(json.dumps(message) + "\n")
+    proc.stdin.flush()
+
+
+def recv():
+    line = proc.stdout.readline()
+    if not line:
+        raise SystemExit("agent closed stdout")
+    return json.loads(line)
+
+
+def response_for(request_id):
+    while True:
+        message = recv()
+        if message.get("id") == request_id:
+            return message
+
+
+send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+      "params": {"protocolVersion": 1, "clientCapabilities": {}}})
+response_for(1)
+send({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": cwd}})
+session_id = response_for(2)["result"]["sessionId"]
+text = (f'.note "find the text files" .ai.openai.build --base-url {base} --api-key test '
+        "-m stub-model --no-thinking --max-turns 3")
+send({"jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+      "params": {"sessionId": session_id,
+                 "prompt": [{"type": "text", "text": text}]}})
+updates = []
+while True:
+    message = recv()
+    if message.get("id") == 3:
+        assert message["result"]["stopReason"] == "end_turn", message
+        break
+    if message.get("method") == "session/update":
+        updates.append(message["params"]["update"])
+tools = [u for u in updates if u["sessionUpdate"] in ("tool_call", "tool_call_update")]
+assert any(u["sessionUpdate"] == "tool_call" and u.get("status") == "in_progress"
+           for u in tools), tools
+assert any(u["sessionUpdate"] == "tool_call_update" and u.get("status") == "completed"
+           for u in tools), tools
+proc.stdin.close()
+proc.wait(timeout=10)
+print("chain progress ok")
+PY
+python3 "$tmp/chain_progress.py" "$prompt" "$tmp" "$base" || fail "chain progress"
 
 echo "test_ai_native: ok"

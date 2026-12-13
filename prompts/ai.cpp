@@ -16,6 +16,7 @@
 #include "../core/strings.hpp"
 #include "../mcp/client.hpp"
 #include "../runtime/alias.hpp"
+#include "../runtime/ask_bridge.hpp"
 #include "../runtime/catalog_snapshot.hpp"
 #include "../runtime/completion.hpp"
 #include "../runtime/diagnostics.hpp"
@@ -697,12 +698,12 @@ namespace {
       bool                      full,
       bool                      color) {
         for (auto const& call : outcome.results) {
-            std::string header = "  ⚙ " + tool_call::describe(call.name, call.input);
+            // The call's header was already printed when it started (see the
+            // `tool_start` display hook), so only the outcome body is printed
+            // here. A failure still needs its exit code.
             if (!call.ok) {
-                header += " (failed, exit " + std::to_string(call.exit_code) + ")";
+                write_stderr(v, r, dimmed("    (failed, exit " + std::to_string(call.exit_code) + ")\n", color));
             }
-            header += '\n';
-            write_stderr(v, r, dimmed(header, color));
 
             std::string_view body = call.output;
             while (!body.empty() && (body.back() == '\n' || body.back() == '\r')) {
@@ -1116,6 +1117,16 @@ namespace {
             if (!no_tools) {
                 write_tool_results(v, r, outcome, preview, full, color);
             }
+        };
+        display.tool_start = [&v, &r, color, no_tools = cli.config.no_tools](tool_call::call const& call) {
+            if (no_tools) {
+                return;
+            }
+            // A normal CLI run prints the line; a chain child also forwards it to
+            // the editor, which renders a structured tool entry instead of raw
+            // stderr (the parent does not stream the child's stderr).
+            write_stderr(v, r, dimmed("  ⚙ " + tool_call::describe(call) + "\n", color));
+            ask_bridge::tool_started(call);
         };
         display.turn_start = [&v, &r, color](int number, int max_turns) {
             std::string label = "· turn " + std::to_string(number);

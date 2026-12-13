@@ -44,6 +44,14 @@ namespace dana::tool_exec {
         // uses it to refuse a blind line edit to a file that was not read (or
         // changed since the read); `.tools.run` leaves it unset.
         std::function<bool(tool_call::call const&, std::string&)> guard;
+        // Called once per call before the guard, policy and execution, so a
+        // caller can report activity while it is happening. It never changes the
+        // outcome.
+        std::function<void(tool_call::call const&)> on_start;
+        // Called once per call after it finishes, or when the guard rejects it.
+        // Unlike `outcome::results` this fires for every call even when a later
+        // call aborts the batch, so a progress entry never stays "in progress".
+        std::function<void(tool_call::call const&, tool_result const&)> on_result;
         // Optional agent authorization, run before policy and execution. The
         // agent decides which calls it permits; the global policy engine is the
         // second gate. Returning false with a reason rejects the call.

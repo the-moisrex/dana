@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <charconv>
 #include <cstdlib>
+#include <exception>
 #include <nlohmann/json.hpp>
 #include <string_view>
 #include <unistd.h>
@@ -80,6 +81,26 @@ namespace dana::ask_bridge {
                 return std::nullopt;
             }
             return std::optional<nlohmann::json>{std::move(reply)};
+        }
+
+        // A progress event never waits for a reply; a broken channel just means
+        // the editor stops seeing activity, not that the tool fails.
+        void notify(nlohmann::json const& event) {
+            int const channel = bridge_fd();
+            if (channel < 0) {
+                return;
+            }
+            std::string payload = event.dump();
+            payload.push_back('\n');
+            (void) write_all(channel, payload);
+        }
+
+        std::string describe_safe(tool_call::call const& call) {
+            try {
+                return tool_call::describe(call);
+            } catch (std::exception const&) {
+                return call.name;
+            }
         }
 
     } // namespace
@@ -165,6 +186,34 @@ namespace dana::ask_bridge {
             answer.custom.at(index) = entry.value("custom", std::string{});
         }
         return answer;
+    }
+
+    void tool_started(tool_call::call const& call) {
+        notify(nlohmann::json{
+          { "kind",          "progress"},
+          {"event",        "tool_start"},
+          {   "id",             call.id},
+          { "name",           call.name},
+          {"title", describe_safe(call)},
+          {"input",          call.input},
+        });
+    }
+
+    void tool_finished(
+      std::string_view call_id,
+      std::string_view tool_name,
+      std::string_view output,
+      int              exit_code,
+      bool             succeeded) {
+        notify(nlohmann::json{
+          {   "kind",                         "progress"},
+          {  "event",                         "tool_end"},
+          {     "id",                            call_id},
+          {   "name",                          tool_name},
+          { "status", succeeded ? "completed" : "failed"},
+          {"content",                             output},
+          {   "exit",                          exit_code},
+        });
     }
 
 } // namespace dana::ask_bridge

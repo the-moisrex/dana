@@ -3047,10 +3047,20 @@ namespace dana::tui {
                         line.append("  [" + item.status + "]", theme_.dim());
                     }
                     push_inset(out, {std::move(line)}, block_width, theme_.base(), inset);
-                    if (item.expanded && !item.detail.empty()) {
+                    if (!item.detail.empty()) {
+                        // Show what the call actually did (an edit's diff, a
+                        // command's output) without requiring a click: a short
+                        // preview inline, the whole thing when expanded.
+                        auto const        lines = split_newlines(item.detail);
+                        std::size_t const limit = item.expanded ? lines.size() : std::min<std::size_t>(lines.size(), 6);
                         std::vector<styled_line> detail;
-                        for (auto const& raw : split_newlines(item.detail)) {
-                            detail.push_back(make_line(raw, theme_.dim()));
+                        detail.reserve(limit + 1);
+                        for (std::size_t index = 0; index < limit; ++index) {
+                            detail.push_back(make_line(lines.at(index), theme_.dim()));
+                        }
+                        if (limit < lines.size()) {
+                            detail.push_back(
+                              make_line("… " + std::to_string(lines.size() - limit) + " more line(s)", theme_.dim()));
                         }
                         push_inset(out, std::move(detail), block_width, theme_.base(), inset + 2);
                     }

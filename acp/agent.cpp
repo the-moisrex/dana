@@ -1,6 +1,7 @@
 #include "agent.hpp"
 
 #include "../agents/agent.hpp"
+#include "../agents/naming.hpp"
 #include "../agents/turn_loop.hpp"
 #include "../ai/cli.hpp"
 #include "../ai/session.hpp"
@@ -419,6 +420,7 @@ namespace dana::acp {
           facts&                                                      facts_out,
           std::string const&                                          session_id,
           std::function<nlohmann::json(nlohmann::json const&)> const& on_ask,
+          std::function<void(nlohmann::json const&)> const&           on_progress,
           std::function<void(std::string_view)> const&                on_stdout,
           std::string&                                                stderr_text) {
             // A large context would block a pipe, so stage stdin in an unlinked
@@ -641,15 +643,20 @@ namespace dana::acp {
                             while ((newline = ask_buffer.find('\n')) != std::string::npos) {
                                 std::string const line = ask_buffer.substr(0, newline);
                                 ask_buffer.erase(0, newline + 1);
-                                auto           request = nlohmann::json::parse(line, nullptr, false);
-                                nlohmann::json response{
-                                  {     "kind", "error"},
-                                  {"cancelled",    true}
-                                };
-                                if (!request.is_discarded() && request.is_object()) {
-                                    response = on_ask(request);
+                                auto const request = nlohmann::json::parse(line, nullptr, false);
+                                if (request.is_discarded() || !request.is_object()) {
+                                    continue;
                                 }
-                                std::string payload = response.dump();
+                                // Progress is one-way: the editor renders it and
+                                // the child never waits for a reply.
+                                if (request.value("kind", std::string{}) == "progress") {
+                                    if (on_progress) {
+                                        on_progress(request);
+                                    }
+                                    continue;
+                                }
+                                nlohmann::json const response = on_ask(request);
+                                std::string          payload  = response.dump();
                                 payload.push_back('\n');
                                 std::size_t sent = 0;
                                 while (sent < payload.size()) {
@@ -1638,6 +1645,36 @@ namespace dana::acp {
                     return handle_ask(session, request);
                 };
 
+                // The child reports each tool call over the same socketpair. Map
+                // its per-answer ids to editor-unique ids so a later turn's
+                // `call_0` updates its own entry instead of an older one.
+                std::unordered_map<std::string, std::string> tool_ids;
+                auto const on_progress = [this, &session, &tool_ids](nlohmann::json const& event) {
+                    std::string const event_kind = event.value("event", std::string{});
+                    std::string const child_id   = event.value("id", std::string{});
+                    std::string const name       = event.value("name", std::string{});
+                    if (event_kind == "tool_start") {
+                        std::string const tool_id = "chain_" + ai::uuid4();
+                        tool_ids[child_id]        = tool_id;
+                        m_connection.write(session_update(
+                          session.record.id,
+                          tool_call_update(tool_id,
+                                           event.value("title", name),
+                                           name,
+                                           kind_for(name),
+                                           "in_progress",
+                                           event.value("input", nlohmann::json::object()))));
+                    } else if (event_kind == "tool_end") {
+                        auto const        found   = tool_ids.find(child_id);
+                        std::string const tool_id = found != tool_ids.end() ? found->second : "chain_" + ai::uuid4();
+                        m_connection.write(session_update(
+                          session.record.id,
+                          tool_call_status_update(tool_id,
+                                                  event.value("status", std::string{"completed"}),
+                                                  tool_content(event.value("content", std::string{})))));
+                    }
+                };
+
                 facts     next_facts;
                 int const status = run_chain_process(
                   tokens,
@@ -1648,6 +1685,7 @@ namespace dana::acp {
                   next_facts,
                   session.record.id,
                   on_ask,
+                  on_progress,
                   on_stdout,
                   errors);
                 if (status != 0) {
@@ -1872,6 +1910,11 @@ namespace dana::acp {
     } // namespace
 
     int run_stdio_agent(int argc, char** argv) {
+        // `--acp-agent` returns before the dispatcher registers the generated
+        // `.ai.<provider>.<agent>` names, but chain mode resolves them by name.
+        // Register them here so a chain child is not mistaken for a note.
+        agents::register_agent_prompts();
+
         agent_options options;
         bool          forward = false;
         // Skip the `--acp-agent` mode flag itself; it is consumed by the

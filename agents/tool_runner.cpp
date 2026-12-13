@@ -2,6 +2,7 @@
 
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
+#include "../runtime/ask_bridge.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/tool_call.hpp"
@@ -319,6 +320,18 @@ namespace dana::agents {
         exec_options.snapshot  = snapshot_;
         exec_options.authorize = [this](tool_call::call const& call, std::string& reason) {
             return permission_.allow(call, reason);
+        };
+        exec_options.on_start = [this](tool_call::call const& call) {
+            if (display_->tool_start) {
+                display_->tool_start(call);
+            }
+        };
+        exec_options.on_result = [this](tool_call::call const& call, tool_result const& result) {
+            // A chain-mode editor saw the call start over the bridge; close the
+            // same entry here even if a later call aborts the batch.
+            if (!config_->no_tools) {
+                ask_bridge::tool_finished(call.id, call.name, result.content, result.exit_code, ok(result));
+            }
         };
         exec_options.permission_policy = permission_.policy.get();
         exec_options.ask               = permission_.ask;

@@ -167,12 +167,48 @@ namespace {
         ::close(fds[1]);
     }
 
+    void test_progress() {
+        int fds[2] = {-1, -1};
+        check(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0, "progress: socketpair");
+        std::string const fd_text = std::to_string(fds[0]);
+        ::setenv("DANA_ASK_FD", fd_text.c_str(), 1);
+
+        dana::tool_call::call call;
+        call.id    = "call_0";
+        call.name  = "edit";
+        call.input = nlohmann::json{
+          {"path", "src/a.cpp"}
+        };
+        dana::ask_bridge::tool_started(call);
+        dana::ask_bridge::tool_finished("call_0", "edit", "patched\n", 0, true);
+
+        auto const started = nlohmann::json::parse(read_line(fds[1]), nullptr, false);
+        auto const ended   = nlohmann::json::parse(read_line(fds[1]), nullptr, false);
+        check(started.value("kind", "") == "progress", "progress: kind tag");
+        check(started.value("event", "") == "tool_start", "progress: start event");
+        check(started.value("id", "") == "call_0", "progress: start id");
+        check(started.value("name", "") == "edit", "progress: start name");
+        check(started.value("title", "").starts_with("edit "), "progress: start title");
+        check(started.value("input", nlohmann::json::object()).value("path", "") == "src/a.cpp",
+              "progress: start input");
+        check(ended.value("event", "") == "tool_end", "progress: end event");
+        check(ended.value("status", "") == "completed", "progress: end status");
+        check(ended.value("content", "") == "patched\n", "progress: end content");
+
+        ::unsetenv("DANA_ASK_FD");
+        ::close(fds[0]);
+        ::close(fds[1]);
+    }
+
     void test_unavailable() {
         ::unsetenv("DANA_ASK_FD");
         check(!dana::ask_bridge::available(), "unavailable: no env");
         auto const reply = dana::ask_bridge::ask_permission({});
         check(reply.kind == dana::permission::reply_kind::reject, "unavailable: rejects");
         check(!dana::ask_bridge::ask_question({}).has_value(), "unavailable: question cancels");
+        // Progress is a no-op without a channel and must not throw.
+        dana::ask_bridge::tool_started({});
+        dana::ask_bridge::tool_finished("", "", "", 0, false);
     }
 
 } // namespace
@@ -181,6 +217,7 @@ int main() {
     test_permission_once();
     test_permission_reject();
     test_question();
+    test_progress();
     test_unavailable();
 
     if (failures != 0) {

@@ -416,6 +416,9 @@ namespace dana::tool_exec {
         std::string            blocks;
 
         for (auto const& call : out.calls) {
+            if (opts.on_start) {
+                opts.on_start(call);
+            }
             // The session guard runs before authorization and execution.
             if (opts.guard) {
                 std::string reason;
@@ -426,6 +429,13 @@ namespace dana::tool_exec {
                     blocks += tool_call::format_result(call, reason, 2, false);
                     out.failed_calls.push_back(call.name);
                     record(out, report, call, reason, 2, false);
+                    if (opts.on_result) {
+                        tool_result rejected;
+                        rejected.content   = reason;
+                        rejected.exit_code = 2;
+                        rejected.error     = error_kind::permission_denied;
+                        opts.on_result(call, rejected);
+                    }
                     if (opts.abort_on_error) {
                         throw prompt_error{2, reason, blocks};
                     }
@@ -445,6 +455,9 @@ namespace dana::tool_exec {
             run_opts.background         = call.input.is_object() && call.input.value("background", false);
             tool_result const res       = execute(current, call, ctx, run_opts);
             bool const        succeeded = ok(res);
+            if (opts.on_result) {
+                opts.on_result(call, res);
+            }
 
             blocks += tool_call::format_result(call, res.content, res.exit_code, succeeded);
             record(out, report, call, res.content, res.exit_code, succeeded);

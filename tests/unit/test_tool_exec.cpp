@@ -134,12 +134,73 @@ namespace {
         check(!std::filesystem::exists(path), "guard: the rejected call did not run");
     }
 
+    // Progress hooks fire once per call: `on_start` before execution and
+    // `on_result` after, including when the guard rejects the call (so an
+    // editor's "in progress" entry always closes).
+    void test_progress_hooks() {
+        auto const      path = std::filesystem::temp_directory_path() / "dana_tool_exec_progress.txt";
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        std::ofstream(path) << "alpha\n";
+
+        fixture           ctx;
+        std::string const answer = read_call(path, 1);
+
+        std::vector<std::string> started;
+        std::vector<std::string> finished;
+        tool_exec::options       opts;
+        opts.on_start = [&started](tool_call::call const& call) {
+            started.push_back(call.name);
+        };
+        opts.on_result = [&finished](tool_call::call const& call, tool_result const& result) {
+            finished.push_back(call.name + ":" + std::to_string(result.exit_code));
+        };
+        auto const outcome = tool_exec::run(ctx.make(), answer, opts);
+
+        check(outcome.calls.size() == 1, "progress: the call ran");
+        check(started == std::vector<std::string>{"read"}, "progress: start fired once");
+        check(finished == std::vector<std::string>{"read:0"}, "progress: result fired once");
+
+        std::filesystem::remove(path, ec);
+    }
+
+    void test_progress_hooks_on_guard_reject() {
+        auto const      path = std::filesystem::temp_directory_path() / "dana_tool_exec_progress_guard.txt";
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+
+        fixture           ctx;
+        std::string const answer = R"({"tool": "write", "input": {"file": ")" + path.string() + R"("}})";
+
+        std::vector<std::string> started;
+        std::vector<std::string> finished;
+        tool_exec::options       opts;
+        opts.guard = [](tool_call::call const&, std::string& reason) {
+            reason = "blocked\n";
+            return false;
+        };
+        opts.on_start = [&started](tool_call::call const& call) {
+            started.push_back(call.name);
+        };
+        opts.on_result = [&finished](tool_call::call const& call, tool_result const& result) {
+            finished.push_back(call.name + ":" + std::to_string(result.exit_code));
+        };
+        auto const outcome = tool_exec::run(ctx.make(), answer, opts);
+
+        check(outcome.failed_calls.size() == 1, "guard progress: the call failed");
+        check(started == std::vector<std::string>{"write"}, "guard progress: start fired");
+        check(finished == std::vector<std::string>{"write:2"}, "guard progress: result fired");
+        check(!std::filesystem::exists(path), "guard progress: the call did not run");
+    }
+
 } // namespace
 
 int main() {
     test_dropped_calls_are_named();
     test_no_cap_has_no_drop_note();
     test_guard_rejects_before_running();
+    test_progress_hooks();
+    test_progress_hooks_on_guard_reject();
 
     if (failures != 0) {
         std::println(stderr, "{} check(s) failed", failures);

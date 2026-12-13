@@ -105,6 +105,9 @@ namespace dana::agents {
         std::function<void(std::string_view)>                             prose;
         std::function<void(tool_exec::outcome const&, std::size_t, bool)> results;
         std::function<void(int, int)>                                     turn_start;
+        // One call is about to run. Reporting it before execution is what makes
+        // a long edit or command visible while it happens, not just afterwards.
+        std::function<void(tool_call::call const&)> tool_start;
     };
 
     class agent;
