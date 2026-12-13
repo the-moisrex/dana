@@ -49,7 +49,7 @@ namespace dana::agents {
         std::string_view description;
         // False for a primary agent (build/plan): it may run at the top level
         // but cannot be spawned as a subagent.
-        bool subagent = true;
+        bool subagent = true; // todo: ehhh, how bad must be designing this that we need a boolean for this?
     };
 
     struct [[nodiscard]] agent_result {
@@ -64,6 +64,7 @@ namespace dana::agents {
         int         status    = 0;
         bool        exhausted = false;
         std::string error;
+        // todo: what is this? why do we have two `err`/`error` strings? Is this the best solution or maybe even throwing custom exceptions even better than this?
     };
 
     // The CLI/session knobs an agent reads. Parsed by the dispatcher; the agent
@@ -150,7 +151,7 @@ namespace dana::agents {
 
         [[nodiscard]] bridge& transport();
         [[nodiscard]] bool    has_bridge() const noexcept;
-        void                  set_bridge(std::unique_ptr<bridge> value);
+        void                  set_bridge(std::unique_ptr<bridge> value); // todo: is `bridge&&` better or unique_ptr?
         void                  set_reopen_bridge(std::function<std::unique_ptr<bridge>(std::string_view)> value);
         // Re-open the provider with another model (the chat fallback). Returns
         // null when no factory was wired.
@@ -326,12 +327,14 @@ namespace dana::agents {
 
         // The tools this agent advertises. A value the agent builds, not a
         // per-call visibility hook.
+        // todo: pre-defined toolsets is not a good design; an agent might need allow for different toolsets based on user's input; for example if the user is running things like `.read ... .clang-tidy` we can optimize that to only allow .clang-tidy and edit tools; a pre-defined member function like this don't allow for that; to be fair, this function can be good, but toolset management should be done inside the agent, not outside of it.
         [[nodiscard]] virtual toolset tools() const {
             return {};
         }
 
         // The agent's instructions block. The shared prompt builder inserts it
         // before the workspace header and the tool catalog.
+        // todo: pre-defined instructions are an stupid idea for agent. The agent run-loop itself must know what to do, and what instructions to add and what not. This is a bad design.
         [[nodiscard]] virtual std::string instructions(agent_context const&) const {
             return {};
         }
@@ -339,12 +342,14 @@ namespace dana::agents {
         // True when the agent must never mutate the workspace. The permission
         // layer turns mutation and shell into hard denies; the agent's own
         // predicate stays a second, narrower gate.
+        // todo: we must do this in a general way with permissions/policy; we should not need this.
         [[nodiscard]] virtual bool read_only() const {
             return false;
         }
 
         // The agent's own execution gate. The dispatcher installs it on the
         // context; the global policy engine stays the second gate.
+        // todo: permissions must be done inside the agent looping, not be handed over as a pre-defined thing.
         [[nodiscard]] virtual permission_gate permission() const {
             return {};
         }

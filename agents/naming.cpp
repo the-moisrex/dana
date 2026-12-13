@@ -125,6 +125,7 @@ namespace dana::agents {
     }
 
     void register_agent_prompts() {
+        // todo: optimize this, too many allocations
         if (registered) {
             return;
         }

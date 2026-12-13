@@ -12,8 +12,13 @@ namespace dana::agents {
     // The three parts of a generated name: `ai.gap.build` -> {ai, gap, build},
     // `ai.gap` -> {ai, gap, plain}, `ai.plan` -> {ai, "", plan}.
     struct [[nodiscard]] agent_prompt_name {
+        // todo: mode can be an enum
         std::string mode;     // "ai" | "chat"
+
+        // todo: why do we need this? For error or something? We should handle errors differently I think?
         std::string provider; // the token as written, or empty for a providerless name
+
+        // todo: is using the name of the agent a good idea or can we use an integer/hash/function_ptr/... better?
         std::string agent;    // the agent name, defaulting to "plain"
     };
 

@@ -20,12 +20,15 @@
 
 namespace dana::agents {
 
+    // todo: the word "loop" is not meaningful enough find better name for it (I though agent meant the same thing?)
     struct [[nodiscard]] loop_options {
         // Hard stop; 0 means no turn cap. The native/API loop leaves this at 0
         // and relies on compaction, while the web/chat loop sets 25. A model
         // that never stops calling tools is also bounded by the repeat-call
         // guard and the context budget.
         int max_turns                  = 0;
+
+        // todo: per-turn cap is stupid. We should remove it.
         // Per-turn call cap (0 = unlimited). Excess calls are dropped with a note
         // that names them, so the model resends only those.
         std::size_t max_calls_per_turn = 64;
@@ -52,10 +55,12 @@ namespace dana::agents {
         // tool has run at all yet. A planner that replies with a patch, a
         // report, or "I can't access the files" (in any language) has not done
         // the task; this catches refusals the keyword check misses.
+        // todo: this is an stupid design flaw. The chat agents should handle this nudging; no need for this option, I think!
         bool nudge_on_no_action = false;
         // If a nudged turn answers with exactly this word, the previous answer
         // was already a finished result: keep it and stop instead of replacing
         // it with the marker.
+        // todo: we should remove this; any non-tool-calling respond should be considered as completion, we don't need a marker.
         std::string completion_marker;
         // Context compaction (Phase 7). `context_tokens` is the model window
         // (0 = the provider/mode default). The loop keeps the chat tool blocks
@@ -63,10 +68,11 @@ namespace dana::agents {
         std::size_t              context_tokens      = 0;
         std::size_t              reserved_completion = 4096;
         std::size_t              safety_margin       = 1024;
-        std::vector<std::string> focus;
+        std::vector<std::string> focus; // todo: WTF is this?
         // Optional LLM summarizer used by compaction when the context window is
         // running out. Empty means the deterministic drop/compress/truncate
         // cascade only.
+        // todo: why do we need this here?
         std::function<std::string(std::string_view)> summarize;
         // Appended to the prompt of the final allowed step. Native transports
         // also set `toolChoice: "none"`, so the model summarizes instead of
@@ -77,6 +83,8 @@ namespace dana::agents {
     };
 
     struct [[nodiscard]] loop_io {
+        // todo: do we need all of these to be std::function? Can they be std::function_ref?
+
         // One assistant turn. `status != 0` aborts the loop.
         std::function<ai::turn_result(std::string_view)> turn;
         // Execute the calls in an answer. nullopt means "no calls": the loop is done.

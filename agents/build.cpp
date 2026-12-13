@@ -121,6 +121,7 @@ namespace dana::agents {
                   "  useful results.\n"
                   "- When referencing code, use `file_path:line_number`.\n";
             }
+            // todo: the edit tool, question tool, and so on are responsible for adding these information. We should be able to have access to some function or something to run the available tools that we're allowing them to run, and then get these instructions from the tool/prompt registry or call callbacks or something that add this. Manual labor here is not allowed; tools/prompts must handle their own shit.
             if (edit) {
                 out +=
                   "\nYou may modify files. Read a file before changing it, prefer a targeted\n"

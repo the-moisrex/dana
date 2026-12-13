@@ -3,7 +3,7 @@
 #include <utility>
 
 namespace dana::agents {
-
+    // todo: add docstrings and explanation on what even these are.
     namespace {
 
         class bridge_base : public bridge {

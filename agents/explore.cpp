@@ -47,6 +47,7 @@ namespace dana::agents {
         }
 
         // The explore agent may run only read-only inspection commands.
+        // todo: this sounds like something should be in a policy/permission directory/file and generalized. This is a very nasty implementation; this hack must go away.
         bool read_only_command(nlohmann::json const& input) {
             auto const words = command_words(input);
             if (words.empty()) {

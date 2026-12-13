@@ -9,6 +9,7 @@ namespace dana {
     struct view;
     struct result;
 
+    // todo: is dispatch a good name for this?
     void execute_agent_prompt(view const& v, result& r);
 
 } // namespace dana

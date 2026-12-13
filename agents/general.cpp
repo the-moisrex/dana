@@ -24,12 +24,15 @@ namespace dana::agents {
         }
 
         [[nodiscard]] std::string instructions(agent_context const& ctx) const override {
+            // todo: these instructions don't add much value for the AI; useless?
             if (ctx.native()) {
                 return "You are a general-purpose coding subagent. Inspect the workspace with the\n"
                        "provided tools, make the requested change, and report the result. Run each\n"
                        "tool call through the harness; never claim a tool is unavailable. Work until\n"
                        "the task is complete, then answer in plain prose with no tool call.\n";
             }
+
+            // todo: are we general purpose or coding sub-agent? What is this?
             return "You are a general-purpose coding subagent. You do not run anything yourself;\n"
                    "emit a JSON tool call and the harness runs it in the workspace. Work until the\n"
                    "task is complete, then answer in plain prose with no tool block.\n";
