@@ -96,8 +96,8 @@ namespace dana::agents {
         bool send_initial_next = false;
         bool saw_no_action     = false;
 
-        loop_io io;
-        io.turn = [&](std::string_view prompt) -> ai::turn_result {
+        loop_io hooks;
+        hooks.turn = [&](std::string_view prompt) -> ai::turn_result {
             ++turn_number;
             if (ctx.display().turn_start) {
                 ctx.display().turn_start(turn_number, loop.max_turns);
@@ -126,16 +126,16 @@ namespace dana::agents {
             saw_no_action = no_action;
             return result;
         };
-        io.after_turn = [&ctx] {
+        hooks.after_turn = [&ctx] {
             ctx.transport().save();
         };
-        io.tools_failed = [&ctx] {
+        hooks.tools_failed = [&ctx] {
             return ctx.tools().last_failed();
         };
-        io.tools_cancelled = [&ctx] {
+        hooks.tools_cancelled = [&ctx] {
             return ctx.tools().last_cancelled();
         };
-        io.run_tools = [&ctx](std::string_view answer) -> std::optional<std::string> {
+        hooks.run_tools = [&ctx](std::string_view answer) -> std::optional<std::string> {
             auto batch = ctx.tools().run_text(answer);
             if (!batch) {
                 return std::nullopt;
@@ -143,7 +143,7 @@ namespace dana::agents {
             ctx.append_text(batch->blocks);
             return std::move(batch->blocks);
         };
-        io.run_native_tools = [&ctx](std::vector<ai::native_call> const& calls) -> std::optional<std::string> {
+        hooks.run_native_tools = [&ctx](std::vector<ai::native_call> const& calls) -> std::optional<std::string> {
             auto batch = ctx.tools().run_native(calls, ctx.transport());
             if (!batch) {
                 return std::nullopt;
@@ -151,24 +151,24 @@ namespace dana::agents {
             ctx.append_text(batch->blocks);
             return std::move(batch->blocks);
         };
-        io.status = [&ctx](std::string_view text) {
+        hooks.status = [&ctx](std::string_view text) {
             if (ctx.display().status) {
                 ctx.display().status(text);
             }
         };
-        io.set_final_step = [&ctx](bool final) {
+        hooks.set_final_step = [&ctx](bool final) {
             if (ctx.native()) {
                 ctx.transport().conversation().set_tool_choice(final ? "none" : "");
             }
         };
-        io.pending_background = [] {
+        hooks.pending_background = [] {
             std::string out;
             for (auto const& job : background::poll()) {
-                out += "<background-result kind=\"shell\" id=\"";
+                out += R"(<background-result kind="shell" id=")";
                 out += job.id;
                 out += "\">\nexit ";
                 out += std::to_string(job.exit_code);
-                out += "\n";
+                out += '\n';
                 out += job.output;
                 if (!out.ends_with('\n')) {
                     out += '\n';
@@ -178,7 +178,7 @@ namespace dana::agents {
             return out;
         };
 
-        auto const loop_result = run_loop(initial, loop, io);
+        auto const loop_result = run_loop(initial, loop, hooks);
 
         agent_result result;
         result.answer     = loop_result.answer;
