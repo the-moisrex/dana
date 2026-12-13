@@ -68,6 +68,12 @@ namespace dana::agents {
         // running out. Empty means the deterministic drop/compress/truncate
         // cascade only.
         std::function<std::string(std::string_view)> summarize;
+        // Appended to the prompt of the final allowed step. Native transports
+        // also set `toolChoice: "none"`, so the model summarizes instead of
+        // calling another tool.
+        std::string max_steps_prompt =
+          "\n\nYou have reached the step limit. Do not call any more tools. Summarize what you did and what "
+          "remains, and finish with a plain answer.\n";
     };
 
     struct [[nodiscard]] loop_io {
@@ -90,6 +96,12 @@ namespace dana::agents {
         std::function<void()> after_turn;
         // Progress lines for stderr (never part of the chain context).
         std::function<void(std::string_view)> status;
+        // Toggle the final-step mode (native `toolChoice: "none"`). Called at
+        // the start of every turn, so a resumed session resets it.
+        std::function<void(bool)> set_final_step;
+        // Any finished background jobs, formatted as `<background-result>`
+        // user-role text. Called before every turn; empty means none.
+        std::function<std::string()> pending_background;
     };
 
     struct [[nodiscard]] loop_result {

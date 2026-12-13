@@ -75,6 +75,11 @@ namespace dana::ai {
         /// True when the endpoint supports native OpenAI-style tool calling.
         bool native_tools = false;
 
+        /// True when the endpoint expects the assistant's reasoning to be
+        /// replayed as `reasoning_content` on the next request (DeepSeek-style
+        /// reasoning models). Off for endpoints that ignore or reject it.
+        bool reasoning_replay = false;
+
         /// Resolved base URL of the endpoint, when known ahead of time.
         std::string base_url;
 
@@ -371,6 +376,12 @@ namespace dana::ai {
         /// @return Tool-selection policy forwarded to the endpoint; empty means provider default.
         [[nodiscard]] std::string const& tool_choice() const {
             return tool_choice_;
+        }
+
+        /// Override the tool-selection policy for the next request. The agent
+        /// loop uses `"none"` on its wrap-up step.
+        void set_tool_choice(std::string value) {
+            tool_choice_ = std::move(value);
         }
 
         /// @return Fingerprint of the text catalog the session last received.

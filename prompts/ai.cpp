@@ -12,6 +12,7 @@
 #include "../ai/state.hpp"
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
+#include "../core/state.hpp"
 #include "../core/strings.hpp"
 #include "../mcp/client.hpp"
 #include "../runtime/alias.hpp"
@@ -21,7 +22,9 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
+#include "../runtime/permission.hpp"
 #include "../runtime/prompt_registry.hpp"
+#include "../runtime/question.hpp"
 #include "../runtime/signals.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
@@ -890,6 +893,21 @@ namespace {
         return cli;
     }
 
+    // The semantic policy for an agent turn: read-only inspection is allowed,
+    // mutation and shell ask, and a project-scoped "always" grant is a fallback
+    // that can only settle an ask (never widen a deny or override an allow).
+    permission::policy build_agent_permission_policy(view const& v, bool read_only) {
+        std::string                   error;
+        auto const                    project = env_of(v).working_dir.string();
+        auto const                    saved   = state::permission_list(project, error);
+        std::vector<permission::rule> grants;
+        grants.reserve(saved.size());
+        for (auto const& record : saved) {
+            grants.push_back({record.action, record.resource, permission::effect::allow});
+        }
+        return permission::with_saved_grants(permission::default_agent_policy(read_only), grants);
+    }
+
     void execute_ai_loop(view const& v, result& r, agents::agent_prompt_name const& parsed) {
         loop_cli const cli = parse_loop_args(v, parsed);
 
@@ -1031,7 +1049,21 @@ namespace {
         context.set_catalog(catalog);
         context.set_fingerprint(fingerprint);
         context.set_snapshot(&snapshot);
-        context.set_permission(agent->permission());
+        {
+            agents::permission_gate gate = agent->permission();
+            gate.policy                  = std::make_shared<permission::policy const>(
+              build_agent_permission_policy(v, cli.config.read_only || agent->read_only()));
+            gate.ask           = &permission::tty_ask;
+            gate.ask_question  = &question::tty_ask;
+            auto const project = env_of(v).working_dir.string();
+            gate.on_always     = [project](permission::request const& req) {
+                std::string error;
+                for (auto const& resource : req.save) {
+                    (void) state::permission_save(project, req.action, resource, error);
+                }
+            };
+            context.set_permission(std::move(gate));
+        }
 
         agents::agent_display display;
         display.status = [&v, &r, color](std::string_view text) {

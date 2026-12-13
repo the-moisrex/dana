@@ -192,9 +192,26 @@ namespace dana::agents {
         };
 
         for (int turn = 1; options.max_turns == 0 || turn <= options.max_turns; ++turn) {
-            result.turns = turn;
+            result.turns          = turn;
+            // The last allowed step is a wrap-up: native transports disable
+            // tools (`toolChoice: "none"`) and the prompt asks for a summary.
+            bool const final_step = options.max_turns != 0 && turn == options.max_turns;
+            if (io.set_final_step) {
+                io.set_final_step(final_step);
+            }
+            std::string step_prompt = prompt;
+            if (io.pending_background) {
+                auto const background = io.pending_background();
+                if (!background.empty()) {
+                    step_prompt += "\n\n";
+                    step_prompt += background;
+                }
+            }
+            if (final_step && !options.max_steps_prompt.empty()) {
+                step_prompt += options.max_steps_prompt;
+            }
 
-            auto answered = io.turn(prompt);
+            auto answered = io.turn(step_prompt);
             text::append_block(result.transcript, answered.answer);
             if (answered.status != 0) {
                 result.status = answered.status;
@@ -207,6 +224,13 @@ namespace dana::agents {
             // issued (repaired to answered) instead of losing and re-running them.
             if (io.after_turn) {
                 io.after_turn();
+            }
+            // Never execute calls on the wrap-up step: the model was told to
+            // summarize, and the step budget is spent.
+            if (final_step) {
+                result.answer    = std::move(answered.answer);
+                result.exhausted = true;
+                return finish(std::move(result));
             }
 
             // Native provider calls take the same path as text calls, but the

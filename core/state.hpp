@@ -227,6 +227,33 @@ namespace dana::state {
     [[nodiscard]] bool                       kv_set(std::string_view key, std::string_view value, std::string& error);
     [[nodiscard]] bool                       kv_remove(std::string_view key, std::string& error);
 
+    // ---- saved approvals ---------------------------------------------------
+
+    // A project-scoped "always" grant: `(project_id, action, resource)` is
+    // unique. `project_id` is the worktree path, so approvals survive restarts
+    // and apply to every session in the project.
+    struct [[nodiscard]] permission_record {
+        std::string  id;
+        std::string  project_id;
+        std::string  action;
+        std::string  resource;
+        std::int64_t time_created = 0;
+        std::int64_t time_updated = 0;
+    };
+
+    [[nodiscard]] std::vector<permission_record> permission_list(std::string_view project_id, std::string& error);
+    [[nodiscard]] bool                           permission_save(
+      std::string_view project_id,
+      std::string_view action,
+      std::string_view resource,
+      std::string&     error);
+    [[nodiscard]] bool permission_remove(
+      std::string_view project_id,
+      std::string_view action,
+      std::string_view resource,
+      std::string&     error);
+    [[nodiscard]] bool permission_clear(std::string_view project_id, std::string& error);
+
     // ---- stashes -----------------------------------------------------------
 
     struct [[nodiscard]] stash_record {

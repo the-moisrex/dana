@@ -166,9 +166,10 @@ Options:
        .tool_summary = "Appends the given fuzzily found files or directory contents as Markdown code blocks. "
                        "If you're inside a Git repository, file headings are printed relative to the repository root.",
        .execute_fn   = &execute_files,
-       .render_help_fn = &render_help_files,
-       .files          = file_effect::embeds,
-       .input          = schema::make_input(
+       .render_help_fn    = &render_help_files,
+       .permission_action = "read",
+       .files             = file_effect::embeds,
+       .input             = schema::make_input(
          {
            schema::int_flag("head", "Keep only the first N lines of each embedded file"),
            schema::bool_flag("num", "Number the lines"),

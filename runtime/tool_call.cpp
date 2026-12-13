@@ -5,6 +5,7 @@
 #include "errors.hpp"
 #include "json_schema.hpp"
 #include "prompt_registry.hpp"
+#include "schema_normalize.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -165,11 +166,15 @@ namespace dana::schema {
     } // namespace
 
     nlohmann::ordered_json to_json_value(std::string_view name, std::string_view summary, input const& value) {
-        return build_json(name, summary, value, true);
+        auto schema     = build_json(name, summary, value, true);
+        schema["input"] = schema_normalize::normalize(std::move(schema["input"]));
+        return schema;
     }
 
     nlohmann::ordered_json input_to_json(std::string_view name, std::string_view summary, input const& value) {
-        return build_json(name, summary, value, false);
+        auto schema     = build_json(name, summary, value, false);
+        schema["input"] = schema_normalize::normalize(std::move(schema["input"]));
+        return schema;
     }
 
     std::string to_json(std::string_view name, std::string_view summary, input const& value) {

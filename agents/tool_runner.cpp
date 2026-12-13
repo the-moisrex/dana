@@ -7,7 +7,10 @@
 #include "bridge.hpp"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -103,6 +106,64 @@ namespace dana::agents {
             return files;
         }
 
+        // Instruction files discovered on demand. The names mirror the initial
+        // discovery in `prompts/agents.cpp`; the `.opencode/*.md` files are only
+        // injected up front.
+        constexpr std::array<std::string_view, 7> kInstructionNames = {
+          "AGENTS.md",
+          "CLAUDE.md",
+          "COPILOT.md",
+          ".cursorrules",
+          ".github/copilot-instructions.md",
+          "CONVENTIONS.md",
+          "ARCHITECTURE.md",
+        };
+
+        std::string canonical_key(std::filesystem::path const& path) {
+            std::error_code ec;
+            auto const      canonical = std::filesystem::weakly_canonical(path, ec);
+            return ec ? path.string() : canonical.string();
+        }
+
+        // The directories from `dir` up to `root`, nearest first. Empty when
+        // `dir` is not under `root`.
+        std::vector<std::filesystem::path> upward_chain(std::filesystem::path dir, std::filesystem::path const& root) {
+            std::vector<std::filesystem::path> chain;
+            if (root.empty()) {
+                return chain;
+            }
+            auto const root_text = root.string();
+            while (!dir.empty() && dir.string().starts_with(root_text)) {
+                chain.push_back(dir);
+                if (dir == root) {
+                    break;
+                }
+                auto const parent = dir.parent_path();
+                if (parent == dir) {
+                    break;
+                }
+                dir = parent;
+            }
+            return chain;
+        }
+
+        std::string read_instruction(std::filesystem::path const& path) {
+            std::ifstream in(path, std::ios::binary);
+            if (!in.good()) {
+                return {};
+            }
+            std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            std::string out  = "\nFile: ";
+            out             += path.filename().string();
+            out             += "\n```text\n";
+            out             += body;
+            if (!out.ends_with('\n')) {
+                out += '\n';
+            }
+            out += "```\n";
+            return out;
+        }
+
         std::string clang_tidy_recheck(view const&                           v,
                                        std::vector<std::string> const&       files,
                                        std::vector<diagnostics::diagnostic>& baseline) {
@@ -151,6 +212,14 @@ namespace dana::agents {
         tidy_active_(prior_of(chain).get(keys::clang_tidy).has_value()) {
         if (auto const blob = prior_of(chain).get(keys::clang_tidy_baseline)) {
             tidy_baseline_ = diagnostics::parse(*blob).diagnostics;
+        }
+        // The initial system prompt already carries the instruction files from
+        // the working directory up to the repository root; remember them so a
+        // later `read` does not inject the same file again.
+        for (auto const& dir : upward_chain(env_of(chain).working_dir, env_of(chain).git_root)) {
+            for (auto const name : kInstructionNames) {
+                seen_instructions_.insert(canonical_key(dir / name));
+            }
         }
     }
 
@@ -239,7 +308,11 @@ namespace dana::agents {
         exec_options.authorize = [this](tool_call::call const& call, std::string& reason) {
             return permission_.allow(call, reason);
         };
-        exec_options.guard = [this](tool_call::call const& call, std::string& reason) {
+        exec_options.permission_policy = permission_.policy.get();
+        exec_options.ask               = permission_.ask;
+        exec_options.on_always         = permission_.on_always;
+        exec_options.ask_question      = permission_.ask_question;
+        exec_options.guard             = [this](tool_call::call const& call, std::string& reason) {
             if (call.name != "edit" || !call.input.contains("line") || call.input.contains("expect") ||
                 call.input.contains("old") || call.input.contains("old-file"))
             {
@@ -334,8 +407,41 @@ namespace dana::agents {
             return name == "edit" || name == "write" || name == "read";
         });
 
+        // Inject a nearby AGENTS.md (and peers) after a read, so a file's own
+        // directory instructions reach the model without a separate call. Each
+        // file is injected at most once per turn.
+        std::string discovered;
+        for (auto const& result : outcome.results) {
+            if (!result.ok || result.name != "read") {
+                continue;
+            }
+            for (auto const& file : input_strings(result.input, "file")) {
+                std::filesystem::path const path{file};
+                auto const                  chain = upward_chain(path.parent_path(), env_of(*chain_).git_root);
+                for (auto const& dir : chain) {
+                    for (auto const name : kInstructionNames) {
+                        auto const      candidate = dir / name;
+                        std::error_code ec;
+                        if (!std::filesystem::is_regular_file(candidate, ec) || ec) {
+                            continue;
+                        }
+                        auto const canonical = canonical_key(candidate);
+                        if (!seen_instructions_.insert(canonical).second) {
+                            continue;
+                        }
+                        discovered += read_instruction(candidate);
+                    }
+                }
+            }
+        }
+
         std::string blocks = aliases_->hide(outcome.blocks);
         std::string extra;
+        if (!discovered.empty()) {
+            discovered  = aliases_->hide(discovered);
+            blocks     += discovered;
+            extra      += discovered;
+        }
         if (!config_->no_tools) {
             if (found > outcome.calls.size() && display_->status) {
                 display_->status(

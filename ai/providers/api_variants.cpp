@@ -61,7 +61,11 @@ namespace dana::ai {
                   .model_env           = std::string(model_env),
                   .default_base_url    = std::string(default_base_url),
                 }),
-                preserve_base_(preserve_base) {}
+                preserve_base_(preserve_base) {
+                // DeepSeek's reasoning models require the assistant reasoning to
+                // be replayed with the tool-call turn.
+                m_info.reasoning_replay = name == "dseek-api";
+            }
 
             std::string base_url(std::string_view requested) override {
                 std::string text = trim(requested);

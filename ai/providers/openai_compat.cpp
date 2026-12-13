@@ -338,9 +338,11 @@ namespace dana::ai {
                 }
 
                 std::string           answer;
+                std::string           reasoning_all;
                 tool_call_accumulator accumulator;
                 bool                  terminal  = false;
                 bool                  malformed = false;
+                std::string           finish_reason;
                 try {
                     std::ignore = stream_lines(request, [&](std::string_view line) {
                         if (line.empty() || line.front() == ':') {
@@ -373,6 +375,9 @@ namespace dana::ai {
                                 }
                                 if (choice.contains("finish_reason") && !choice["finish_reason"].is_null()) {
                                     terminal = true;
+                                    if (choice["finish_reason"].is_string()) {
+                                        finish_reason = choice["finish_reason"].get<std::string>();
+                                    }
                                 }
                                 if (!choice.contains("delta")) {
                                     continue;
@@ -385,6 +390,9 @@ namespace dana::ai {
                                     reasoning = delta["reasoning"].get<std::string>();
                                 }
                                 if (!reasoning.empty()) {
+                                    if (owner_->info().reasoning_replay) {
+                                        reasoning_all += reasoning;
+                                    }
                                     sink(thinking(reasoning));
                                 }
                                 if (delta.contains("content")) {
@@ -462,33 +470,41 @@ namespace dana::ai {
                           {"function", {{"name", call.name}, {"arguments", call.arguments.dump()}}},
                         });
                     }
-                    append_message({
+                    json assistant_message = {
                       {      "role",           "assistant"},
                       {   "content",                answer},
                       {"tool_calls", std::move(tool_calls)},
-                    });
+                    };
+                    if (!reasoning_all.empty()) {
+                        assistant_message["reasoning_content"] = reasoning_all;
+                    }
+                    append_message(std::move(assistant_message));
                     ++turns_;
                     record("user", prompt);
                     record("assistant", answer);
                     for (auto const& call : calls) {
                         sink(model_tool_call(call.id, call.name, call.arguments.dump()));
                     }
-                    sink(done());
+                    sink(done(finish_reason));
                     return;
                 }
                 if (native) {
                     if (has_user) {
                         append_message(user_message);
                     }
-                    append_message({
+                    json assistant_message = {
                       {   "role", "assistant"},
                       {"content",      answer},
-                    });
+                    };
+                    if (!reasoning_all.empty()) {
+                        assistant_message["reasoning_content"] = reasoning_all;
+                    }
+                    append_message(std::move(assistant_message));
                 }
                 ++turns_;
                 record("user", prompt);
                 record("assistant", answer);
-                sink(done());
+                sink(done(finish_reason));
             }
 
             void append_tool_results(std::vector<tool_result_message> const& results) override {

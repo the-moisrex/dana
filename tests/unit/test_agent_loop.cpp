@@ -114,6 +114,59 @@ namespace {
         check(result.status == 0, "exhaustion is not a failure");
     }
 
+    void test_final_step_disables_tools() {
+        dana::agents::loop_options options;
+        options.max_turns        = 2;
+        options.max_steps_prompt = "\nWRAP UP";
+        dana::agents::loop_io io;
+
+        std::vector<bool>        final_flags;
+        std::vector<std::string> prompts;
+        int                      tool_runs = 0;
+        io.turn                            = [&](std::string_view prompt) {
+            prompts.emplace_back(prompt);
+            return answered("answer");
+        };
+        io.run_tools = [&](std::string_view) -> std::optional<std::string> {
+            ++tool_runs;
+            return "### Tool: cli\nok";
+        };
+        io.set_final_step = [&](bool final) {
+            final_flags.push_back(final);
+        };
+
+        auto const result = dana::agents::run_loop("task", options, io);
+        check_equal(final_flags.size(), std::size_t{2}, "final flag set every turn");
+        check(!final_flags.at(0), "first step is not final");
+        check(final_flags.at(1), "last step is final");
+        check_equal(tool_runs, 1, "the wrap-up step never runs a tool");
+        check(prompts.at(1).ends_with("WRAP UP"), "the wrap-up prompt is appended");
+        check(result.exhausted, "the wrap-up step marks exhaustion");
+    }
+
+    void test_background_results_are_injected() {
+        dana::agents::loop_options options;
+        options.max_turns = 2;
+        dana::agents::loop_io    io;
+        std::vector<std::string> prompts;
+        io.turn = [&](std::string_view prompt) {
+            prompts.emplace_back(prompt);
+            return answered("answer");
+        };
+        io.run_tools = [](std::string_view) {
+            return std::optional<std::string>{"### Tool: cli\nok"};
+        };
+        io.pending_background = [] {
+            return std::string{"<background-result kind=\"shell\" id=\"s1\">done</background-result>"};
+        };
+
+        auto const result = dana::agents::run_loop("task", options, io);
+        check_equal(prompts.size(), std::size_t{2}, "background: one turn per step");
+        check(prompts.at(0).contains("<background-result"), "background: injected into the first step");
+        check(prompts.at(1).contains("<background-result"), "background: injected into the next step");
+        check(result.status == 0, "background: the loop still completes");
+    }
+
     void test_unlimited_turns() {
         int                        turns = 0;
         dana::agents::loop_options options;
@@ -171,8 +224,9 @@ namespace {
             streamed += text;
         };
 
-        // max_turns 1 still calls run_tools once, so the status callback fires.
-        options.max_turns = 1;
+        // The non-final step calls run_tools once, so the status callback fires;
+        // the final step is a wrap-up and never executes a call.
+        options.max_turns = 2;
         (void) dana::agents::run_loop("task", options, io);
         check_equal(streamed, "### Tool: cli\nok", "the tool block is streamed when asked");
     }
@@ -503,6 +557,8 @@ int main() {
     test_stops_without_calls();
     test_feeds_tool_results_back();
     test_exhaustion();
+    test_final_step_disables_tools();
+    test_background_results_are_injected();
     test_unlimited_turns();
     test_failed_turn();
     test_status_callback();

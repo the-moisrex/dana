@@ -1,5 +1,6 @@
 #include "tool_exec.hpp"
 
+#include "background.hpp"
 #include "errors.hpp"
 #include "json_schema.hpp"
 #include "policy.hpp"
@@ -87,6 +88,55 @@ namespace dana::tool_exec {
             return content;
         }
 
+        // Authorize one call. When a semantic policy is supplied it is the only
+        // gate: the call becomes an `(action, resource)` request and the
+        // transport's `ask` settles an `ask`. Otherwise the legacy command
+        // policy engine evaluates the argv. Returns nullopt when allowed.
+        std::optional<tool_result> authorize_call(
+          tool_call::call const&          call,
+          prompt_descriptor const&        desc,
+          run_options const&              opts,
+          policy::engine&                 engine,
+          std::vector<std::string> const& argv) {
+            if (opts.permission_policy != nullptr) {
+                permission::request req;
+                req.action    = std::string(permission::action_for(call.name, desc.permission_action));
+                req.resources = permission::resources_for(call.name, call.input);
+                req.save      = req.resources;
+                req.message   = "allow " + req.action + "?";
+                auto const verdict =
+                  permission::assert_request(*opts.permission_policy, req, opts.ask, opts.yes, opts.on_always);
+                if (verdict.approved) {
+                    return std::nullopt;
+                }
+                tool_result out;
+                out.call_id = call.id;
+                out.name    = call.name;
+                out.error =
+                  verdict.verdict == permission::effect::deny ? error_kind::permission_denied : error_kind::cancelled;
+                out.error_message =
+                  verdict.feedback.empty() ? "tool call denied by permission policy\n" : verdict.feedback;
+                out.content   = out.error_message;
+                out.exit_code = 1;
+                return out;
+            }
+
+            engine.set_yes(opts.yes);
+            try {
+                engine.require_tool(call.name, argv);
+            } catch (prompt_error const& err) {
+                tool_result out;
+                out.call_id       = call.id;
+                out.name          = call.name;
+                out.error         = is_cancelled(err.what()) ? error_kind::cancelled : error_kind::permission_denied;
+                out.error_message = err.what();
+                out.content       = body_of(err);
+                out.exit_code     = err.exit_code();
+                return out;
+            }
+            return std::nullopt;
+        }
+
         void record(outcome&                out,
                     nlohmann::ordered_json& report,
                     tool_call::call const&  call,
@@ -171,15 +221,6 @@ namespace dana::tool_exec {
             }
         }
 
-        // 3. Background jobs are deferred.
-        if (opts.background) {
-            out.error         = error_kind::unavailable;
-            out.error_message = "background tool execution is not available yet\n";
-            out.content       = out.error_message;
-            out.exit_code     = 2;
-            return out;
-        }
-
         // 3b. MCP-backed tools take the raw JSON input: there is no local argv
         // contract to validate, and the call runs over the connection that
         // discovered it. Authorization still happens here, before the remote
@@ -191,16 +232,11 @@ namespace dana::tool_exec {
                 owned_engine = std::make_unique<policy::engine>(env_of(current));
                 engine       = owned_engine.get();
             }
-            engine->set_yes(opts.yes);
-            try {
-                std::vector<std::string> const policy_argv = remote_policy_argv(call.input);
-                engine->require_tool(call.name, policy_argv);
-            } catch (prompt_error const& err) {
-                out.error         = is_cancelled(err.what()) ? error_kind::cancelled : error_kind::permission_denied;
-                out.error_message = err.what();
-                out.content       = body_of(err);
-                out.exit_code     = err.exit_code();
-                return out;
+            std::vector<std::string> const policy_argv = remote_policy_argv(call.input);
+            if (!opts.authorized) {
+                if (auto denied = authorize_call(call, *desc, opts, *engine, policy_argv)) {
+                    return *denied;
+                }
             }
             try {
                 out = desc->remote_exec_fn(call, ctx);
@@ -242,14 +278,57 @@ namespace dana::tool_exec {
             owned_engine = std::make_unique<policy::engine>(env_of(current));
             engine       = owned_engine.get();
         }
-        engine->set_yes(opts.yes);
-        try {
-            engine->require_tool(call.name, argv);
-        } catch (prompt_error const& err) {
-            out.error         = is_cancelled(err.what()) ? error_kind::cancelled : error_kind::permission_denied;
-            out.error_message = err.what();
-            out.content       = body_of(err);
-            out.exit_code     = err.exit_code();
+        if (!opts.authorized) {
+            if (auto denied = authorize_call(call, *desc, opts, *engine, argv)) {
+                return *denied;
+            }
+        }
+
+        // 5b. A background shell starts the job and returns immediately. The
+        // loop polls `background::poll` at the next step and injects the result.
+        if (opts.background) {
+            if (call.name != "cli" && call.name != "shell") {
+                out.error         = error_kind::unavailable;
+                out.error_message = "background execution is only available for `cli`\n";
+                out.content       = out.error_message;
+                out.exit_code     = 2;
+                return out;
+            }
+            std::string command;
+            for (char const* key : {"COMMAND", "command"}) {
+                auto const it = call.input.find(key);
+                if (it != call.input.end() && it->is_string()) {
+                    command = it->get<std::string>();
+                    break;
+                }
+            }
+            if (command.empty()) {
+                out.error         = error_kind::invalid_arguments;
+                out.error_message = "cli: a background command needs a non-empty COMMAND\n";
+                out.content       = out.error_message;
+                out.exit_code     = 2;
+                return out;
+            }
+            std::string workdir = env_of(current).working_dir.string();
+            if (auto const it = call.input.find("workdir"); it != call.input.end() && it->is_string()) {
+                workdir = it->get<std::string>();
+            }
+            std::string error;
+            auto const  id = background::start(std::move(command), workdir, error);
+            if (id.empty()) {
+                out.error         = error_kind::internal_error;
+                out.error_message = std::move(error);
+                out.content       = out.error_message;
+                out.exit_code     = 1;
+                return out;
+            }
+            out.state = execution_state::running;
+            out.value = {
+              {"shellID", id}
+            };
+            out.exit_code = 0;
+            out.content =
+              "started background shell " + id + "; its output will arrive as a <background-result> when it finishes\n";
             return out;
         }
 
@@ -321,9 +400,11 @@ namespace dana::tool_exec {
         }
 
         catalog_context const ctx{
-          .session_id = {},
-          .workspace  = env_of(current).working_dir.string(),
-          .prior      = &prior_of(current),
+          .session_id   = {},
+          .workspace    = env_of(current).working_dir.string(),
+          .prior        = &prior_of(current),
+          .chain        = &current,
+          .ask_question = opts.ask_question ? &opts.ask_question : nullptr,
         };
 
         // One engine for the whole turn: `[a]lways`/`[d]eny` answers and the
@@ -357,6 +438,11 @@ namespace dana::tool_exec {
             run_opts.engine             = &engine;
             run_opts.snapshot           = opts.snapshot;
             run_opts.authorize          = opts.authorize;
+            run_opts.permission_policy  = opts.permission_policy;
+            run_opts.ask                = opts.ask;
+            run_opts.on_always          = opts.on_always;
+            run_opts.ask_question       = opts.ask_question;
+            run_opts.background         = call.input.is_object() && call.input.value("background", false);
             tool_result const res       = execute(current, call, ctx, run_opts);
             bool const        succeeded = ok(res);
 

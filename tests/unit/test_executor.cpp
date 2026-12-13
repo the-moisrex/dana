@@ -8,6 +8,7 @@
 #include "../../runtime/tool_result.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -15,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 using namespace dana;
 
@@ -138,6 +140,148 @@ namespace {
         std::filesystem::remove(path, ec);
     }
 
+    void test_todowrite() {
+        auto const      dir = std::filesystem::temp_directory_path() / "dana_executor_todos";
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        fixture ctx;
+        auto    call = tool_call::call{
+          .name  = "todowrite",
+          .input = {{"todos",
+nlohmann::json::array({
+{{"content", "inspect the repo"}, {"status", "in_progress"}},
+{{"content", "write the fix"}, {"status", "pending"}},
+})}},
+          .block = {  },
+        };
+        tool_exec::run_options opts;
+        opts.yes       = true;
+        auto const res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        check(ok(res), "todowrite: ok");
+        check_contains(res.content, "2 item(s)", "todowrite: count");
+        check_contains(res.content, "1 in progress", "todowrite: in-progress count");
+
+        auto bad  = call;
+        bad.input = {
+          {"todos", nlohmann::json::array({{{"content", "x"}, {"status", "bogus"}}})}
+        };
+        auto const rejected = tool_exec::execute(ctx.make(), bad, ctx.context(), opts);
+        check(!ok(rejected), "todowrite: invalid status rejected");
+        check(rejected.error == error_kind::invalid_arguments, "todowrite: typed argument error");
+    }
+
+    void test_question() {
+        fixture          ctx;
+        question::ask_fn ask = [](std::vector<question::item> const& items) -> std::optional<question::answer> {
+            question::answer answer;
+            answer.selected.resize(items.size());
+            answer.custom.resize(items.size());
+            if (!items.empty() && !items.front().options.empty()) {
+                answer.selected.front().push_back(items.front().options.front().label);
+            }
+            return answer;
+        };
+        auto context         = ctx.context();
+        context.ask_question = &ask;
+
+        auto const call = tool_call::call{
+          .name  = "question",
+          .input = {{"questions",
+nlohmann::json::array(
+{{{"question", "Which database?"},
+{"header", "Database"},
+{"options",
+nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
+{{"label", "postgres"}, {"description", "server"}}})}}})}},
+          .block = {                                                        },
+        };
+        tool_exec::run_options opts;
+        opts.yes       = true;
+        auto const res = tool_exec::execute(ctx.make(), call, context, opts);
+        check(ok(res), "question: ok");
+        check_contains(res.content, "sqlite", "question: selected label");
+        check(res.value.has_value(), "question: structured value");
+
+        auto dismissed = ctx.context();
+        check(!dismissed.ask_question, "question: no channel by default");
+        auto const cancelled = tool_exec::execute(ctx.make(), call, dismissed, opts);
+        check(!ok(cancelled), "question: no channel is not ok");
+        check(cancelled.error == error_kind::cancelled, "question: no channel cancels");
+    }
+
+    void test_patch() {
+        auto const      dir = std::filesystem::temp_directory_path() / "dana_executor_patch";
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        std::filesystem::create_directories(dir, ec);
+        auto const existing = dir / "existing.txt";
+        std::ofstream(existing) << "alpha\nbeta\ngamma\n";
+
+        std::string const diff =
+          "--- a/" + existing.string() + "\n+++ b/" + existing.string() +
+          "\n@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n"
+          "--- /dev/null\n+++ b/" +
+          (dir / "new.txt").string() + "\n@@ -0,0 +1,2 @@\n+one\n+two\n";
+
+        fixture                ctx;
+        tool_exec::run_options opts;
+        opts.yes        = true;
+        auto const call = tool_call::call{
+          .name  = "patch",
+          .input = {{"patchText", diff}},
+          .block = {},
+        };
+        auto const res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        check(ok(res), "patch: ok");
+
+        std::ifstream modified(existing);
+        std::string   body((std::istreambuf_iterator<char>(modified)), std::istreambuf_iterator<char>());
+        check(body == "alpha\nBETA\ngamma\n", "patch: hunk applied");
+
+        std::ifstream created(dir / "new.txt");
+        std::string   fresh((std::istreambuf_iterator<char>(created)), std::istreambuf_iterator<char>());
+        check(fresh == "one\ntwo\n", "patch: new file created");
+
+        auto const bad = tool_call::call{
+          .name  = "patch",
+          .input = {{"patchText",
+                     "--- a/" + existing.string() + "\n+++ b/" + existing.string() +
+                       "\n@@ -1,1 +1,1 @@\n-not present\n+x\n"}},
+          .block = {},
+        };
+        auto const rejected = tool_exec::execute(ctx.make(), bad, ctx.context(), opts);
+        check(!ok(rejected), "patch: missing context is rejected");
+        check(rejected.error == error_kind::invalid_arguments, "patch: typed argument error");
+
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_subagent_validation() {
+        fixture                ctx;
+        tool_exec::run_options opts;
+        opts.yes = true;
+
+        auto const missing_chain = tool_call::call{
+          .name  = "subagent",
+          .input = {{"agent", "general"}, {"description", "x"}, {"prompt", "do it"}},
+          .block = {},
+        };
+        auto const unavailable = tool_exec::execute(ctx.make(), missing_chain, ctx.context(), opts);
+        check(!ok(unavailable), "subagent: no chain is not ok");
+        check(unavailable.error == error_kind::unavailable, "subagent: no chain is unavailable");
+
+        auto const build = tool_call::call{
+          .name  = "subagent",
+          .input = {{"agent", "build"}, {"description", "x"}, {"prompt", "do it"}},
+          .block = {},
+        };
+        auto const rejected = tool_exec::execute(ctx.make(), build, ctx.context(), opts);
+        check(!ok(rejected), "subagent: build is rejected");
+        check(rejected.error == error_kind::invalid_arguments, "subagent: build is an argument error");
+    }
+
     void test_content_is_bounded() {
         auto const path = std::filesystem::temp_directory_path() / "dana_executor_long.txt";
         std::ofstream(path) << "0123456789abcdefghijklmnopqrstuvwxyz\n";
@@ -162,6 +306,10 @@ int main() {
     test_invalid_arguments();
     test_missing_required_operand();
     test_background_is_unavailable();
+    test_todowrite();
+    test_question();
+    test_patch();
+    test_subagent_validation();
     test_content_is_bounded();
 
     if (failures != 0) {

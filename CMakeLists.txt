@@ -126,6 +126,7 @@ add_library(dana_lib SHARED
         runtime/catalog_snapshot.cpp
         runtime/chain_state.cpp
         runtime/chaining.cpp
+        runtime/background.cpp
         runtime/completion.cpp
         runtime/diagnostics.cpp
         runtime/embed.cpp
@@ -138,11 +139,14 @@ add_library(dana_lib SHARED
         runtime/history.cpp
         runtime/json_schema.cpp
         runtime/line_completion.cpp
+        runtime/permission.cpp
         runtime/policy.cpp
         runtime/project.cpp
         runtime/prompt_file.cpp
         runtime/prompt_registry.cpp
+        runtime/question.cpp
         runtime/schema.cpp
+        runtime/schema_normalize.cpp
         runtime/signals.cpp
         runtime/sink.cpp
         runtime/stage.cpp

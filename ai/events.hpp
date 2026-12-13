@@ -81,9 +81,12 @@ namespace dana::ai {
         return event;
     }
 
-    inline stream_event done() {
+    inline stream_event done(std::string finish_reason = {}) {
         stream_event event;
         event.kind = event_kind::done;
+        if (!finish_reason.empty()) {
+            event.data["finish_reason"] = std::move(finish_reason);
+        }
         return event;
     }
 

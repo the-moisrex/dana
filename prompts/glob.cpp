@@ -182,12 +182,13 @@ Examples:
     // temporary std::string here.
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_PROMPT({
-      .name           = "glob",
-      .summary        = kGlobSummary,
-      .execute_fn     = &execute_glob,
-      .render_help_fn = &render_help_glob,
-      .complete_fn    = &complete_glob,
-      .input          = glob_schema(),
+      .name              = "glob",
+      .summary           = kGlobSummary,
+      .execute_fn        = &execute_glob,
+      .render_help_fn    = &render_help_glob,
+      .complete_fn       = &complete_glob,
+      .permission_action = "glob",
+      .input             = glob_schema(),
     });
 
 } // namespace dana

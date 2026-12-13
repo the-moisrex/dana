@@ -14,6 +14,7 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
+#include "../runtime/permission.hpp"
 #include "../runtime/policy.hpp"
 #include "../runtime/prompt_registry.hpp"
 #include "../runtime/stage.hpp"
@@ -173,6 +174,14 @@ namespace dana::acp {
                 engine(env),
                 options(&settings) {
                 record.cwd = std::move(cwd);
+                std::string                   error;
+                auto const                    saved = state::permission_list(env.working_dir.string(), error);
+                std::vector<permission::rule> grants;
+                grants.reserve(saved.size());
+                for (auto const& entry : saved) {
+                    grants.push_back({entry.action, entry.resource, permission::effect::allow});
+                }
+                permission_policy = permission::with_saved_grants(permission::default_agent_policy(), grants);
             }
 
             session_record                    record;
@@ -182,6 +191,7 @@ namespace dana::acp {
             catalog_context                   ctx;
             std::optional<view>               current;
             policy::engine                    engine;
+            permission::policy                permission_policy;
             agent_options const*              options;
             std::unique_ptr<ai::conversation> chat;
             ai::provider*                     instance = nullptr;
@@ -1199,9 +1209,8 @@ namespace dana::acp {
                 result.call_id = call.id;
                 result.name    = call.name;
 
-                std::vector<std::string> argv;
                 try {
-                    argv = tool_call::to_argv(call);
+                    (void) tool_call::to_argv(call);
                 } catch (std::exception const& failure) {
                     result.error         = error_kind::invalid_arguments;
                     result.error_message = failure.what();
@@ -1210,38 +1219,52 @@ namespace dana::acp {
                     return result;
                 }
 
-                auto const decision = session.engine.evaluate_tool(call.name, argv);
-                if (decision.verdict == policy::engine::action::deny) {
-                    result.error         = error_kind::permission_denied;
-                    result.error_message = "denied by policy";
-                    result.content       = "denied by policy: " + tool_title(call) + "\n";
-                    result.exit_code     = 1;
-                    return result;
-                }
-                if (decision.verdict == policy::engine::action::ask) {
-                    permission_result const permission =
-                      m_options.yes ? permission_result::allow_once : request_permission(session, call);
-                    if (permission == permission_result::cancelled) {
-                        session.cancelled    = true;
+                // The semantic gate: the call is an `(action, resource)` request
+                // and the editor's permission request settles an ask. An
+                // "always" answer persists a project-scoped grant.
+                auto const*         desc = find_prompt(call.name);
+                permission::request req;
+                req.action = std::string(
+                  permission::action_for(call.name, desc != nullptr ? desc->permission_action : std::string_view{}));
+                req.resources = permission::resources_for(call.name, call.input);
+                req.save      = req.resources;
+                req.message   = "allow " + req.action + "?";
+
+                permission::ask_fn ask = [this, &session, &call](permission::request const&) -> permission::reply {
+                    switch (request_permission(session, call)) {
+                        case permission_result::allow_once: return {permission::reply_kind::once, {}};
+                        case permission_result::allow_always: return {permission::reply_kind::always, {}};
+                        case permission_result::reject: return {permission::reply_kind::reject, "rejected by the user"};
+                        case permission_result::cancelled: return {permission::reply_kind::reject, "cancelled"};
+                    }
+                    return {permission::reply_kind::reject, "rejected by the user"};
+                };
+
+                auto const verdict = permission::assert_request(
+                  session.permission_policy,
+                  req,
+                  ask,
+                  m_options.yes,
+                  [&session](permission::request const& granted) {
+                      std::string error;
+                      for (auto const& resource : granted.save) {
+                          (void)
+                            state::permission_save(session.env.working_dir.string(), granted.action, resource, error);
+                      }
+                  });
+                if (!verdict.approved) {
+                    if (session.cancelled) {
                         result.error         = error_kind::cancelled;
                         result.error_message = "cancelled";
                         result.content       = "cancelled\n";
                         result.exit_code     = 130;
-                        return result;
-                    }
-                    if (permission == permission_result::reject) {
+                    } else {
                         result.error         = error_kind::permission_denied;
-                        result.error_message = "rejected by the user";
-                        result.content       = "rejected by the user: " + tool_title(call) + "\n";
+                        result.error_message = verdict.feedback.empty() ? "rejected by the user" : verdict.feedback;
+                        result.content       = result.error_message + ": " + tool_title(call) + "\n";
                         result.exit_code     = 1;
-                        return result;
                     }
-                    // `allow_always` remembers the decision for the rest of this
-                    // connection; `allow_once` only covers this call. The exact
-                    // tool argv is the scope, so a different command still asks.
-                    if (permission == permission_result::allow_always) {
-                        session.engine.add_session_rule(policy::engine::action::allow, call.name, argv);
-                    }
+                    return result;
                 }
 
                 m_connection.write(session_update(
@@ -1255,7 +1278,7 @@ namespace dana::acp {
 
                 tool_exec::run_options run_options;
                 run_options.yes               = false;
-                run_options.engine            = &session.engine;
+                run_options.authorized        = true;
                 run_options.max_content_bytes = m_options.max_content_bytes;
                 tool_result const executed    = tool_exec::execute(*session.current, call, session.ctx, run_options);
 
@@ -1578,6 +1601,12 @@ namespace dana::acp {
                           tool_call::format_result(call, result.content, result.exit_code, ok(result)));
                     }
                     return blocks;
+                };
+
+                io.set_final_step = [&session](bool final) {
+                    if (session.native && session.chat != nullptr) {
+                        session.chat->set_tool_choice(final ? "none" : "");
+                    }
                 };
 
                 auto const  result = agents::run_loop(initial, loop, io);

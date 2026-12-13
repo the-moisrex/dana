@@ -84,7 +84,22 @@ class Handler(BaseHTTPRequestHandler):
                 last_user = str(message.get("content") or "")
                 break
         incomplete = False
-        if has_tools and not has_tool_result and "INCOMPLETE_STREAM" in last_user:
+        continued = any(
+            isinstance(m, dict) and m.get("role") == "assistant" and "part one" in str(m.get("content") or "")
+            for m in messages
+        )
+        if "OUTPUT_LIMIT" in last_user and not continued:
+            # First attempt: a partial answer that hits the output cap.
+            events = [
+                {"choices": [{"delta": {"content": "part one "}}]},
+                {"choices": [{"delta": {}, "finish_reason": "length"}]},
+            ]
+        elif continued:
+            events = [
+                {"choices": [{"delta": {"content": "part two"}}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            ]
+        elif has_tools and not has_tool_result and "INCOMPLETE_STREAM" in last_user:
             # A call fragment with no terminal signal: the adapter must refuse it.
             incomplete = True
             events = [
@@ -153,6 +168,10 @@ grep -q '\[usage\]' "$tmp/err" || fail "ai.cli did not report usage"
 json=$("$cli" openai --base-url "$base" --api-key test -m stub-model --json "say hi" 2>/dev/null)
 [[ $json == *'"kind": "text"'* ]] || fail "ai.cli --json text event"
 [[ $json == *'"kind": "done"'* ]] || fail "ai.cli --json done event"
+
+# --- an output-limit finish continues the same answer ---------------------
+continued=$("$cli" openai --base-url "$base" --api-key test -m stub-model --no-thinking "OUTPUT_LIMIT" 2>/dev/null)
+[[ $continued == *"part one "*"part two"* ]] || fail "output-limit continuation: $continued"
 
 # --- --list, --print-session, --print-prompt -----------------------------
 models=$("$cli" openai --base-url "$base" --api-key test --list)

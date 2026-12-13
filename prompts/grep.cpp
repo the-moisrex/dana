@@ -248,10 +248,11 @@ Examples:
 // temporary std::string here.
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
 DANA_PROMPT({
-  .name           = "grep",
-  .summary        = kGrepSummary,
-  .execute_fn     = &execute_grep,
-  .render_help_fn = &render_help_grep,
-  .complete_fn    = &complete_grep,
-  .input          = grep_schema(),
+  .name              = "grep",
+  .summary           = kGrepSummary,
+  .execute_fn        = &execute_grep,
+  .render_help_fn    = &render_help_grep,
+  .complete_fn       = &complete_grep,
+  .permission_action = "grep",
+  .input             = grep_schema(),
 });

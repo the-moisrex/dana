@@ -1,6 +1,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/prompt_registry.hpp"
 #include "../runtime/schema.hpp"
+#include "../runtime/schema_normalize.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_call.hpp"
 
@@ -275,7 +276,7 @@ namespace dana {
                 nlohmann::ordered_json obj{
                   {"name", desc.name},
                   {"description", tool_description(desc, ctx)},
-                  {"input", nlohmann::json::parse(desc.remote_input_schema_json)},
+                  {"input", schema_normalize::normalize(nlohmann::json::parse(desc.remote_input_schema_json))},
                   {"category", to_string(desc.category)},
                 };
                 return obj;
@@ -296,7 +297,7 @@ namespace dana {
                    {
                    {"name", desc.name},
                    {"description", tool_description(desc, ctx)},
-                   {"parameters", nlohmann::json::parse(desc.remote_input_schema_json)},
+                   {"parameters", schema_normalize::normalize(nlohmann::json::parse(desc.remote_input_schema_json))},
                    }},
                 };
             }

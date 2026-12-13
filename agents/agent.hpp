@@ -66,9 +66,12 @@ namespace dana::agents {
     // The CLI/session knobs an agent reads. Parsed by the dispatcher; the agent
     // never parses argv itself.
     struct [[nodiscard]] agent_config {
-        bool        yes            = false;
-        bool        read_only      = false;
-        bool        agents         = false;
+        bool yes                   = false;
+        bool read_only             = false;
+        // Inject the repository's instruction files (AGENTS.md and peers) by
+        // default: the target behavior. `--agents` is kept as an explicit opt-in
+        // for compatibility, and there is no way to turn it off yet.
+        bool        agents         = true;
         bool        real_paths     = false;
         bool        any            = false;
         bool        show_tools     = false;
@@ -322,6 +325,13 @@ namespace dana::agents {
         // before the workspace header and the tool catalog.
         [[nodiscard]] virtual std::string instructions(agent_context const&) const {
             return {};
+        }
+
+        // True when the agent must never mutate the workspace. The permission
+        // layer turns mutation and shell into hard denies; the agent's own
+        // predicate stays a second, narrower gate.
+        [[nodiscard]] virtual bool read_only() const {
+            return false;
         }
 
         // The agent's own execution gate. The dispatcher installs it on the

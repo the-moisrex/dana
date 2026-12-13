@@ -35,6 +35,17 @@ namespace dana {
       std::optional<std::string_view> stdin_text,
       facts const*                    extra_facts,
       bool                            inherit_file_scope) {
+        return run_sub_prompt_text(parent, name, args, {}, stdin_text, extra_facts, inherit_file_scope);
+    }
+
+    result run_sub_prompt_text(
+      view const&                     parent,
+      std::string_view                name,
+      text::string_views              args,
+      std::string_view                text,
+      std::optional<std::string_view> stdin_text,
+      facts const*                    extra_facts,
+      bool                            inherit_file_scope) {
         auto const* desc = find_prompt(name);
         if (desc == nullptr) {
             throw prompt_error{3, "prompt: prompt '" + std::string(name) + "' not found\n"};
@@ -60,7 +71,7 @@ namespace dana {
             view const child{
               .name   = desc->name,
               .args   = args,
-              .text   = {},
+              .text   = text,
               .prior_ = &prior,
               .env_   = &env_of(parent),
               .in_    = &in,

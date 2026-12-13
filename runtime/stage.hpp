@@ -209,4 +209,16 @@ namespace dana {
       facts const*                    extra_facts        = nullptr,
       bool                            inherit_file_scope = true);
 
+    // Like `run_sub_prompt`, but the child's chain text is `text` instead of
+    // empty. A tool that runs a nested prompt (a subagent) needs this because
+    // the AI prompts read their task from the chain text, not stdin.
+    result run_sub_prompt_text(
+      view const&                     parent,
+      std::string_view                name,
+      text::string_views              args,
+      std::string_view                text,
+      std::optional<std::string_view> stdin_text         = std::nullopt,
+      facts const*                    extra_facts        = nullptr,
+      bool                            inherit_file_scope = true);
+
 } // namespace dana

@@ -113,6 +113,10 @@ namespace dana::agents {
             return value;
         }
 
+        [[nodiscard]] bool read_only() const override {
+            return true;
+        }
+
         permission_gate permission() const override {
             permission_gate gate;
             gate.predicate = [](tool_call::call const& call, std::string& reason) {

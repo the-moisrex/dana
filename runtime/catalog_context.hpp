@@ -8,15 +8,24 @@
 // pointer rather than a reference so the struct stays a plain aggregate.
 
 #include "facts.hpp"
+#include "question.hpp"
 
 #include <string>
 
 namespace dana {
 
+    struct view;
+
     struct [[nodiscard]] catalog_context {
-        std::string  session_id;      // empty for a plain chain invocation
-        std::string  workspace;       // absolute path
-        facts const* prior = nullptr; // borrowed; the caller owns the lifetime
+        std::string  session_id;                        // empty for a plain chain invocation
+        std::string  workspace;                         // absolute path
+        facts const* prior                   = nullptr; // borrowed; the caller owns the lifetime
+        // The chain view the call is running under. A tool that runs a nested
+        // prompt (a subagent) uses it; null in a standalone executor test.
+        view const* chain                    = nullptr;
+        // The interactive channel for the `question` tool. Null when the caller
+        // has no way to ask (an unattended run), which makes the tool cancel.
+        question::ask_fn const* ask_question = nullptr;
     };
 
     // True when the session's `tool_extra` fact names `tool`. A tool whose

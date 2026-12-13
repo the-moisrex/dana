@@ -406,6 +406,17 @@ CREATE TABLE IF NOT EXISTS kv (
   time_created INTEGER NOT NULL,
   time_updated INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS permission (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  time_created INTEGER NOT NULL,
+  time_updated INTEGER NOT NULL,
+  UNIQUE (project_id, action, resource)
+);
+CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, action);
 )SQL";
 
         bool migrate_locked(std::string& error) {
@@ -430,6 +441,25 @@ CREATE TABLE IF NOT EXISTS kv (
                 // duplicate-column error is expected and ignored.
                 (void) exec_locked("ALTER TABLE turn ADD COLUMN agent TEXT NOT NULL DEFAULT ''");
                 if (!exec_locked("PRAGMA user_version = 2")) {
+                    error = "state: could not record the schema version: " + sqlite_error();
+                    return false;
+                }
+            }
+            if (version_value < 3) {
+                // Project-scoped saved approvals. `project_id` is the worktree
+                // path, deliberately not a foreign key: a permission may be
+                // recorded before a session exists.
+                if (!exec_locked(
+                      "CREATE TABLE IF NOT EXISTS permission ("
+                      "id TEXT PRIMARY KEY, project_id TEXT NOT NULL, action TEXT NOT NULL, "
+                      "resource TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, "
+                      "UNIQUE (project_id, action, resource));"
+                      "CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, action);"))
+                {
+                    error = "state: could not create the permission table: " + sqlite_error();
+                    return false;
+                }
+                if (!exec_locked("PRAGMA user_version = 3")) {
                     error = "state: could not record the schema version: " + sqlite_error();
                     return false;
                 }
@@ -1377,6 +1407,92 @@ CREATE TABLE IF NOT EXISTS kv (
                   return false;
               }
               bind_text(stmt.ptr, 1, key);
+              return stmt.done();
+          },
+          error);
+    }
+
+    // ---- saved approvals ---------------------------------------------------
+
+    std::vector<permission_record> permission_list(std::string_view project_id, std::string& error) {
+        std::vector<permission_record> out;
+        (void) with_read(
+          [&] {
+              statement stmt;
+              if (!stmt.prepare("SELECT id, project_id, action, resource, time_created, time_updated "
+                                "FROM permission WHERE project_id = ? ORDER BY action, resource"))
+              {
+                  return false;
+              }
+              bind_text(stmt.ptr, 1, project_id);
+              while (stmt.step()) {
+                  out.push_back({
+                    .id           = column_text(stmt.ptr, 0),
+                    .project_id   = column_text(stmt.ptr, 1),
+                    .action       = column_text(stmt.ptr, 2),
+                    .resource     = column_text(stmt.ptr, 3),
+                    .time_created = column_int(stmt.ptr, 4),
+                    .time_updated = column_int(stmt.ptr, 5),
+                  });
+              }
+              return true;
+          },
+          error);
+        return out;
+    }
+
+    bool permission_save(std::string_view project_id,
+                         std::string_view action,
+                         std::string_view resource,
+                         std::string&     error) {
+        return with_write(
+          [&] {
+              statement stmt;
+              if (!stmt.prepare("INSERT INTO permission (id, project_id, action, resource, time_created, time_updated) "
+                                "VALUES (?,?,?,?,?,?) ON CONFLICT(project_id, action, resource) DO UPDATE SET "
+                                "time_updated=excluded.time_updated"))
+              {
+                  return false;
+              }
+              auto const now = now_seconds();
+              bind_text(stmt.ptr, 1, make_id("perm_"));
+              bind_text(stmt.ptr, 2, project_id);
+              bind_text(stmt.ptr, 3, action);
+              bind_text(stmt.ptr, 4, resource);
+              bind_int(stmt.ptr, 5, now);
+              bind_int(stmt.ptr, 6, now);
+              return stmt.done();
+          },
+          error);
+    }
+
+    bool permission_remove(
+      std::string_view project_id,
+      std::string_view action,
+      std::string_view resource,
+      std::string&     error) {
+        return with_write(
+          [&] {
+              statement stmt;
+              if (!stmt.prepare("DELETE FROM permission WHERE project_id = ? AND action = ? AND resource = ?")) {
+                  return false;
+              }
+              bind_text(stmt.ptr, 1, project_id);
+              bind_text(stmt.ptr, 2, action);
+              bind_text(stmt.ptr, 3, resource);
+              return stmt.done();
+          },
+          error);
+    }
+
+    bool permission_clear(std::string_view project_id, std::string& error) {
+        return with_write(
+          [&] {
+              statement stmt;
+              if (!stmt.prepare("DELETE FROM permission WHERE project_id = ?")) {
+                  return false;
+              }
+              bind_text(stmt.ptr, 1, project_id);
               return stmt.done();
           },
           error);

@@ -552,7 +552,8 @@ Options:
                          "reports what remains; `worklist` and `suppress` change the report shape.",
        .execute_fn     = &execute_clang_tidy,
        .render_help_fn = &render_help_clang_tidy,
-       .input          = schema::make_input(
+       .permission_action = "shell",
+       .input             = schema::make_input(
          {
            schema::mode_flag("config", "Also embed the `.clang-tidy` configuration files in the output."),
            schema::mode_flag("headers", "Keep diagnostics from included headers too."),

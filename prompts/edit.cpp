@@ -1477,14 +1477,15 @@ Options:
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_PROMPT(
-      {.name           = "edit",
-       .summary        = "Replace text in a file: --old/--new, or --line/--end with --new to avoid repeating "
-                         "the old text; --all for every occurrence, --diff to show the change.",
-       .tool_summary   = "Replace text in a file: exact `old` text, or a 1-based `line`/`end` range, with `new`. "
-                         "Line mode avoids repeating the old content; `expect` guards a stale snapshot.",
-       .execute_fn     = &execute_edit,
-       .render_help_fn = &render_help_edit,
-       .input          = schema::make_input(
+      {.name              = "edit",
+       .summary           = "Replace text in a file: --old/--new, or --line/--end with --new to avoid repeating "
+                            "the old text; --all for every occurrence, --diff to show the change.",
+       .tool_summary      = "Replace text in a file: exact `old` text, or a 1-based `line`/`end` range, with `new`. "
+                            "Line mode avoids repeating the old content; `expect` guards a stale snapshot.",
+       .execute_fn        = &execute_edit,
+       .render_help_fn    = &render_help_edit,
+       .permission_action = "edit",
+       .input             = schema::make_input(
          {
            schema::str_flag("old", "The exact text to find (must not be empty).", "TEXT"),
            schema::int_flag("line", "Replace this 1-based line instead of matching text."),

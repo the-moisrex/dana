@@ -12,6 +12,7 @@
 
 #include "catalog_context.hpp"
 #include "catalog_snapshot.hpp"
+#include "permission.hpp"
 #include "stage.hpp"
 #include "tool_call.hpp"
 #include "tool_result.hpp"
@@ -50,7 +51,16 @@ namespace dana::tool_exec {
         // The tools advertised for this turn. A call to an advertised tool that
         // has since disappeared or changed is `unavailable`; a call to a tool that
         // was never advertised still goes through policy.
-        catalog_snapshot const* snapshot = nullptr;
+        catalog_snapshot const* snapshot                                  = nullptr;
+        // The semantic permission policy. When set it replaces the command
+        // policy engine as the gate: the call is an `(action, resource)` request
+        // and `ask` is the transport's approval callback. Null keeps the legacy
+        // command policy engine.
+        permission::policy const*                       permission_policy = nullptr;
+        permission::ask_fn                              ask;
+        std::function<void(permission::request const&)> on_always;
+        // The interactive channel for the `question` tool (see catalog_context).
+        question::ask_fn ask_question;
     };
 
     struct outcome {
@@ -96,6 +106,16 @@ namespace dana::tool_exec {
         catalog_snapshot const* snapshot = nullptr;
         // Agent authorization, run before policy. See `options::authorize`.
         std::function<bool(tool_call::call const&, std::string&)> authorize;
+        // Semantic permission gate. See `options::permission_policy`.
+        permission::policy const*                       permission_policy = nullptr;
+        permission::ask_fn                              ask;
+        std::function<void(permission::request const&)> on_always;
+        // The interactive channel for the `question` tool. Empty means the tool
+        // cancels instead of guessing an answer.
+        question::ask_fn ask_question;
+        // The caller already authorized this call (the ACP server gates before
+        // dispatching). Skip the gate here instead of prompting twice.
+        bool authorized = false;
     };
 
     // The single per-call path. `ctx` supplies catalog metadata (availability,

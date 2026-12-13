@@ -502,10 +502,11 @@ Options:
        .summary =
          "Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line "
          "number.",
-       .execute_fn     = &execute_read,
-       .render_help_fn = &render_help_read,
-       .files          = file_effect::embeds,
-       .input          = schema::make_input(
+       .execute_fn        = &execute_read,
+       .render_help_fn    = &render_help_read,
+       .permission_action = "read",
+       .files             = file_effect::embeds,
+       .input             = schema::make_input(
          {
            schema::int_flag("offset", "Start reading from line or entry N (1-based, default 1)"),
            schema::int_flag("head", "Keep only the first N lines or entries"),

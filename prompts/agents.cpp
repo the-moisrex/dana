@@ -91,6 +91,33 @@ namespace dana {
             maybe_embed(env_of(v).git_root / name);
         }
 
+        // Walk upward from the working directory to the repository root, so a
+        // nested package's own AGENTS.md is injected too. The root files above
+        // are already embedded and deduplicated by inode.
+        {
+            std::filesystem::path              dir  = env_of(v).working_dir;
+            std::filesystem::path              root = env_of(v).git_root;
+            std::vector<std::filesystem::path> chain;
+            auto const                         root_text = root.string();
+            while (!dir.empty() && dir.string().starts_with(root_text)) {
+                chain.push_back(dir);
+                if (dir == root) {
+                    break;
+                }
+                auto const parent = dir.parent_path();
+                if (parent == dir) {
+                    break;
+                }
+                dir = parent;
+            }
+            // Nearest first, so the most specific instructions win.
+            for (auto const& entry : chain) {
+                for (auto const* name : agent_files) {
+                    maybe_embed(entry / name);
+                }
+            }
+        }
+
         // .opencode/*.md, maxdepth 1, regular files only, sorted like `sort -z`.
         std::error_code ec;
         auto            opencode = env_of(v).git_root / ".opencode";

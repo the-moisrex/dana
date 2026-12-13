@@ -76,9 +76,12 @@ Options:
                          "appending the output of arbitrary commands to your prompt chain.",
        .execute_fn     = &execute_cli,
        .render_help_fn = &render_help_cli,
-       .input          = schema::make_input(
+       .permission_action = "shell",
+       .input             = schema::make_input(
          {
            schema::int_flag("head", "Keep only the first N lines of the command output"),
+           schema::bool_flag("background", "Start the command in the background and return a shellID"),
+           schema::str_flag("workdir", "Working directory for a background command"),
          },
          {
            schema::argument("COMMAND", "Command and arguments to run", true, true),

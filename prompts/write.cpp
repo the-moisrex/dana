@@ -162,15 +162,16 @@ Examples:
     // (no central list — see sdk/prompt_registry.hpp).
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_PROMPT(
-      {.name           = "write",
-       .summary        = "Write the accumulated chain context (or --content) to FILE, overwriting it if it exists.",
-       .tool_summary   = "Write text to a file, creating parent directories and overwriting an existing file.",
-       .execute_fn     = &execute_write,
-       .render_help_fn = &render_help_write,
-       .role           = chain_role::sink,
-       .preflight      = &preflight_write,
-       .stream_output  = false,
-       .input          = schema::make_input(
+      {.name              = "write",
+       .summary           = "Write the accumulated chain context (or --content) to FILE, overwriting it if it exists.",
+       .tool_summary      = "Write text to a file, creating parent directories and overwriting an existing file.",
+       .execute_fn        = &execute_write,
+       .render_help_fn    = &render_help_write,
+       .role              = chain_role::sink,
+       .preflight         = &preflight_write,
+       .stream_output     = false,
+       .permission_action = "write",
+       .input             = schema::make_input(
          {
            schema::str_flag("content", "The exact text to write (byte for byte).", "TEXT"),
          },

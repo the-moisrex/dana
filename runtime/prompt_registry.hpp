@@ -99,20 +99,25 @@ namespace dana {
         // Behavior flags. `stream_output` false is a silent/passthrough sink.
         // `keeps_stdin` leaves a pending stdin pipe for a later sink. `takes_body`
         // is a block opener (`.each`). `record` false opts out of the history store.
-        bool stream_output               = true;
-        bool keeps_stdin                 = false;
-        bool takes_body                  = false;
-        bool record                      = true;
+        bool stream_output  = true;
+        bool keeps_stdin    = false;
+        bool takes_body     = false;
+        bool record         = true;
         // Sink-only: append this sink's output to the accumulated context instead
         // of replacing it. A context-enrichment sink (`.cpp.core`) uses this so a
         // later AI sink sees both the original context and the added material.
-        bool            append_context   = false;
-        file_effect     files            = file_effect::none;
-        file_completion files_completion = file_completion::all;
+        bool append_context = false;
+        // The semantic permission action this tool asserts. Empty means the
+        // tool name is the action. The permission layer maps it to a resource
+        // (a path, a command, a URL) and evaluates the rule set, so a tool's
+        // category is metadata rather than a hard-coded name check.
+        std::string_view permission_action{};
+        file_effect      files            = file_effect::none;
+        file_completion  files_completion = file_completion::all;
         // Reads a fact an earlier segment publishes (`.spp` continuing a symbol
         // list), so a batch containing it runs in argv order even without a file
         // effect.
-        bool sequential                  = false;
+        bool sequential                   = false;
 
         // The prompt's optional typed input declaration. A prompt that declares one
         // is a *callable tool*: `.tools --for chat` advertises it and `.tools.run`

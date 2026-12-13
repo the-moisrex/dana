@@ -213,7 +213,8 @@ Options:
        .render_help_fn = &render_help_run,
        .complete_fn    = &complete_run,
        .declare        = &declare_run,
-       .input          = schema::make_input(
+       .permission_action = "shell",
+       .input             = schema::make_input(
          {
            schema::int_flag("head", "Keep only the first N lines of the run output"),
            schema::bool_flag("gtest", "Include Google Test output"),

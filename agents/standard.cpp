@@ -1,5 +1,6 @@
 #include "standard.hpp"
 
+#include "../runtime/background.hpp"
 #include "../runtime/tool_call.hpp"
 #include "bridge.hpp"
 #include "catalog.hpp"
@@ -151,6 +152,27 @@ namespace dana::agents {
             if (ctx.display().status) {
                 ctx.display().status(text);
             }
+        };
+        io.set_final_step = [&ctx](bool final) {
+            if (ctx.native()) {
+                ctx.transport().conversation().set_tool_choice(final ? "none" : "");
+            }
+        };
+        io.pending_background = [] {
+            std::string out;
+            for (auto const& job : background::poll()) {
+                out += "<background-result kind=\"shell\" id=\"";
+                out += job.id;
+                out += "\">\nexit ";
+                out += std::to_string(job.exit_code);
+                out += "\n";
+                out += job.output;
+                if (!out.ends_with('\n')) {
+                    out += '\n';
+                }
+                out += "</background-result>\n";
+            }
+            return out;
         };
 
         auto const loop_result = run_loop(initial, loop, io);

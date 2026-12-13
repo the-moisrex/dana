@@ -597,6 +597,7 @@ namespace dana::ai {
         bool        terminal        = false;
         bool        failed          = false;
         bool        used_site_tools = false;
+        bool        truncated       = false;
         std::string answer;
         std::string last_error;
         // Text a previous attempt already emitted. A continuation may repeat it;
@@ -711,6 +712,12 @@ namespace dana::ai {
 
             if (current.kind == event_kind::done) {
                 terminal = true;
+                // A `length` finish means the model hit its output cap. Keep
+                // the partial answer and ask it to continue instead of treating
+                // the truncated reply as complete.
+                if (current.data.value("finish_reason", "") == "length") {
+                    truncated = true;
+                }
             }
         };
 
@@ -719,6 +726,10 @@ namespace dana::ai {
         // the repeated prefix. Ctrl+C still terminates the process.
         std::string              current_message = message;
         std::vector<std::string> current_files   = files;
+        // A model that keeps hitting its output cap must not loop forever; a
+        // handful of continuations is enough to finish almost any answer.
+        constexpr int kMaxOutputContinuations    = 8;
+        int           output_continuations       = 0;
 
         // Phase 7: keep the structured transcript inside the model's window
         // before the request is built, not after an overflow error. When the
@@ -727,8 +738,9 @@ namespace dana::ai {
         chat.compact_context(options.summarize);
 
         for (int attempt = 0;; ++attempt) {
-            failed   = false;
-            terminal = false;
+            failed    = false;
+            terminal  = false;
+            truncated = false;
 
             try {
                 chat.send(current_message, current_files, handle);
@@ -743,6 +755,20 @@ namespace dana::ai {
                 failed     = true;
             }
 
+            // A `length` finish is not a transport failure: continue the same
+            // answer from where it stopped. Bounded so a model that always
+            // overruns cannot spin forever.
+            bool output_limit = false;
+            if (!failed && truncated) {
+                truncated = false;
+                if (output_continuations < kMaxOutputContinuations) {
+                    ++output_continuations;
+                    last_error   = "the answer hit the output limit";
+                    failed       = true;
+                    output_limit = true;
+                }
+            }
+
             if (!failed) {
                 // A previous attempt may have reported an error before the retry
                 // succeeded; do not let it fail the finished turn.
@@ -751,11 +777,21 @@ namespace dana::ai {
             }
 
             bool const recoverable =
-              is_network_failure(last_error) || is_transient(last_error) ||
+              output_limit || is_network_failure(last_error) || is_transient(last_error) ||
               last_error.contains("stream ended before the model produced a reply") ||
               last_error.contains("returned no answer") || last_error.contains("closed before the answer finished");
             if (!recoverable) {
                 break;
+            }
+
+            if (output_limit) {
+                // The partial answer is already in the conversation; ask for
+                // the rest without resending it.
+                suppress = answer;
+                current_message =
+                  "Continue the answer exactly where it stopped. Do not repeat any text already present.";
+                current_files.clear();
+                continue;
             }
 
             auto delay = retry_base_delay;
