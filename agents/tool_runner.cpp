@@ -24,22 +24,23 @@ namespace dana::agents {
     namespace {
 
         std::string file_stamp(std::string const& path) {
-            std::error_code ec;
-            auto const      size = std::filesystem::file_size(path, ec);
-            if (ec) {
+            std::error_code err;
+            auto const      size = std::filesystem::file_size(path, err);
+            if (err) [[unlikely]] {
                 return {};
             }
-            auto const mtime = std::filesystem::last_write_time(path, ec);
-            if (ec) {
+            auto const mtime = std::filesystem::last_write_time(path, err);
+            if (err) [[unlikely]] {
                 return {};
             }
             return std::to_string(size) + ":" + std::to_string(mtime.time_since_epoch().count());
         }
 
-        std::string path_key(std::string const& path) {
-            std::error_code ec;
-            auto const      canonical = std::filesystem::weakly_canonical(path, ec);
-            return ec ? path : canonical.string();
+        // todo: move this to `core/fs`
+        std::string path_key(std::string_view const path) {
+            std::error_code err;
+            auto const      canonical = std::filesystem::weakly_canonical(path, err);
+            return err ? std::string(path) : canonical.string();
         }
 
         std::vector<std::string> input_strings(nlohmann::json const& input, std::string_view key) {
@@ -60,31 +61,31 @@ namespace dana::agents {
             return values;
         }
 
-        bool is_cpp_source(std::string_view path) {
+        // todo: move this into `cpp` directory
+        // todo: duplicate code exists in the repo
+        bool is_cpp_source(std::string_view const path) noexcept {
             auto const dot = path.rfind('.');
             if (dot == std::string_view::npos) {
                 return false;
             }
-            std::string_view const            ext     = path.substr(dot);
-            static constexpr std::string_view kExts[] = {
-              ".cpp",
+            std::string_view const ext                                 = path.substr(dot);
+            // The source extensions the script hands to `git grep`.
+            constexpr std::array<std::string_view, 10> kFileExtensions = {
+              ".c",
               ".cc",
+              ".cpp",
               ".cxx",
               ".c++",
-              ".hpp",
-              ".hh",
-              ".hxx",
-              ".h++",
               ".h",
-              ".ipp",
-              ".tpp",
+              ".hh",
+              ".hpp",
+              ".hxx",
+              ".ixx",
             };
-            for (std::string_view const candidate : kExts) {
-                if (ext == candidate) {
-                    return true;
-                }
-            }
-            return false;
+
+            return std::ranges::any_of(kFileExtensions, [=](std::string_view const candidate) noexcept {
+                return ext == candidate;
+            });
         }
 
         std::vector<std::string> edited_source_files(tool_exec::outcome const& outcome) {
@@ -518,7 +519,7 @@ namespace dana::agents {
         if (edited && tidy_active_) {
             auto const files = edited_source_files(outcome);
             if (!files.empty()) {
-                std::string change = clang_tidy_recheck(*chain_, files, tidy_baseline_);
+                auto const change = clang_tidy_recheck(*chain_, files, tidy_baseline_);
                 if (!change.empty()) {
                     std::string const hidden  = aliases_->hide(change);
                     blocks                   += hidden;

@@ -128,16 +128,16 @@ namespace dana::permission {
     }
 
     struct detail::node {
-        enum struct kind : std::uint8_t {
+        enum struct [[nodiscard]] kind : std::uint8_t {
             rules,
             override,
             fallback,
         };
 
-        kind                                type = kind::rules;
-        std::vector<rule>                   rules;
-        std::shared_ptr<detail::node const> base;
-        std::shared_ptr<detail::node const> next;
+        kind                        type = kind::rules;
+        std::vector<rule>           rules;
+        std::shared_ptr<node const> base;
+        std::shared_ptr<node const> next;
     };
 
     namespace {

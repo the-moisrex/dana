@@ -75,12 +75,14 @@ namespace dana::agents {
         std::unordered_map<std::string, std::string> read_versions_;
         // Instruction files already in the prompt (the initial discovery plus
         // any injected after a read), keyed by canonical path.
-        std::unordered_set<std::string>      seen_instructions_;
-        int                                  repeated_results_    = 0;
-        int                                  consecutive_repeats_ = 0;
-        bool                                 last_failed_         = false;
-        bool                                 last_cancelled_      = false;
-        bool                                 tidy_active_         = false;
+        std::unordered_set<std::string> seen_instructions_;
+        int                             repeated_results_    = 0;
+        int                             consecutive_repeats_ = 0;
+        bool                            last_failed_         = false;
+        bool                            last_cancelled_      = false;
+
+        // todo: clang-tidy MUST NOT be implement in the agents directory; the `prompt` clang-tidy tool should register callbacks, and we call the those general callbacks in the engine
+        bool                                 tidy_active_ = false;
         std::vector<diagnostics::diagnostic> tidy_baseline_;
     };
 

@@ -36,8 +36,9 @@ namespace dana {
         unavailable,               // the tool exists but is not usable here
     };
 
-    [[nodiscard]] char const* error_kind_name(error_kind value) noexcept;
+    [[nodiscard]] std::string_view to_string(error_kind value) noexcept;
 
+    // todo: merge execution state and error_kind into one single enum.
     enum struct [[nodiscard]] execution_state : unsigned char {
         completed,
         running, // a background job started; value/metadata carry the handle
@@ -50,6 +51,7 @@ namespace dana {
         std::string                   content; // model-facing text
         nlohmann::json                metadata = nlohmann::json::object();
 
+        // todo: merge error, and exit code into one single std::int32_t value, and use to_string(...) or something like that for the error_message if possible (if we're putting custom error messages, then we should keep the error message, if not, a general integer can carry all needed information).
         error_kind  error = error_kind::none;
         std::string error_message;
         std::string call_id; // ties the result to its call

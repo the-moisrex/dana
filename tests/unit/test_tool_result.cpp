@@ -23,23 +23,23 @@ namespace {
     }
 
     void test_error_kind_names() {
-        check(std::string_view(error_kind_name(error_kind::none)) == "none", "name: none");
-        check(std::string_view(error_kind_name(error_kind::invalid_arguments)) == "invalid_arguments",
+        check(std::string_view(to_string(error_kind::none)) == "none", "name: none");
+        check(std::string_view(to_string(error_kind::invalid_arguments)) == "invalid_arguments",
               "name: invalid_arguments");
-        check(std::string_view(error_kind_name(error_kind::unknown_tool)) == "unknown_tool", "name: unknown_tool");
-        check(std::string_view(error_kind_name(error_kind::permission_denied)) == "permission_denied",
+        check(std::string_view(to_string(error_kind::unknown_tool)) == "unknown_tool", "name: unknown_tool");
+        check(std::string_view(to_string(error_kind::permission_denied)) == "permission_denied",
               "name: permission_denied");
-        check(std::string_view(error_kind_name(error_kind::cancelled)) == "cancelled", "name: cancelled");
-        check(std::string_view(error_kind_name(error_kind::timeout)) == "timeout", "name: timeout");
-        check(std::string_view(error_kind_name(error_kind::transient_failure)) == "transient_failure",
+        check(std::string_view(to_string(error_kind::cancelled)) == "cancelled", "name: cancelled");
+        check(std::string_view(to_string(error_kind::timeout)) == "timeout", "name: timeout");
+        check(std::string_view(to_string(error_kind::transient_failure)) == "transient_failure",
               "name: transient_failure");
-        check(std::string_view(error_kind_name(error_kind::invalid_structured_output)) == "invalid_structured_output",
+        check(std::string_view(to_string(error_kind::invalid_structured_output)) == "invalid_structured_output",
               "name: invalid_structured_output");
-        check(std::string_view(error_kind_name(error_kind::resource_exhausted)) == "resource_exhausted",
+        check(std::string_view(to_string(error_kind::resource_exhausted)) == "resource_exhausted",
               "name: resource_exhausted");
-        check(std::string_view(error_kind_name(error_kind::internal_error)) == "internal_error",
+        check(std::string_view(to_string(error_kind::internal_error)) == "internal_error",
               "name: internal_error");
-        check(std::string_view(error_kind_name(error_kind::unavailable)) == "unavailable", "name: unavailable");
+        check(std::string_view(to_string(error_kind::unavailable)) == "unavailable", "name: unavailable");
     }
 
     void test_ok_and_running() {

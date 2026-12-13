@@ -12,6 +12,7 @@
 #include "../ui/input.hpp"
 #include "../ui/theme.hpp"
 
+#include <chrono>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -320,6 +321,10 @@ namespace dana::tui {
         std::string agent_ = "build";
         std::string history_query_;
 
+        // A second Esc within the window interrupts the running turn, like a
+        // shell's Ctrl+C. Any other key resets the pending press.
+        std::chrono::steady_clock::time_point last_escape_{};
+
         // Streaming chunks are merged by message id, but only within the
         // current prompt: the agent may reuse ids across turns, and stale ids
         // must never pull a new reply into an older transcript entry.
@@ -381,6 +386,7 @@ namespace dana::tui {
         bool redraw_          = false;
         bool selecting_       = false;
         bool has_selection_   = false;
+        bool escape_pending_  = false;
 
         theme theme_;
     };

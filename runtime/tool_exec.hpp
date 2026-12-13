@@ -26,8 +26,10 @@ namespace dana::policy {
     class engine;
 } // namespace dana::policy
 
+// todo: we don't need the namespace `tool_exec`; we should rename the general-looking structs/... down there so we don't need this namespace.
 namespace dana::tool_exec {
 
+    // todo: `options` is too general; also add docstring
     struct options {
         // Turn policy asks into allows (never overrides a deny).
         bool yes              = false;
@@ -71,7 +73,8 @@ namespace dana::tool_exec {
         question::ask_fn ask_question;
     };
 
-    struct outcome {
+    // todo: add docstring, and also the name `outcome` is too general, and things even get more confusing when `call_result` is there too.
+    struct [[nodiscard]] outcome {
         // The calls found in the input text (empty when there were none).
         std::vector<tool_call::call> calls;
         // Names of the calls that failed, in call order. A loop uses this to
@@ -96,7 +99,7 @@ namespace dana::tool_exec {
         std::string json_report;
     };
 
-    struct run_options {
+    struct [[nodiscard]] run_options {
         // Turn policy asks into allows (never overrides a deny).
         bool yes                         = false;
         // A background job was requested. Jobs are deferred, so this currently

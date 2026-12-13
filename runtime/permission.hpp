@@ -47,6 +47,7 @@ namespace dana::permission {
     // what an "always" answer persists (often the same list, sometimes a
     // wildcard pattern).
     struct [[nodiscard]] request {
+        // todo: I do not like this design; also why action is a string?
         std::string              action;
         std::vector<std::string> resources;
         std::vector<std::string> save;

@@ -1283,6 +1283,66 @@ namespace {
         }
     }
 
+    void test_closing_last_tab_quits() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string                 error;
+        dana::state::session_record session;
+        session.id           = "sess_last_tab";
+        session.kind         = "tui";
+        session.directory    = dir.string();
+        session.title        = "Only tab";
+        session.time_updated = 100;
+        check(dana::state::create_session(session, error), "the only session is created");
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+        app ui(term, client, options);
+
+        // Open the session as the only tab through the sessions overlay.
+        ui.handle_key(ctrl(U'o'));
+        ui.handle_key(special(key_kind::enter));
+        check(!ui.should_quit(), "opening a tab does not quit");
+        ui.handle_key(ctrl(U'w'));
+        check(ui.should_quit(), "closing the last tab quits the TUI");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_ctrl_c_clears_input_then_quits() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+        app ui(term, client, options);
+
+        type_text(ui, "draft prompt");
+        ui.handle_key(ctrl(U'c'));
+        check(!ui.should_quit(), "Ctrl+C with input clears instead of quitting");
+        check(render_text(ui).find("draft prompt") == std::string::npos, "Ctrl+C clears the composer");
+        ui.handle_key(ctrl(U'c'));
+        check(ui.should_quit(), "Ctrl+C on an empty composer quits");
+    }
+
+    void test_double_escape_does_not_quit() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+        app ui(term, client, options);
+
+        ui.handle_key(special(key_kind::escape));
+        ui.handle_key(special(key_kind::escape));
+        check(!ui.should_quit(), "double Esc interrupts rather than quitting");
+    }
+
 } // namespace
 
 int main() {
@@ -1319,5 +1379,8 @@ int main() {
     test_chain_history_shows_turn_deltas();
     test_shift_tab_cycles_agents();
     test_status_bar_is_a_block_without_duplicates();
+    test_closing_last_tab_quits();
+    test_ctrl_c_clears_input_then_quits();
+    test_double_escape_does_not_quit();
     return failures == 0 ? 0 : 1;
 }

@@ -10,12 +10,10 @@
 namespace dana {
 
     static void execute_docker(view const& v, result& r) {
-        auto opts = file_options_or_throw(v);
+        auto const opts  = file_options_or_throw(v);
+        auto const files = positional_args(v);
 
-        auto files = positional_args(v);
-
-        std::string output;
-        output +=
+        std::string output =
           "You are a Docker and container infrastructure expert.\nReview the provided Dockerfiles, docker-compose "
           "files, "
           "or container configurations.\n\nFocus on:\n- Security: non-root users, minimal base images, secrets "
@@ -29,13 +27,13 @@ namespace dana {
 
         std::string error;
         for (auto const& file : files) {
-            std::filesystem::path p(file);
-            if (std::filesystem::is_regular_file(p)) {
-                std::string file_name  = p.filename().string();
-                output                += std::format("File: {}\n\n```{}\n", file_name, infer_lang(p));
-                output                += number_lines(trim_context_nl(read_file(p), opts.head_lines), opts.numbered);
+            std::filesystem::path const path(file);
+            if (is_regular_file(path)) {
+                std::string file_name  = path.filename().string();
+                output                += std::format("File: {}\n\n```{}\n", file_name, infer_lang(path));
+                output                += number_lines(trim_context_nl(read_file(path), opts.head_lines), opts.numbered);
                 output                += "\n```\n\n";
-            } else {
+            } else [[unlikely]] {
                 error += std::format("Warning: File '{}' not found.\n", file);
             }
         }

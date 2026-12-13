@@ -2,19 +2,21 @@
 
 namespace dana {
 
-    char const* error_kind_name(error_kind value) noexcept {
+    std::string_view to_string(error_kind const value) noexcept {
+        using enum error_kind;
         switch (value) {
-            case error_kind::none: return "none";
-            case error_kind::invalid_arguments: return "invalid_arguments";
-            case error_kind::unknown_tool: return "unknown_tool";
-            case error_kind::permission_denied: return "permission_denied";
-            case error_kind::cancelled: return "cancelled";
-            case error_kind::timeout: return "timeout";
-            case error_kind::transient_failure: return "transient_failure";
-            case error_kind::invalid_structured_output: return "invalid_structured_output";
-            case error_kind::resource_exhausted: return "resource_exhausted";
-            case error_kind::internal_error: return "internal_error";
-            case error_kind::unavailable: return "unavailable";
+            // todo: the values can be better.
+            case none: return "none";
+            case invalid_arguments: return "invalid_arguments";
+            case unknown_tool: return "unknown_tool";
+            case permission_denied: return "permission_denied";
+            case cancelled: return "cancelled";
+            case timeout: return "timeout";
+            case transient_failure: return "transient_failure";
+            case invalid_structured_output: return "invalid_structured_output";
+            case resource_exhausted: return "resource_exhausted";
+            case internal_error: return "internal_error";
+            case unavailable: return "unavailable";
         }
         return "internal_error";
     }

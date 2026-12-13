@@ -45,6 +45,8 @@ namespace dana::tui {
         constexpr std::size_t kMaxCompletions         = 8;
         constexpr int         kPageScrollRows         = 5;
         constexpr int         kHistoryLimit           = 500;
+        constexpr int         kHistorySessionLimit    = 100;
+        constexpr auto        kEscapeWindow           = std::chrono::milliseconds(500);
         constexpr std::size_t kLogLimit               = 4000;
         constexpr std::size_t kTabTitleMax            = 24;
         constexpr std::size_t kShortIdLength          = 12;
@@ -53,7 +55,7 @@ namespace dana::tui {
         constexpr int         kPalettePanelHeight     = 18;
         constexpr int         kHelpContentWidth       = 40;
         constexpr int         kHelpPanelWidth         = 52;
-        constexpr int         kHelpPanelHeight        = 20;
+        constexpr int         kHelpPanelHeight        = 24;
         constexpr int         kPermissionInputLimit   = 200;
         constexpr int         kPermissionContentWidth = 50;
         constexpr int         kPermissionPanelWidth   = 60;
@@ -72,6 +74,10 @@ namespace dana::tui {
         constexpr int         kModelsPanelWidth       = 72;
         constexpr int         kModelsPanelHeight      = 20;
         constexpr std::size_t kModelBufferSize        = 1024;
+
+        // A smooth braille spinner for the status bar. Ten frames keep the
+        // motion continuous without the visible jump of the old `|/-\`.
+        constexpr std::array<std::string_view, 10> kSpinnerFrames = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
 
         // The first word of a command label, lowercased: "New session" -> "new",
         // "Clear transcript" -> "clear". Used as the `/slug` autocomplete token.
@@ -651,6 +657,14 @@ namespace dana::tui {
             },
         });
         commands_.push_back(command{
+          .label = "Close session",
+          .hint  = "Ctrl+W",
+          .action =
+            [this] {
+                close_tab(active_tab_);
+            },
+        });
+        commands_.push_back(command{
           .label = "Sessions",
           .hint  = "Ctrl+O",
           .action =
@@ -709,7 +723,7 @@ namespace dana::tui {
         });
         commands_.push_back(command{
           .label = "Cancel turn",
-          .hint  = "Ctrl+C",
+          .hint  = "Ctrl+C / Esc Esc",
           .action =
             [this] {
                 if (busy_ && !session_id_.empty()) {
@@ -1136,6 +1150,10 @@ namespace dana::tui {
         if (event.kind == key_kind::resize) {
             return true;
         }
+        // The double-Esc interrupt only counts consecutive presses.
+        if (event.kind != key_kind::escape) {
+            escape_pending_ = false;
+        }
         if (overlay_ != overlay::none) {
             return handle_overlay_key(event);
         }
@@ -1507,7 +1525,13 @@ namespace dana::tui {
                     status_ = "cleared";
                     return true;
                 case U'c':
-                    if (busy_ && !session_id_.empty()) {
+                    // Clear the composer first, then cancel a running turn,
+                    // and only quit when there is nothing left to clear.
+                    if (!composer_.empty()) {
+                        composer_.clear();
+                        dismiss_completions();
+                        status_ = "input cleared";
+                    } else if (busy_ && !session_id_.empty()) {
                         std::string error;
                         (void) client_->cancel(session_id_, error);
                         status_ = "cancelling…";
@@ -1691,7 +1715,22 @@ namespace dana::tui {
                     refresh_completions();
                 }
                 return true;
-            case key_kind::escape: dismiss_completions(); return true;
+            case key_kind::escape: {
+                dismiss_completions();
+                auto const now = std::chrono::steady_clock::now();
+                if (escape_pending_ && now - last_escape_ <= kEscapeWindow) {
+                    escape_pending_ = false;
+                    if (busy_ && !session_id_.empty()) {
+                        std::string error;
+                        (void) client_->cancel(session_id_, error);
+                        status_ = "interrupting…";
+                    }
+                } else {
+                    escape_pending_ = true;
+                    last_escape_    = now;
+                }
+                return true;
+            }
             default: return true;
         }
     }
@@ -1773,16 +1812,37 @@ namespace dana::tui {
         if (options_.cwd.empty()) {
             return;
         }
-        state::turn_filter filter;
+        // Chain submissions are stored as session messages, not turn rows (only
+        // provider-mode chat writes a turn), so read the user messages of every
+        // stored session in this directory. This is what makes Ctrl+R useful
+        // after a restart in the default chain mode.
+        state::session_filter filter;
         filter.directory = options_.cwd;
-        filter.limit     = kHistoryLimit;
+        filter.kind      = "tui";
+        filter.limit     = static_cast<std::size_t>(kHistorySessionLimit);
         std::string error;
-        auto        turns = state::list_turns(filter, error);
-        // Newest first from the store; the composer wants oldest first.
-        for (auto const& turn : std::views::reverse(turns)) {
-            if (!turn.input.empty()) {
-                composer_.history_add(turn.input);
+        auto        sessions = state::list_sessions(filter, error);
+
+        std::vector<std::string> inputs;
+        // Newest first from the store; walk oldest first so the composer sees
+        // the same order it would have built live.
+        for (auto const& session : std::views::reverse(sessions)) {
+            for (auto const& message : state::session_messages(session.id, error)) {
+                if (message.role != "user") {
+                    continue;
+                }
+                auto const  data = nlohmann::json::parse(message.data, nullptr, false);
+                std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
+                if (!text.empty()) {
+                    inputs.push_back(std::move(text));
+                }
             }
+        }
+        if (inputs.size() > static_cast<std::size_t>(kHistoryLimit)) {
+            inputs.erase(inputs.begin(), inputs.end() - kHistoryLimit);
+        }
+        for (auto const& text : inputs) {
+            composer_.history_add(text);
         }
     }
 
@@ -2332,9 +2392,12 @@ namespace dana::tui {
 
         tabs_.erase(tabs_.begin() + index);
         if (tabs_.empty()) {
+            // Closing the last tab closes the app rather than silently opening
+            // a replacement session.
             active_tab_ = -1;
             session_id_.clear();
-            new_session();
+            persist_workspace();
+            quit_ = true;
             return;
         }
         if (active_tab_ > index) {
@@ -2849,18 +2912,26 @@ namespace dana::tui {
         int const   inner   = std::max(1, width - 1 - inset);
 
         std::string right;
-        if (busy_) {
-            static constexpr std::string_view frames = "|/-\\";
-            right = std::string("working ") + frames.at(static_cast<std::size_t>(spinner_ % 4)) + "  ";
-        } else if (!status_.empty()) {
-            right = status_ + "  ";
-        } else {
-            right = "Ctrl+P commands · Ctrl+C cancel  ";
+        if (!busy_) {
+            if (!status_.empty()) {
+                right = status_ + "  ";
+            } else {
+                right = "Ctrl+P commands · Ctrl+C clear/cancel  ";
+            }
         }
 
+        // The working animation lives on the left, ahead of the agent badge, so
+        // it reads as activity instead of a right-aligned status.
+        styled_line line;
+        if (busy_) {
+            std::string_view const frame =
+              kSpinnerFrames.at(static_cast<std::size_t>(spinner_) % kSpinnerFrames.size());
+            line.append(frame, style{.fg = theme_.accent, .bg = theme_.panel, .attrs = attr_bold});
+            line.append(" working", style{.fg = theme_.accent, .bg = theme_.panel});
+            line.append("  ·  ", dim);
+        }
         // The agent badge keeps its own colour in the status bar too, so the
         // active controller is visible even in chain mode (no model line).
-        styled_line line;
         if (!agent_.empty()) {
             line.append(agent_label(), style{.fg = agent_color(), .bg = theme_.panel, .attrs = attr_bold});
             line.append("  ·  ", dim);
@@ -3412,7 +3483,7 @@ namespace dana::tui {
             return;
         }
 
-        spinner_ = (spinner_ + 1) % 4;
+        spinner_ = (spinner_ + 1) % static_cast<int>(kSpinnerFrames.size());
 
         // Refresh the git badge at most every ~4 seconds (the loop renders at
         // ~30 fps) so libgit2 never runs on every frame.
@@ -3699,7 +3770,8 @@ namespace dana::tui {
           {               "Ctrl+M",               "model picker"},
           {            "Shift+Tab",               "switch agent"},
           {               "Ctrl+L",           "clear transcript"},
-          {             "Ctrl+C/D",              "cancel / quit"},
+          {             "Ctrl+C/D",      "clear / cancel / quit"},
+          {              "Esc Esc",             "interrupt turn"},
           {"Enter/Alt/Shift+Enter",             "send / newline"},
           {               "Ctrl+J",           "newline fallback"},
           {                  "Tab",          "accept completion"},

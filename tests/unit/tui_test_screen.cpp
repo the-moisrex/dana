@@ -64,7 +64,7 @@ namespace {
         check(wrapped.size() == 2 && wrapped[1].width() == 5, "second line is five columns");
     }
 
-    void test_renderer_skips_bottom_right() {
+    void test_renderer_writes_bottom_right() {
         int fds[2] = {-1, -1};
         check(::pipe(fds) == 0, "pipe for renderer output");
         if (fds[0] < 0) {
@@ -89,7 +89,7 @@ namespace {
         ::close(fds[0]);
 
         check(out.find('A') != std::string::npos, "ordinary cells are written");
-        check(out.find('Z') == std::string::npos, "the bottom-right cell is never written");
+        check(out.find('Z') != std::string::npos, "the bottom-right cell is painted");
     }
 
     void test_renderer_waits_for_nonblocking_output() {
@@ -229,7 +229,7 @@ int main() {
     test_fill_and_lines();
     test_utf8_roundtrip();
     test_wrap();
-    test_renderer_skips_bottom_right();
+    test_renderer_writes_bottom_right();
     test_renderer_waits_for_nonblocking_output();
     test_markdown();
     test_markdown_blocks();

@@ -149,9 +149,10 @@ entry.
 
 - `screen` is a `width*height` cell grid. `renderer::flush` diffs against the
   previous frame and emits only changed cells; `detect_color_mode()` picks
-  truecolor/256/16. Flush disables terminal autowrap (`?7l`/`?7h`) and skips the
-  bottom-right cell, so painting can never scroll the terminal and desync the
-  diff. `renderer::invalidate()` drops the baseline; the app sets `redraw_`
+  truecolor/256/16. Flush disables terminal autowrap (`?7l`/`?7h`) while
+  painting, so even the bottom-right cell can be written without scrolling (it
+  is painted like any other cell; skipping it used to leave a hole in the
+  background). `renderer::invalidate()` drops the baseline; the app sets `redraw_`
   whenever `scroll_` changes and `main` invalidates before flushing, so a
   scrolled view is repainted from scratch (no stale lines).
 - **stdout is non-blocking.** `terminal_session::start` sets `O_NONBLOCK` on
@@ -205,9 +206,10 @@ entry.
   cursor line stays visible (the first content line is view line 1, after the
   blank top padding).
 - The status bar is a chat block as well: accent `▌`, a 2-cell inset, a `panel`
-  fill, and one blank padding line above and below (three rows total). It shows
-  the capitalized agent badge, the provider/model (omitted in chain mode), the
-  working directory, and — when the cwd is a git worktree — the branch, a
+  fill, and one blank padding line above and below (three rows total). While a
+  turn runs, a braille spinner and `working` sit on the **left**, before the
+  capitalized agent badge. It also shows the provider/model (omitted in chain
+  mode), the working directory, and — when the cwd is a git worktree — the branch, a
   compact change tally (`+added ~modified -deleted ?untracked`, or `clean`) and
   the last commit subject. The git snapshot is cached and refreshed at most
   every ~4 s, so libgit2 never runs on every frame.
@@ -231,6 +233,9 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
   completion navigation, `Ctrl+P/N/O/M/L/C/D`, `Ctrl+R` history search, editing
   keys, Enter send, Alt+Enter/Shift+Enter/Ctrl+J newline, Tab accept. Up on the first visual row
   recalls history (saving the draft); Down on the last row walks forward.
+  `Ctrl+C` clears a non-empty composer, then cancels a running turn, then quits.
+  A second `Esc` within ~500 ms interrupts the running turn (consecutive presses
+  only; any other key resets the window).
 - `submit()`: a `/command` runs a palette command; otherwise `send_prompt`.
 - `on_update`: merges chunks into entries, updates tool entries, stores
   `chain_script`, ignores `chain_context`, and adds `chain_output` as an
@@ -281,7 +286,8 @@ session's provider.
 
 Each open conversation is a tab (`app::tab`): the live session id, its stored
 title, its rendered transcript and scroll offset. `Ctrl+T`/`Ctrl+N` opens a new
-session tab, `Ctrl+W` closes the active tab, `Ctrl+Tab`/`Ctrl+Shift+Tab` cycle,
+session tab, `Ctrl+W` closes the active tab (closing the last one quits the TUI),
+`Ctrl+Tab`/`Ctrl+Shift+Tab` cycle,
 and the header draws a tab bar when more than one is open. The strip is a
 sliding window: `tab_first_` tracks the first visible tab, `‹`/`›` mark hidden
 tabs, and the mouse wheel over the strip scrolls it. Each tab carries a `×`
@@ -337,9 +343,11 @@ and falls back to the first user line.
 ### History
 
 `input` keeps the composer history in memory. `app::start` derives it from the
-stored turns for the current directory (`state::list_turns` filtered by
-`directory`, newest 500, reversed to oldest-first); `record_history` only adds
-the just-submitted text in memory. The `Ctrl+R` overlay fuzzy-searches the
+stored user messages of the current directory's sessions (`state::list_sessions`
+plus `state::session_messages`, newest 500, oldest-first). Messages are used
+because chain submissions are stored as session messages, not turn rows, so
+reading turns left Ctrl+R empty in the default chain mode. `record_history` only
+adds the just-submitted text in memory. The `Ctrl+R` overlay fuzzy-searches the
 entries (`fuzzy_match`), collapsing repeated commands to their newest
 occurrence, Up/Down move, Enter inserts the selected entry into the composer,
 Esc closes, and Ctrl+R again cycles to the next match.

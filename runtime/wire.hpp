@@ -11,6 +11,8 @@
 
 namespace dana {
 
+    // todo: I don't like this segment outcome design. packing up everything unrelated is a design flaw. We should find out where this thing is being used and re-design them so we don't need to do this monstrosity.
+
     // The dispatcher-side result of one segment: its `result` plus the status and
     // the bookkeeping the prompt never sees. The fork wire is a codec of this type.
     struct [[nodiscard]] segment_outcome {

@@ -53,7 +53,7 @@ Options:
 Keys:
   Ctrl+P palette   Ctrl+N new      Ctrl+O sessions  Ctrl+M model
   Shift+Tab agent  Enter send      Alt/Shift+Enter/Ctrl+J newline
-  Ctrl+C cancel    Ctrl+D quit     PgUp/PgDn scroll
+  Ctrl+C clear/cancel  Ctrl+D quit  Esc Esc interrupt  PgUp/PgDn scroll
 )";
     }
 

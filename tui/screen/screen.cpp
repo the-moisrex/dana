@@ -319,14 +319,9 @@ namespace dana::tui {
                 if (next.cont) {
                     continue;
                 }
-                // Never write the bottom-right cell (or a wide glyph that would
-                // spill into it). Some terminals scroll the screen when the
-                // last cell of the last row is touched, even with autowrap
-                // disabled, which shifts every row up and desyncs the diff
-                // baseline (leaving the bottom of the view blank).
-                if (y == frame.height() - 1 && x + codepoint_width(next.ch) >= frame.width()) {
-                    continue;
-                }
+                // The bottom-right cell is painted too: autowrap is disabled
+                // above, so writing the last cell neither moves the cursor nor
+                // scrolls. Skipping it left a hole in the background there.
                 if (!full) {
                     cell const& old = previous_.at(x, y);
                     if (old == next) {
