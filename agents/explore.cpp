@@ -128,6 +128,7 @@ namespace dana::agents {
             gate.rules = {
               {             .action = "shell", .resource = "*", .verdict = permission::effect::allow},
               {.action = "external_directory", .resource = "*", .verdict = permission::effect::allow},
+              {          .action = "subagent", .resource = "*",  .verdict = permission::effect::deny},
             };
             gate.predicate = [](tool_call::call const& call, std::string& reason) {
                 if (call.name == "edit" || call.name == "write" || call.name == "run") {

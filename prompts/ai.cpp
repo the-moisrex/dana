@@ -45,6 +45,7 @@
 #include <functional>
 #include <optional>
 #include <ostream>
+#include <print>
 #include <span>
 #include <string>
 #include <string_view>
@@ -912,13 +913,16 @@ namespace {
         return cli;
     }
 
-    // The semantic policy for an agent turn: read-only inspection is allowed,
-    // mutation and shell ask, and a project-scoped "always" grant is a fallback
-    // that can only settle an ask (never widen a deny or override an allow).
+    // The semantic policy for an agent turn: routine work is allowed, `.env`
+    // reads and access outside the workspace ask, and a project-scoped "always"
+    // grant is a fallback that can only settle an ask (never widen a deny or
+    // override an allow). User and project permission files are layered over the
+    // defaults, then the agent's own rules.
     permission::policy
     build_agent_permission_policy(view const& v, bool read_only, std::span<permission::rule const> agent_rules = {}) {
         std::string                   error;
-        auto const                    project = env_of(v).working_dir.string();
+        auto const&                   env     = env_of(v);
+        auto const                    project = env.working_dir.string();
         auto const                    saved   = state::permission_list(project, error);
         std::vector<permission::rule> grants;
         grants.reserve(saved.size());
@@ -926,6 +930,24 @@ namespace {
             grants.push_back({record.action, record.resource, permission::effect::allow});
         }
         auto base = permission::default_agent_policy(read_only);
+
+        std::string config_error;
+        auto const  user_rules = permission::load_rules(permission::user_permissions_path(), config_error);
+        if (!config_error.empty()) {
+            std::println(stderr, "prompt: {}", config_error);
+        }
+        config_error.clear();
+        auto const root          = env.git_root.empty() ? env.working_dir : env.git_root;
+        auto const project_rules = permission::load_rules(root / ".prompt" / "permissions.json", config_error);
+        if (!config_error.empty()) {
+            std::println(stderr, "prompt: {}", config_error);
+        }
+        if (!user_rules.empty()) {
+            base = permission::override_with(std::move(base), user_rules);
+        }
+        if (!project_rules.empty()) {
+            base = permission::override_with(std::move(base), project_rules);
+        }
         if (!agent_rules.empty()) {
             base = permission::override_with(std::move(base),
                                              std::vector<permission::rule>(agent_rules.begin(), agent_rules.end()));

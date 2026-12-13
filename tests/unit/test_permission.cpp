@@ -3,9 +3,12 @@
 
 #include "../../runtime/permission.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -28,8 +31,9 @@ namespace {
         check(dana::permission::wildcard_match("git *", "git status"), "wildcard: prefix");
         check(!dana::permission::wildcard_match("git *", "npm install"), "wildcard: prefix rejects");
         check(dana::permission::wildcard_match("**/*.cpp", "src/a/b.cpp", true), "wildcard: ** crosses /");
-        check(!dana::permission::wildcard_match("*.cpp", "src/a.cpp", true), "wildcard: * stops at /");
+        check(dana::permission::wildcard_match("*.cpp", "src/a.cpp", true), "wildcard: * crosses /");
         check(dana::permission::wildcard_match("?.txt", "a.txt"), "wildcard: ? one char");
+        check(dana::permission::wildcard_match("a?b", "a/b", true), "wildcard: ? crosses /");
     }
 
     void test_last_match_wins() {
@@ -149,7 +153,8 @@ namespace {
         check(dana::permission::wildcard_match("**", "src/a/b.cpp", true), "universal: **");
         check(dana::permission::wildcard_match("* *", "anything at all", true), "universal: * *");
         check(dana::permission::wildcard_match(" * ", "anything", true), "universal: spaced star");
-        check(!dana::permission::wildcard_match("*.cpp", "src/a.cpp", true), "universal: mixed stays path-aware");
+        check(dana::permission::wildcard_match("*.cpp", "src/a.cpp", true),
+              "universal: mixed uses the wildcard engine");
     }
 
     void test_empty_resources_allow() {
@@ -220,6 +225,20 @@ namespace {
         });
         check(fetch.size() == 2 && fetch.front() == "https://example.com" && fetch.back() == "https://example.com/*",
               "save: webfetch site origin");
+
+        auto const shell = dana::permission::save_for(
+          "shell",
+          {
+            {"command", "git status --short"}
+        });
+        check(shell.size() == 1 && shell.front() == "git status *", "save: shell prefix");
+
+        auto const flags = dana::permission::save_for(
+          "shell",
+          {
+            {"command", "rm -rf /"}
+        });
+        check(flags.size() == 1 && flags.front() == "rm *", "save: shell prefix skips flags");
     }
 
     void test_site() {
@@ -230,6 +249,104 @@ namespace {
               "site: credentials save the url");
         auto const plain = dana::permission::site("not a url");
         check(plain.size() == 1 && plain.front() == "not a url", "site: non-http unchanged");
+    }
+
+    void test_default_policy() {
+        auto const subject = dana::permission::default_agent_policy();
+        check(subject.evaluate("edit", "src/a.cpp").verdict == effect::allow, "default: edit allowed");
+        check(subject.evaluate("shell", "rm -rf /").verdict == effect::allow, "default: shell allowed");
+        check(subject.evaluate("subagent", "explore").verdict == effect::allow, "default: subagent allowed");
+        check(subject.evaluate("read", ".env").verdict == effect::ask, "default: .env asks");
+        check(subject.evaluate("read", "sub/.env").verdict == effect::ask, "default: nested .env asks");
+        check(subject.evaluate("read", "/abs/path/.env").verdict == effect::ask, "default: absolute .env asks");
+        check(subject.evaluate("read", ".env.example").verdict == effect::allow, "default: .env.example allows");
+        check(subject.evaluate("external_directory", "/tmp/*").verdict == effect::ask, "default: external asks");
+
+        auto const read_only = dana::permission::default_agent_policy(true);
+        check(read_only.evaluate("edit", "src/a.cpp").verdict == effect::deny, "read-only: edit denied");
+        check(read_only.evaluate("shell", "ls").verdict == effect::deny, "read-only: shell denied");
+        check(read_only.evaluate("read", "src/a.cpp").verdict == effect::allow, "read-only: read allowed");
+    }
+
+    void test_load_rules() {
+        auto const path =
+          std::filesystem::temp_directory_path() / ("dana-permission-" + std::to_string(::getpid()) + ".json");
+        {
+            std::ofstream out(path);
+            out << R"({"permissions":[{"action":"shell","resource":"git *","effect":"allow"},)"
+                   R"({"action":"read","resource":"~/.ssh/*","effect":"deny"}]})";
+        }
+        std::string error;
+        auto const  rules = dana::permission::load_rules(path, error);
+        check(error.empty(), "config: no error");
+        check(rules.size() == 2, "config: two rules");
+        check(rules.size() == 2 && rules[0].action == "shell" && rules[0].resource == "git *" &&
+                rules[0].verdict == effect::allow,
+              "config: shell rule");
+        check(rules.size() == 2 && rules[1].resource.starts_with('/'), "config: home expanded");
+        std::filesystem::remove(path);
+
+        {
+            std::ofstream out(path);
+            out << R"([{"action":"read","resource":"*","effect":"deny"}])";
+        }
+        error.clear();
+        auto const array_rules = dana::permission::load_rules(path, error);
+        check(error.empty() && array_rules.size() == 1 && array_rules.front().verdict == effect::deny,
+              "config: top-level array");
+        std::filesystem::remove(path);
+
+        {
+            std::ofstream out(path);
+            out << R"([{"action":"read","resource":"*","effect":"maybe"}])";
+        }
+        error.clear();
+        auto const bad = dana::permission::load_rules(path, error);
+        check(!error.empty() && bad.empty(), "config: bad effect is an error");
+        std::filesystem::remove(path);
+    }
+
+    void test_external_boundary() {
+        auto const root = std::filesystem::path{"/home/user/project"};
+        check(!dana::permission::external_boundary("src/a.cpp", root, root), "external: relative inside");
+        check(!dana::permission::external_boundary("/home/user/project/a.cpp", root, root),
+              "external: absolute inside");
+        auto const outside = dana::permission::external_boundary("/home/user/other/a.cpp", root, root);
+        check(outside.has_value() && outside->ends_with("/*"), "external: outside boundary");
+        check(!dana::permission::external_boundary("https://example.com/x", root, root), "external: url skipped");
+    }
+
+    void test_external_boundaries_for_call() {
+        auto const root  = std::filesystem::path{"/home/user/project"};
+        auto const shell = dana::permission::external_boundaries_for_call(
+          "shell",
+          "shell",
+          {
+            {"command", "cat /etc/passwd"},
+        },
+          root,
+          root);
+        check(shell.size() == 1 && shell.front() == "/etc/*", "external: shell scan");
+
+        auto const inside = dana::permission::external_boundaries_for_call(
+          "shell",
+          "shell",
+          {
+            {"command", "cargo build --release"},
+        },
+          root,
+          root);
+        check(inside.empty(), "external: shell inside");
+
+        auto const edit = dana::permission::external_boundaries_for_call(
+          "edit",
+          "edit",
+          {
+            {"path", "/home/user/other/a.cpp"},
+        },
+          root,
+          root);
+        check(edit.size() == 1 && edit.front() == "/home/user/other/*", "external: edit path");
     }
 
 } // namespace
@@ -250,6 +367,10 @@ int main() {
     test_resources_for_tools();
     test_save_for();
     test_site();
+    test_default_policy();
+    test_load_rules();
+    test_external_boundary();
+    test_external_boundaries_for_call();
 
     if (failures != 0) {
         std::cerr << failures << " permission test(s) failed\n";

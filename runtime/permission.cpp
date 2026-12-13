@@ -6,8 +6,12 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -32,7 +36,7 @@ namespace dana::permission {
 
         // A pattern made only of `*` and spaces matches every resource. The
         // target treats `*`, `**` and `* *` as universal; a mixed pattern such
-        // as `*.cpp` stays path-aware.
+        // as `*.cpp` is matched by the normal wildcard engine.
         bool is_universal_pattern(std::string_view pattern) {
             bool saw_star = false;
             for (char const value : pattern) {
@@ -68,6 +72,122 @@ namespace dana::permission {
             }
         }
 
+        // Expand a leading `~`, `~/`, `$HOME` or `$HOME/` in a configured rule.
+        // Shell resources stay raw command text, so this is only applied to path
+        // actions by `load_rules`.
+        std::string expand_home(std::string_view pattern) {
+            std::string_view rest;
+            if (pattern == "~" || pattern == "$HOME") {
+                rest = {};
+            } else if (pattern.starts_with("~/")) {
+                rest = pattern.substr(2);
+            } else if (pattern.starts_with("$HOME/")) {
+                rest = pattern.substr(6);
+            } else {
+                return std::string(pattern);
+            }
+            // NOLINTNEXTLINE(concurrency-mt-unsafe) -- config load is single-threaded.
+            char const* home = std::getenv("HOME");
+            if (home == nullptr || *home == '\0') {
+                return std::string(pattern);
+            }
+            std::filesystem::path out{home};
+            if (!rest.empty()) {
+                out /= std::string(rest);
+            }
+            return out.string();
+        }
+
+        // Best-effort path tokens from a shell command: absolute paths, `..`
+        // traversals and `--flag=path` values. Variables, `eval` and other
+        // dynamic forms stay outside the analysis, which is why `shell` remains
+        // a trust boundary even with this preflight.
+        std::vector<std::string> shell_path_tokens(std::string_view command) {
+            std::vector<std::string> out;
+            std::string              current;
+            auto const               flush = [&] {
+                std::string token = std::move(current);
+                current.clear();
+                if (token.size() >= 2 &&
+                    ((token.front() == '\'' && token.back() == '\'') || (token.front() == '"' && token.back() == '"')))
+                {
+                    token = token.substr(1, token.size() - 2);
+                }
+                if (token.empty() || token.contains("://")) {
+                    return;
+                }
+                if (auto const equals = token.find('='); equals != std::string::npos && equals + 1 < token.size()) {
+                    token = token.substr(equals + 1);
+                }
+                if (token.empty() || token.front() == '-') {
+                    return;
+                }
+                bool const path_like =
+                  token.front() == '/' || token.front() == '~' || token.starts_with("$HOME") || token == ".." ||
+                  token.starts_with("../") || token.contains("/../") || token.ends_with("/..");
+                if (path_like) {
+                    out.push_back(std::move(token));
+                }
+            };
+            for (std::size_t index = 0; index < command.size(); ++index) {
+                char const value = command[index];
+                if (value == '\'' || value == '"') {
+                    char const quote = value;
+                    current.push_back(value);
+                    ++index;
+                    while (index < command.size() && command[index] != quote) {
+                        current.push_back(command[index]);
+                        ++index;
+                    }
+                    if (index < command.size()) {
+                        current.push_back(command[index]);
+                    }
+                    continue;
+                }
+                if (std::isspace(static_cast<unsigned char>(value)) != 0 || value == ';' || value == '|' ||
+                    value == '&' || value == '(' || value == ')' || value == '<' || value == '>')
+                {
+                    flush();
+                    continue;
+                }
+                current.push_back(value);
+            }
+            flush();
+            return out;
+        }
+
+        // The saved pattern for an approved shell command: the program plus a
+        // non-flag subcommand, then a wildcard (`git status --short` becomes
+        // `git status *`). This keeps an "always" answer from covering every
+        // command with the same program.
+        std::string shell_prefix(std::string_view command) {
+            std::vector<std::string> words;
+            std::string              current;
+            for (char const value : command) {
+                if (std::isspace(static_cast<unsigned char>(value)) != 0) {
+                    if (!current.empty()) {
+                        words.push_back(std::move(current));
+                        current.clear();
+                    }
+                } else {
+                    current.push_back(value);
+                }
+            }
+            if (!current.empty()) {
+                words.push_back(std::move(current));
+            }
+            if (words.empty()) {
+                return "*";
+            }
+            std::string prefix = words.front();
+            if (words.size() >= 2 && !words[1].starts_with('-')) {
+                prefix += ' ';
+                prefix += words[1];
+            }
+            prefix += " *";
+            return prefix;
+        }
+
     } // namespace
 
     std::string_view to_string(effect value) noexcept {
@@ -81,7 +201,8 @@ namespace dana::permission {
 
     bool wildcard_match(std::string_view pattern, std::string_view text, bool path) {
         // A universal pattern means "any resource", so it matches across path
-        // separators too. `*.cpp` stays path-aware.
+        // separators too. `*` and `?` also cross `/`, matching the target's
+        // whole-value wildcard; `path` only selects case folding.
         if (is_universal_pattern(pattern)) {
             return true;
         }
@@ -105,9 +226,6 @@ namespace dana::permission {
                 bool const        doubled = pi + 1 < pattern.size() && pattern[pi + 1] == '*';
                 std::size_t const next    = pi + (doubled ? 2 : 1);
                 for (std::size_t k = ti; k <= text.size(); ++k) {
-                    if (!doubled && path && k > ti && text[k - 1] == '/') {
-                        break;
-                    }
                     if (go(next, k)) {
                         result = true;
                         break;
@@ -116,7 +234,7 @@ namespace dana::permission {
             } else if (ti == text.size()) {
                 result = false;
             } else if (pattern[pi] == '?') {
-                result = !(path && text[ti] == '/') && go(pi + 1, ti + 1);
+                result = go(pi + 1, ti + 1);
             } else {
                 result = fold(pattern[pi], path) == fold(text[ti], path) && go(pi + 1, ti + 1);
             }
@@ -311,29 +429,22 @@ namespace dana::permission {
     }
 
     policy default_agent_policy(bool read_only) {
-        std::vector<rule> rules;
-        auto              allow = [&](std::string_view action) {
-            rules.push_back({std::string(action), "*", effect::allow});
+        // The base policy is allow-all: routine work (edit, write, patch, shell,
+        // subagent, question) must not prompt. Only sensitive resources are
+        // narrowed, and the workspace boundary is enforced by the separate
+        // `external_directory` preflight.
+        std::vector<rule> rules{
+          {                 .action = "*",             .resource = "*", .verdict = effect::allow},
+          {              .action = "read",         .resource = "*.env",   .verdict = effect::ask},
+          {              .action = "read",       .resource = "*.env.*",   .verdict = effect::ask},
+          {              .action = "read", .resource = "*.env.example", .verdict = effect::allow},
+          {.action = "external_directory",             .resource = "*",   .verdict = effect::ask},
         };
-        for (
-          char const* action :
-          {"read", "grep", "glob", "list", "files", "webfetch", "websearch", "skill", "question", "todowrite", "lsp"})
-        {
-            allow(action);
-        }
-        auto ask = [&](std::string_view action) {
-            rules.push_back({std::string(action), "*", effect::ask});
-        };
-        for (char const* action : {"edit", "write", "patch", "shell", "external_directory", "subagent"}) {
-            ask(action);
-        }
         if (read_only) {
             for (char const* action : {"edit", "write", "patch", "shell", "external_directory"}) {
-                rules.push_back({std::string(action), "*", effect::deny});
+                rules.push_back({.action = std::string(action), .resource = "*", .verdict = effect::deny});
             }
         }
-        // No catch-all: an unmatched action already asks, and a trailing
-        // `{"*","*",ask}` would override every allow above (last match wins).
         return policy::from_rules(std::move(rules));
     }
 
@@ -440,6 +551,182 @@ namespace dana::permission {
         return out;
     }
 
+    std::vector<rule> load_rules(std::filesystem::path const& path, std::string& error) {
+        std::vector<rule> rules;
+        if (path.empty()) {
+            return rules;
+        }
+        std::ifstream file(path);
+        if (!file) {
+            return rules;
+        }
+        nlohmann::json parsed;
+        try {
+            file >> parsed;
+        } catch (nlohmann::json::exception const& err) {
+            error = path.string() + ": " + err.what();
+            return {};
+        }
+        nlohmann::json const* list = nullptr;
+        if (parsed.is_array()) {
+            list = &parsed;
+        } else if (parsed.is_object()) {
+            auto const entry = parsed.find("permissions");
+            if (entry == parsed.end() || !entry->is_array()) {
+                error = path.string() + ": expected an array or {\"permissions\": [...]}";
+                return {};
+            }
+            list = &*entry;
+        } else {
+            error = path.string() + ": expected an array or object";
+            return {};
+        }
+        for (std::size_t index = 0; index < list->size(); ++index) {
+            auto const&       item  = list->at(index);
+            std::string const where = path.string() + ":" + std::to_string(index + 1);
+            if (!item.is_object()) {
+                error = where + ": rule must be an object";
+                return {};
+            }
+            auto const action   = item.find("action");
+            auto const resource = item.find("resource");
+            auto const verdict  = item.find("effect");
+            if (action == item.end() || !action->is_string() || resource == item.end() || !resource->is_string() ||
+                verdict == item.end() || !verdict->is_string())
+            {
+                error = where + ": expected string action, resource and effect";
+                return {};
+            }
+            std::string action_name   = action->get<std::string>();
+            std::string resource_name = resource->get<std::string>();
+            auto const  effect_name   = verdict->get<std::string>();
+            effect      decision      = effect::ask;
+            if (effect_name == "allow") {
+                decision = effect::allow;
+            } else if (effect_name == "ask") {
+                decision = effect::ask;
+            } else if (effect_name == "deny") {
+                decision = effect::deny;
+            } else {
+                error = where + ": effect must be allow, ask or deny";
+                return {};
+            }
+            // `write` and `patch` are the target's aliases for the `edit`
+            // action; normalize them so a configured rule actually matches.
+            if (action_name == "write" || action_name == "patch") {
+                action_name = "edit";
+            }
+            if (action_name == "read" || action_name == "edit" || action_name == "external_directory") {
+                resource_name = expand_home(resource_name);
+            }
+            rules.push_back(
+              {.action = std::move(action_name), .resource = std::move(resource_name), .verdict = decision});
+        }
+        return rules;
+    }
+
+    std::filesystem::path user_permissions_path() {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe) -- config load is single-threaded.
+        if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
+            return std::filesystem::path(xdg) / "prompt" / "permissions.json";
+        }
+        // NOLINTNEXTLINE(concurrency-mt-unsafe) -- config load is single-threaded.
+        if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+            return std::filesystem::path(home) / ".config" / "prompt" / "permissions.json";
+        }
+        return {};
+    }
+
+    std::optional<std::string>
+    external_boundary(std::string_view raw, std::filesystem::path const& root, std::filesystem::path const& cwd) {
+        if (raw.empty() || root.empty() || raw == "-" || raw.contains("://")) {
+            return std::nullopt;
+        }
+        // Standard streams are not workspace access.
+        if (raw == "/dev/null" || raw == "/dev/stdout" || raw == "/dev/stderr" || raw == "/dev/tty") {
+            return std::nullopt;
+        }
+        std::error_code       error_code;
+        std::filesystem::path target{expand_home(raw)};
+        if (target.is_relative()) {
+            target = cwd / target;
+        }
+        auto const resolved = std::filesystem::weakly_canonical(target, error_code);
+        if (error_code) {
+            return std::nullopt;
+        }
+        auto const base = std::filesystem::weakly_canonical(root, error_code);
+        if (error_code) {
+            return std::nullopt;
+        }
+        auto const relative = resolved.lexically_relative(base);
+        if (!relative.empty() && !relative.is_absolute()) {
+            auto const first = relative.begin();
+            if (first == relative.end() || *first != "..") {
+                return std::nullopt;
+            }
+        }
+        std::filesystem::path directory = resolved;
+        std::error_code       status_ec;
+        if (!std::filesystem::is_directory(resolved, status_ec)) {
+            directory = resolved.parent_path();
+        }
+        if (directory.empty()) {
+            directory = resolved;
+        }
+        return (directory / "*").string();
+    }
+
+    std::vector<std::string> external_boundaries_for_call(
+      std::string_view             action,
+      std::string_view             tool,
+      nlohmann::json const&        input,
+      std::filesystem::path const& root,
+      std::filesystem::path const& cwd) {
+        std::vector<std::string> out;
+        auto const               add = [&](std::string_view raw) {
+            auto boundary = external_boundary(raw, root, cwd);
+            if (!boundary) {
+                return;
+            }
+            if (std::ranges::find(out, *boundary) == out.end()) {
+                out.push_back(std::move(*boundary));
+            }
+        };
+        if (action == "shell" || tool == "shell" || tool == "cli" || tool == "run" || tool == "clang-tidy") {
+            std::vector<std::string> commands;
+            collect_strings(input, "command", commands);
+            if (commands.empty()) {
+                collect_strings(input, "COMMAND", commands);
+            }
+            if (commands.empty()) {
+                collect_strings(input, "FILE", commands);
+            }
+            for (auto const& command : commands) {
+                for (auto const& token : shell_path_tokens(command)) {
+                    add(token);
+                }
+            }
+            return out;
+        }
+        if (tool == "grep" || tool == "glob") {
+            std::vector<std::string> paths;
+            collect_strings(input, "path", paths);
+            for (auto const& path : paths) {
+                add(path);
+            }
+            return out;
+        }
+        if (action == "read" || action == "edit" || tool == "read" || tool == "edit" || tool == "write" ||
+            tool == "patch" || tool == "files" || tool == "list" || tool == "nolint")
+        {
+            for (auto const& resource : resources_for(tool, input)) {
+                add(resource);
+            }
+        }
+        return out;
+    }
+
     std::vector<std::string> site(std::string_view url) {
         // The origin before the first `/`, `\`, `?` or `#`, so an "always"
         // answer covers the site without covering every URL. A URL with
@@ -483,6 +770,25 @@ namespace dana::permission {
         if (tool == "read" || tool == "grep" || tool == "glob" || tool == "websearch" || tool == "todo" ||
             tool == "todowrite" || tool == "question" || tool == "skill")
         {
+            return {"*"};
+        }
+        if (tool == "shell" || tool == "cli" || tool == "run" || tool == "clang-tidy") {
+            std::vector<std::string> commands;
+            collect_strings(input, "command", commands);
+            if (commands.empty()) {
+                collect_strings(input, "COMMAND", commands);
+            }
+            if (commands.empty()) {
+                collect_strings(input, "FILE", commands);
+            }
+            std::vector<std::string> out;
+            out.reserve(commands.size());
+            for (auto const& command : commands) {
+                out.push_back(shell_prefix(command));
+            }
+            if (!out.empty()) {
+                return out;
+            }
             return {"*"};
         }
         return resources_for(tool, input);

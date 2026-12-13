@@ -97,10 +97,43 @@ namespace dana::tool_exec {
           prompt_descriptor const&        desc,
           run_options const&              opts,
           policy::engine&                 engine,
-          std::vector<std::string> const& argv) {
+          std::vector<std::string> const& argv,
+          environment const&              env) {
             if (opts.permission_policy != nullptr) {
+                auto const denied = [&call](permission::outcome const& verdict) {
+                    tool_result out;
+                    out.call_id = call.id;
+                    out.name    = call.name;
+                    out.error   = verdict.verdict == permission::effect::deny
+                                    ? error_kind::permission_denied
+                                    : error_kind::cancelled;
+                    out.error_message =
+                      verdict.feedback.empty() ? "tool call denied by permission policy\n" : verdict.feedback;
+                    out.content   = out.error_message;
+                    out.exit_code = 1;
+                    return out;
+                };
+                auto const action = permission::action_for(call.name, desc.permission_action);
+                // The workspace boundary comes first: a path outside the project
+                // asks `external_directory`, then the action's own rule still
+                // applies. This mirrors the target's ordering.
+                auto const root   = env.git_root.empty() ? env.working_dir : env.git_root;
+                auto const boundaries =
+                  permission::external_boundaries_for_call(action, call.name, call.input, root, env.working_dir);
+                if (!boundaries.empty()) {
+                    permission::request external;
+                    external.action    = "external_directory";
+                    external.resources = boundaries;
+                    external.save      = boundaries;
+                    external.message   = "allow access outside the workspace?";
+                    auto const verdict =
+                      permission::assert_request(*opts.permission_policy, external, opts.ask, opts.yes, opts.on_always);
+                    if (!verdict.approved) {
+                        return denied(verdict);
+                    }
+                }
                 permission::request req;
-                req.action    = std::string(permission::action_for(call.name, desc.permission_action));
+                req.action    = std::string(action);
                 req.resources = permission::resources_for(call.name, call.input);
                 req.save      = permission::save_for(call.name, call.input);
                 req.message   = "allow " + req.action + "?";
@@ -109,16 +142,7 @@ namespace dana::tool_exec {
                 if (verdict.approved) {
                     return std::nullopt;
                 }
-                tool_result out;
-                out.call_id = call.id;
-                out.name    = call.name;
-                out.error =
-                  verdict.verdict == permission::effect::deny ? error_kind::permission_denied : error_kind::cancelled;
-                out.error_message =
-                  verdict.feedback.empty() ? "tool call denied by permission policy\n" : verdict.feedback;
-                out.content   = out.error_message;
-                out.exit_code = 1;
-                return out;
+                return denied(verdict);
             }
 
             engine.set_yes(opts.yes);
@@ -234,7 +258,7 @@ namespace dana::tool_exec {
             }
             std::vector<std::string> const policy_argv = remote_policy_argv(call.input);
             if (!opts.authorized) {
-                if (auto denied = authorize_call(call, *desc, opts, *engine, policy_argv)) {
+                if (auto denied = authorize_call(call, *desc, opts, *engine, policy_argv, env_of(current))) {
                     return *denied;
                 }
             }
@@ -279,7 +303,7 @@ namespace dana::tool_exec {
             engine       = owned_engine.get();
         }
         if (!opts.authorized) {
-            if (auto denied = authorize_call(call, *desc, opts, *engine, argv)) {
+            if (auto denied = authorize_call(call, *desc, opts, *engine, argv, env_of(current))) {
                 return *denied;
             }
         }

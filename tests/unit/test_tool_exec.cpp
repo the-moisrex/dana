@@ -1,6 +1,7 @@
 // tool_exec's per-turn call cap: the calls that did not run are named in the
 // feedback blocks, so the model resends only those instead of re-deriving the
 // whole batch.
+#include "../../runtime/errors.hpp"
 #include "../../runtime/facts.hpp"
 #include "../../runtime/stage.hpp"
 #include "../../runtime/tool_exec.hpp"
@@ -164,6 +165,44 @@ namespace {
         std::filesystem::remove(path, ec);
     }
 
+    // A path outside the workspace asks `external_directory` before the action's
+    // own rule. The ask is rejected here so the write never happens.
+    void test_external_directory_preflight() {
+        auto const      root    = std::filesystem::temp_directory_path() / "dana_tool_exec_root";
+        auto const      outside = std::filesystem::temp_directory_path() / "dana_tool_exec_outside";
+        std::error_code ec;
+        std::filesystem::create_directories(root, ec);
+        std::filesystem::create_directories(outside, ec);
+
+        fixture ctx;
+        ctx.env.git_root    = root;
+        ctx.env.working_dir = root;
+
+        auto                     subject = permission::default_agent_policy();
+        std::vector<std::string> asked;
+        tool_exec::options       opts;
+        opts.permission_policy = &subject;
+        opts.ask               = [&asked](permission::request const& req) {
+            asked.push_back(req.action);
+            return permission::reply{permission::reply_kind::reject, "no"};
+        };
+
+        std::string const answer = R"({"tool": "write", "input": {"file": ")" + (outside / "x.txt").string() + R"("}})";
+        bool              aborted = false;
+        try {
+            (void) tool_exec::run(ctx.make(), answer, opts);
+        } catch (prompt_error const& err) {
+            aborted = std::string_view{err.what()} == "no";
+        }
+
+        check(aborted, "external: outside write aborts");
+        check(!asked.empty() && asked.front() == "external_directory", "external: asks external_directory");
+        check(!std::filesystem::exists(outside / "x.txt"), "external: rejected write did not run");
+
+        std::filesystem::remove_all(root, ec);
+        std::filesystem::remove_all(outside, ec);
+    }
+
     void test_progress_hooks_on_guard_reject() {
         auto const      path = std::filesystem::temp_directory_path() / "dana_tool_exec_progress_guard.txt";
         std::error_code ec;
@@ -200,6 +239,7 @@ int main() {
     test_no_cap_has_no_drop_note();
     test_guard_rejects_before_running();
     test_progress_hooks();
+    test_external_directory_preflight();
     test_progress_hooks_on_guard_reject();
 
     if (failures != 0) {

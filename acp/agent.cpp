@@ -39,6 +39,7 @@
 #include <memory>
 #include <optional>
 #include <poll.h>
+#include <print>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
@@ -172,20 +173,46 @@ namespace dana::acp {
             return base;
         }
 
+        // The ACP session policy: defaults, then user and project permission
+        // files, then the project-scoped saved approvals as a fallback. A plan
+        // session is read-only, so it composes the read-only default even though
+        // the editor also hides the mutating tools.
+        [[nodiscard]] permission::policy build_session_policy(environment const& env, bool read_only) {
+            std::string                   error;
+            auto const                    saved = state::permission_list(env.working_dir.string(), error);
+            std::vector<permission::rule> grants;
+            grants.reserve(saved.size());
+            for (auto const& entry : saved) {
+                grants.push_back({entry.action, entry.resource, permission::effect::allow});
+            }
+            auto        base         = permission::default_agent_policy(read_only);
+            std::string config_error = {};
+            auto const  user_rules   = permission::load_rules(permission::user_permissions_path(), config_error);
+            if (!config_error.empty()) {
+                std::println(stderr, "prompt: {}", config_error);
+            }
+            config_error.clear();
+            auto const root          = env.git_root.empty() ? env.working_dir : env.git_root;
+            auto const project_rules = permission::load_rules(root / ".prompt" / "permissions.json", config_error);
+            if (!config_error.empty()) {
+                std::println(stderr, "prompt: {}", config_error);
+            }
+            if (!user_rules.empty()) {
+                base = permission::override_with(std::move(base), user_rules);
+            }
+            if (!project_rules.empty()) {
+                base = permission::override_with(std::move(base), project_rules);
+            }
+            return permission::with_saved_grants(std::move(base), grants);
+        }
+
         struct session_state {
             session_state(environment base, std::filesystem::path cwd, agent_options const& settings)
               : env(session_environment(std::move(base), cwd)),
                 engine(env),
                 options(&settings) {
-                record.cwd = std::move(cwd);
-                std::string                   error;
-                auto const                    saved = state::permission_list(env.working_dir.string(), error);
-                std::vector<permission::rule> grants;
-                grants.reserve(saved.size());
-                for (auto const& entry : saved) {
-                    grants.push_back({entry.action, entry.resource, permission::effect::allow});
-                }
-                permission_policy = permission::with_saved_grants(permission::default_agent_policy(), grants);
+                record.cwd        = std::move(cwd);
+                permission_policy = build_session_policy(env, false);
             }
 
             session_record                    record;
@@ -1054,7 +1081,8 @@ namespace dana::acp {
                     if (agent.empty()) {
                         return error_for(request, kInvalidParams, "session/set_agent: agent is required");
                     }
-                    session.record.agent = agent;
+                    session.record.agent      = agent;
+                    session.permission_policy = build_session_policy(session.env, agent == "plan");
                     // Rebuild the conversation so the new agent's tool set takes
                     // effect. Sync the live transcript into the record first,
                     // then reopen; `open_conversation` replays it, so the
@@ -1103,9 +1131,10 @@ namespace dana::acp {
                 if (cwd.empty() || !std::filesystem::path(cwd).is_absolute()) {
                     return error_for(request, kInvalidParams, "session/new: cwd must be an absolute path");
                 }
-                auto session          = std::make_unique<session_state>(base, cwd, m_options);
-                session->record.id    = "sess_" + ai::uuid4();
-                session->record.agent = params.value("agent", m_options.agent);
+                auto session               = std::make_unique<session_state>(base, cwd, m_options);
+                session->record.id         = "sess_" + ai::uuid4();
+                session->record.agent      = params.value("agent", m_options.agent);
+                session->permission_policy = build_session_policy(session->env, session->record.agent == "plan");
                 session->record.created =
                   std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
                 session->record.updated = session->record.created;
@@ -1148,8 +1177,9 @@ namespace dana::acp {
                     }
                 }
 
-                auto session    = std::make_unique<session_state>(base, cwd, m_options);
-                session->record = std::move(*record);
+                auto session               = std::make_unique<session_state>(base, cwd, m_options);
+                session->record            = std::move(*record);
+                session->permission_policy = build_session_policy(session->env, session->record.agent == "plan");
                 session->bind();
                 if (m_options.chain) {
                     restore_chain(*session);
@@ -1481,20 +1511,14 @@ namespace dana::acp {
                     }
                     return {permission::reply_kind::reject, "rejected by the user"};
                 };
-
-                auto const verdict = permission::assert_request(
-                  session.permission_policy,
-                  req,
-                  ask,
-                  m_options.yes,
-                  [&session](permission::request const& granted) {
-                      std::string error;
-                      for (auto const& resource : granted.save) {
-                          (void)
-                            state::permission_save(session.env.working_dir.string(), granted.action, resource, error);
-                      }
-                  });
-                if (!verdict.approved) {
+                auto const persist = [&session](permission::request const& granted) {
+                    std::string error;
+                    for (auto const& resource : granted.save) {
+                        (void)
+                          state::permission_save(session.env.working_dir.string(), granted.action, resource, error);
+                    }
+                };
+                auto const denied = [&session, &call, &result](permission::outcome const& verdict) {
                     if (session.cancelled) {
                         result.error         = error_kind::cancelled;
                         result.error_message = "cancelled";
@@ -1506,6 +1530,34 @@ namespace dana::acp {
                         result.content       = result.error_message + ": " + tool_title(call) + "\n";
                         result.exit_code     = 1;
                     }
+                };
+
+                // The workspace boundary comes first, then the action's own rule.
+                auto const root       = session.env.git_root.empty() ? session.env.working_dir : session.env.git_root;
+                auto const boundaries = permission::external_boundaries_for_call(
+                  req.action,
+                  call.name,
+                  call.input,
+                  root,
+                  session.env.working_dir);
+                if (!boundaries.empty()) {
+                    permission::request external;
+                    external.action    = "external_directory";
+                    external.resources = boundaries;
+                    external.save      = boundaries;
+                    external.message   = "allow access outside the workspace?";
+                    auto const verdict =
+                      permission::assert_request(session.permission_policy, external, ask, m_options.yes, persist);
+                    if (!verdict.approved) {
+                        denied(verdict);
+                        return result;
+                    }
+                }
+
+                auto const verdict =
+                  permission::assert_request(session.permission_policy, req, ask, m_options.yes, persist);
+                if (!verdict.approved) {
+                    denied(verdict);
                     return result;
                 }
 

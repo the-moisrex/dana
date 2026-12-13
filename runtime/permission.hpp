@@ -19,9 +19,11 @@
 // `core/state` and the transport adapters supply their own ask callback.
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -63,9 +65,10 @@ namespace dana::permission {
         std::vector<rule> matched_rules;
     };
 
-    // Wildcard match: `*` any run, `?` one character, `**` any run including
-    // path separators. With `path`, `*` does not cross `/` and matching is
-    // case-insensitive on case-insensitive platforms.
+    // Wildcard match: `*` any run (including `/`), `?` one character, `**` any
+    // run. `path` only selects case-insensitive matching on case-insensitive
+    // platforms; it never narrows `*`, so `*.env` catches `sub/.env` and
+    // `/abs/path/.env` alike.
     [[nodiscard]] bool wildcard_match(std::string_view pattern, std::string_view text, bool path = false);
 
     namespace detail {
@@ -126,10 +129,40 @@ namespace dana::permission {
       bool                                       yes       = false,
       std::function<void(request const&)> const& on_always = {});
 
-    // The default agent policy: read-only inspection is allowed, mutation and
-    // shell ask, and everything else asks. `read_only` turns mutation and shell
+    // The default agent policy: everything is allowed inside the workspace, so
+    // edits, writes, patches, shell and subagents do not prompt. Sensitive
+    // resources are the exceptions: `.env` reads ask, and access outside the
+    // workspace asks `external_directory`. `read_only` turns mutation and shell
     // into hard denies (a plan agent still has its own predicate as well).
     [[nodiscard]] policy default_agent_policy(bool read_only = false);
+
+    // Load `(action, resource, effect)` rules from a JSON permissions file. The
+    // file is either an array of rules or `{ "permissions": [ ... ] }`. A leading
+    // `~`, `~/`, `$HOME` or `$HOME/` is expanded for path actions. On a parse or
+    // validation error, `error` is set and the result is empty.
+    [[nodiscard]] std::vector<rule> load_rules(std::filesystem::path const& path, std::string& error);
+
+    // The user-level permissions file: `$XDG_CONFIG_HOME/prompt/permissions.json`
+    // or `~/.config/prompt/permissions.json`.
+    [[nodiscard]] std::filesystem::path user_permissions_path();
+
+    // The canonical directory boundary (`<dir>/*`) for a path outside `root`, or
+    // nullopt when it resolves inside. Relative paths resolve against `cwd`;
+    // symlinks are followed, so a link inside the workspace that points out is
+    // treated as external.
+    [[nodiscard]] std::optional<std::string>
+    external_boundary(std::string_view raw, std::filesystem::path const& root, std::filesystem::path const& cwd);
+
+    // The external directory boundaries a call touches, for the
+    // `external_directory` preflight. Path tools use their paths; `grep`/`glob`
+    // use their search directory; shell tools use a best-effort scan of the
+    // command text. Empty means the call stays inside the workspace.
+    [[nodiscard]] std::vector<std::string> external_boundaries_for_call(
+      std::string_view             action,
+      std::string_view             tool,
+      nlohmann::json const&        input,
+      std::filesystem::path const& root,
+      std::filesystem::path const& cwd);
 
     // Compose saved "always" grants as a fallback over `base`: a grant settles
     // an ask, never a deny or an allow.
