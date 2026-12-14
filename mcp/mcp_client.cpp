@@ -250,10 +250,9 @@ namespace dana::mcp {
         };
         auto const result = request("tools/call", params, error);
         if (!result) {
-            out.error         = error_kind::transient_failure;
+            out.status        = tool_status::transient_failure;
             out.error_message = error;
             out.content       = error;
-            out.exit_code     = 1;
             return out;
         }
 
@@ -269,9 +268,8 @@ namespace dana::mcp {
         }
         out.content = std::move(text);
         if (result->value("isError", false)) {
-            out.error         = error_kind::internal_error;
+            out.status        = tool_status::internal_error;
             out.error_message = out.content;
-            out.exit_code     = 1;
         }
         if (auto const structured = result->find("structuredContent"); structured != result->end()) {
             out.value = *structured;
@@ -351,20 +349,18 @@ namespace dana::mcp {
 
         auto const entry = g_registered.find(call.name);
         if (entry == g_registered.end()) {
-            out.error         = error_kind::unavailable;
+            out.status        = tool_status::unavailable;
             out.error_message = "'" + call.name + "' has no live MCP connection\n";
             out.content       = out.error_message;
-            out.exit_code     = 2;
             return out;
         }
 
         std::string error;
         tool_result result = entry->second.owner->call_tool(entry->second.remote_name, call.input, error);
         if (!error.empty()) {
-            out.error         = error_kind::transient_failure;
+            out.status        = tool_status::transient_failure;
             out.error_message = error;
             out.content       = error;
-            out.exit_code     = 1;
             return out;
         }
         result.call_id = call.id;

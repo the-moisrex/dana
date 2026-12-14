@@ -4,7 +4,7 @@
 // them into the authoritative registry/catalog as dynamic descriptors.
 //
 // A discovered tool is registered as `<server>__<tool>` so it can never shadow a
-// native prompt. Its calls still go through `tool_exec::execute` (policy,
+// native prompt. Its calls still go through `execute_tool` (policy,
 // truncation, output validation); `execute_remote` is the descriptor hook that
 // forwards the raw JSON to the connection that owns the tool.
 
