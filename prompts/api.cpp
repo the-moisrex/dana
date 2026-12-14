@@ -21,9 +21,7 @@ Suggest the smallest meaningful API improvements, explain the tradeoffs briefly,
         for (auto const& file : sources.files) {
             output += embed_file_block(file, opts);
         }
-        for (auto arg : sources.missing) {
-            warn_missing_file(error, arg);
-        }
+        warn_missing_files(error, sources.missing);
 
         r.out = std::move(output);
         r.err = std::move(error);

@@ -68,7 +68,7 @@ struct agent_info {
     // known name to a palette entry and hashes anything else.
 };
 
-class agent {
+struct agent {
   public:
     virtual ~agent() = default;
     [[nodiscard]] virtual agent_info info() const = 0;
@@ -92,7 +92,7 @@ It borrows the chain `view`, the resolved bridge, the durable run, the tool
 runner, and the permission gate; it never opens `dana.db` itself.
 
 ```cpp
-class agent_context {
+struct agent_context {
   public:
     [[nodiscard]] bridge&          transport();    // chat_bridge | api_bridge
     [[nodiscard]] agent_run&       run();          // durable id/turn/facts/transcript
@@ -159,9 +159,9 @@ The two transports are classes, not a `bool native` scattered through the loop.
 Constructed once from the resolved provider (`provider::info().api`).
 
 ```cpp
-enum class bridge_mode { chat, api };
+enum struct bridge_mode { chat, api };
 
-class bridge {
+struct bridge {
   public:
     virtual ~bridge() = default;
     [[nodiscard]] virtual bridge_mode mode() const = 0;

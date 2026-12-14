@@ -25,6 +25,8 @@ namespace dana::ai {
     namespace {
 
         using nlohmann::json;
+        using text::lower;
+        using text::trim;
 
         // Match the provider timeout interface and the HTTP request field.
         using timeout_seconds = decltype(http_request::timeout_seconds);
@@ -37,15 +39,14 @@ namespace dana::ai {
         constexpr std::size_t                     kInlineLimit      = 16UL * kBytesPerMiB;
         constexpr std::string_view                kCacheName        = "lms-endpoint";
 
-        std::string env_value(std::string_view name) {
+        // todo: make this a general function, optimize it and make it safe, and put it in the `core` directory, and replace every `std::getenv` function call with it.
+        std::string env_value(std::string_view const name) {
             std::string const key(name);
             // Concurrent environment reads are safe provided no thread modifies the environment.
             // NOLINTNEXTLINE(concurrency-mt-unsafe)
             char const* const raw = std::getenv(key.c_str());
             return raw == nullptr ? std::string{} : std::string(raw);
         }
-
-        using dana::text::trim;
 
         // The probed endpoint is a regenerable cache, so it lives under the
         // cache dir, not the durable state store.
@@ -59,8 +60,7 @@ namespace dana::ai {
                    (std::string(kCacheName) + ".json");
         }
 
-        using dana::text::lower;
-
+        // todo: move this into `core/url`
         std::vector<std::string> probe_urls() {
             std::vector<std::string> urls;
             for (int const port : kProbePorts) {
@@ -76,7 +76,7 @@ namespace dana::ai {
             if (!stream) {
                 return {};
             }
-            json data = json::parse(stream, nullptr, false);
+            json const data = json::parse(stream, nullptr, false);
             if (data.is_discarded() || !data.is_object()) {
                 return {};
             }
@@ -105,8 +105,7 @@ namespace dana::ai {
             }
         }
 
-        class lms_provider : public openai_compat {
-          public:
+        struct [[nodiscard]] lms_provider : openai_compat {
             lms_provider()
               : openai_compat(provider_info{
                   .name                = "lms",

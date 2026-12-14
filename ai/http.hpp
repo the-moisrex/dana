@@ -19,12 +19,12 @@
 namespace dana::ai {
 
     struct [[nodiscard]] http_error : std::runtime_error {
-        http_error(long status, std::string body, std::string_view message)
+        http_error(int status, std::string body, std::string_view message)
           : std::runtime_error(std::string(message)),
             status_(status),
             body_(std::move(body)) {}
 
-        [[nodiscard]] long status() const {
+        [[nodiscard]] int status() const {
             return status_;
         }
 
@@ -33,7 +33,7 @@ namespace dana::ai {
         }
 
       private:
-        long        status_ = 0;
+        int         status_ = 0;
         std::string body_;
     };
 
@@ -61,7 +61,7 @@ namespace dana::ai {
     };
 
     struct [[nodiscard]] http_response {
-        long                                             status = 0;
+        int                                              status = 0;
         std::string                                      body;
         std::vector<std::pair<std::string, std::string>> headers;
     };
@@ -81,7 +81,7 @@ namespace dana::ai {
 
     // Send a raw body and return (status, body) without decoding; errors are not
     // thrown (pre-signed blob uploads need the status).
-    std::pair<long, std::string> request_raw(http_request const& request);
+    std::pair<int, std::string> request_raw(http_request const& request);
 
     // Whether an error looks like a rate limit, timeout or flaky edge.
     bool is_transient(std::string_view message);

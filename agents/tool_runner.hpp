@@ -22,7 +22,7 @@
 
 namespace dana::agents {
 
-    class bridge;
+    struct bridge;
 
     struct [[nodiscard]] tool_batch {
         std::vector<tool_exec::outcome::call_result> results;
@@ -33,8 +33,7 @@ namespace dana::agents {
         bool cancelled = false;
     };
 
-    class tool_runner {
-      public:
+    struct [[nodiscard]] tool_runner {
         tool_runner(view const&             chain,
                     alias::table const&     aliases,
                     agent_config const&     config,

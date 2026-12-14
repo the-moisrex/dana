@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <curl/curl.h>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -106,7 +107,7 @@ namespace dana::ai {
             return std::max<long>(1, delay + spread(rng));
         }
 
-        bool retryable_status(long status) {
+        bool retryable_status(int status) {
             return status == 408 || status == 425 || status == 429 || status == 500 || status == 502 || status == 503 ||
                    status == 504;
         }
@@ -134,11 +135,11 @@ namespace dana::ai {
             return false;
         }
 
-        bool is_challenge(long status, std::string_view body) {
+        bool is_challenge(int status, std::string_view body) {
             return (status == 403 || status == 429 || status == 503) && is_challenge_body(body);
         }
 
-        std::string http_error_message(long status, std::string_view body) {
+        std::string http_error_message(int status, std::string_view body) {
             std::string text(body);
             while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) {
                 text.pop_back();
@@ -156,9 +157,8 @@ namespace dana::ai {
         }
 
         struct transfer_state {
-            // todo: don't use `long` use exact storage type integers
             // todo: either make these private member fields, or make the member functions free functions.
-            long                                             status = 0;
+            int                                              status = 0;
             std::string                                      header_buffer;
             std::string                                      body;
             std::string                                      line_buffer;
@@ -202,7 +202,7 @@ namespace dana::ai {
                     if (line.starts_with("HTTP/")) {
                         auto const space = line.find(' ');
                         if (space != std::string::npos) {
-                            long        parsed = 0;
+                            int         parsed = 0;
                             std::size_t index  = space + 1;
                             while (index < line.size() && std::isdigit(static_cast<unsigned char>(line[index])) != 0) {
                                 parsed = (parsed * 10) + (line[index] - '0');
@@ -604,7 +604,7 @@ namespace dana::ai {
 
     namespace {
 
-        std::pair<long, std::string> request_raw_once(http_request const& request, transfer_state& state) {
+        std::pair<int, std::string> request_raw_once(http_request const& request, transfer_state& state) {
             ensure_global_init();
             CURL* easy = curl_easy_init();
             if (easy == nullptr) {
@@ -653,7 +653,7 @@ namespace dana::ai {
 
     } // namespace
 
-    std::pair<long, std::string> request_raw(http_request const& request) {
+    std::pair<int, std::string> request_raw(http_request const& request) {
         retry_settings const settings = retry_for(request);
         auto const           started  = std::chrono::steady_clock::now();
         for (int attempt = 0;; ++attempt) {
@@ -799,13 +799,12 @@ namespace dana::ai {
         for (auto const& field : fields) {
             out += "--" + boundary + "\r\n";
             if (!field.filename.empty()) {
-                // todo: this can be std::format
-                out += "Content-Disposition: form-data; name=\"" + field.name + "\"; filename=\"" + field.filename +
-                       "\"\r\n";
-                out += "Content-Type: " +
-                       (field.content_type.empty() ? std::string("application/octet-stream")
-                                                   : std::string(field.content_type)) +
-                       "\r\n\r\n";
+                out += std::format("Content-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\n",
+                                   field.name,
+                                   field.filename);
+                out += std::format(
+                  "Content-Type: {}\r\n\r\n",
+                  field.content_type.empty() ? std::string_view("application/octet-stream") : field.content_type);
                 out += field.value;
             } else {
                 out += "Content-Disposition: form-data; name=\"" + field.name + "\"\r\n\r\n";

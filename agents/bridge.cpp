@@ -3,10 +3,13 @@
 #include <utility>
 
 namespace dana::agents {
-    // todo: add docstrings and explanation on what even these are.
     namespace {
 
-        class bridge_base : public bridge {
+        // The shared transport adapter: it turns an `ai::sink_session` plus the
+        // loop's output callbacks into the `bridge` interface the agent loop
+        // drives. The two concrete subclasses only differ in whether the site or
+        // Dana owns the transcript and how tool results are appended.
+        struct bridge_base : public bridge {
           public:
             bridge_base(ai::sink_session session, bridge_config config)
               : session_(std::move(session)),

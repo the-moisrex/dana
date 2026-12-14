@@ -26,7 +26,7 @@ namespace dana::agents {
 
     } // namespace
 
-    bool register_agent(agent_info info, agent_factory factory) noexcept {
+    bool register_agent(agent_info const info, agent_factory const factory) noexcept try {
         if (info.name.empty()) {
             fail("empty name for", info.name);
         }
@@ -44,6 +44,8 @@ namespace dana::agents {
         registry.at(count) = entry{.info = info, .factory = factory};
         ++count;
         return true;
+    } catch (...) {
+        return false;
     }
 
     std::unique_ptr<agent> create_agent(std::string_view name) {

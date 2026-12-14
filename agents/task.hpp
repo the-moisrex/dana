@@ -18,14 +18,14 @@
 
 namespace dana::agents {
 
-    // NOLINTBEGIN(misc-non-private-member-variables-in-classes, readability-convert-member-functions-to-static)
     template <typename T>
-    class task;
+    struct [[nodiscard]] task;
 
     namespace detail {
 
         template <typename T>
         struct task_promise {
+            // todo: make these private member fields
             std::optional<T>        value{};
             std::exception_ptr      error{};
             std::coroutine_handle<> continuation;
@@ -64,6 +64,7 @@ namespace dana::agents {
 
         template <>
         struct task_promise<void> {
+            // todo: make these private member fields
             std::exception_ptr      error{};
             std::coroutine_handle<> continuation;
 
@@ -100,8 +101,7 @@ namespace dana::agents {
     } // namespace detail
 
     template <typename T>
-    class task {
-      public:
+    struct [[nodiscard]] task {
         using promise_type = detail::task_promise<T>;
 
         explicit task(std::coroutine_handle<promise_type> handle) : handle_(handle) {}
@@ -212,6 +212,5 @@ namespace dana::agents {
         }
     }
 
-    // NOLINTEND(misc-non-private-member-variables-in-classes, readability-convert-member-functions-to-static)
 
 } // namespace dana::agents

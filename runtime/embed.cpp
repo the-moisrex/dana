@@ -305,4 +305,10 @@ namespace dana {
         errors += "' not found.\n";
     }
 
+    void warn_missing_files(std::string& errors, std::vector<std::string_view> const& names) {
+        for (auto const name : names) {
+            warn_missing_file(errors, name);
+        }
+    }
+
 } // namespace dana

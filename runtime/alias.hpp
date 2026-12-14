@@ -34,7 +34,9 @@ namespace dana::alias {
     };
 
     // todo: this class name is too general.
-    // todo: add docstring and usage
+    // A bidirectional path mapping: `hide` rewrites real paths to placeholders
+    // and `reveal` rewrites them back. Build one with `for_environment`, or add
+    // roots explicitly with `add`/`add_path` before passing it to a sink.
     struct [[nodiscard]] table {
         // Map `real` (canonicalized) to `shown`, registering the path as it was
         // given too when the two spellings differ.

@@ -5,10 +5,12 @@
 
 // todo: don't need this namespace if we rename the class
 namespace dana::sanitize {
-    // todo: add docstring to the functions
 
+    // Remove OSC escape sequences (terminal title/clipboard control) from `input`.
     std::string strip_osc(std::string_view input);
 
+    // Replace personal data (paths, host names, addresses, identifiers) with the
+    // stable placeholder tokens described by `kRedactionLegend`.
     std::string clean_privacy(std::string_view input);
 
     // The sanitize pipeline (strip_osc then clean_privacy) plus whether clean_privacy
@@ -18,6 +20,8 @@ namespace dana::sanitize {
         bool        redacted = false;
     };
 
+    // Run the full pipeline (`strip_osc` then `clean_privacy`) and report whether
+    // anything was redacted.
     result sanitize(std::string_view input);
 
     // One-line note the dispatcher prepends to the output when `redacted` is set, so

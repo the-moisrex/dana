@@ -24,6 +24,8 @@ namespace dana::agents {
         api,
     };
 
+    // The per-bridge wiring: the provider CLI options, the loop's output
+    // callbacks, and the optional compaction summarizer.
     struct [[nodiscard]] bridge_config {
         ai::cli_options                       cli{};
         std::function<void(std::string_view)> out;
@@ -32,8 +34,9 @@ namespace dana::agents {
         std::function<std::string(std::string_view)> summarize;
     };
 
-    class bridge {
-      public:
+    // The transport interface the agent loop drives. Implementations own the
+    // provider conversation and expose only the capabilities the loop needs.
+    struct [[nodiscard]] bridge {
         bridge()          = default;
         virtual ~bridge() = default;
 

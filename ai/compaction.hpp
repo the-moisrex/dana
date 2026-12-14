@@ -46,7 +46,7 @@ namespace dana::ai::compaction {
         std::size_t fixed_tokens        = 0;
     };
 
-    // todo: add docstring, it's not obvious what this does
+    // True when the budget asks for compaction (`context_tokens` is non-zero).
     [[nodiscard]] bool enabled(budget const& obj) noexcept;
 
     // Tokens left for the transcript / tool blocks. Never negative.

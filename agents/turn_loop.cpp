@@ -169,9 +169,8 @@ namespace dana::agents {
         int               refusals = 0;
         bool              acted    = false;
 
-        // todo: comments about phases must be removed; they're residuals of past.
-        // Phase 7: the chat transport sends only the tool blocks Dana controls,
-        // so compact those (and the final transcript) to the model's window.
+        // The chat transport sends only the tool blocks Dana controls, so
+        // compact those (and the final transcript) to the model's window.
         ai::compaction::budget limits;
         limits.context_tokens =
           options.context_tokens != 0 ? options.context_tokens : ai::compaction::default_context_tokens(false);

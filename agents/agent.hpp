@@ -41,8 +41,8 @@ namespace dana {
 
 namespace dana::agents {
 
-    class bridge;
-    class tool_runner;
+    struct bridge;
+    struct tool_runner;
 
     struct [[nodiscard]] agent_info {
         std::string_view name;
@@ -111,11 +111,11 @@ namespace dana::agents {
         std::function<void(tool_call::call const&)> tool_start;
     };
 
-    class agent;
+    struct agent;
 
     // The operations view over a session. Agents never open dana.db directly;
     // they call these helpers.
-    class agent_context {
+    struct agent_context {
       public:
         agent_context(view const& chain, agent_info info, std::string_view input);
 
@@ -313,7 +313,7 @@ namespace dana::agents {
 
     // The controller interface. The agent owns the loop; it may drive the
     // standard `run_loop` or orchestrate several phases itself.
-    class agent {
+    struct agent {
       public:
         agent()          = default;
         virtual ~agent() = default;

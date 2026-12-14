@@ -14,6 +14,9 @@
 
 namespace dana::acp {
 
+    // The knobs an ACP client can set when it starts the agent: approval mode,
+    // content limits, the default provider/agent, and turn bounds.
+    // todo: `acp/agent` will be confused with `agents` idea and directory
     struct [[nodiscard]] agent_options {
         // Turn policy asks into allows (never overrides a deny). Without it, an
         // `ask` becomes a `session/request_permission` request.

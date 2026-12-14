@@ -23,6 +23,7 @@ namespace dana::ai {
 
     namespace {
 
+        // todo: I have a todo to make this general and make use of it; when that happens, this would be a duplicate
         std::string env_value(std::string_view name) {
             std::string key(name);
             char const* raw = std::getenv(key.c_str());
@@ -33,13 +34,13 @@ namespace dana::ai {
 
         struct api_variant : openai_compat {
             api_variant(
-              std::string_view name,
-              std::string_view label,
-              std::string_view default_base_url,
-              std::string_view base_url_env,
-              std::string_view key_env,
-              std::string_view model_env,
-              bool             preserve_base)
+              std::string_view const name,
+              std::string_view const label,
+              std::string_view const default_base_url,
+              std::string_view const base_url_env,
+              std::string_view const key_env,
+              std::string_view const model_env,
+              bool const             preserve_base)
               : openai_compat(provider_info{
                   .name                = std::string(name),
                   .label               = std::string(label),
@@ -67,7 +68,7 @@ namespace dana::ai {
                 m_info.reasoning_replay = name == "dseek-api";
             }
 
-            std::string base_url(std::string_view requested) override {
+            std::string base_url(std::string_view const requested) override {
                 std::string text = trim(requested);
                 if (text.empty() && !m_info.base_url_env.empty()) {
                     text = trim(env_value(m_info.base_url_env));
@@ -87,8 +88,8 @@ namespace dana::ai {
                 return normalise_base(text);
             }
 
-            std::vector<std::pair<std::string, std::string>> headers(std::string_view key,
-                                                                     std::string_view base = {}) override {
+            std::vector<std::pair<std::string, std::string>> headers(std::string_view const key,
+                                                                     std::string_view const base = {}) override {
                 auto out = openai_compat::headers(key, base);
                 if (api_key(key).empty()) {
                     throw std::runtime_error("no API key: set " + m_info.key_env + " or pass --api-key");

@@ -20,7 +20,9 @@
 
 namespace dana::agents {
 
-    // todo: add docstring
+    // The agent's execution gate. `predicate` is the agent's own hard boundary;
+    // the policy, rules and callbacks carry the user's approval flow. The loop
+    // consults `allow` first and the global policy engine second.
     struct [[nodiscard]] permission_gate {
         // Returning false with a reason rejects the call. Empty allows every call.
         std::function<bool(tool_call::call const&, std::string&)> predicate;

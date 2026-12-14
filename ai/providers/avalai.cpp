@@ -12,6 +12,7 @@
 // (e.g. the account has no upload tier) the turn fails with the server's own
 // message instead of silently dropping the attachment.
 
+#include "../../core/fs.hpp"
 #include "../diagnostics.hpp"
 #include "../files.hpp"
 #include "../http.hpp"
@@ -293,7 +294,7 @@ namespace dana::ai {
         };
 
         uploaded_file upload_file(session::match const& match, attachment const& file) {
-            auto const mime = file.mime.empty() ? guess_mime(file.name) : file.mime;
+            auto const mime = file.mime.empty() ? fs::guess_mime(file.name) : file.mime;
 
             json const ticket_request{
               {    "file_name",          file.name},

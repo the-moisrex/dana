@@ -36,9 +36,9 @@ namespace dana::ai {
             }
             std::int64_t const index    = index_of(entry, position);
             auto const&        function = entry.at("function");
-            auto [slot, inserted]       = calls_.try_emplace(index);
+            auto [slot, inserted]       = calls.try_emplace(index);
             if (inserted) {
-                order_.push_back(index);
+                order.push_back(index);
             }
             partial& call = slot->second;
             // `id` and `name` arrive once, on the first chunk for the call.
@@ -57,9 +57,9 @@ namespace dana::ai {
 
     std::vector<native_call> tool_call_accumulator::finish() const {
         std::vector<native_call> out;
-        out.reserve(order_.size());
-        for (std::int64_t const index : order_) {
-            auto const& call = calls_.at(index);
+        out.reserve(order.size());
+        for (std::int64_t const index : order) {
+            auto const& call = calls.at(index);
             if (call.name.empty()) {
                 throw std::runtime_error{std::format("native tool call {} has no name", index)};
             }
@@ -80,11 +80,11 @@ namespace dana::ai {
     }
 
     bool tool_call_accumulator::empty() const {
-        return calls_.empty();
+        return calls.empty();
     }
 
     std::size_t tool_call_accumulator::size() const {
-        return calls_.size();
+        return calls.size();
     }
 
 } // namespace dana::ai

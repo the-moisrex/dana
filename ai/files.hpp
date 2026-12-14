@@ -26,11 +26,6 @@ namespace dana::ai {
         std::string      name;
         std::string      data;
         std::string_view mime;
-
-        // todo: no need for this member function.
-        [[nodiscard]] std::size_t size() const {
-            return data.size();
-        }
     };
 
     // Read one attachment, throwing file_error when it is unusable.
@@ -38,9 +33,6 @@ namespace dana::ai {
 
     // Read every path, preserving order.
     std::vector<attachment> read_attachments(text::string_views paths);
-
-    // todo: move this into `core/fs` instead of here
-    std::string_view guess_mime(std::string_view name) noexcept;
 
     std::string base64_encode(std::string_view data);
 

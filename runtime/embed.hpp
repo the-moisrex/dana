@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace dana {
 
@@ -68,6 +69,9 @@ namespace dana {
     // The warning every file prompt prints to stderr when a FILE argument does not
     // resolve to a readable regular file (10 identical sites).
     void warn_missing_file(std::string& errors, std::string_view name);
+
+    // Append `warn_missing_file` for every unresolved FILE argument.
+    void warn_missing_files(std::string& errors, std::vector<std::string_view> const& names);
 
     // The stdin content with trailing newlines dropped, followed by a blank line.
     // head_lines is ignored (only trim_context applies it), so it is ignored here.

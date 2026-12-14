@@ -667,14 +667,14 @@ namespace dana::ai {
                   with_target(headers, path),
                   info_.origin + path,
                   json{
-                    {                "file_name",                              file.name},
-                    {                "file_size", static_cast<std::int64_t>(file.size())},
-                    {                "mime_type",                              file.mime},
-                    {"client_resolved_mime_type",                              file.mime},
-                    {   "mime_resolution_source",                               "client"},
-                    {                 "use_case",                           "multimodal"},
-                    {      "timezone_offset_min",                                 offset},
-                    {        "reset_rate_limits",                                  false},
+                    {                "file_name",                                   file.name},
+                    {                "file_size", static_cast<std::int64_t>(file.data.size())},
+                    {                "mime_type",                                   file.mime},
+                    {"client_resolved_mime_type",                                   file.mime},
+                    {   "mime_resolution_source",                                    "client"},
+                    {                 "use_case",                                "multimodal"},
+                    {      "timezone_offset_min",                                      offset},
+                    {        "reset_rate_limits",                                       false},
                 },
                   120);
                 std::string const file_id    = string_or(prepared, "file_id");
@@ -705,11 +705,11 @@ namespace dana::ai {
                 std::string const uploaded_path = path + "/" + file_id + "/uploaded";
                 post_json(with_target(headers, uploaded_path), info_.origin + uploaded_path, json::object(), 120);
                 return json{
-                  {   "id",                                file_id},
-                  { "name",                              file.name},
-                  { "mime",                              file.mime},
-                  { "size", static_cast<std::int64_t>(file.size())},
-                  {"image",        file.mime.starts_with("image/")}
+                  {   "id",                                     file_id},
+                  { "name",                                   file.name},
+                  { "mime",                                   file.mime},
+                  { "size", static_cast<std::int64_t>(file.data.size())},
+                  {"image",             file.mime.starts_with("image/")}
                 };
             }
 

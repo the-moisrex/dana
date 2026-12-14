@@ -28,6 +28,10 @@ namespace dana::fs {
                                    std::optional<std::filesystem::path> const& git_root);
 
 
+    // Best-effort MIME type for a file name, based on its extension. Unknown
+    // extensions fall back to `application/octet-stream`.
+    [[nodiscard]] std::string_view guess_mime(std::string_view name) noexcept;
+
     [[nodiscard]] std::string short_path(std::string_view path, std::size_t limit);
 
 

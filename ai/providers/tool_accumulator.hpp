@@ -18,8 +18,7 @@
 
 namespace dana::ai {
 
-    class [[nodiscard]] tool_call_accumulator {
-      public:
+    struct [[nodiscard]] tool_call_accumulator {
         // Feed one `delta.tool_calls` array. A non-array is ignored (the adapter
         // decides whether that is an error). Returns false when an entry is not
         // an object or has no usable `function`.
@@ -40,8 +39,8 @@ namespace dana::ai {
             std::string arguments;
         };
 
-        std::map<std::int64_t, partial> calls_;
-        std::vector<std::int64_t>       order_;
+        std::map<std::int64_t, partial> calls;
+        std::vector<std::int64_t>       order;
     };
 
 } // namespace dana::ai

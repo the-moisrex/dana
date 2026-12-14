@@ -69,9 +69,7 @@ Analyze the provided code, error messages, stack traces, or logs and identify th
             // debug.sh leaves a blank line before the closing fence.
             output += "\n```\n\n";
         }
-        for (auto arg : sources.missing) {
-            warn_missing_file(error, arg);
-        }
+        warn_missing_files(error, sources.missing);
 
         r.out = std::move(output);
         r.err = std::move(error);

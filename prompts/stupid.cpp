@@ -26,9 +26,7 @@ At the end, suggest small git patches.
             // stupid.sh leaves a blank line before the closing fence.
             output += "\n```\n\n";
         }
-        for (auto const arg : sources.missing) {
-            warn_missing_file(error, arg);
-        }
+        warn_missing_files(error, sources.missing);
 
         r.out = std::move(output);
         r.err = std::move(error);

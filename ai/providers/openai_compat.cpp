@@ -12,6 +12,7 @@
 #include <array>
 #include <cctype>
 #include <cstdlib>
+#include <format>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <regex>
@@ -219,8 +220,7 @@ namespace dana::ai {
                           {"type", "image_url"},
                           {
                            "image_url", {{"url",
-                              // todo: use std::format
-                              "data:" + std::string(attachment.mime) + ";base64," + base64_encode(attachment.data)}},
+                              std::format("data:{};base64,{}", attachment.mime, base64_encode(attachment.data))}},
                            },
                         });
                         continue;

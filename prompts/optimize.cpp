@@ -32,9 +32,7 @@ Here is the input to optimize:
             output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
             output += "```\n\n";
         }
-        for (auto arg : sources.missing) {
-            warn_missing_file(error, arg);
-        }
+        warn_missing_files(error, sources.missing);
 
         r.out = std::move(output);
         r.err = std::move(error);

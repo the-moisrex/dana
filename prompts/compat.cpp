@@ -47,9 +47,7 @@ Report findings as a compact list, most severe first.
             output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
             output += "\n```\n";
         }
-        for (auto arg : sources.missing) {
-            warn_missing_file(error, arg);
-        }
+        warn_missing_files(error, sources.missing);
 
         if (in_of(v).piped()) {
             std::string_view const in_text = in_of(v).text();

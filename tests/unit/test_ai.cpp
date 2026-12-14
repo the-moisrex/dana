@@ -10,6 +10,7 @@
 #include "../../ai/providers/registry.hpp"
 #include "../../ai/render.hpp"
 #include "../../ai/state.hpp"
+#include "../../core/fs.hpp"
 
 #include <arpa/inet.h>
 #include <atomic>
@@ -204,8 +205,8 @@ namespace {
         check_equal(base64_encode("hello"), "aGVsbG8=", "base64 hello");
         check_equal(base64_encode("a"), "YQ==", "base64 one");
         check_equal(base64_encode("ab"), "YWI=", "base64 two");
-        check_equal(guess_mime("x.json"), "application/json", "mime json");
-        check_equal(guess_mime("x.png"), "image/png", "mime png");
+        check_equal(dana::fs::guess_mime("x.json"), "application/json", "mime json");
+        check_equal(dana::fs::guess_mime("x.png"), "image/png", "mime png");
 
         auto const dir  = temp_dir("files");
         auto const path = dir / "note.txt";
