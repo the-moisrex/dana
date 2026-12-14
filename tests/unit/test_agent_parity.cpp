@@ -182,8 +182,8 @@ namespace {
         check_contains(writable, "may modify files", "build: writable variant");
 
         dana::agents::toolset read_only;
-        read_only.exclude_tool("edit");
-        read_only.exclude_tool("write");
+        read_only.exclude(dana::agents::find_tool("edit"));
+        read_only.exclude(dana::agents::find_tool("write"));
         context.set_tools_visible(read_only);
         auto const readonly = agent->instructions(context);
         check_contains(readonly, "read-only", "build: read-only variant");

@@ -131,12 +131,12 @@ namespace dana::agents {
                   "\nYou are read-only in this session: do not attempt to edit, write or run\n"
                   "mutating commands. Explain the issue and propose the exact change instead.\n";
             }
-            if (tools.visible("question")) {
+            if (tools.visible(find_tool("question"))) {
                 out +=
                   "\nAsk a clarifying question only when a decision genuinely needs the user;\n"
                   "otherwise make a reasonable assumption and continue.\n";
             }
-            if (tools.visible("todowrite")) {
+            if (tools.visible(find_tool("todowrite"))) {
                 out += "\nFor a multi-step task, keep a short todo list and update it as you go.\n";
             }
             return out;

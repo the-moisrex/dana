@@ -39,6 +39,17 @@ namespace dana::agents {
             return out;
         }
 
+        std::string tool_names(std::span<tool_ref const> tools) {
+            std::string out;
+            for (auto const tool : tools) {
+                if (!out.empty()) {
+                    out.push_back(',');
+                }
+                out += tool.name();
+            }
+            return out;
+        }
+
         std::vector<std::string>
         catalog_args(toolset const& tools, agent_config const& config, std::string_view audience) {
             std::vector<std::string> args{"--for", std::string(audience)};
@@ -47,14 +58,14 @@ namespace dana::agents {
                 args.emplace_back(config.tools);
                 return args;
             }
-            if (!tools.only.empty()) {
+            if (tools.only_active()) {
                 args.emplace_back("--only");
-                args.push_back(text::join(tools.only, ","));
+                args.push_back(tool_names(tools.only()));
                 return args;
             }
-            if (!tools.exclude.empty()) {
+            if (!tools.exclude().empty()) {
                 args.emplace_back("--exclude");
-                args.push_back(text::join(tools.exclude, ","));
+                args.push_back(tool_names(tools.exclude()));
             }
             return args;
         }
@@ -64,12 +75,18 @@ namespace dana::agents {
     toolset effective_toolset(toolset value, agent_config const& config) {
         if (config.read_only) {
             for (std::string_view const name : {"edit", "write", "cli", "run"}) {
-                value.exclude_tool(name);
+                value.exclude(find_tool(name));
             }
         }
         if (!config.tools.empty()) {
-            value.only = split_tools(config.tools);
-            value.exclude.clear();
+            std::vector<tool_ref> only;
+            for (auto const& name : split_tools(config.tools)) {
+                if (auto const tool = find_tool(name)) {
+                    only.push_back(tool);
+                }
+            }
+            value.set_only(std::move(only));
+            value.clear_exclude();
         }
         return value;
     }
@@ -159,16 +176,17 @@ namespace dana::agents {
             out += alias::workspace_header(env_of(v).working_dir, env_of(v).git_root, aliases);
             out += "\nRules:\n";
             out += "- Read a file before you change it; use `read`, `grep` and `glob` to find things.\n";
-            bool const can_edit = tools.visible("edit") || tools.visible("write");
+            bool const can_edit = tools.can_edit();
             if (can_edit) {
                 out += "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n";
             }
-            if (tools.visible("edit")) {
+            if (tools.visible(find_tool("edit"))) {
                 out += "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n";
                 out += "  and `new` (plus optional `expect`) instead of repeating the old text.\n";
                 out += "- `edit` also accepts exact `old`/`new` text; `--all` replaces every occurrence.\n";
             }
-            if (tools.visible("cli") || tools.visible("shell") || tools.visible("run")) {
+            if (tools.visible(find_tool("cli")) || tools.visible(find_tool("shell")) || tools.visible(find_tool("run")))
+            {
                 out += "- Prefer dedicated tools over shell commands; fall back to the shell when a tool\n";
                 out += "  cannot do what you need. Do not chain commands with separators like\n";
                 out += "  `echo \"====\";` or `printf '---'`; the output becomes noisy.\n";

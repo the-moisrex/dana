@@ -171,6 +171,7 @@ Examples:
        .preflight         = &preflight_write,
        .stream_output     = false,
        .permission_action = "edit",
+       .edits_files       = true,
        .input             = schema::make_input(
          {
            schema::str_flag("content", "The exact text to write (byte for byte).", "TEXT"),

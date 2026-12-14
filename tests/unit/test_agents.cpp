@@ -73,11 +73,12 @@ int main() {
 
     if (plan != nullptr) {
         auto const tools = plan->tools();
-        check(!tools.visible("edit"), "plan hides edit");
-        check(!tools.visible("write"), "plan hides write");
-        check(!tools.visible("run"), "plan hides run");
-        check(tools.visible("read"), "plan sees read");
-        check(tools.visible("grep"), "plan sees grep");
+        check(!tools.visible(find_tool("edit")), "plan hides edit");
+        check(!tools.visible(find_tool("write")), "plan hides write");
+        check(!tools.visible(find_tool("run")), "plan hides run");
+        check(tools.visible(find_tool("read")), "plan sees read");
+        check(tools.visible(find_tool("grep")), "plan sees grep");
+        check(!tools.can_edit(), "plan is not editable");
 
         auto const  gate = plan->permission();
         std::string reason;
@@ -104,9 +105,17 @@ int main() {
 
     if (build != nullptr) {
         auto const tools = build->tools();
-        check(tools.visible("edit"), "build sees edit");
-        check(tools.visible("write"), "build sees write");
-        check(tools.visible("cli"), "build sees cli");
+        check(tools.visible(find_tool("edit")), "build sees edit");
+        check(tools.visible(find_tool("write")), "build sees write");
+        check(tools.visible(find_tool("cli")), "build sees cli");
+        check(tools.can_edit(), "build is editable");
+        check(find_tool("edit").edits_files(), "edit declares edits_files");
+        check(!find_tool("does-not-exist"), "unknown tool ref is empty");
+
+        dana::agents::toolset empty_whitelist;
+        empty_whitelist.set_only({});
+        check(!empty_whitelist.visible(find_tool("read")), "an empty whitelist hides every tool");
+        check(!empty_whitelist.can_edit(), "an empty whitelist cannot edit");
         std::string reason;
         check(build->permission().allow(make_call("edit"), reason), "build allows edit");
     }

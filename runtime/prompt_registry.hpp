@@ -112,12 +112,15 @@ namespace dana {
         // (a path, a command, a URL) and evaluates the rule set, so a tool's
         // category is metadata rather than a hard-coded name check.
         std::string_view permission_action{};
-        file_effect      files            = file_effect::none;
-        file_completion  files_completion = file_completion::all;
+        // True when the tool can mutate the workspace. The agent catalog uses
+        // this instead of hard-coding the edit/write tool names.
+        bool            edits_files      = false;
+        file_effect     files            = file_effect::none;
+        file_completion files_completion = file_completion::all;
         // Reads a fact an earlier segment publishes (`.spp` continuing a symbol
         // list), so a batch containing it runs in argv order even without a file
         // effect.
-        bool sequential                   = false;
+        bool sequential                  = false;
 
         // The prompt's optional typed input declaration. A prompt that declares one
         // is a *callable tool*: `.tools --for chat` advertises it and `.tools.run`

@@ -1485,6 +1485,7 @@ Options:
        .execute_fn        = &execute_edit,
        .render_help_fn    = &render_help_edit,
        .permission_action = "edit",
+       .edits_files       = true,
        .input             = schema::make_input(
          {
            schema::str_flag("old", "The exact text to find (must not be empty).", "TEXT"),

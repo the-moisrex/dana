@@ -18,8 +18,8 @@ namespace dana::agents {
 
         toolset tools() const override {
             toolset value;
-            value.exclude_tool("question");
-            value.exclude_tool("subagent");
+            value.exclude(find_tool("question"));
+            value.exclude(find_tool("subagent"));
             return value;
         }
 

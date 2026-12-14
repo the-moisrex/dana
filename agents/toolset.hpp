@@ -5,38 +5,71 @@
 // the tool runner. Catalog omission is token economy, never authorization.
 
 #include <algorithm>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+namespace dana {
+    struct prompt_descriptor;
+} // namespace dana
+
 namespace dana::agents {
 
-    // todo: writing toolset by name is an absolutely stupid idea; at least we can use function pointer or hash of the name or function pointer to the registry or a registry index.
-    struct [[nodiscard]] toolset {
-        // Empty `only` means "every registered tool".
-        std::vector<std::string> only;
-        std::vector<std::string> exclude;
+    // A stable handle to a registered tool. Names remain the model-facing
+    // identity; refs are for comparisons and metadata lookups.
+    struct [[nodiscard]] tool_ref {
+        tool_ref() = default;
 
-        // todo: make these functions either free function, or make the member fields private.
+        explicit tool_ref(prompt_descriptor const* descriptor) noexcept : descriptor_(descriptor) {}
 
-        [[nodiscard]] bool visible(std::string_view name) const {
-            if (!only.empty() && std::ranges::find(only, name) == only.end()) {
-                return false;
-            }
-            return std::ranges::find(exclude, name) == exclude.end();
+        [[nodiscard]] explicit operator bool() const noexcept {
+            return descriptor_ != nullptr;
         }
 
-        // todo: hand-writing this here is stupid, the tool themselves should describe if they're editable or not, and we should extract that information from them when they register themselves.
-        [[nodiscard]] bool can_edit() const {
-            return visible("edit") || visible("write");
+        [[nodiscard]] std::string_view name() const noexcept;
+
+        // True when the tool can mutate the workspace.
+        [[nodiscard]] bool edits_files() const noexcept;
+
+        friend bool operator==(tool_ref const&, tool_ref const&) = default;
+
+      private:
+        prompt_descriptor const* descriptor_ = nullptr;
+    };
+
+    // Resolve a registered tool by name. Returns an empty ref for an unknown
+    // name (the catalog treats those as absent).
+    [[nodiscard]] tool_ref find_tool(std::string_view name);
+
+    class [[nodiscard]] toolset {
+      public:
+        // `only` is a whitelist: once set (even empty), a tool outside it is not
+        // visible. An unset whitelist means "every registered tool".
+        void include(tool_ref tool);
+        void exclude(tool_ref tool);
+        void set_only(std::vector<tool_ref> tools);
+        void clear_exclude();
+
+        [[nodiscard]] bool visible(tool_ref tool) const noexcept;
+        [[nodiscard]] bool can_edit() const;
+
+        [[nodiscard]] bool only_active() const noexcept {
+            return only_active_;
         }
 
-        // todo: this is stupid, we just could've used std::set or something, why use vector and do this?
-        void exclude_tool(std::string_view name) {
-            if (std::ranges::find(exclude, name) == exclude.end()) {
-                exclude.emplace_back(name);
-            }
+        [[nodiscard]] std::span<tool_ref const> only() const noexcept {
+            return only_;
         }
+
+        [[nodiscard]] std::span<tool_ref const> exclude() const noexcept {
+            return exclude_;
+        }
+
+      private:
+        std::vector<tool_ref> only_;
+        std::vector<tool_ref> exclude_;
+        bool                  only_active_ = false;
     };
 
 } // namespace dana::agents

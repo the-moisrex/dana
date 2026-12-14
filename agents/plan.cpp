@@ -107,9 +107,9 @@ namespace dana::agents {
 
         toolset tools() const override {
             toolset value;
-            value.exclude_tool("edit");
-            value.exclude_tool("write");
-            value.exclude_tool("run");
+            value.exclude(find_tool("edit"));
+            value.exclude(find_tool("write"));
+            value.exclude(find_tool("run"));
             return value;
         }
 
