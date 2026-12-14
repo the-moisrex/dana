@@ -114,6 +114,7 @@ namespace dana {
         std::string_view permission_action{};
         // True when the tool can mutate the workspace. The agent catalog uses
         // this instead of hard-coding the edit/write tool names.
+        // todo: this is an stupid idea to have `edits_files`. This should be a free function that uses permission system, and the permissions that the tools themselves provide.
         bool            edits_files      = false;
         file_effect     files            = file_effect::none;
         file_completion files_completion = file_completion::all;

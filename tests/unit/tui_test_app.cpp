@@ -48,6 +48,23 @@ namespace {
         return frame.to_text();
     }
 
+    std::string render_text_sized(app& ui, int width, int height) {
+        screen frame(width, height);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+        return frame.to_text();
+    }
+
+    int row_of(std::string const& text, std::string_view needle) {
+        auto const pos = text.find(needle);
+        if (pos == std::string::npos) {
+            return -1;
+        }
+        return static_cast<int>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(pos), '\n'));
+    }
+
     std::pair<std::string, int> render_tab_line(app& ui, int width, int height) {
         screen frame(width, height);
         int    cursor_x       = 0;
@@ -597,6 +614,124 @@ namespace {
         check(text.find("3: int main") != std::string::npos, "last source line is shown");
         check(text.find("1: #include \"input.hpp\" 2:") == std::string::npos,
               "source lines are not joined into a paragraph");
+    }
+
+    void test_thought_folds_and_ctrl_e_toggles() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update thought;
+        thought.kind       = "agent_thought_chunk";
+        thought.text       = "secret reasoning line\nsecond secret line\n";
+        thought.message_id = "t1";
+        ui.on_update(thought);
+
+        std::string text = render_text(ui);
+        check(text.find("thinking") != std::string::npos, "collapsed thinking shows a header");
+        check(text.find("secret reasoning") == std::string::npos, "collapsed thinking hides its body");
+
+        ui.handle_key(ctrl(U'e'));
+        text = render_text(ui);
+        check(text.find("secret reasoning") != std::string::npos, "Ctrl+E expands thinking");
+
+        ui.handle_key(ctrl(U'e'));
+        text = render_text(ui);
+        check(text.find("secret reasoning") == std::string::npos, "Ctrl+E collapses thinking again");
+    }
+
+    void test_clicking_a_thought_header_expands_it() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update thought;
+        thought.kind       = "agent_thought_chunk";
+        thought.text       = "hidden reasoning\n";
+        thought.message_id = "t1";
+        ui.on_update(thought);
+
+        std::string const before = render_text(ui);
+        int const         row    = row_of(before, "thinking");
+        check(row >= 0, "the thinking header is rendered");
+        check(before.find("hidden reasoning") == std::string::npos, "the body starts folded");
+
+        ui.handle_key(mouse(5, row, true, false));
+        ui.handle_key(mouse(5, row, false, false));
+        std::string const after = render_text(ui);
+        check(after.find("hidden reasoning") != std::string::npos, "clicking the header expands the thought");
+    }
+
+    void test_tool_detail_folds() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update call;
+        call.kind         = "tool_call";
+        call.title        = "read file";
+        call.status       = "completed";
+        call.tool_call_id = "c1";
+        ui.on_update(call);
+
+        acp::update detail;
+        detail.kind         = "tool_call_update";
+        detail.tool_call_id = "c1";
+        for (int index = 1; index <= 10; ++index) {
+            detail.text += "detail-" + std::to_string(index) + "\n";
+        }
+        ui.on_update(detail);
+
+        std::string const before = render_text(ui);
+        check(before.find("detail-1") != std::string::npos, "the tool preview shows the first lines");
+        check(before.find("detail-10") == std::string::npos, "the tool preview hides the tail");
+        check(before.find("more line(s)") != std::string::npos, "the tool preview advertises the fold");
+
+        int const row = row_of(before, "read file");
+        check(row >= 0, "the tool header is rendered");
+        ui.handle_key(mouse(5, row, true, false));
+        ui.handle_key(mouse(5, row, false, false));
+        std::string const after = render_text(ui);
+        check(after.find("detail-10") != std::string::npos, "clicking the tool header expands the detail");
+    }
+
+    void test_read_file_output_folds_its_body() {
+        terminal_session term;
+        term.set_size(80, 60);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind = "chain_output";
+        update.text = "Read file input.cpp, lines 1-20\n";
+        for (int index = 1; index <= 20; ++index) {
+            update.text += std::to_string(index) + ": line " + std::to_string(index) + "\n";
+        }
+        ui.on_update(update);
+
+        std::string const before = render_text_sized(ui, 80, 60);
+        check(before.find("Read file input.cpp") != std::string::npos, "the read header stays visible");
+        check(before.find("1: line 1") != std::string::npos, "the folded body keeps its preview");
+        check(before.find("20: line 20") == std::string::npos, "the folded body hides the tail");
+        check(before.find("more line(s)") != std::string::npos, "the folded body advertises the fold");
+
+        int const row = row_of(before, "Read file input.cpp");
+        check(row >= 0, "the read header row is found");
+        ui.handle_key(mouse(5, row, true, false));
+        ui.handle_key(mouse(5, row, false, false));
+        std::string const after = render_text_sized(ui, 80, 60);
+        check(after.find("20: line 20") != std::string::npos, "clicking the read header expands the body");
     }
 
     void test_drag_highlights_transcript_selection() {
@@ -1362,6 +1497,10 @@ int main() {
     test_chain_output_is_visible();
     test_list_output_renders_as_table();
     test_numbered_listing_keeps_line_breaks();
+    test_thought_folds_and_ctrl_e_toggles();
+    test_clicking_a_thought_header_expands_it();
+    test_tool_detail_folds();
+    test_read_file_output_folds_its_body();
     test_drag_highlights_transcript_selection();
     test_drag_autoscrolls_at_body_edges();
     test_right_click_opens_selection_menu();

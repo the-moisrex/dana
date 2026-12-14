@@ -218,6 +218,13 @@ entry.
 - Chain output with tab-separated rows (`.list`) is rendered by `render_output`
   as a two-column Prompt/Description table with wrapped descriptions; other
   output falls back to Markdown.
+- Foldable entries: `entry.expanded` is the fold state. Thinking starts folded
+  (`▸ thinking · N lines`); tool details fold to a 6-line preview; a `.read`
+  numbered listing folds its body to 8 lines while its `Read file …` header
+  stays visible. `transcript_lines` fills `last_line_hits_` with the entry index
+  of every painted row and marks the first row of a foldable entry as the
+  click target. A no-drag left click toggles it, the right-click menu offers
+  Expand/Collapse, and `Ctrl+E` toggles every fold. Previews are read-only.
 - The script panel is only added when non-empty (a zero-height box would
   become flex and eat body space). Its lines use a 2-cell pad, no marker.
 
@@ -229,9 +236,10 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
 
 - `handle_key` → `handle_overlay_key` when an overlay is open, else
   `handle_chat_key`.
-- `handle_chat_key`: mouse wheel, drag-select (copies on release), `Ctrl+Home/End`,
-  completion navigation, `Ctrl+P/N/O/M/L/C/D`, `Ctrl+R` history search, editing
-  keys, Enter send, Alt+Enter/Shift+Enter/Ctrl+J newline, Tab accept. Up on the first visual row
+- `handle_chat_key`: mouse wheel, drag-select (copies on release), click-to-fold,
+  `Ctrl+Home/End`, completion navigation, `Ctrl+P/N/O/M/L/C/D/E`, `Ctrl+R`
+  history search, editing keys, Enter send, Alt+Enter/Shift+Enter/Ctrl+J
+  newline, Tab accept. Up on the first visual row
   recalls history (saving the draft); Down on the last row walks forward.
   `Ctrl+C` clears a non-empty composer, then cancels a running turn, then quits.
   A second `Esc` within ~500 ms interrupts the running turn (consecutive presses

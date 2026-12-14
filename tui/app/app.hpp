@@ -126,6 +126,13 @@ namespace dana::tui {
             int                scroll = 0;
         };
 
+        // One painted transcript row: which entry it belongs to, and whether it
+        // is the header row that toggles a foldable entry.
+        struct line_hit {
+            int  entry       = -1;
+            bool fold_header = false;
+        };
+
         // Where a tab (and its close button) was painted, so a click can be
         // mapped back to the tab strip. Coordinates are screen columns.
         struct tab_hit {
@@ -214,6 +221,12 @@ namespace dana::tui {
         entry* find_entry(std::string_view identifier);
         void   clear_transcript();
 
+        // Foldable transcript entries: thinking, tool details and `.read` file
+        // bodies. The header row is the click target; Ctrl+E toggles them all.
+        void              toggle_entry(std::size_t index);
+        void              toggle_all_folds();
+        [[nodiscard]] int fold_target_at(int screen_y) const;
+
         void refresh_completions();
         void apply_completion();
         void dismiss_completions();
@@ -250,7 +263,7 @@ namespace dana::tui {
         void apply_history_match();
         void build_history(screen& target, int width, int height);
 
-        [[nodiscard]] std::vector<styled_line> transcript_lines(int width) const;
+        [[nodiscard]] std::vector<styled_line> transcript_lines(int width, std::vector<line_hit>* hits = nullptr) const;
         [[nodiscard]] std::vector<styled_line> header_lines(int width);
         [[nodiscard]] std::vector<styled_line> status_lines() const;
         [[nodiscard]] std::vector<styled_line> composer_lines(int width) const;
@@ -304,6 +317,7 @@ namespace dana::tui {
         std::vector<acp::agent_entry> agents_;
 
         std::vector<styled_line> last_transcript_;
+        std::vector<line_hit>    last_line_hits_;
         std::vector<std::size_t> history_matches_;
 
         std::string preview_id_;
@@ -362,6 +376,8 @@ namespace dana::tui {
         int last_body_top_         = 0;
         int last_body_height_      = 0;
         int last_transcript_start_ = 0;
+        int pending_fold_          = -1;
+        int context_fold_          = -1;
         int context_x_             = 0;
         int context_y_             = 0;
         int context_w_             = 0;

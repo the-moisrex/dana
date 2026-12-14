@@ -520,24 +520,62 @@ namespace dana::tui {
             return numbered >= 2 && numbered * 2 >= nonblank;
         }
 
-        std::vector<styled_line>
-        render_numbered_listing(std::vector<std::string> const& raw, int width, markdown_theme const& markdown) {
-            std::vector<styled_line> out;
-            std::size_t              first = 0;
+        // A `.read` listing starts with a "Read file …" or "Read directory …"
+        // line. That header is the fold target: the body folds, the surrounding
+        // header stays visible.
+        bool is_read_header(std::string_view line) {
+            std::string_view const trimmed = trim_view(line);
+            return trimmed.starts_with("Read file ") || trimmed.starts_with("Read directory ");
+        }
+
+        // How many source lines of a `.read` body stay visible while folded.
+        constexpr std::size_t kOutputFoldPreview = 8;
+
+        struct output_render {
+            std::vector<styled_line> lines;
+            bool                     foldable     = false;
+            int                      header_lines = 0;
+        };
+
+        output_render render_numbered_listing(
+          std::vector<std::string> const& raw,
+          int                             width,
+          markdown_theme const&           markdown,
+          bool                            expanded) {
+            output_render out;
+            std::size_t   first       = 0;
+            bool          read_header = false;
             while (first < raw.size() && !is_numbered_line(raw.at(first))) {
+                if (is_read_header(raw.at(first))) {
+                    read_header = true;
+                }
                 if (!trim_view(raw.at(first)).empty()) {
                     auto header = render_markdown(raw.at(first), width, markdown);
-                    out.insert(out.end(), header.begin(), header.end());
+                    out.lines.insert(out.lines.end(), header.begin(), header.end());
                 }
                 ++first;
             }
-            std::string body;
-            for (std::size_t index = first; index < raw.size(); ++index) {
+            out.header_lines       = static_cast<int>(out.lines.size());
+            std::size_t body_lines = raw.size() - first;
+            while (body_lines > 0 && trim_view(raw.at(first + body_lines - 1)).empty()) {
+                --body_lines;
+            }
+            out.foldable = read_header && body_lines > kOutputFoldPreview;
+
+            std::size_t const limit = out.foldable && !expanded ? std::min(body_lines, kOutputFoldPreview) : body_lines;
+            std::string       body;
+            for (std::size_t index = first; index < first + limit; ++index) {
                 body += raw.at(index);
                 body += '\n';
             }
             auto rendered = render_preformatted(body, width, markdown);
-            out.insert(out.end(), rendered.begin(), rendered.end());
+            out.lines.insert(out.lines.end(), rendered.begin(), rendered.end());
+
+            if (out.foldable && !expanded) {
+                out.lines.push_back(
+                  make_line("… " + std::to_string(body_lines - limit) + " more line(s) · click to expand",
+                            markdown.code_fence));
+            }
             return out;
         }
 
@@ -545,12 +583,16 @@ namespace dana::tui {
         // rows (what `prompt list` prints when piped) become a two-column table
         // with wrapped descriptions; a numbered listing keeps its line breaks;
         // anything else is rendered as Markdown.
-        std::vector<styled_line>
-        render_output(std::string const& text, int width, markdown_theme const& markdown, theme const& ui_theme) {
+        output_render render_output(
+          std::string const&    text,
+          int                   width,
+          markdown_theme const& markdown,
+          theme const&          ui_theme,
+          bool                  expanded) {
             auto const raw = split_newlines(text);
 
             if (is_numbered_listing(raw)) {
-                return render_numbered_listing(raw, width, markdown);
+                return render_numbered_listing(raw, width, markdown, expanded);
             }
 
             // Only treat the output as tabular when its first real row is
@@ -577,7 +619,7 @@ namespace dana::tui {
                 }
             }
             if (!first_has_tab || rows.size() < 2) {
-                return render_markdown(text, width, markdown);
+                return output_render{.lines = render_markdown(text, width, markdown)};
             }
 
             int name_w = 0;
@@ -592,15 +634,15 @@ namespace dana::tui {
             style const head_style = ui_theme.accent_style().with_attrs(attr_bold);
             style const rule_style = ui_theme.dim();
 
-            std::vector<styled_line> out;
+            std::vector<styled_line> lines;
             styled_line              header;
             header.append(pad_to_width("Prompt", name_w) + "  ", head_style);
             header.append("Description", head_style);
-            out.push_back(std::move(header));
+            lines.push_back(std::move(header));
 
             styled_line rule;
             rule.append(repeat(U'─', std::max(1, width)), rule_style);
-            out.push_back(std::move(rule));
+            lines.push_back(std::move(rule));
 
             for (auto const& [name, description] : rows) {
                 auto desc_lines = wrap_lines({make_line(description, markdown.base)}, desc_w);
@@ -617,16 +659,16 @@ namespace dana::tui {
                     for (auto const& span : desc_lines.at(index).spans) {
                         row.append(span.text, span.st);
                     }
-                    out.push_back(std::move(row));
+                    lines.push_back(std::move(row));
                 }
             }
             if (!footer.empty()) {
-                out.emplace_back();
+                lines.emplace_back();
                 for (auto const& line : footer) {
-                    out.push_back(make_line(line, ui_theme.dim()));
+                    lines.push_back(make_line(line, ui_theme.dim()));
                 }
             }
-            return out;
+            return output_render{.lines = std::move(lines)};
         }
 
     } // namespace
@@ -719,6 +761,14 @@ namespace dana::tui {
                 clear_transcript();
                 scroll_ = 0;
                 status_ = "cleared";
+            },
+        });
+        commands_.push_back(command{
+          .label = "Toggle folds",
+          .hint  = "Ctrl+E",
+          .action =
+            [this] {
+                toggle_all_folds();
             },
         });
         commands_.push_back(command{
@@ -877,6 +927,54 @@ namespace dana::tui {
         thought_index_.clear();
         script_.clear();
         scroll_ = 0;
+    }
+
+    void app::toggle_entry(std::size_t index) {
+        if (index >= transcript_.size()) {
+            return;
+        }
+        transcript_.at(index).expanded = !transcript_.at(index).expanded;
+        redraw_                        = true;
+    }
+
+    void app::toggle_all_folds() {
+        if (preview_active_) {
+            return;
+        }
+        std::vector<std::size_t> targets;
+        for (auto const& hit : last_line_hits_) {
+            if (!hit.fold_header || hit.entry < 0) {
+                continue;
+            }
+            auto const index = static_cast<std::size_t>(hit.entry);
+            if (std::ranges::find(targets, index) == targets.end()) {
+                targets.push_back(index);
+            }
+        }
+        if (targets.empty()) {
+            return;
+        }
+        bool const any_collapsed = std::ranges::any_of(targets, [this](std::size_t index) {
+            return index < transcript_.size() && !transcript_.at(index).expanded;
+        });
+        for (std::size_t const index : targets) {
+            if (index < transcript_.size()) {
+                transcript_.at(index).expanded = any_collapsed;
+            }
+        }
+        redraw_ = true;
+    }
+
+    int app::fold_target_at(int screen_y) const {
+        if (preview_active_ || screen_y < last_body_top_ || screen_y >= last_body_top_ + last_body_height_) {
+            return -1;
+        }
+        int const index = last_transcript_start_ + (screen_y - last_body_top_);
+        if (index < 0 || std::cmp_greater_equal(index, last_line_hits_.size())) {
+            return -1;
+        }
+        auto const& hit = last_line_hits_.at(static_cast<std::size_t>(index));
+        return hit.fold_header ? hit.entry : -1;
     }
 
     void app::load_files() {
@@ -1509,6 +1607,7 @@ namespace dana::tui {
                 case U'o': open_sessions(); return true;
                 case U'm': open_models(); return true;
                 case U'r': open_history_search(); return true;
+                case U'e': toggle_all_folds(); return true;
                 case U'j':
                     // Ctrl+J is the portable newline fallback when the terminal
                     // cannot distinguish Shift+Enter from Enter.
@@ -1587,17 +1686,32 @@ namespace dana::tui {
             if (mouse.button == 0) {
                 if (mouse.motion) {
                     update_selection(mouse.x, mouse.y);
+                    if (mouse.x != selection_anchor_x_ || mouse.y != selection_anchor_y_) {
+                        pending_fold_ = -1;
+                    }
                 } else if (mouse.press) {
+                    pending_fold_ = -1;
                     // Only the transcript is selectable; a click elsewhere just
                     // drops any old highlight.
                     if (mouse.y >= last_body_top_ && mouse.y < last_body_top_ + last_body_height_) {
+                        pending_fold_ = fold_target_at(mouse.y);
                         begin_selection(mouse.x, mouse.y);
                     } else {
                         clear_selection();
                     }
                 } else {
                     update_selection(mouse.x, mouse.y);
-                    finish_selection();
+                    // A click without a drag on a fold header toggles the entry;
+                    // a real drag keeps its selection and copies as usual.
+                    if (pending_fold_ >= 0 && selection_anchor_x_ == selection_focus_x_ &&
+                        selection_anchor_y_ == selection_focus_y_)
+                    {
+                        toggle_entry(static_cast<std::size_t>(pending_fold_));
+                        clear_selection();
+                    } else {
+                        finish_selection();
+                    }
+                    pending_fold_ = -1;
                 }
             }
             return true;
@@ -3029,12 +3143,15 @@ namespace dana::tui {
         return out;
     }
 
-    std::vector<styled_line> app::transcript_lines(int width) const {
+    std::vector<styled_line> app::transcript_lines(int width, std::vector<line_hit>* hits) const {
         std::vector<styled_line> out;
         int const                block_width = std::max(1, width);
         int const                inset       = 2;
         style const              surface     = theme_.surface_style();
         style const              bar         = theme_.accent_style().with_bg(theme_.surface);
+        if (hits != nullptr) {
+            hits->clear();
+        }
 
         // A preview is styled with the previewed session's mode, not the live
         // one: chain sessions render their scripts verbatim, chat sessions their
@@ -3047,12 +3164,17 @@ namespace dana::tui {
                           theme_.accent_style().with_attrs(attr_bold));
             out.push_back(std::move(header));
             out.emplace_back();
+            if (hits != nullptr) {
+                hits->emplace_back();
+                hits->emplace_back();
+            }
         }
 
         entry_kind  previous_kind = entry_kind::info;
         bool        first_entry   = true;
         auto const& items         = preview_active_ ? preview_transcript_ : transcript_;
-        for (auto const& item : items) {
+        for (std::size_t entry_index = 0; entry_index < items.size(); ++entry_index) {
+            auto const& item        = items.at(entry_index);
             // A blank line starts each new turn (a user message) and separates a
             // reply from the message it answers, so agent output never looks like
             // part of the user's own block.
@@ -3061,10 +3183,16 @@ namespace dana::tui {
                                       previous_kind == entry_kind::user;
             if (!first_entry && (starts_turn || answers_user)) {
                 out.emplace_back();
+                if (hits != nullptr) {
+                    hits->emplace_back();
+                }
             }
-            previous_kind          = item.kind;
-            first_entry            = false;
-            std::string const text = rstrip_newlines(item.text);
+            previous_kind                       = item.kind;
+            first_entry                         = false;
+            std::string const text              = rstrip_newlines(item.text);
+            std::size_t const begin             = out.size();
+            bool              foldable          = false;
+            std::size_t       fold_header_lines = 0;
             switch (item.kind) {
                 case entry_kind::user: {
                     style const user_style           = theme_.base().with_fg(theme_.user).with_bg(theme_.surface);
@@ -3097,23 +3225,50 @@ namespace dana::tui {
                 case entry_kind::output: {
                     int const            inner    = std::max(1, block_width - inset - 1);
                     markdown_theme const markdown = make_markdown_theme(theme_, theme_.base());
-                    auto                 lines    = render_output(text, inner, markdown, theme_);
-                    push_inset(out, std::move(lines), block_width, theme_.base(), inset, /*wrap_content=*/false);
+                    auto                 rendered = render_output(text, inner, markdown, theme_, item.expanded);
+                    foldable                      = rendered.foldable;
+                    fold_header_lines             = static_cast<std::size_t>(rendered.header_lines);
+                    push_inset(out,
+                               std::move(rendered.lines),
+                               block_width,
+                               theme_.base(),
+                               inset,
+                               /*wrap_content=*/false);
                     break;
                 }
                 case entry_kind::thought: {
-                    std::vector<styled_line> content;
-                    for (auto const& raw : split_newlines(text)) {
-                        content.push_back(make_line(raw, theme_.dim().with_attrs(attr_italic)));
+                    style const thought_style = theme_.base().with_fg(theme_.thinking).with_attrs(attr_italic);
+                    auto const  lines         = split_newlines(text);
+                    styled_line header;
+                    header.append(item.expanded ? "▾ " : "▸ ",
+                                  theme_.base().with_fg(theme_.thinking).with_attrs(attr_bold));
+                    header.append("thinking", theme_.base().with_fg(theme_.thinking).with_attrs(attr_bold));
+                    if (!item.expanded) {
+                        header.append(" · " + std::to_string(lines.size()) + (lines.size() == 1 ? " line" : " lines"),
+                                      theme_.dim().with_attrs(attr_italic));
                     }
-                    push_inset(out, std::move(content), block_width, theme_.base(), inset);
+                    push_inset(out, {std::move(header)}, block_width, theme_.base(), inset);
+                    if (item.expanded) {
+                        std::vector<styled_line> content;
+                        content.reserve(lines.size());
+                        for (auto const& raw : lines) {
+                            content.push_back(make_line(raw, thought_style));
+                        }
+                        push_inset(out, std::move(content), block_width, theme_.base(), inset + 2);
+                    }
+                    foldable          = true;
+                    fold_header_lines = 1;
                     break;
                 }
                 case entry_kind::tool: {
+                    style const tool_style = theme_.base().with_fg(theme_.tool);
                     styled_line line;
-                    line.append("⚙ ", theme_.base().with_fg(theme_.tool));
+                    if (!item.detail.empty()) {
+                        line.append(item.expanded ? "▾ " : "▸ ", tool_style);
+                    }
+                    line.append("⚙ ", tool_style);
                     line.append(item.title.empty() ? std::string("tool") : item.title,
-                                theme_.base().with_fg(theme_.tool).with_attrs(attr_bold));
+                                tool_style.with_attrs(attr_bold));
                     if (!item.status.empty()) {
                         line.append("  [" + item.status + "]", theme_.dim());
                     }
@@ -3131,9 +3286,12 @@ namespace dana::tui {
                         }
                         if (limit < lines.size()) {
                             detail.push_back(
-                              make_line("… " + std::to_string(lines.size() - limit) + " more line(s)", theme_.dim()));
+                              make_line("… " + std::to_string(lines.size() - limit) + " more line(s) · click to expand",
+                                        theme_.dim()));
                         }
                         push_inset(out, std::move(detail), block_width, theme_.base(), inset + 2);
+                        foldable          = true;
+                        fold_header_lines = 1;
                     }
                     break;
                 }
@@ -3152,6 +3310,15 @@ namespace dana::tui {
                     }
                     push_inset(out, std::move(content), block_width, theme_.base(), inset);
                     break;
+                }
+            }
+            if (hits != nullptr) {
+                bool const        can_fold   = foldable && !preview_active_;
+                std::size_t const header_end = begin + fold_header_lines;
+                hits->reserve(hits->size() + (out.size() - begin));
+                for (std::size_t line = begin; line < out.size(); ++line) {
+                    hits->push_back(
+                      line_hit{.entry = static_cast<int>(entry_index), .fold_header = can_fold && line < header_end});
                 }
             }
         }
@@ -3325,6 +3492,7 @@ namespace dana::tui {
           { "Copy selection",            has_selection_},
           {       "Copy all", !last_transcript_.empty()},
           {"Clear selection",            has_selection_},
+          {"Expand/Collapse",        context_fold_ >= 0},
         };
     }
 
@@ -3334,6 +3502,7 @@ namespace dana::tui {
         overlay_         = overlay::context_menu;
         context_x_       = pos_x;
         context_y_       = pos_y;
+        context_fold_    = fold_target_at(pos_y);
         auto const items = context_items();
         overlay_index_   = 0;
         while (
@@ -3358,6 +3527,11 @@ namespace dana::tui {
             case 0: copy_selection(); break;
             case 1: copy_all(); break;
             case 2: clear_selection(); break;
+            case 3:
+                if (context_fold_ >= 0) {
+                    toggle_entry(static_cast<std::size_t>(context_fold_));
+                }
+                break;
             default: break;
         }
         overlay_ = overlay::none;
@@ -3508,7 +3682,7 @@ namespace dana::tui {
         header.wrap    = false;
         header.st      = theme_.panel_style();
 
-        auto transcript = transcript_lines(width);
+        auto transcript = transcript_lines(width, &last_line_hits_);
         max_scroll_     = std::max(0, static_cast<int>(transcript.size()) - body_h);
 
         // A drag held above or below the transcript scrolls it a few rows per
@@ -3777,6 +3951,7 @@ namespace dana::tui {
           {                  "Tab",          "accept completion"},
           {                "/ @ .", "complete command/file/tool"},
           {            "PgUp/PgDn",          "scroll transcript"},
+          {               "Ctrl+E",               "toggle folds"},
           {        "Ctrl+Home/End",               "top / bottom"},
           {                 "Drag",         "select + copy text"},
           {                 "Edge",           "drag auto-scroll"},
