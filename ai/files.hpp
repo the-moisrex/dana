@@ -22,11 +22,12 @@ namespace dana::ai {
     };
 
     struct [[nodiscard]] attachment {
-        std::string path;
-        std::string name;
-        std::string data;
-        std::string mime;
+        std::string      path;
+        std::string      name;
+        std::string      data;
+        std::string_view mime;
 
+        // todo: no need for this member function.
         [[nodiscard]] std::size_t size() const {
             return data.size();
         }
@@ -38,7 +39,8 @@ namespace dana::ai {
     // Read every path, preserving order.
     std::vector<attachment> read_attachments(text::string_views paths);
 
-    std::string guess_mime(std::string_view name);
+    // todo: move this into `core/fs` instead of here
+    std::string_view guess_mime(std::string_view name) noexcept;
 
     std::string base64_encode(std::string_view data);
 

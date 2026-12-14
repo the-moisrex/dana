@@ -97,10 +97,10 @@ namespace dana::ai {
     // Build a multipart/form-data body.  A field whose value has `filename` set is
     // a file part.
     struct [[nodiscard]] multipart_field {
-        std::string name;
-        std::string value;
-        std::string filename;
-        std::string content_type;
+        std::string      name;
+        std::string      value;
+        std::string      filename;
+        std::string_view content_type; // mime type
     };
 
     std::string encode_multipart(std::vector<multipart_field> const& fields, std::string& content_type);

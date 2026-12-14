@@ -3,7 +3,9 @@
 #include <string>
 #include <string_view>
 
+// todo: don't need this namespace if we rename the class
 namespace dana::sanitize {
+    // todo: add docstring to the functions
 
     std::string strip_osc(std::string_view input);
 

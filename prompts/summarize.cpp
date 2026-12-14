@@ -22,6 +22,7 @@ namespace dana {
         using dana::text::strip_trailing_newlines;
 
         // Port of grep -Eq '^https?://[^[:space:]]+$' (summarize.sh's URL test).
+        // todo: move this into `core/url` file
         bool is_url(std::string_view trimmed) {
             if (trimmed.contains('\n')) {
                 return false; // multi-line input
@@ -44,6 +45,7 @@ namespace dana {
 
         // `yt.links "$url" | xargs subtitle | srt2text`, stopping at the first
         // failing stage.
+        // todo: move this into `core/url`
         std::string transform_url(std::string_view const url, bool& ok) {
             auto const link = tools::extract_link(url);
             if (link.url.empty() || link.failed) {
@@ -76,11 +78,11 @@ namespace dana {
         std::string output;
         output += "Summarize this and remove the ads, repetition, meaningless stuff: \n\n";
 
-        std::string trimmed = trim_lines(input);
+        auto const trimmed = trim_lines(input);
         if (is_url(trimmed)) {
-            bool        ok     = false;
-            std::string result = transform_url(trimmed, ok);
-            if (ok) {
+            bool       is_ok  = false;
+            auto const result = transform_url(trimmed, is_ok);
+            if (is_ok) {
                 output += result;
                 r.out   = std::move(output);
                 return;

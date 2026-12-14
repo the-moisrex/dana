@@ -9,7 +9,7 @@
 namespace dana {
 
     static void execute_stupid(view const& v, result& r) {
-        auto opts = file_options_or_throw(v);
+        auto const opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Find the stupid mistakes in this code.
 Focus on obvious bugs, wrong assumptions, copy-paste errors, bad edge cases, misleading names, missing checks, and anything else that would make an experienced reviewer say 'well that was silly'.
@@ -19,14 +19,14 @@ At the end, suggest small git patches.
 )PROMPT";
 
         std::string error;
-        auto        sources = collect_file_args(v);
+        auto const  sources = collect_file_args(v);
         for (auto const& file : sources.files) {
             output += std::format("File: {}\n\n```{}\n", file.filename().string(), infer_lang(file));
             output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
             // stupid.sh leaves a blank line before the closing fence.
             output += "\n```\n\n";
         }
-        for (auto arg : sources.missing) {
+        for (auto const arg : sources.missing) {
             warn_missing_file(error, arg);
         }
 

@@ -25,6 +25,7 @@
 
 namespace dana::ai::compaction {
 
+    // todo: move token functions into their own file.
     // Conservative token estimate: one token per three bytes (rounded up) plus
     // one token for a non-empty string. English prose and source code usually
     // fit in ~4 bytes/token, so this over-estimates; CJK can exceed it, which is
@@ -45,11 +46,13 @@ namespace dana::ai::compaction {
         std::size_t fixed_tokens        = 0;
     };
 
+    // todo: add docstring, it's not obvious what this does
     [[nodiscard]] bool enabled(budget const& obj) noexcept;
 
     // Tokens left for the transcript / tool blocks. Never negative.
     [[nodiscard]] std::size_t available(budget const&) noexcept;
 
+    // todo: the name `options` is too general
     struct [[nodiscard]] options {
         // Focal paths (`path` or `path:line`). A tool result that mentions one
         // is kept even when it is old, and a fenced region for one is never
@@ -64,6 +67,7 @@ namespace dana::ai::compaction {
         std::function<std::string(std::string_view)> summarize;
     };
 
+    // todo: message report and text report sound and look the same, should we merge it?
     struct [[nodiscard]] message_report {
         nlohmann::json messages;
         std::size_t    before            = 0;

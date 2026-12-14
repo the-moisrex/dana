@@ -115,7 +115,7 @@ namespace dana::ai {
         // interstitial instead of the API response. It is a transient challenge,
         // not an auth failure: retrying the same request is how a browser gets
         // through, so treat it as retryable.
-        bool is_challenge_body(std::string_view body) {
+        [[nodiscard]] bool is_challenge_body(std::string_view const body) noexcept try {
             static constexpr auto kMarkers = std::to_array<std::string_view>({
               "just a moment",
               "cf-chl",
@@ -130,6 +130,8 @@ namespace dana::ai {
             return std::ranges::any_of(kMarkers, [&text](std::string_view marker) {
                 return text.contains(marker);
             });
+        } catch (...) {
+            return false;
         }
 
         bool is_challenge(long status, std::string_view body) {
@@ -154,6 +156,8 @@ namespace dana::ai {
         }
 
         struct transfer_state {
+            // todo: don't use `long` use exact storage type integers
+            // todo: either make these private member fields, or make the member functions free functions.
             long                                             status = 0;
             std::string                                      header_buffer;
             std::string                                      body;
@@ -795,10 +799,12 @@ namespace dana::ai {
         for (auto const& field : fields) {
             out += "--" + boundary + "\r\n";
             if (!field.filename.empty()) {
+                // todo: this can be std::format
                 out += "Content-Disposition: form-data; name=\"" + field.name + "\"; filename=\"" + field.filename +
                        "\"\r\n";
                 out += "Content-Type: " +
-                       (field.content_type.empty() ? std::string("application/octet-stream") : field.content_type) +
+                       (field.content_type.empty() ? std::string("application/octet-stream")
+                                                   : std::string(field.content_type)) +
                        "\r\n\r\n";
                 out += field.value;
             } else {

@@ -37,7 +37,7 @@ namespace dana::ai {
         bool                     copy     = false;
         bool                     no_color = false;
         bool                     debug    = false;
-        long                     timeout  = 600;
+        long                     timeout  = 600; // todo: use chrono
         std::string              base_url;
         std::string              api_key;
         std::vector<std::string> params;
@@ -122,7 +122,7 @@ namespace dana::ai {
     std::string read_prompt(text::string_views parts);
 
     // Copy `text` to the system clipboard (best effort; false when no tool exists).
-    bool copy_answer(std::string_view text);
+    bool copy_answer(std::string_view text) noexcept;
 
     // The `--list` and `--print-session` reports as text, for the in-process sinks
     // (which must write into the chain's stdout buffer, not the process's).

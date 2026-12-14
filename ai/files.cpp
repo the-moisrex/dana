@@ -11,13 +11,9 @@
 
 namespace dana::ai {
 
-    namespace {
+    std::string_view guess_mime(std::string_view const name) noexcept try {
+        using text::lower;
 
-        using dana::text::lower;
-
-    } // namespace
-
-    std::string guess_mime(std::string_view name) {
         auto const        dot = name.rfind('.');
         std::string const ext = dot == std::string_view::npos ? std::string{} : lower(name.substr(dot + 1));
         if (ext == "txt" || ext == "md" || ext == "markdown" || ext == "rst") {
@@ -92,6 +88,8 @@ namespace dana::ai {
         if (ext == "gz" || ext == "tgz") {
             return "application/gzip";
         }
+        return "application/octet-stream";
+    } catch (...) {
         return "application/octet-stream";
     }
 

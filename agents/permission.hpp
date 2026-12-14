@@ -20,6 +20,7 @@
 
 namespace dana::agents {
 
+    // todo: add docstring
     struct [[nodiscard]] permission_gate {
         // Returning false with a reason rejects the call. Empty allows every call.
         std::function<bool(tool_call::call const&, std::string&)> predicate;
@@ -38,6 +39,7 @@ namespace dana::agents {
         // The interactive channel for the `question` tool.
         question::ask_fn ask_question;
 
+        // todo: make this a free function
         [[nodiscard]] bool allow(tool_call::call const& call, std::string& reason) const {
             return !predicate || predicate(call, reason);
         }

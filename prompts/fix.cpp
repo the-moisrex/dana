@@ -47,7 +47,7 @@ namespace dana {
     } // namespace
 
     static void execute_fix(view const& v, result& r) {
-        auto opts = file_options_or_throw(v);
+        auto const opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Find the root problem here and propose the smallest useful fix.
 Explain the issue briefly, mention any important assumptions, and provide the answer primarily as a git diff that can be applied directly.
@@ -56,13 +56,14 @@ Prefer minimal, surgical changes over broad rewrites.
 )PROMPT";
 
         std::string error;
-        auto        sources = collect_file_args(v);
+        auto const  sources = collect_file_args(v);
         for (auto const& file : sources.files) {
             output += std::format("File: {}\n\n```{}\n", file.filename().string(), infer_lang(file));
             output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
             output += "\n```\n";
         }
-        for (auto arg : sources.missing) {
+        // todo: this snippet is repeated multiple times across code base, DRY.
+        for (auto const arg : sources.missing) {
             warn_missing_file(error, arg);
         }
 

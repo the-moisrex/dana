@@ -293,7 +293,7 @@ namespace dana::ai {
         };
 
         uploaded_file upload_file(session::match const& match, attachment const& file) {
-            std::string const mime = file.mime.empty() ? guess_mime(file.name) : file.mime;
+            auto const mime = file.mime.empty() ? guess_mime(file.name) : file.mime;
 
             json const ticket_request{
               {    "file_name",          file.name},

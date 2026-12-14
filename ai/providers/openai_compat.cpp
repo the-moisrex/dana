@@ -108,16 +108,16 @@ namespace dana::ai {
          * @return std::optional<std::string> The string payload if valid non-null text; std::nullopt otherwise.
          */
         std::optional<std::string> as_text(attachment const& value) {
-            std::string mime      = value.mime;
-            auto const  semicolon = mime.find(';');
+            auto       mime      = value.mime;
+            auto const semicolon = mime.find(';');
             if (semicolon != std::string::npos) {
                 mime = mime.substr(0, semicolon);
             }
-            mime = lower(trim(mime));
-            if (!is_text_mime(mime) && !is_text_extension(value.name)) {
+            mime = text::trim_view(mime);
+            if (!is_text_mime(mime) && !is_text_extension(value.name)) [[unlikely]] {
                 return std::nullopt;
             }
-            if (value.data.contains('\0')) {
+            if (value.data.contains('\0')) [[unlikely]] {
                 return std::nullopt;
             }
             return value.data;
@@ -218,7 +218,9 @@ namespace dana::ai {
                         content.push_back({
                           {"type", "image_url"},
                           {
-                           "image_url", {{"url", "data:" + attachment.mime + ";base64," + base64_encode(attachment.data)}},
+                           "image_url", {{"url",
+                              // todo: use std::format
+                              "data:" + std::string(attachment.mime) + ";base64," + base64_encode(attachment.data)}},
                            },
                         });
                         continue;
@@ -235,6 +237,7 @@ namespace dana::ai {
                                                      "split or trim it first"));
                         return;
                     }
+                    // todo: this can be a general function in markdown directory
                     std::string block = "File: " + attachment.name + "\n```\n" + *text;
                     while (!block.empty() && (block.back() == '\n' || block.back() == '\r')) {
                         block.pop_back();

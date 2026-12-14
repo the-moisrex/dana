@@ -6,6 +6,7 @@
 #include <string_view>
 #include <tuple>
 
+// todo: don't need `fuzzy` namespace if we rename the functions and the classes to be more descriptive
 namespace dana::fuzzy {
 
     // The match quality buckets, best first. A basename match beats a path match, and

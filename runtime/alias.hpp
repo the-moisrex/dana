@@ -22,6 +22,7 @@
 #include <string_view>
 #include <vector>
 
+// todo: we don't need a namespace for this if we name the classes better
 namespace dana::alias {
 
     namespace fs = std::filesystem;
@@ -32,6 +33,8 @@ namespace dana::alias {
         std::string shown;
     };
 
+    // todo: this class name is too general.
+    // todo: add docstring and usage
     struct [[nodiscard]] table {
         // Map `real` (canonicalized) to `shown`, registering the path as it was
         // given too when the two spellings differ.
@@ -75,6 +78,7 @@ namespace dana::alias {
             bool bare = false;
         };
 
+        // todo: we don't need the `_` at the end; using `m_` is better if we have to
         std::vector<entry>     entries_;
         std::vector<hide_form> forms_;
     };

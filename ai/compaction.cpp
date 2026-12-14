@@ -312,17 +312,15 @@ namespace dana::ai::compaction {
         return (text.size() + 2) / 3 + 1;
     }
 
-    std::size_t estimate_message_tokens(json const& message) noexcept {
-        try {
-            std::size_t tokens  = kMessageOverhead;
-            tokens             += estimate_tokens(message.value("role", ""));
-            tokens             += estimate_tokens(content_text(message));
-            tokens             += tool_call_tokens(message);
-            tokens             += estimate_tokens(message.value("tool_call_id", ""));
-            return tokens;
-        } catch (...) {
-            return kMessageOverhead;
-        }
+    std::size_t estimate_message_tokens(json const& message) noexcept try {
+        std::size_t tokens  = kMessageOverhead;
+        tokens             += estimate_tokens(message.value("role", ""));
+        tokens             += estimate_tokens(content_text(message));
+        tokens             += tool_call_tokens(message);
+        tokens             += estimate_tokens(message.value("tool_call_id", ""));
+        return tokens;
+    } catch (...) {
+        return kMessageOverhead;
     }
 
     bool enabled(budget const& obj) noexcept {

@@ -32,6 +32,7 @@ namespace dana::ai {
     namespace {
 
         using nlohmann::json;
+        using text::trim;
 
         constexpr std::size_t model_column_width       = 10U;
         constexpr std::size_t model_list_timeout       = 5U;
@@ -47,8 +48,6 @@ namespace dana::ai {
         struct [[nodiscard]] help_requested final : std::exception {
             using std::exception::exception;
         };
-
-        using dana::text::trim;
 
         std::string read_all_stdin() {
             std::ostringstream buffer;
@@ -338,8 +337,8 @@ namespace dana::ai {
 
     } // namespace
 
-    bool copy_answer(std::string_view text) {
-        return copy_answer_text(text);
+    bool copy_answer(std::string_view const text) noexcept try { return copy_answer_text(text); } catch (...) {
+        return false;
     }
 
     std::string read_prompt(text::string_views parts) {

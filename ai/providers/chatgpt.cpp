@@ -690,13 +690,13 @@ namespace dana::ai {
                 put.content_type    = file.mime;
                 put.timeout_seconds = 600;
                 put.headers         = {
-                  {          "Content-Type",    file.mime},
-                  {        "x-ms-blob-type",  "BlockBlob"},
-                  {"x-ms-blob-content-type",    file.mime},
-                  {          "x-ms-version", "2020-04-08"},
+                  {          "Content-Type", std::string(file.mime)},
+                  {        "x-ms-blob-type",            "BlockBlob"},
+                  {"x-ms-blob-content-type", std::string(file.mime)},
+                  {          "x-ms-version",           "2020-04-08"},
                 };
                 auto const [status, body] = request_raw(put);
-                if (status >= 400) {
+                if (status >= 400) [[unlikely]] {
                     std::string const detail = body.substr(0, 200);
                     throw std::runtime_error(
                       "uploading " + file.name + " failed: HTTP " + std::to_string(status) + " " + detail);
