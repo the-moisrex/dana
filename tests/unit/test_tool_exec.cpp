@@ -79,9 +79,9 @@ namespace {
         // Distinct inputs: identical calls are deduplicated before the cap.
         std::string const answer = read_call(path, 1) + "\n" + read_call(path, 2) + "\n" + read_call(path, 3) + "\n";
 
-        tool_exec::options opts;
+        tool_batch_options opts;
         opts.max_calls     = 1;
-        auto const outcome = tool_exec::run(ctx.make(), answer, opts);
+        auto const outcome = run_tools_in_text(ctx.make(), answer, opts);
 
         check(outcome.calls.size() == 1, "cap: only max_calls ran");
         check_contains(outcome.blocks, "dropped 2 call(s)", "cap: drop count");
@@ -99,8 +99,8 @@ namespace {
         fixture           ctx;
         std::string const answer = read_call(path, 1) + "\n";
 
-        tool_exec::options opts;
-        auto const         outcome = tool_exec::run(ctx.make(), answer, opts);
+        tool_batch_options opts;
+        auto const         outcome = run_tools_in_text(ctx.make(), answer, opts);
 
         check(outcome.calls.size() == 1, "no cap: the call ran");
         check_not_contains(outcome.blocks, "dropped", "no cap: no drop note");
@@ -119,7 +119,7 @@ namespace {
         fixture           ctx;
         std::string const answer = R"({"tool": "write", "input": {"file": ")" + path.string() + R"("}})";
 
-        tool_exec::options opts;
+        tool_batch_options opts;
         opts.guard = [](tool_call::call const& call, std::string& reason) {
             if (call.name == "write") {
                 reason = "write: blocked by the test guard\n";
@@ -127,7 +127,7 @@ namespace {
             }
             return true;
         };
-        auto const outcome = tool_exec::run(ctx.make(), answer, opts);
+        auto const outcome = run_tools_in_text(ctx.make(), answer, opts);
 
         check(outcome.calls.size() == 1, "guard: the call was seen");
         check(outcome.failed_calls.size() == 1, "guard: the call failed");
@@ -149,14 +149,14 @@ namespace {
 
         std::vector<std::string> started;
         std::vector<std::string> finished;
-        tool_exec::options       opts;
+        tool_batch_options       opts;
         opts.on_start = [&started](tool_call::call const& call) {
             started.push_back(call.name);
         };
         opts.on_result = [&finished](tool_call::call const& call, tool_result const& result) {
-            finished.push_back(call.name + ":" + std::to_string(result.exit_code));
+            finished.push_back(call.name + ":" + std::to_string(to_exit_code(result.status)));
         };
-        auto const outcome = tool_exec::run(ctx.make(), answer, opts);
+        auto const outcome = run_tools_in_text(ctx.make(), answer, opts);
 
         check(outcome.calls.size() == 1, "progress: the call ran");
         check(started == std::vector<std::string>{"read"}, "progress: start fired once");
@@ -180,7 +180,7 @@ namespace {
 
         auto                     subject = permission::default_agent_policy();
         std::vector<std::string> asked;
-        tool_exec::options       opts;
+        tool_batch_options       opts;
         opts.permission_policy = &subject;
         opts.ask               = [&asked](permission::request const& req) {
             asked.push_back(req.action);
@@ -190,7 +190,7 @@ namespace {
         std::string const answer = R"({"tool": "write", "input": {"file": ")" + (outside / "x.txt").string() + R"("}})";
         bool              aborted = false;
         try {
-            (void) tool_exec::run(ctx.make(), answer, opts);
+            (void) run_tools_in_text(ctx.make(), answer, opts);
         } catch (prompt_error const& err) {
             aborted = std::string_view{err.what()} == "no";
         }
@@ -213,7 +213,7 @@ namespace {
 
         std::vector<std::string> started;
         std::vector<std::string> finished;
-        tool_exec::options       opts;
+        tool_batch_options       opts;
         opts.guard = [](tool_call::call const&, std::string& reason) {
             reason = "blocked\n";
             return false;
@@ -222,13 +222,13 @@ namespace {
             started.push_back(call.name);
         };
         opts.on_result = [&finished](tool_call::call const& call, tool_result const& result) {
-            finished.push_back(call.name + ":" + std::to_string(result.exit_code));
+            finished.push_back(call.name + ":" + std::to_string(to_exit_code(result.status)));
         };
-        auto const outcome = tool_exec::run(ctx.make(), answer, opts);
+        auto const outcome = run_tools_in_text(ctx.make(), answer, opts);
 
         check(outcome.failed_calls.size() == 1, "guard progress: the call failed");
         check(started == std::vector<std::string>{"write"}, "guard progress: start fired");
-        check(finished == std::vector<std::string>{"write:2"}, "guard progress: result fired");
+        check(finished == std::vector<std::string>{"write:1"}, "guard progress: result fired");
         check(!std::filesystem::exists(path), "guard progress: the call did not run");
     }
 

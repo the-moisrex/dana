@@ -45,15 +45,14 @@ namespace dana::mcp {
     };
 
     // One live stdio connection to an MCP server.
-    class [[nodiscard]] client {
-      public:
-        static std::unique_ptr<client> connect(server_config const& config, std::string& error);
+    struct [[nodiscard]] mcp_client {
+        static std::unique_ptr<mcp_client> connect(server_config const& config, std::string& error);
 
-        ~client();
-        client(client const&)            = delete;
-        client& operator=(client const&) = delete;
-        client(client&&)                 = delete;
-        client& operator=(client&&)      = delete;
+        ~mcp_client();
+        mcp_client(mcp_client const&)            = delete;
+        mcp_client& operator=(mcp_client const&) = delete;
+        mcp_client(mcp_client&&)                 = delete;
+        mcp_client& operator=(mcp_client&&)      = delete;
 
         [[nodiscard]] bool                     initialize(std::string& error);
         [[nodiscard]] std::vector<remote_tool> list_tools(std::string& error);
@@ -64,7 +63,7 @@ namespace dana::mcp {
         }
 
       private:
-        client() = default;
+        mcp_client() = default;
 
         [[nodiscard]] std::optional<nlohmann::json>
         request(std::string_view method, nlohmann::json const& params, std::string& error);

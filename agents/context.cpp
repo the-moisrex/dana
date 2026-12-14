@@ -61,7 +61,7 @@ namespace dana::agents {
     }
 
     tool_result agent_context::run_tool_now(tool_call::call const& call) {
-        tool_exec::run_options options;
+        tool_execute_options options;
         options.yes       = config_.yes;
         options.engine    = engine_;
         options.snapshot  = snapshot_;
@@ -74,7 +74,7 @@ namespace dana::agents {
           .workspace  = env_of(*chain_).working_dir.string(),
           .prior      = &published_,
         };
-        return tool_exec::execute(*chain_, call, catalog, options);
+        return execute_tool(*chain_, call, catalog, options);
     }
 
     task<tool_result> agent_context::run_tool(tool_call::call call) {

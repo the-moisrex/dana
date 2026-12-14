@@ -88,11 +88,11 @@ namespace dana {
             return;
         }
 
-        tool_exec::options exec_options;
+        tool_batch_options exec_options;
         exec_options.yes            = opts.yes;
         exec_options.abort_on_error = opts.abort_on_error;
         exec_options.json           = opts.json;
-        auto const outcome          = tool_exec::run(v, v.text, exec_options);
+        auto const outcome          = run_tools_in_text(v, v.text, exec_options);
         r.out                       = opts.json ? outcome.json_report : outcome.blocks;
     }
 

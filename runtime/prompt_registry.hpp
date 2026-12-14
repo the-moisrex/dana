@@ -147,7 +147,7 @@ namespace dana {
 
         // MCP-backed tools: the canonical JSON Schema for the remote input and
         // the executor. Both are empty/null for native prompts. The dynamic
-        // registry owns the schema string; `tool_exec::execute` calls
+        // registry owns the schema string; `execute_tool` calls
         // `remote_exec_fn` with the raw JSON input instead of parsing argv and
         // running a sub-prompt.
         std::string remote_input_schema_json{};

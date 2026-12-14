@@ -50,14 +50,13 @@ namespace dana {
             depth_guard& operator=(depth_guard&&)      = delete;
         };
 
-        tool_result fail(tool_call::call const& call, error_kind kind, std::string message) {
+        tool_result fail(tool_call::call const& call, tool_status kind, std::string message) {
             tool_result out;
             out.call_id       = call.id;
             out.name          = call.name;
-            out.error         = kind;
+            out.status        = kind;
             out.error_message = std::move(message);
             out.content       = out.error_message;
-            out.exit_code     = 2;
             return out;
         }
 
@@ -71,32 +70,32 @@ namespace dana {
 
         tool_result execute_subagent(tool_call::call const& call, catalog_context const& ctx) {
             if (!call.input.is_object()) {
-                return fail(call, error_kind::invalid_arguments, "subagent: input must be an object\n");
+                return fail(call, tool_status::invalid_arguments, "subagent: input must be an object\n");
             }
             std::string const agent = string_field(call.input, "agent");
             std::string const task  = string_field(call.input, "prompt");
             if (agent.empty()) {
-                return fail(call, error_kind::invalid_arguments, "subagent: `agent` must be a non-empty string\n");
+                return fail(call, tool_status::invalid_arguments, "subagent: `agent` must be a non-empty string\n");
             }
             if (task.empty()) {
-                return fail(call, error_kind::invalid_arguments, "subagent: `prompt` must be a non-empty string\n");
+                return fail(call, tool_status::invalid_arguments, "subagent: `prompt` must be a non-empty string\n");
             }
             auto const child_agent = agents::create_agent(agent);
             if (child_agent == nullptr) {
-                return fail(call, error_kind::invalid_arguments, "subagent: unknown agent '" + agent + "'\n");
+                return fail(call, tool_status::invalid_arguments, "subagent: unknown agent '" + agent + "'\n");
             }
             if (!child_agent->info().subagent) {
                 return fail(call,
-                            error_kind::invalid_arguments,
+                            tool_status::invalid_arguments,
                             "subagent: '" + agent + "' is a primary agent and cannot run as a subagent\n");
             }
             if (g_subagent_depth >= kMaxSubagentDepth) {
                 return fail(call,
-                            error_kind::permission_denied,
+                            tool_status::permission_denied,
                             "subagent: depth limit reached (" + std::to_string(kMaxSubagentDepth) + ")\n");
             }
             if (ctx.chain == nullptr) {
-                return fail(call, error_kind::unavailable, "subagent: no chain context to run the child under\n");
+                return fail(call, tool_status::unavailable, "subagent: no chain context to run the child under\n");
             }
 
             std::vector<std::string> args;
@@ -118,10 +117,9 @@ namespace dana {
             try {
                 auto const  child = run_sub_prompt_text(*ctx.chain, "ai." + agent, views, task);
                 tool_result out;
-                out.call_id   = call.id;
-                out.name      = call.name;
-                out.exit_code = 0;
-                out.value     = {
+                out.call_id = call.id;
+                out.name    = call.name;
+                out.value   = {
                   { "agent",       agent},
                   {"status", "completed"},
                   {"output",   child.out}
@@ -129,9 +127,9 @@ namespace dana {
                 out.content = child.out;
                 return out;
             } catch (prompt_error const& err) {
-                return fail(call, error_kind::internal_error, std::string{"subagent: "} + err.what());
+                return fail(call, tool_status::internal_error, std::string{"subagent: "} + err.what());
             } catch (std::exception const& err) {
-                return fail(call, error_kind::internal_error, std::string{"subagent: "} + err.what());
+                return fail(call, tool_status::internal_error, std::string{"subagent: "} + err.what());
             }
         }
 

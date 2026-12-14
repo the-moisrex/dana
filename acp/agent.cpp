@@ -1484,10 +1484,9 @@ namespace dana::acp {
                 try {
                     (void) tool_call::to_argv(call);
                 } catch (std::exception const& failure) {
-                    result.error         = error_kind::invalid_arguments;
+                    result.status        = tool_status::invalid_arguments;
                     result.error_message = failure.what();
                     result.content       = failure.what();
-                    result.exit_code     = 2;
                     return result;
                 }
 
@@ -1520,15 +1519,13 @@ namespace dana::acp {
                 };
                 auto const denied = [&session, &call, &result](permission::outcome const& verdict) {
                     if (session.cancelled) {
-                        result.error         = error_kind::cancelled;
+                        result.status        = tool_status::cancelled;
                         result.error_message = "cancelled";
                         result.content       = "cancelled\n";
-                        result.exit_code     = 130;
                     } else {
-                        result.error         = error_kind::permission_denied;
+                        result.status        = tool_status::permission_denied;
                         result.error_message = verdict.feedback.empty() ? "rejected by the user" : verdict.feedback;
                         result.content       = result.error_message + ": " + tool_title(call) + "\n";
-                        result.exit_code     = 1;
                     }
                 };
 
@@ -1570,14 +1567,14 @@ namespace dana::acp {
                                    "in_progress",
                                    call.input)));
 
-                tool_exec::run_options run_options;
+                tool_execute_options run_options;
                 run_options.yes               = false;
                 run_options.authorized        = true;
                 run_options.max_content_bytes = m_options.max_content_bytes;
                 run_options.ask_question      = [this, &session](std::vector<question::item> const& items) {
                     return request_question(session, items);
                 };
-                tool_result const executed = tool_exec::execute(*session.current, call, session.ctx, run_options);
+                tool_result const executed = execute_tool(*session.current, call, session.ctx, run_options);
 
                 m_connection.write(session_update(
                   session.record.id,
@@ -1910,7 +1907,7 @@ namespace dana::acp {
                         results.push_back({native.id, result.content});
                         text::append_block(
                           blocks,
-                          tool_call::format_result(call, result.content, result.exit_code, ok(result)));
+                          tool_call::format_result(call, result.content, to_exit_code(result.status), ok(result)));
                     }
                     session.chat->append_tool_results(results);
                     return blocks;
@@ -1931,7 +1928,7 @@ namespace dana::acp {
                         }
                         text::append_block(
                           blocks,
-                          tool_call::format_result(call, result.content, result.exit_code, ok(result)));
+                          tool_call::format_result(call, result.content, to_exit_code(result.status), ok(result)));
                     }
                     return blocks;
                 };

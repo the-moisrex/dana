@@ -3,12 +3,12 @@
 // The execution half of the tool-call layer: take a resolved `tool_call::call`,
 // validate it against the prompt's declared input, approve it through the
 // policy, and run it in-process. Every transport (native provider tool calls and
-// text-extracted calls) goes through `execute`, so they share validation,
+// text-extracted calls) goes through `execute_tool`, so they share validation,
 // authorization, error semantics and output validation.
 //
-// `run(view, text, options)` stays as the text-mode wrapper: it extracts the
-// calls from an answer and folds the results into the compact `### Tool:`
-// blocks the model reads on its next turn.
+// `run_tools_in_text(view, text, options)` stays as the text-mode wrapper: it
+// extracts the calls from an answer and folds the results into the compact
+// `### Tool:` blocks the model reads on its next turn.
 
 #include "catalog_context.hpp"
 #include "catalog_snapshot.hpp"
@@ -26,11 +26,11 @@ namespace dana::policy {
     class engine;
 } // namespace dana::policy
 
-// todo: we don't need the namespace `tool_exec`; we should rename the general-looking structs/... down there so we don't need this namespace.
-namespace dana::tool_exec {
+namespace dana {
 
-    // todo: `options` is too general; also add docstring
-    struct options {
+    // The batch-level knobs for folding an answer's calls into model-facing
+    // blocks. `run_tools_in_text` and `run_tool_calls` share it.
+    struct [[nodiscard]] tool_batch_options {
         // Turn policy asks into allows (never overrides a deny).
         bool yes              = false;
         // Stop at the first failed call instead of feeding the error back.
@@ -51,8 +51,9 @@ namespace dana::tool_exec {
         // outcome.
         std::function<void(tool_call::call const&)> on_start;
         // Called once per call after it finishes, or when the guard rejects it.
-        // Unlike `outcome::results` this fires for every call even when a later
-        // call aborts the batch, so a progress entry never stays "in progress".
+        // Unlike `tool_batch_result::results` this fires for every call even when
+        // a later call aborts the batch, so a progress entry never stays "in
+        // progress".
         std::function<void(tool_call::call const&, tool_result const&)> on_result;
         // Optional agent authorization, run before policy and execution. The
         // agent decides which calls it permits; the global policy engine is the
@@ -73,8 +74,9 @@ namespace dana::tool_exec {
         question::ask_fn ask_question;
     };
 
-    // todo: add docstring, and also the name `outcome` is too general, and things even get more confusing when `call_result` is there too.
-    struct [[nodiscard]] outcome {
+    // The result of running a batch of calls: what ran, what failed, and the
+    // model-facing blocks.
+    struct [[nodiscard]] tool_batch_result {
         // The calls found in the input text (empty when there were none).
         std::vector<tool_call::call> calls;
         // Names of the calls that failed, in call order. A loop uses this to
@@ -99,11 +101,12 @@ namespace dana::tool_exec {
         std::string json_report;
     };
 
-    struct [[nodiscard]] run_options {
+    // The per-call knobs for `execute_tool`.
+    struct [[nodiscard]] tool_execute_options {
         // Turn policy asks into allows (never overrides a deny).
         bool yes                         = false;
         // A background job was requested. Jobs are deferred, so this currently
-        // yields `error_kind::unavailable`.
+        // yields `tool_status::unavailable`.
         bool background                  = false;
         // Validate stdout against the descriptor's `output_schema` when present.
         bool validate_output             = true;
@@ -111,13 +114,16 @@ namespace dana::tool_exec {
         std::size_t max_content_bytes    = std::size_t{64} * 1024;
         // The per-turn policy engine. Sharing one across a turn keeps `[a]lways`
         // and `[d]eny` answers (and the loaded policy files) alive between calls.
-        // Null means `execute` builds a throwaway engine for a standalone caller.
+        // Null means `execute_tool` builds a throwaway engine for a standalone
+        // caller.
         policy::engine* engine           = nullptr;
-        // The tools advertised for this turn (see `options::snapshot`).
+        // The tools advertised for this turn (see `tool_batch_options::snapshot`).
         catalog_snapshot const* snapshot = nullptr;
-        // Agent authorization, run before policy. See `options::authorize`.
+        // Agent authorization, run before policy. See
+        // `tool_batch_options::authorize`.
         std::function<bool(tool_call::call const&, std::string&)> authorize;
-        // Semantic permission gate. See `options::permission_policy`.
+        // Semantic permission gate. See
+        // `tool_batch_options::permission_policy`.
         permission::policy const*                       permission_policy = nullptr;
         permission::ask_fn                              ask;
         std::function<void(permission::request const&)> on_always;
@@ -131,15 +137,20 @@ namespace dana::tool_exec {
 
     // The single per-call path. `ctx` supplies catalog metadata (availability,
     // summary); `current` supplies the in-process execution environment.
-    [[nodiscard]] tool_result
-    execute(view const& current, tool_call::call const& call, catalog_context const& ctx, run_options const& opts = {});
+    [[nodiscard]] tool_result execute_tool(
+      view const&                 current,
+      tool_call::call const&      call,
+      catalog_context const&      ctx,
+      tool_execute_options const& opts = {});
 
     // Run every call in `text`. A policy deny or a cancelled approval always
     // aborts, whatever `abort_on_error` says: that is the user saying no.
-    [[nodiscard]] outcome run(view const& current, std::string_view text, options const& opts);
+    [[nodiscard]] tool_batch_result
+    run_tools_in_text(view const& current, std::string_view text, tool_batch_options const& opts);
 
     // Run an already-extracted batch. The native transport uses this so it does
     // not re-serialize a provider's calls into text and re-parse them.
-    [[nodiscard]] outcome run_calls(view const& current, std::vector<tool_call::call> calls, options const& opts);
+    [[nodiscard]] tool_batch_result
+    run_tool_calls(view const& current, std::vector<tool_call::call> calls, tool_batch_options const& opts);
 
-} // namespace dana::tool_exec
+} // namespace dana

@@ -137,22 +137,22 @@ namespace {
           {"file", path.string()}
         };
 
-        tool_exec::run_options opts;
+        tool_execute_options opts;
         opts.yes = true;
 
         // A snapshot that names `read` with the current schema lets it run.
         catalog_snapshot fresh;
         fresh.entries.push_back({.name = "read", .fingerprint = tool_schema_fingerprint(*read)});
         opts.snapshot        = &fresh;
-        auto const fresh_res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        auto const fresh_res = execute_tool(ctx.make(), call, ctx.context(), opts);
         check(ok(fresh_res), "snapshot: matching entry runs");
 
         // A changed schema is a stale catalog: unavailable, not executed.
         catalog_snapshot stale;
         stale.entries.push_back({.name = "read", .fingerprint = "not-the-current-schema"});
         opts.snapshot        = &stale;
-        auto const stale_res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
-        check(stale_res.error == error_kind::unavailable, "snapshot: changed tool is unavailable");
+        auto const stale_res = execute_tool(ctx.make(), call, ctx.context(), opts);
+        check(stale_res.status == tool_status::unavailable, "snapshot: changed tool is unavailable");
 
         // A tool that was advertised and then disappeared is unavailable too.
         catalog_snapshot vanished;
@@ -161,14 +161,14 @@ namespace {
         tool_call::call missing;
         missing.id             = "call_1";
         missing.name           = "no-such-tool";
-        auto const missing_res = tool_exec::execute(ctx.make(), missing, ctx.context(), opts);
-        check(missing_res.error == error_kind::unavailable, "snapshot: disappeared tool is unavailable");
+        auto const missing_res = execute_tool(ctx.make(), missing, ctx.context(), opts);
+        check(missing_res.status == tool_status::unavailable, "snapshot: disappeared tool is unavailable");
 
         // A tool never advertised is not rejected by the snapshot: it still goes
         // through the executor (and its policy allow rule).
         catalog_snapshot empty;
         opts.snapshot       = &empty;
-        auto const open_res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        auto const open_res = execute_tool(ctx.make(), call, ctx.context(), opts);
         check(ok(open_res), "snapshot: a hidden tool called directly still runs through policy");
 
         // The same holds when the catalog fact hides it: facts shape the catalog,
@@ -176,9 +176,9 @@ namespace {
         // call would do.
         fixture excluded;
         excluded.prior.set(keys::tool_exclude, "read");
-        tool_exec::run_options direct;
+        tool_execute_options direct;
         direct.yes            = true;
-        auto const direct_res = tool_exec::execute(excluded.make(), call, excluded.context(), direct);
+        auto const direct_res = execute_tool(excluded.make(), call, excluded.context(), direct);
         check(ok(direct_res), "exclude: a directly called hidden tool still runs through policy");
 
         // Availability is different: a session-scoped tool that cannot run here
@@ -190,8 +190,8 @@ namespace {
         tidy_call.input = {
           {"FILE", path.string()}
         };
-        auto const tidy_res = tool_exec::execute(plain.make(), tidy_call, plain.context(), direct);
-        check(tidy_res.error == error_kind::unavailable, "availability: a session-scoped tool is unavailable");
+        auto const tidy_res = execute_tool(plain.make(), tidy_call, plain.context(), direct);
+        check(tidy_res.status == tool_status::unavailable, "availability: a session-scoped tool is unavailable");
 
         std::error_code ec;
         std::filesystem::remove(path, ec);
@@ -229,10 +229,10 @@ namespace {
           {"file", path.string()}
         };
 
-        tool_exec::run_options opts;
+        tool_execute_options opts;
         opts.yes       = true;
         opts.snapshot  = &snapshot;
-        auto const res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        auto const res = execute_tool(ctx.make(), call, ctx.context(), opts);
         check(ok(res), "native catalog: snapshot fingerprint matches execution");
 
         std::error_code ec;

@@ -25,9 +25,9 @@ namespace dana::agents {
     struct bridge;
 
     struct [[nodiscard]] tool_batch {
-        std::vector<tool_exec::outcome::call_result> results;
-        std::string                                  blocks;
-        std::string                                  extra;
+        std::vector<tool_batch_result::call_result> results;
+        std::string                                 blocks;
+        std::string                                 extra;
         // The user declined a call (or a hard policy deny stopped the batch).
         // The loop ends the turn instead of feeding the refusal back.
         bool cancelled = false;

@@ -4,7 +4,7 @@
 //
 // `tools/list` advertises every prompt that declares an input schema (the same
 // set `.tools --for native` shows). `tools/call` builds a `tool_call::call` and
-// dispatches through `tool_exec::execute`, so the remote caller gets the same
+// dispatches through `execute_tool`, so the remote caller gets the same
 // validation, policy and output handling as a local model.
 
 #include <cstddef>

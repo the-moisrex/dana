@@ -97,12 +97,12 @@ namespace dana::mcp {
             call.input  = params.value("arguments", json::object());
             call.source = tool_call::call_source::native;
 
-            tool_exec::run_options run_opts;
+            tool_execute_options run_opts;
             run_opts.yes               = opts.yes;
             run_opts.max_content_bytes = opts.max_content_bytes;
             run_opts.engine            = engine;
 
-            tool_result const result = tool_exec::execute(current, call, ctx, run_opts);
+            tool_result const result = execute_tool(current, call, ctx, run_opts);
 
             json content = json::array();
             content.push_back(json{

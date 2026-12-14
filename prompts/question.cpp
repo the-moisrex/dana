@@ -25,16 +25,13 @@ namespace dana {
 
     namespace {
 
-        constexpr int kCancelledExit = 130;
-
-        tool_result fail(tool_call::call const& call, error_kind kind, std::string message) {
+        tool_result fail(tool_call::call const& call, tool_status kind, std::string message) {
             tool_result out;
             out.call_id       = call.id;
             out.name          = call.name;
-            out.error         = kind;
+            out.status        = kind;
             out.error_message = std::move(message);
             out.content       = out.error_message;
-            out.exit_code     = kind == error_kind::cancelled ? kCancelledExit : 2;
             return out;
         }
 
@@ -78,11 +75,11 @@ namespace dana {
 
         tool_result execute_question(tool_call::call const& call, catalog_context const& ctx) {
             if (!call.input.is_object()) {
-                return fail(call, error_kind::invalid_arguments, "question: input must be an object\n");
+                return fail(call, tool_status::invalid_arguments, "question: input must be an object\n");
             }
             auto const questions = call.input.find("questions");
             if (questions == call.input.end() || !questions->is_array() || questions->empty()) {
-                return fail(call, error_kind::invalid_arguments, "question: `questions` must be a non-empty array\n");
+                return fail(call, tool_status::invalid_arguments, "question: `questions` must be a non-empty array\n");
             }
 
             std::vector<question::item> items;
@@ -91,7 +88,7 @@ namespace dana {
                 auto parsed = parse_item(raw);
                 if (!parsed) {
                     return fail(call,
-                                error_kind::invalid_arguments,
+                                tool_status::invalid_arguments,
                                 "question: every question needs a non-empty `question` and valid `options`\n");
                 }
                 items.push_back(std::move(*parsed));
@@ -99,13 +96,13 @@ namespace dana {
 
             if (ctx.ask_question == nullptr || !*ctx.ask_question) {
                 return fail(call,
-                            error_kind::cancelled,
+                            tool_status::cancelled,
                             "question: no interactive client is available to answer this question\n");
             }
 
             auto const answers = (*ctx.ask_question)(items);
             if (!answers) {
-                return fail(call, error_kind::cancelled, "question: dismissed by the user\n");
+                return fail(call, tool_status::cancelled, "question: dismissed by the user\n");
             }
 
             nlohmann::json value = nlohmann::json::array();
@@ -146,11 +143,10 @@ namespace dana {
             }
 
             tool_result out;
-            out.call_id   = call.id;
-            out.name      = call.name;
-            out.value     = std::move(value);
-            out.exit_code = 0;
-            out.content   = std::move(content);
+            out.call_id = call.id;
+            out.name    = call.name;
+            out.value   = std::move(value);
+            out.content = std::move(content);
             return out;
         }
 

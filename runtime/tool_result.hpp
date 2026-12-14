@@ -5,8 +5,8 @@
 // This is the single result type every transport consumes: a native provider
 // `tool_calls` entry and a text-extracted fenced call both resolve to a
 // `tool_call::call` and both produce this. `ok()` is defined in terms of the
-// typed `error`, never a metadata key: a permission denial and a rate limit must
-// not look alike to a retry switch. The struct is a pure data carrier; its
+// typed `status`, never a metadata key: a permission denial and a rate limit
+// must not look alike to a retry switch. The struct is a pure data carrier; its
 // predicates are free functions so it stays an aggregate.
 //
 // `value` is a three-way distinction, which is why it is `optional`:
@@ -17,13 +17,16 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace dana {
 
-    // Why a call failed. A caller switches on this, not on an exit code or a
+    // The single outcome of a call: success, a background job that started, or
+    // one typed failure. A caller switches on this, not on an exit code or a
     // message substring.
-    enum struct [[nodiscard]] error_kind : unsigned char {
-        none,
+    enum struct [[nodiscard]] tool_status : unsigned char {
+        ok,                        // completed without a typed error
+        running,                   // a background job started; value/metadata carry the handle
         invalid_arguments,         // fix the call; not retryable
         unknown_tool,              // tool name not found; not retryable
         permission_denied,         // surface to the user; not retryable
@@ -36,30 +39,31 @@ namespace dana {
         unavailable,               // the tool exists but is not usable here
     };
 
-    [[nodiscard]] std::string_view to_string(error_kind value) noexcept;
+    // The machine token (`invalid_arguments`), for logs and retry switches.
+    [[nodiscard]] std::string_view to_string(tool_status value) noexcept;
 
-    // todo: merge execution state and error_kind into one single enum.
-    enum struct [[nodiscard]] execution_state : unsigned char {
-        completed,
-        running, // a background job started; value/metadata carry the handle
-    };
+    // A short human phrase (`invalid arguments`) for a message with no custom
+    // detail of its own.
+    [[nodiscard]] std::string_view default_message(tool_status value) noexcept;
+
+    // The process exit code that represents this status when a caller needs to
+    // propagate or render one.
+    [[nodiscard]] int to_exit_code(tool_status value) noexcept;
 
     struct [[nodiscard]] tool_result {
-        execution_state state = execution_state::completed;
+        tool_status status = tool_status::ok;
 
         std::optional<nlohmann::json> value;   // see the three-way note above
         std::string                   content; // model-facing text
         nlohmann::json                metadata = nlohmann::json::object();
 
-        // todo: merge error, and exit code into one single std::int32_t value, and use to_string(...) or something like that for the error_message if possible (if we're putting custom error messages, then we should keep the error message, if not, a general integer can carry all needed information).
-        error_kind  error = error_kind::none;
+        // Custom failure detail. Empty means `default_message(status)`.
         std::string error_message;
         std::string call_id; // ties the result to its call
         std::string name;
-        int         exit_code = 0;
     };
 
-    // True when the call completed without a typed error.
+    // True when the call did not fail: it completed or started a background job.
     [[nodiscard]] bool ok(tool_result const& result) noexcept;
 
     // True when the call started a background job rather than completing.

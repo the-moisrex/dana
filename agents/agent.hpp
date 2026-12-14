@@ -34,9 +34,7 @@ namespace dana {
         class engine;
     } // namespace policy
 
-    namespace tool_exec {
-        struct outcome;
-    } // namespace tool_exec
+    struct tool_batch_result;
 } // namespace dana
 
 namespace dana::agents {
@@ -101,11 +99,11 @@ namespace dana::agents {
     // Display hooks. The agent owns the loop but never writes to a terminal
     // directly; the dispatcher supplies these.
     struct [[nodiscard]] agent_display {
-        std::function<void(std::string_view)>                             status;
-        std::function<void(std::string_view)>                             usage;
-        std::function<void(std::string_view)>                             prose;
-        std::function<void(tool_exec::outcome const&, std::size_t, bool)> results;
-        std::function<void(int, int)>                                     turn_start;
+        std::function<void(std::string_view)>                            status;
+        std::function<void(std::string_view)>                            usage;
+        std::function<void(std::string_view)>                            prose;
+        std::function<void(tool_batch_result const&, std::size_t, bool)> results;
+        std::function<void(int, int)>                                    turn_start;
         // One call is about to run. Reporting it before execution is what makes
         // a long edit or command visible while it happens, not just afterwards.
         std::function<void(tool_call::call const&)> tool_start;

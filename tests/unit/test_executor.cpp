@@ -81,10 +81,10 @@ namespace {
         fixture ctx;
         auto    call   = read_call(path);
         call.id        = "call_0_0";
-        auto const res = tool_exec::execute(ctx.make(), call, ctx.context());
+        auto const res = execute_tool(ctx.make(), call, ctx.context());
 
         check(ok(res), "happy: result is ok");
-        check(res.error == error_kind::none, "happy: no typed error");
+        check(res.status == tool_status::ok, "happy: no typed error");
         check(res.call_id == "call_0_0", "happy: call id is propagated");
         check(res.name == "read", "happy: name is propagated");
         check_contains(res.content, "alpha", "happy: content carries the file");
@@ -95,46 +95,44 @@ namespace {
 
     void test_unknown_tool() {
         fixture    ctx;
-        auto const res = tool_exec::execute(
+        auto const res = execute_tool(
           ctx.make(),
           tool_call::call{.name = "definitely_not_a_tool", .input = nlohmann::json::object(), .block = {}},
           ctx.context());
         check(!ok(res), "unknown: not ok");
-        check(res.error == error_kind::unknown_tool, "unknown: typed error");
-        check(res.exit_code == 2, "unknown: usage exit code");
+        check(res.status == tool_status::unknown_tool, "unknown: typed error");
+        check(to_exit_code(res.status) == 2, "unknown: usage exit code");
     }
 
     void test_invalid_arguments() {
         fixture    ctx;
-        auto const res = tool_exec::execute(
-          ctx.make(),
-          tool_call::call{.name = "read", .input = {{"not_a_parameter", 1}}, .block = {}},
-          ctx.context());
+        auto const res = execute_tool(ctx.make(),
+                                      tool_call::call{.name = "read", .input = {{"not_a_parameter", 1}}, .block = {}},
+                                      ctx.context());
         check(!ok(res), "invalid: not ok");
-        check(res.error == error_kind::invalid_arguments, "invalid: typed error");
+        check(res.status == tool_status::invalid_arguments, "invalid: typed error");
     }
 
     void test_missing_required_operand() {
         fixture    ctx;
-        auto const res = tool_exec::execute(
-          ctx.make(),
-          tool_call::call{.name = "read", .input = nlohmann::json::object(), .block = {}},
-          ctx.context());
+        auto const res = execute_tool(ctx.make(),
+                                      tool_call::call{.name = "read", .input = nlohmann::json::object(), .block = {}},
+                                      ctx.context());
         check(!ok(res), "missing: not ok");
-        check(res.error == error_kind::invalid_arguments, "missing: typed error");
+        check(res.status == tool_status::invalid_arguments, "missing: typed error");
     }
 
     void test_background_is_unavailable() {
         auto const path = std::filesystem::temp_directory_path() / "dana_executor_bg.txt";
         std::ofstream(path) << "alpha\n";
 
-        fixture                ctx;
-        tool_exec::run_options opts;
+        fixture              ctx;
+        tool_execute_options opts;
         opts.background = true;
-        auto const res  = tool_exec::execute(ctx.make(), read_call(path), ctx.context(), opts);
+        auto const res  = execute_tool(ctx.make(), read_call(path), ctx.context(), opts);
 
         check(!ok(res), "background: not ok");
-        check(res.error == error_kind::unavailable, "background: typed error");
+        check(res.status == tool_status::unavailable, "background: typed error");
 
         std::error_code ec;
         std::filesystem::remove(path, ec);
@@ -156,9 +154,9 @@ nlohmann::json::array({
 })}},
           .block = {  },
         };
-        tool_exec::run_options opts;
+        tool_execute_options opts;
         opts.yes       = true;
-        auto const res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        auto const res = execute_tool(ctx.make(), call, ctx.context(), opts);
         check(ok(res), "todowrite: ok");
         check_contains(res.content, "2 item(s)", "todowrite: count");
         check_contains(res.content, "1 in progress", "todowrite: in-progress count");
@@ -167,9 +165,9 @@ nlohmann::json::array({
         bad.input = {
           {"todos", nlohmann::json::array({{{"content", "x"}, {"status", "bogus"}}})}
         };
-        auto const rejected = tool_exec::execute(ctx.make(), bad, ctx.context(), opts);
+        auto const rejected = execute_tool(ctx.make(), bad, ctx.context(), opts);
         check(!ok(rejected), "todowrite: invalid status rejected");
-        check(rejected.error == error_kind::invalid_arguments, "todowrite: typed argument error");
+        check(rejected.status == tool_status::invalid_arguments, "todowrite: typed argument error");
     }
 
     void test_question() {
@@ -197,18 +195,18 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
 {{"label", "postgres"}, {"description", "server"}}})}}})}},
           .block = {                                                        },
         };
-        tool_exec::run_options opts;
+        tool_execute_options opts;
         opts.yes       = true;
-        auto const res = tool_exec::execute(ctx.make(), call, context, opts);
+        auto const res = execute_tool(ctx.make(), call, context, opts);
         check(ok(res), "question: ok");
         check_contains(res.content, "sqlite", "question: selected label");
         check(res.value.has_value(), "question: structured value");
 
         auto dismissed = ctx.context();
         check(!dismissed.ask_question, "question: no channel by default");
-        auto const cancelled = tool_exec::execute(ctx.make(), call, dismissed, opts);
+        auto const cancelled = execute_tool(ctx.make(), call, dismissed, opts);
         check(!ok(cancelled), "question: no channel is not ok");
-        check(cancelled.error == error_kind::cancelled, "question: no channel cancels");
+        check(cancelled.status == tool_status::cancelled, "question: no channel cancels");
     }
 
     void test_patch() {
@@ -225,15 +223,15 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
           "--- /dev/null\n+++ b/" +
           (dir / "new.txt").string() + "\n@@ -0,0 +1,2 @@\n+one\n+two\n";
 
-        fixture                ctx;
-        tool_exec::run_options opts;
+        fixture              ctx;
+        tool_execute_options opts;
         opts.yes        = true;
         auto const call = tool_call::call{
           .name  = "patch",
           .input = {{"patchText", diff}},
           .block = {},
         };
-        auto const res = tool_exec::execute(ctx.make(), call, ctx.context(), opts);
+        auto const res = execute_tool(ctx.make(), call, ctx.context(), opts);
         check(ok(res), "patch: ok");
 
         std::ifstream modified(existing);
@@ -251,16 +249,16 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
                        "\n@@ -1,1 +1,1 @@\n-not present\n+x\n"}},
           .block = {},
         };
-        auto const rejected = tool_exec::execute(ctx.make(), bad, ctx.context(), opts);
+        auto const rejected = execute_tool(ctx.make(), bad, ctx.context(), opts);
         check(!ok(rejected), "patch: missing context is rejected");
-        check(rejected.error == error_kind::invalid_arguments, "patch: typed argument error");
+        check(rejected.status == tool_status::invalid_arguments, "patch: typed argument error");
 
         std::filesystem::remove_all(dir, ec);
     }
 
     void test_subagent_validation() {
-        fixture                ctx;
-        tool_exec::run_options opts;
+        fixture              ctx;
+        tool_execute_options opts;
         opts.yes = true;
 
         auto const missing_chain = tool_call::call{
@@ -268,28 +266,28 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
           .input = {{"agent", "general"}, {"description", "x"}, {"prompt", "do it"}},
           .block = {},
         };
-        auto const unavailable = tool_exec::execute(ctx.make(), missing_chain, ctx.context(), opts);
+        auto const unavailable = execute_tool(ctx.make(), missing_chain, ctx.context(), opts);
         check(!ok(unavailable), "subagent: no chain is not ok");
-        check(unavailable.error == error_kind::unavailable, "subagent: no chain is unavailable");
+        check(unavailable.status == tool_status::unavailable, "subagent: no chain is unavailable");
 
         auto const build = tool_call::call{
           .name  = "subagent",
           .input = {{"agent", "build"}, {"description", "x"}, {"prompt", "do it"}},
           .block = {},
         };
-        auto const rejected = tool_exec::execute(ctx.make(), build, ctx.context(), opts);
+        auto const rejected = execute_tool(ctx.make(), build, ctx.context(), opts);
         check(!ok(rejected), "subagent: build is rejected");
-        check(rejected.error == error_kind::invalid_arguments, "subagent: build is an argument error");
+        check(rejected.status == tool_status::invalid_arguments, "subagent: build is an argument error");
     }
 
     void test_content_is_bounded() {
         auto const path = std::filesystem::temp_directory_path() / "dana_executor_long.txt";
         std::ofstream(path) << "0123456789abcdefghijklmnopqrstuvwxyz\n";
 
-        fixture                ctx;
-        tool_exec::run_options opts;
+        fixture              ctx;
+        tool_execute_options opts;
         opts.max_content_bytes = 8;
-        auto const res         = tool_exec::execute(ctx.make(), read_call(path), ctx.context(), opts);
+        auto const res         = execute_tool(ctx.make(), read_call(path), ctx.context(), opts);
 
         check(ok(res), "bounded: the call still succeeds");
         check_contains(res.content, "[truncated", "bounded: truncation is explicit");

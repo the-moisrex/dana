@@ -88,7 +88,7 @@ namespace dana::agents {
             });
         }
 
-        std::vector<std::string> edited_source_files(tool_exec::outcome const& outcome) {
+        std::vector<std::string> edited_source_files(tool_batch_result const& outcome) {
             std::vector<std::string> files;
             for (auto const& call : outcome.calls) {
                 if (call.name != "edit" && call.name != "write" && call.name != "nolint") {
@@ -315,7 +315,7 @@ namespace dana::agents {
 
     std::optional<tool_batch> tool_runner::execute_batch(std::vector<tool_call::call> calls, std::size_t found) {
         last_cancelled_ = false;
-        tool_exec::options exec_options;
+        tool_batch_options exec_options;
         exec_options.yes       = config_->yes;
         exec_options.max_calls = config_->loop.max_calls_per_turn;
         exec_options.snapshot  = snapshot_;
@@ -331,7 +331,7 @@ namespace dana::agents {
             // A chain-mode editor saw the call start over the bridge; close the
             // same entry here even if a later call aborts the batch.
             if (!config_->no_tools) {
-                ask_bridge::tool_finished(call.id, call.name, result.content, result.exit_code, ok(result));
+                ask_bridge::tool_finished(call.id, call.name, result.content, to_exit_code(result.status), ok(result));
             }
         };
         exec_options.permission_policy = permission_.policy.get();
@@ -410,9 +410,9 @@ namespace dana::agents {
         }
         consecutive_repeats_ = 0;
 
-        tool_exec::outcome outcome;
+        tool_batch_result outcome;
         try {
-            outcome = tool_exec::run_calls(*chain_, std::move(calls), exec_options);
+            outcome = run_tool_calls(*chain_, std::move(calls), exec_options);
         } catch (prompt_error const& cancelled) {
             // A decline (or a hard policy deny) stops the batch. The loop ends
             // the turn instead of letting the exception escape; the partial

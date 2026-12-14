@@ -1,4 +1,4 @@
-#include "../mcp/client.hpp"
+#include "../mcp/mcp_client.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/prompt_registry.hpp"
 #include "../runtime/stage.hpp"
@@ -129,7 +129,7 @@ namespace dana {
             call.source = tool_call::call_source::tools_run;
             if (!opts.input.empty()) {
                 call.input = nlohmann::json::parse(opts.input, nullptr, false);
-                if (call.input.is_discarded()) {
+                if (call.input.is_discarded()) [[unlikely]] {
                     throw usage_error{"prompt mcp: the input argument is not valid JSON\n"};
                 }
             } else {
@@ -141,12 +141,12 @@ namespace dana {
               .workspace  = env_of(v).working_dir.string(),
               .prior      = &prior_of(v),
             };
-            tool_exec::run_options run_opts;
+            tool_execute_options run_opts;
             run_opts.yes             = opts.yes;
-            tool_result const result = tool_exec::execute(v, call, ctx, run_opts);
+            tool_result const result = execute_tool(v, call, ctx, run_opts);
             r.out                    = result.content;
-            if (!ok(result)) {
-                throw prompt_error{result.exit_code == 0 ? 1 : result.exit_code, result.content};
+            if (!ok(result)) [[unlikely]] {
+                throw prompt_error{to_exit_code(result.status), result.content};
             }
         }
 

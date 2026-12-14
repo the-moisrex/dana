@@ -39,24 +39,23 @@ namespace dana {
             return std::string(kTodosKeyPrefix) + ctx.workspace;
         }
 
-        tool_result fail(tool_call::call const& call, error_kind kind, std::string message) {
+        tool_result fail(tool_call::call const& call, tool_status kind, std::string message) {
             tool_result out;
             out.call_id       = call.id;
             out.name          = call.name;
-            out.error         = kind;
+            out.status        = kind;
             out.error_message = std::move(message);
             out.content       = out.error_message;
-            out.exit_code     = 2;
             return out;
         }
 
         tool_result execute_todos(tool_call::call const& call, catalog_context const& ctx) {
             if (!call.input.is_object()) {
-                return fail(call, error_kind::invalid_arguments, "todowrite: input must be an object\n");
+                return fail(call, tool_status::invalid_arguments, "todowrite: input must be an object\n");
             }
             auto const todos = call.input.find("todos");
             if (todos == call.input.end() || !todos->is_array()) {
-                return fail(call, error_kind::invalid_arguments, "todowrite: `todos` must be an array\n");
+                return fail(call, tool_status::invalid_arguments, "todowrite: `todos` must be an array\n");
             }
 
             std::size_t pending     = 0;
@@ -67,18 +66,18 @@ namespace dana {
 
             for (auto const& item : *todos) {
                 if (!item.is_object()) {
-                    return fail(call, error_kind::invalid_arguments, "todowrite: every todo must be an object\n");
+                    return fail(call, tool_status::invalid_arguments, "todowrite: every todo must be an object\n");
                 }
                 auto const content = item.find("content");
                 auto const status  = item.find("status");
                 if (content == item.end() || !content->is_string() || content->get<std::string>().empty()) {
                     return fail(call,
-                                error_kind::invalid_arguments,
+                                tool_status::invalid_arguments,
                                 "todowrite: every todo needs a non-empty `content`\n");
                 }
                 if (status == item.end() || !status->is_string() || !valid_status(status->get<std::string>())) {
                     return fail(call,
-                                error_kind::invalid_arguments,
+                                tool_status::invalid_arguments,
                                 "todowrite: `status` must be pending, in_progress, completed or cancelled\n");
                 }
                 std::string const state = status->get<std::string>();
@@ -101,14 +100,15 @@ namespace dana {
             std::string const key = todos_key(ctx);
             std::string       error;
             if (!state::kv_set(key, call.input.dump(), error)) {
-                return fail(call, error_kind::internal_error, "todowrite: could not persist the list: " + error + "\n");
+                return fail(call,
+                            tool_status::internal_error,
+                            "todowrite: could not persist the list: " + error + "\n");
             }
 
             tool_result out;
-            out.call_id   = call.id;
-            out.name      = call.name;
-            out.value     = call.input;
-            out.exit_code = 0;
+            out.call_id = call.id;
+            out.name    = call.name;
+            out.value   = call.input;
             out.content =
               "Updated todo list (" + std::to_string(todos->size()) + " item(s): " + std::to_string(pending) +
               " pending, " + std::to_string(in_progress) + " in progress, " + std::to_string(completed) +

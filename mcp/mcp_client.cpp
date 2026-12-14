@@ -1,4 +1,4 @@
-#include "client.hpp"
+#include "mcp_client.hpp"
 
 #include "../core/lsp/transport.hpp"
 #include "../runtime/errors.hpp"
@@ -26,11 +26,11 @@ namespace dana::mcp {
         constexpr std::chrono::milliseconds kRequestTimeout{30'000};
 
         struct registered_tool {
-            client*     owner = nullptr;
+            mcp_client* owner = nullptr;
             std::string remote_name;
         };
 
-        std::vector<std::unique_ptr<client>>             g_clients;
+        std::vector<std::unique_ptr<mcp_client>>         g_clients;
         std::unordered_map<std::string, registered_tool> g_registered;
 
         std::string config_dir(std::filesystem::path const& git_root) {
@@ -120,7 +120,7 @@ namespace dana::mcp {
         return servers;
     }
 
-    std::unique_ptr<client> client::connect(server_config const& config, std::string& error) {
+    std::unique_ptr<mcp_client> mcp_client::connect(server_config const& config, std::string& error) {
         if (config.command.empty()) {
             error = "mcp: server '" + config.name + "' has no command";
             return nullptr;
@@ -135,15 +135,15 @@ namespace dana::mcp {
         if (!transport) {
             return nullptr;
         }
-        auto connection         = std::unique_ptr<client>(new client());
+        auto connection         = std::unique_ptr<mcp_client>(new mcp_client());
         connection->m_name      = config.name;
         connection->m_transport = std::move(transport);
         return connection;
     }
 
-    client::~client() = default;
+    mcp_client::~mcp_client() = default;
 
-    std::optional<json> client::request(std::string_view method, json const& params, std::string& error) {
+    std::optional<json> mcp_client::request(std::string_view method, json const& params, std::string& error) {
         std::int64_t const request_id = m_next_id++;
         std::string        write_error;
         if (m_transport->write(encode(make_request(request_id, method, params)), kRequestTimeout, write_error) !=
@@ -195,7 +195,7 @@ namespace dana::mcp {
         }
     }
 
-    bool client::initialize(std::string& error) {
+    bool mcp_client::initialize(std::string& error) {
         json const params{
           {"protocolVersion",kProtocolVersion                             },
           {   "capabilities",   json::object()},
@@ -213,7 +213,7 @@ namespace dana::mcp {
         return true;
     }
 
-    std::vector<remote_tool> client::list_tools(std::string& error) {
+    std::vector<remote_tool> mcp_client::list_tools(std::string& error) {
         std::vector<remote_tool> tools;
         auto const               result = request("tools/list", json::object(), error);
         if (!result) {
@@ -240,7 +240,7 @@ namespace dana::mcp {
         return tools;
     }
 
-    tool_result client::call_tool(std::string_view name, json const& arguments, std::string& error) {
+    tool_result mcp_client::call_tool(std::string_view name, json const& arguments, std::string& error) {
         tool_result out;
         out.name = std::string(name);
 
@@ -301,7 +301,7 @@ namespace dana::mcp {
                 continue;
             }
             std::string connection_error;
-            auto        connection = client::connect(config, connection_error);
+            auto        connection = mcp_client::connect(config, connection_error);
             if (!connection) {
                 error = connection_error;
                 return false;

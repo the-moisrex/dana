@@ -291,30 +291,29 @@ namespace dana {
             return true;
         }
 
-        tool_result fail(tool_call::call const& call, error_kind kind, std::string message) {
+        tool_result fail(tool_call::call const& call, tool_status kind, std::string message) {
             tool_result out;
             out.call_id       = call.id;
             out.name          = call.name;
-            out.error         = kind;
+            out.status        = kind;
             out.error_message = std::move(message);
             out.content       = out.error_message;
-            out.exit_code     = 2;
             return out;
         }
 
         tool_result execute_patch(tool_call::call const& call, catalog_context const& /*ctx*/) {
             if (!call.input.is_object()) {
-                return fail(call, error_kind::invalid_arguments, "patch: input must be an object\n");
+                return fail(call, tool_status::invalid_arguments, "patch: input must be an object\n");
             }
             auto const text = call.input.find("patchText");
             if (text == call.input.end() || !text->is_string() || text->get<std::string>().empty()) {
-                return fail(call, error_kind::invalid_arguments, "patch: `patchText` must be a non-empty string\n");
+                return fail(call, tool_status::invalid_arguments, "patch: `patchText` must be a non-empty string\n");
             }
 
             std::vector<file_patch> files;
             std::string             error;
             if (!parse_patch(text->get_ref<std::string const&>(), files, error)) {
-                return fail(call, error_kind::invalid_arguments, std::move(error));
+                return fail(call, tool_status::invalid_arguments, std::move(error));
             }
 
             // Stage every file in memory first; only write once all hunks apply.
@@ -332,25 +331,25 @@ namespace dana {
                 bool const  new_file = file.old_path == "/dev/null" || file.old_path.empty();
                 std::string path     = file.new_path;
                 if (path == "/dev/null" || path.empty()) {
-                    return fail(call, error_kind::invalid_arguments, "patch: a file header has no target path\n");
+                    return fail(call, tool_status::invalid_arguments, "patch: a file header has no target path\n");
                 }
 
                 staged current;
                 current.path = path;
                 bool exists  = false;
                 if (!read_file(path, current.lines, current.trailing_newline, exists)) {
-                    return fail(call, error_kind::internal_error, "patch: could not read " + path + "\n");
+                    return fail(call, tool_status::internal_error, "patch: could not read " + path + "\n");
                 }
                 current.existed = exists;
                 if (new_file && exists) {
-                    return fail(call, error_kind::invalid_arguments, "patch: " + path + " already exists\n");
+                    return fail(call, tool_status::invalid_arguments, "patch: " + path + " already exists\n");
                 }
                 if (!new_file && !exists) {
-                    return fail(call, error_kind::invalid_arguments, "patch: " + path + " does not exist\n");
+                    return fail(call, tool_status::invalid_arguments, "patch: " + path + " does not exist\n");
                 }
                 for (auto const& h : file.hunks) {
                     if (!apply_hunk(current.lines, h, error)) {
-                        return fail(call, error_kind::invalid_arguments, std::move(error));
+                        return fail(call, tool_status::invalid_arguments, std::move(error));
                     }
                 }
                 staged_files.push_back(std::move(current));
@@ -359,7 +358,7 @@ namespace dana {
             std::string summary;
             for (auto const& file : staged_files) {
                 if (!write_file(file.path, file.lines, file.trailing_newline)) {
-                    return fail(call, error_kind::internal_error, "patch: could not write " + file.path + "\n");
+                    return fail(call, tool_status::internal_error, "patch: could not write " + file.path + "\n");
                 }
                 summary += (file.existed ? "updated " : "created ");
                 summary += file.path;
@@ -367,10 +366,9 @@ namespace dana {
             }
 
             tool_result out;
-            out.call_id   = call.id;
-            out.name      = call.name;
-            out.exit_code = 0;
-            out.content   = std::move(summary);
+            out.call_id = call.id;
+            out.name    = call.name;
+            out.content = std::move(summary);
             return out;
         }
 

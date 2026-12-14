@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace dana::tool_exec {
+namespace dana {
 
     namespace {
 
@@ -88,6 +88,12 @@ namespace dana::tool_exec {
             return content;
         }
 
+        // The message a caller propagates or shows when the result carries no
+        // custom detail of its own.
+        std::string failure_message(tool_result const& result) {
+            return result.error_message.empty() ? std::string(default_message(result.status)) : result.error_message;
+        }
+
         // Authorize one call. When a semantic policy is supplied it is the only
         // gate: the call becomes an `(action, resource)` request and the
         // transport's `ask` settles an `ask`. Otherwise the legacy command
@@ -95,7 +101,7 @@ namespace dana::tool_exec {
         std::optional<tool_result> authorize_call(
           tool_call::call const&          call,
           prompt_descriptor const&        desc,
-          run_options const&              opts,
+          tool_execute_options const&     opts,
           policy::engine&                 engine,
           std::vector<std::string> const& argv,
           environment const&              env) {
@@ -104,13 +110,12 @@ namespace dana::tool_exec {
                     tool_result out;
                     out.call_id = call.id;
                     out.name    = call.name;
-                    out.error   = verdict.verdict == permission::effect::deny
-                                    ? error_kind::permission_denied
-                                    : error_kind::cancelled;
+                    out.status  = verdict.verdict == permission::effect::deny
+                                    ? tool_status::permission_denied
+                                    : tool_status::cancelled;
                     out.error_message =
                       verdict.feedback.empty() ? "tool call denied by permission policy\n" : verdict.feedback;
-                    out.content   = out.error_message;
-                    out.exit_code = 1;
+                    out.content = out.error_message;
                     return out;
                 };
                 auto const action = permission::action_for(call.name, desc.permission_action);
@@ -152,41 +157,44 @@ namespace dana::tool_exec {
                 tool_result out;
                 out.call_id       = call.id;
                 out.name          = call.name;
-                out.error         = is_cancelled(err.what()) ? error_kind::cancelled : error_kind::permission_denied;
+                out.status        = is_cancelled(err.what()) ? tool_status::cancelled : tool_status::permission_denied;
                 out.error_message = err.what();
                 out.content       = body_of(err);
-                out.exit_code     = err.exit_code();
                 return out;
             }
             return std::nullopt;
         }
 
-        void record(outcome&                out,
+        void record(tool_batch_result&      out,
                     nlohmann::ordered_json& report,
                     tool_call::call const&  call,
                     std::string_view        body,
-                    int                     exit_code,
-                    bool                    succeeded) {
+                    tool_status             status) {
+            bool const succeeded = status == tool_status::ok || status == tool_status::running;
+            int const  code      = to_exit_code(status);
             out.results.push_back({
               .name      = call.name,
               .input     = call.input,
               .output    = std::string(body),
-              .exit_code = exit_code,
+              .exit_code = code,
               .ok        = succeeded,
             });
             report.push_back(nlohmann::ordered_json{
               {  "tool",  call.name},
               { "input", call.input},
               {    "ok",  succeeded},
-              {  "exit",  exit_code},
+              {  "exit",       code},
               {"output",       body},
             });
         }
 
     } // namespace
 
-    tool_result
-    execute(view const& current, tool_call::call const& call, catalog_context const& ctx, run_options const& opts) {
+    tool_result execute_tool(
+      view const&                 current,
+      tool_call::call const&      call,
+      catalog_context const&      ctx,
+      tool_execute_options const& opts) {
         tool_result out;
         out.call_id = call.id;
         out.name    = call.name;
@@ -197,14 +205,13 @@ namespace dana::tool_exec {
             // If the tool was advertised this turn, it disappeared mid-turn: that
             // is a stale catalog, not an unknown name.
             if (opts.snapshot != nullptr && opts.snapshot->contains(call.name)) {
-                out.error         = error_kind::unavailable;
+                out.status        = tool_status::unavailable;
                 out.error_message = "'" + call.name + "' disappeared since the catalog snapshot\n";
             } else {
-                out.error         = error_kind::unknown_tool;
+                out.status        = tool_status::unknown_tool;
                 out.error_message = "unknown tool '" + call.name + "'\n";
             }
-            out.content   = out.error_message;
-            out.exit_code = 2;
+            out.content = out.error_message;
             return out;
         }
 
@@ -215,20 +222,18 @@ namespace dana::tool_exec {
             if (auto const* entry = opts.snapshot->find(call.name);
                 entry != nullptr && tool_schema_fingerprint(*desc) != entry->fingerprint)
             {
-                out.error         = error_kind::unavailable;
+                out.status        = tool_status::unavailable;
                 out.error_message = "'" + call.name + "' changed since the catalog snapshot\n";
                 out.content       = out.error_message;
-                out.exit_code     = 2;
                 return out;
             }
         }
 
         // 2. Availability (not authorization).
         if (desc->tool_available_fn != nullptr && !desc->tool_available_fn(ctx)) {
-            out.error         = error_kind::unavailable;
+            out.status        = tool_status::unavailable;
             out.error_message = "'" + call.name + "' is not available in this session\n";
             out.content       = out.error_message;
-            out.exit_code     = 2;
             return out;
         }
 
@@ -237,10 +242,9 @@ namespace dana::tool_exec {
         if (opts.authorize) {
             std::string reason;
             if (!opts.authorize(call, reason)) {
-                out.error         = error_kind::permission_denied;
+                out.status        = tool_status::permission_denied;
                 out.error_message = reason.empty() ? "tool call denied by the agent\n" : reason;
                 out.content       = out.error_message;
-                out.exit_code     = 1;
                 return out;
             }
         }
@@ -265,15 +269,13 @@ namespace dana::tool_exec {
             try {
                 out = desc->remote_exec_fn(call, ctx);
             } catch (prompt_error const& err) {
-                out.error         = is_timeout(err.what()) ? error_kind::timeout : error_kind::internal_error;
+                out.status        = is_timeout(err.what()) ? tool_status::timeout : tool_status::internal_error;
                 out.error_message = err.what();
                 out.content       = body_of(err);
-                out.exit_code     = err.exit_code();
             } catch (std::exception const& err) {
-                out.error         = error_kind::internal_error;
+                out.status        = tool_status::internal_error;
                 out.error_message = err.what();
                 out.content       = err.what();
-                out.exit_code     = 1;
             }
             out.call_id = call.id;
             out.name    = call.name;
@@ -286,10 +288,9 @@ namespace dana::tool_exec {
         try {
             argv = tool_call::to_argv(call);
         } catch (prompt_error const& err) {
-            out.error         = error_kind::invalid_arguments;
+            out.status        = tool_status::invalid_arguments;
             out.error_message = err.what();
             out.content       = body_of(err);
-            out.exit_code     = err.exit_code();
             return out;
         }
 
@@ -312,10 +313,9 @@ namespace dana::tool_exec {
         // loop polls `background::poll` at the next step and injects the result.
         if (opts.background) {
             if (call.name != "cli" && call.name != "shell") {
-                out.error         = error_kind::unavailable;
+                out.status        = tool_status::unavailable;
                 out.error_message = "background execution is only available for `cli`\n";
                 out.content       = out.error_message;
-                out.exit_code     = 2;
                 return out;
             }
             std::string command;
@@ -327,10 +327,9 @@ namespace dana::tool_exec {
                 }
             }
             if (command.empty()) {
-                out.error         = error_kind::invalid_arguments;
+                out.status        = tool_status::invalid_arguments;
                 out.error_message = "cli: a background command needs a non-empty COMMAND\n";
                 out.content       = out.error_message;
-                out.exit_code     = 2;
                 return out;
             }
             std::string workdir = env_of(current).working_dir.string();
@@ -340,17 +339,15 @@ namespace dana::tool_exec {
             std::string error;
             auto const  id = background::start(std::move(command), workdir, error);
             if (id.empty()) {
-                out.error         = error_kind::internal_error;
+                out.status        = tool_status::internal_error;
                 out.error_message = std::move(error);
                 out.content       = out.error_message;
-                out.exit_code     = 1;
                 return out;
             }
-            out.state = execution_state::running;
-            out.value = {
+            out.status = tool_status::running;
+            out.value  = {
               {"shellID", id}
             };
-            out.exit_code = 0;
             out.content =
               "started background shell " + id + "; its output will arrive as a <background-result> when it finishes\n";
             return out;
@@ -360,7 +357,6 @@ namespace dana::tool_exec {
         try {
             result const res = run_sub_prompt(current, call.name, argv, std::nullopt, nullptr, false);
             out.content      = body_of(res);
-            out.exit_code    = 0;
 
             // 7. Validate structured output when the tool declares a schema.
             if (desc->output_schema != nullptr && opts.validate_output) {
@@ -373,7 +369,7 @@ namespace dana::tool_exec {
                     }
                     out.value = parsed;
                 } catch (std::exception const& err) {
-                    out.error          = error_kind::invalid_structured_output;
+                    out.status         = tool_status::invalid_structured_output;
                     out.error_message  = err.what();
                     out.content       += "\n[tool output did not match its schema: ";
                     out.content       += err.what();
@@ -381,27 +377,26 @@ namespace dana::tool_exec {
                 }
             }
         } catch (usage_error const& err) {
-            out.error         = error_kind::invalid_arguments;
+            out.status        = tool_status::invalid_arguments;
             out.error_message = err.what();
             out.content       = body_of(err);
-            out.exit_code     = err.exit_code();
         } catch (prompt_error const& err) {
-            out.error         = is_timeout(err.what()) ? error_kind::timeout : error_kind::internal_error;
+            out.status        = is_timeout(err.what()) ? tool_status::timeout : tool_status::internal_error;
             out.error_message = err.what();
             out.content       = body_of(err);
-            out.exit_code     = err.exit_code();
         }
 
         out.content = truncate_content(std::move(out.content), opts.max_content_bytes);
         return out;
     }
 
-    outcome run(view const& current, std::string_view text, options const& opts) {
-        return run_calls(current, tool_call::extract(text), opts);
+    tool_batch_result run_tools_in_text(view const& current, std::string_view text, tool_batch_options const& opts) {
+        return run_tool_calls(current, tool_call::extract(text), opts);
     }
 
-    outcome run_calls(view const& current, std::vector<tool_call::call> calls, options const& opts) {
-        outcome out;
+    tool_batch_result
+    run_tool_calls(view const& current, std::vector<tool_call::call> calls, tool_batch_options const& opts) {
+        tool_batch_result out;
         out.calls = std::move(calls);
         if (out.calls.empty()) {
             return out;
@@ -450,24 +445,24 @@ namespace dana::tool_exec {
                     if (reason.empty()) {
                         reason = "tool call rejected by the session guard\n";
                     }
-                    blocks += tool_call::format_result(call, reason, 2, false);
+                    blocks +=
+                      tool_call::format_result(call, reason, to_exit_code(tool_status::permission_denied), false);
                     out.failed_calls.push_back(call.name);
-                    record(out, report, call, reason, 2, false);
+                    record(out, report, call, reason, tool_status::permission_denied);
                     if (opts.on_result) {
                         tool_result rejected;
-                        rejected.content   = reason;
-                        rejected.exit_code = 2;
-                        rejected.error     = error_kind::permission_denied;
+                        rejected.content = reason;
+                        rejected.status  = tool_status::permission_denied;
                         opts.on_result(call, rejected);
                     }
                     if (opts.abort_on_error) {
-                        throw prompt_error{2, reason, blocks};
+                        throw prompt_error{to_exit_code(tool_status::permission_denied), reason, blocks};
                     }
                     continue;
                 }
             }
 
-            run_options run_opts;
+            tool_execute_options run_opts;
             run_opts.yes                = opts.yes;
             run_opts.engine             = &engine;
             run_opts.snapshot           = opts.snapshot;
@@ -477,23 +472,23 @@ namespace dana::tool_exec {
             run_opts.on_always          = opts.on_always;
             run_opts.ask_question       = opts.ask_question;
             run_opts.background         = call.input.is_object() && call.input.value("background", false);
-            tool_result const res       = execute(current, call, ctx, run_opts);
+            tool_result const res       = execute_tool(current, call, ctx, run_opts);
             bool const        succeeded = ok(res);
             if (opts.on_result) {
                 opts.on_result(call, res);
             }
 
-            blocks += tool_call::format_result(call, res.content, res.exit_code, succeeded);
-            record(out, report, call, res.content, res.exit_code, succeeded);
+            blocks += tool_call::format_result(call, res.content, to_exit_code(res.status), succeeded);
+            record(out, report, call, res.content, res.status);
             if (!succeeded) {
                 out.failed_calls.push_back(call.name);
                 // A deny or a cancelled approval always aborts: that is the user
                 // saying no, whatever `abort_on_error` says.
-                if (res.error == error_kind::permission_denied || res.error == error_kind::cancelled) {
-                    throw prompt_error{res.exit_code == 0 ? 1 : res.exit_code, res.error_message, blocks};
+                if (res.status == tool_status::permission_denied || res.status == tool_status::cancelled) {
+                    throw prompt_error{to_exit_code(res.status), failure_message(res), blocks};
                 }
                 if (opts.abort_on_error) {
-                    throw prompt_error{res.exit_code == 0 ? 1 : res.exit_code, res.error_message, blocks};
+                    throw prompt_error{to_exit_code(res.status), failure_message(res), blocks};
                 }
             }
         }
@@ -508,4 +503,4 @@ namespace dana::tool_exec {
         return out;
     }
 
-} // namespace dana::tool_exec
+} // namespace dana

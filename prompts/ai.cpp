@@ -14,7 +14,7 @@
 #include "../core/process.hpp"
 #include "../core/state.hpp"
 #include "../core/strings.hpp"
-#include "../mcp/client.hpp"
+#include "../mcp/mcp_client.hpp"
 #include "../runtime/alias.hpp"
 #include "../runtime/ask_bridge.hpp"
 #include "../runtime/catalog_snapshot.hpp"
@@ -692,12 +692,12 @@ namespace {
     }
 
     void write_tool_results(
-      view const&               v,
-      result&                   r,
-      tool_exec::outcome const& outcome,
-      std::size_t               preview_lines,
-      bool                      full,
-      bool                      color) {
+      view const&              v,
+      result&                  r,
+      tool_batch_result const& outcome,
+      std::size_t              preview_lines,
+      bool                     full,
+      bool                     color) {
         for (auto const& call : outcome.results) {
             // The call's header was already printed when it started (see the
             // `tool_start` display hook), so only the outcome body is printed
@@ -1129,9 +1129,9 @@ namespace {
             }
         };
         display.results = [&v, &r, &pending_usage, color, no_tools = cli.config.no_tools](
-                            tool_exec::outcome const& outcome,
-                            std::size_t               preview,
-                            bool                      full) {
+                            tool_batch_result const& outcome,
+                            std::size_t              preview,
+                            bool                     full) {
             if (!pending_usage.empty()) {
                 write_stderr(v, r, pending_usage);
                 pending_usage.clear();
