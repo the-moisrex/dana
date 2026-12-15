@@ -7,7 +7,7 @@
 // which the dispatcher answers without running the prompt (see main.cpp).
 // Every prompt gets its flag completions from its own help text; a prompt adds
 // positional or value completions by registering a `complete_fn` (see
-// prompt_registry.hpp) — the logic lives next to the prompt's argument parser,
+// tool_registry.hpp) — the logic lives next to the prompt's argument parser,
 // not in the shell script.
 //
 // Output is one candidate per line, `value<TAB>description` (the description
@@ -160,10 +160,10 @@ namespace dana {
     // complete_fn. Shared by `prompt <name> --complete …` and the whole-line mode
     // below, so both answer from exactly the same place. A file prompt
     // (`file_effect::embeds`) also gets fuzzy file candidates at a positional argument.
-    struct prompt_descriptor; // prompt_registry.hpp — forward-declared so the two
-                              // headers never include each other
+    struct tool_descriptor; // tool_registry.hpp — forward-declared so the two
+                            // headers never include each other
     void write_prompt_candidates(
-      prompt_descriptor const&     desc,
+      tool_descriptor const&       desc,
       std::string_view             prefix,
       text::string_views           prior_args,
       std::ostream&                out,

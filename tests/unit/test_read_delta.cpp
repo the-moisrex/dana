@@ -1,5 +1,5 @@
 // The read prompt's unchanged-file note: an agent loop that re-reads a file it
-// already saw gets a one-line note instead of the body again. `run_sub_prompt`
+// already saw gets a one-line note instead of the body again. `run_sub_tool`
 // with `inherit_file_scope = false` is exactly how tool_exec invokes `read`, so
 // the note is exercised the same way the loop hits it.
 #include "../../runtime/facts.hpp"
@@ -66,7 +66,7 @@ namespace {
         std::vector<std::string> argv{path.string()};
         argv.insert(argv.end(), extra.begin(), extra.end());
         text::string_views const args(argv);
-        return run_sub_prompt(ctx.make(), "read", args, std::nullopt, nullptr, false).out;
+        return run_sub_tool(ctx.make(), "read", args, std::nullopt, nullptr, false).out;
     }
 
     void write_file(std::filesystem::path const& path, std::string_view content, bool append = false) {

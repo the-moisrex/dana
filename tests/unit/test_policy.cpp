@@ -317,7 +317,7 @@ namespace {
         bool threw = false;
         try {
             engine.require(text::string_views{"git", "status"});
-        } catch (prompt_error const&) {
+        } catch (tool_error const&) {
             threw = true;
         }
         check(threw, "--yes does not override a stored deny");

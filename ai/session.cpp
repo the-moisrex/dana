@@ -2,7 +2,7 @@
 
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
-#include "../tools/browser.hpp"
+#include "../toolkit/browser.hpp"
 
 #include <chrono>
 #include <nlohmann/json.hpp>
@@ -46,14 +46,14 @@ namespace dana::ai::session {
     } // namespace
 
     std::optional<match> load(std::string_view target, options const& opts) {
-        tools::session_options session_options;
+        toolkit::session_options session_options;
         session_options.browser   = opts.browser;
         session_options.profile   = opts.profile;
         session_options.family    = opts.family;
         session_options.open_only = opts.open_only;
         session_options.exact     = opts.exact;
 
-        auto const found = tools::find_session(target, session_options);
+        auto const found = toolkit::find_session(target, session_options);
         if (!found) {
             return std::nullopt;
         }

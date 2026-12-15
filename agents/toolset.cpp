@@ -1,6 +1,6 @@
 #include "toolset.hpp"
 
-#include "../runtime/prompt_registry.hpp"
+#include "../runtime/tool_registry.hpp"
 
 #include <algorithm>
 #include <ranges>
@@ -17,7 +17,7 @@ namespace dana::agents {
     }
 
     tool_ref find_tool(std::string_view name) {
-        return tool_ref{find_prompt(name)};
+        return tool_ref{dana::find_tool(name)};
     }
 
     void toolset::include(tool_ref tool) {
@@ -62,18 +62,18 @@ namespace dana::agents {
         auto const editable = [this](tool_ref tool) {
             return tool.edits_files() && visible(tool);
         };
-        auto const as_ref = [](prompt_descriptor const& descriptor) {
+        auto const as_ref = [](tool_descriptor const& descriptor) {
             return tool_ref{&descriptor};
         };
 
         if (only_active_) {
             return std::ranges::any_of(only_, editable);
         }
-        if (std::ranges::any_of(get_all_prompts(), editable, as_ref)) {
+        if (std::ranges::any_of(get_all_tools(), editable, as_ref)) {
             return true;
         }
-        auto const dynamic = get_dynamic_prompts();
-        return std::ranges::any_of(dynamic, editable, [](prompt_descriptor const* descriptor) {
+        auto const dynamic = get_dynamic_tools();
+        return std::ranges::any_of(dynamic, editable, [](tool_descriptor const* descriptor) {
             return tool_ref{descriptor};
         });
     }

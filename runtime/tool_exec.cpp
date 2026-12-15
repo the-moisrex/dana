@@ -4,7 +4,7 @@
 #include "errors.hpp"
 #include "json_schema.hpp"
 #include "policy.hpp"
-#include "prompt_registry.hpp"
+#include "tool_registry.hpp"
 
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -28,7 +28,7 @@ namespace dana {
             return body;
         }
 
-        std::string body_of(prompt_error const& err) {
+        std::string body_of(tool_error const& err) {
             std::string            body    = std::string(err.partial_output());
             std::string_view const message = err.what();
             if (!message.empty()) {
@@ -100,7 +100,7 @@ namespace dana {
         // policy engine evaluates the argv. Returns nullopt when allowed.
         std::optional<tool_result> authorize_call(
           tool_call::call const&          call,
-          prompt_descriptor const&        desc,
+          tool_descriptor const&          desc,
           tool_execute_options const&     opts,
           policy::engine&                 engine,
           std::vector<std::string> const& argv,
@@ -153,7 +153,7 @@ namespace dana {
             engine.set_yes(opts.yes);
             try {
                 engine.require_tool(call.name, argv);
-            } catch (prompt_error const& err) {
+            } catch (tool_error const& err) {
                 tool_result out;
                 out.call_id       = call.id;
                 out.name          = call.name;
@@ -200,7 +200,7 @@ namespace dana {
         out.name    = call.name;
 
         // 1. Resolve the descriptor.
-        prompt_descriptor const* desc = find_prompt(call.name);
+        tool_descriptor const* desc = find_tool(call.name);
         if (desc == nullptr) {
             // If the tool was advertised this turn, it disappeared mid-turn: that
             // is a stale catalog, not an unknown name.
@@ -268,7 +268,7 @@ namespace dana {
             }
             try {
                 out = desc->remote_exec_fn(call, ctx);
-            } catch (prompt_error const& err) {
+            } catch (tool_error const& err) {
                 out.status        = is_timeout(err.what()) ? tool_status::timeout : tool_status::internal_error;
                 out.error_message = err.what();
                 out.content       = body_of(err);
@@ -287,7 +287,7 @@ namespace dana {
         std::vector<std::string> argv;
         try {
             argv = tool_call::to_argv(call);
-        } catch (prompt_error const& err) {
+        } catch (tool_error const& err) {
             out.status        = tool_status::invalid_arguments;
             out.error_message = err.what();
             out.content       = body_of(err);
@@ -355,7 +355,7 @@ namespace dana {
 
         // 6. Execute in-process.
         try {
-            result const res = run_sub_prompt(current, call.name, argv, std::nullopt, nullptr, false);
+            result const res = run_sub_tool(current, call.name, argv, std::nullopt, nullptr, false);
             out.content      = body_of(res);
 
             // 7. Validate structured output when the tool declares a schema.
@@ -380,7 +380,7 @@ namespace dana {
             out.status        = tool_status::invalid_arguments;
             out.error_message = err.what();
             out.content       = body_of(err);
-        } catch (prompt_error const& err) {
+        } catch (tool_error const& err) {
             out.status        = is_timeout(err.what()) ? tool_status::timeout : tool_status::internal_error;
             out.error_message = err.what();
             out.content       = body_of(err);
@@ -456,7 +456,7 @@ namespace dana {
                         opts.on_result(call, rejected);
                     }
                     if (opts.abort_on_error) {
-                        throw prompt_error{to_exit_code(tool_status::permission_denied), reason, blocks};
+                        throw tool_error{to_exit_code(tool_status::permission_denied), reason, blocks};
                     }
                     continue;
                 }
@@ -485,10 +485,10 @@ namespace dana {
                 // A deny or a cancelled approval always aborts: that is the user
                 // saying no, whatever `abort_on_error` says.
                 if (res.status == tool_status::permission_denied || res.status == tool_status::cancelled) {
-                    throw prompt_error{to_exit_code(res.status), failure_message(res), blocks};
+                    throw tool_error{to_exit_code(res.status), failure_message(res), blocks};
                 }
                 if (opts.abort_on_error) {
-                    throw prompt_error{to_exit_code(res.status), failure_message(res), blocks};
+                    throw tool_error{to_exit_code(res.status), failure_message(res), blocks};
                 }
             }
         }

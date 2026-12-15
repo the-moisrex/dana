@@ -1,6 +1,6 @@
 #include "stage.hpp"
 
-#include "prompt_registry.hpp"
+#include "tool_registry.hpp"
 
 #include <utility>
 
@@ -28,17 +28,17 @@ namespace dana {
         return (env.resolve_input_file != nullptr) ? env.resolve_input_file(wanted) : std::nullopt;
     }
 
-    result run_sub_prompt(
+    result run_sub_tool(
       view const&                     parent,
       std::string_view                name,
       text::string_views              args,
       std::optional<std::string_view> stdin_text,
       facts const*                    extra_facts,
       bool                            inherit_file_scope) {
-        return run_sub_prompt_text(parent, name, args, {}, stdin_text, extra_facts, inherit_file_scope);
+        return run_sub_tool_text(parent, name, args, {}, stdin_text, extra_facts, inherit_file_scope);
     }
 
-    result run_sub_prompt_text(
+    result run_sub_tool_text(
       view const&                     parent,
       std::string_view                name,
       text::string_views              args,
@@ -46,9 +46,9 @@ namespace dana {
       std::optional<std::string_view> stdin_text,
       facts const*                    extra_facts,
       bool                            inherit_file_scope) {
-        auto const* desc = find_prompt(name);
+        auto const* desc = find_tool(name);
         if (desc == nullptr) {
-            throw prompt_error{3, "prompt: prompt '" + std::string(name) + "' not found\n"};
+            throw tool_error{3, "prompt: prompt '" + std::string(name) + "' not found\n"};
         }
 
         facts prior = prior_of(parent);
@@ -77,14 +77,14 @@ namespace dana {
               .in_    = &in,
             };
             desc->execute_fn(child, out);
-        } catch (prompt_error const& err) {
+        } catch (tool_error const& err) {
             // The child's own stdin source is gone with the frame; report whether
             // it was spent so `auto` can mark the chain's pipe consumed.
-            throw prompt_error{err.exit_code(),
-                               err.what(),
-                               std::string{err.partial_output()},
-                               err.no_clipboard(),
-                               in.spent()};
+            throw tool_error{err.exit_code(),
+                             err.what(),
+                             std::string{err.partial_output()},
+                             err.no_clipboard(),
+                             in.spent()};
         }
         return out;
     }

@@ -1,7 +1,7 @@
 #include "naming.hpp"
 
 #include "../ai/providers/registry.hpp"
-#include "../runtime/prompt_registry.hpp"
+#include "../runtime/tool_registry.hpp"
 #include "agent.hpp"
 #include "dispatch.hpp"
 
@@ -58,7 +58,7 @@ namespace dana::agents {
         bool registered = false;
 
         void add(std::string const& name, std::string const& summary) {
-            register_prompt(prompt_descriptor{
+            register_tool(tool_descriptor{
               .name           = intern(name),
               .summary        = intern(summary),
               .execute_fn     = &::dana::execute_agent_prompt,

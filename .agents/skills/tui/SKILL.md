@@ -12,7 +12,7 @@ the other executables (it uses core helpers such as `fs::short_path` and the ACP
 protocol types); the session itself still goes through the child process, so the
 UI never drives the engine in-process.
 
-Companion skills: `prompt-development` (build/lint/prompt registration),
+Companion skills: `tool-development` (build/lint/tool registration),
 `chain-contract` (view/result/facts), `sinks`, `tool-calling`, `agents`.
 
 ## Build, run, test
@@ -106,7 +106,7 @@ Update kinds the UI handles (`app::on_update`):
 | `tool_call` / `tool_call_update` | tool entry + status/detail |
 | `chain_script` | full accumulated prompt script (chain mode) |
 | `chain_context` | newly added context delta (chain mode; notes only, not echoed) |
-| `chain_output` | output of a non-actor prompt (`.cli`, `.list`, …), shown to the user |
+| `chain_output` | output of a non-actor tool (`.cli`, `.list`, …), shown to the user |
 
 Streaming ids are only valid within the current prompt; `message_index_` and
 `thought_index_` are cleared per turn so a reused id never merges into an old
@@ -142,7 +142,7 @@ entry.
   recorded history. The TUI calls it on `Ctrl+L` so a cleared transcript does
   not replay the old script on the next submission.
 
-`prompts/reply.cpp` is the sink that maps `DANA_REPLY_ACTOR` to
+`tools/reply.cpp` is the sink that maps `DANA_REPLY_ACTOR` to
 `ai.reply`/`chat.reply`; see the `sinks` skill.
 
 ## Rendering
@@ -263,10 +263,10 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
 - Anything else in chain mode (a `.`/`-`/`+` token, or an argument of an open
   step) → the engine's whole-line completion, the same
   `prompt --complete-line <current> [prior…]` the shell calls. This covers
-  prompt names, a prompt's own flags and its positional operands (`.skill tu`
+  tool names, a tool's own flags and its positional operands (`.skill tu`
   → skills, `.read tui/ma` → files, `.commit +appl` → options). The TUI has no
   engine headers, so `load_line_completions` asks the binary and parses
-  `value<TAB>description`; the panel title follows the token (`prompts`,
+  `value<TAB>description`; the panel title follows the token (`tools`,
   `options`, `arguments`).
 - Provider mode has no chain completion; only `/command` and `@file` apply.
 
@@ -308,7 +308,7 @@ is painted with `wrap = false`, so the strip always stays on one row and the hit
 boxes match the painted cells. The model line is omitted when no model is set, so
 the tab strip sits directly at the top. Only the active tab is
 live in the agent; switching snapshots the current view and restores the target
-(marking `needs_resume_` so the next prompt calls `session/resume`). The open
+(marking `needs_resume_` so the next tool calls `session/resume`). The open
 tab ids and the active one are stored per directory in `workspace` and restored
 on start, but only ids that still load are written: an unprompted tab is not a
 stored session yet, so it is not remembered across restarts. `app::start` also
@@ -342,7 +342,7 @@ effect, replaying the stored transcript to preserve it.
 titles existed get one from their first stored user message. The first real
 submission in a new session also derives a title locally with
 `text::title_from_input`, so the tab strip updates immediately; the agent sets
-the same title when it records the prompt. `Rename session` in the palette or
+the same title when it records the tool. `Rename session` in the palette or
 `r` in the sessions overlay opens the rename overlay (`input rename_`); Enter
 commits through the ACP client for a live session or directly through
 `state::set_session_title` otherwise. The tab title prefers the stored title

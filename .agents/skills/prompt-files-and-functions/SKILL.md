@@ -5,7 +5,7 @@ description: The dana *.prompt file pre-pass (splicing, tokenizer, resolution) a
 
 # Prompt files (`prompt debug.prompt`)
 
-Companion skills: `prompt-development`, `completion`.
+Companion skills: `tool-development`, `completion`.
 
 `*.prompt` files hold the chain DSL that otherwise goes on the command line:
 `prompt debug.prompt` behaves exactly as if the file's tokens had been typed
@@ -19,7 +19,7 @@ argv (the history records the _effective_ tokens, which is what a replay wants).
   `prompt .note "context" debug.prompt .length short` works. A `*.prompt` token
   that does not resolve is an error only in the first argv position (where the
   `auto` fallback would silently eat it); elsewhere it stays an ordinary
-  argument, so `.files missing.prompt` keeps the prompt's own warning. `--`
+  argument, so `.files missing.prompt` keeps the tool's own warning. `--`
   stops the pass for the rest of that token sequence, which is what keeps
   `.exec -- command x.prompt` untouched, and `--no-prompt-files` as the first
   argument copies argv unchanged.
@@ -32,7 +32,7 @@ argv (the history records the _effective_ tokens, which is what a replay wants).
 - **Resolution:** a name is looked up next to the file that named it (the
   current directory at the top level, so a nested `inner.prompt` means the one
   beside its includer), then `<git-root>/.prompt/`, then
-  `$XDG_CONFIG_HOME/prompt/prompts` (`~/.config/prompt/prompts`). Files may
+  `$XDG_CONFIG_HOME/prompt/tools` (`~/.config/prompt/tools`). Files may
   include other files up to `kMaxPromptFileDepth` (8) deep; cycles are rejected
   on canonical paths and a file whose first token is `prompt` may keep it.
 - The recursion (`expander::sequence` ↔ `expander::file`) is bounded by the
@@ -45,8 +45,8 @@ lookup order, `--`, `--no-prompt-files`, and the run/missing cases over
 
 # Functions (`.func NAME(params) … .end`, called as `.name`)
 
-A **function** is the third kind of step, next to a prompt and a sink: a named,
-parameterized chain template the user defines and invokes exactly like a prompt.
+A **function** is the third kind of step, next to a tool and a sink: a named,
+parameterized chain template the user defines and invokes exactly like a tool.
 `runtime/function.{hpp,cpp}` is a lexical pre-pass in `main.cpp` that runs
 immediately after the `*.prompt` pass and before `parse_chain`, so sinks,
 `.each` bodies, `.exec` ownership, the clipboard and the history store only ever

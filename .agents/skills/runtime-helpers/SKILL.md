@@ -1,6 +1,6 @@
 ---
 name: runtime-helpers
-description: Reference for the dana runtime/ helpers (args, file_scope, file_filter, glob, embed, stage, facts, wire, chain_state, terminal, agent, alias, extract, policy, schema, tool_call, sink, process) so prompts reuse them instead of re-open-coding loops.
+description: Reference for the dana runtime/ helpers (args, file_scope, file_filter, glob, embed, stage, facts, wire, chain_state, terminal, agent, alias, extract, policy, schema, tool_call, sink, process) so tools reuse them instead of re-open-coding loops.
 ---
 
 # Runtime helpers (`runtime/`)
@@ -13,8 +13,8 @@ Use these instead of re-open-coding the same loops:
 - `args.hpp`:
     - `parse_head_option(args, head_lines, strict)` — the raw `--head` validator.
     - `head_lines_or_throw(v, strict = true)` — the parser plus the
-      `throw usage_error{...}` preamble, for prompts that only cap output.
-    - `file_options_or_throw(v, strict = true)` — the file prompts' whole CLI:
+      `throw usage_error{...}` preamble, for tools that only cap output.
+    - `file_options_or_throw(v, strict = true)` — the file tools' whole CLI:
       the validated `--head N` cap plus the value-less `--num`/`--numbered` flag
       and `--no-dedup`, returned as a
       `file_options {head_lines, numbered, dedup}` (built on
@@ -24,16 +24,16 @@ Use these instead of re-open-coding the same loops:
       the `--head <value>` pair, the `--num`/`--numbered` flags and `--no-dedup`
       removed. `collect_file_args` splits them into `files` (regular files) and
       `missing`; embed the first list and warn about the second. A sibling file
-      prompt skips what an earlier one emitted through `keys::files`, not by
+      tool skips what an earlier one emitted through `keys::files`, not by
       re-embedding it.
     - `file_usage_help(name, tail, pipe, prefix)` and
       `file_options_help(what, show_help)` — the shared usage lines and the
-      `--head`/`--num`/`--no-dedup` Options block, so every file prompt's help
+      `--head`/`--num`/`--no-dedup` Options block, so every file tool's help
       stays identical.
 - `file_scope.hpp`: the chain-wide file record behind `keys::files` —
   `file_key(path)` (the canonical absolute key), and `file_scope` with
   `seen(path)`, `mark(path)` and `fact()` (the ordered union to publish). A file
-  prompt constructs it from `prior_of(v)`, skips `seen()` files, marks what it emits
+  tool constructs it from `prior_of(v)`, skips `seen()` files, marks what it emits
   and publishes `fact()`; `--no-dedup` (`opts.dedup == false`) bypasses the skip.
 - `file_filter.hpp`: the chain-wide file selection filter behind
   `keys::excluded_files`/`keys::file_root` — `file_filter::from(prior, env)`,
@@ -49,9 +49,9 @@ Use these instead of re-open-coding the same loops:
   (the `N | line` prefixing `--num` enables), `embed_file`,
   `embed_file_block(file, file_options)`, `warn_missing_file`, `embed_stdin`.
 - `stage.hpp`: `environment`, `stream_config`, `stdin_source`, `view`, `result`,
-  `declaration`, `run_sub_prompt(parent, name, args, stdin_text)` (runs another
-  registered prompt in-process with a fresh result — how `auto`, `verify`, `run`
-  and `paths` compose other prompts) and the free services taking an
+  `declaration`, `run_sub_tool(parent, name, args, stdin_text)` (runs another
+  registered tool in-process with a fresh result — how `auto`, `verify`, `run`
+  and `paths` compose other tools) and the free services taking an
   `environment`: `clipboard_content(env)`, `clipboard_identifier(env)`,
   `select_files(env)`, `resolve_input_file(env, wanted)`. `environment` is a
   plain data bag built once at startup (`core/environment.cpp`'s
@@ -89,25 +89,25 @@ Use these instead of re-open-coding the same loops:
   `workspace_header`, `for_environment` and the `keys::path_alias` codec
   `encode`/`decode`. See the `agents` skill.
 - `extract.hpp`: the extractor registry and selector layer shared by the four
-  agentic prompts and the CLI — `register_extractor`, `is_extractor_name`/
+  agentic tools and the CLI — `register_extractor`, `is_extractor_name`/
   `sorted_extractors`, `parse_selection`/`parse_plan`/`format_plan`/`primary`,
   `is_selector_token`, the contract renderer and `extract::run` (plus
-  `complete_selector`, the completion callback the prompts register). See the
+  `complete_selector`, the completion callback the tools register). See the
   `agentic-chains` skill.
 - `policy.hpp`: the permission engine — `engine::require(argv)`,
   `require_chain(tokens)`, `require_tool(name, argv)`, `decide`/`decide_tool`,
   `set_yes`, the rule sources, the guarded built-in read-only allowlist (plus
   path-scoped `edit`/`write`) and the `/dev/tty` ask.
-- `schema.hpp`: a prompt's optional typed tool declaration — `input`, `parameter`,
+- `schema.hpp`: a tool's optional typed tool declaration — `input`, `parameter`,
   `operand`, the `*_flag`/`multi_flag`/`argument`/`make_input` factories,
-  `from_help` (the catalog-only schema from a prompt's own `Options:` block),
+  `from_help` (the catalog-only schema from a tool's own `Options:` block),
   `to_json`/`to_markdown`/`render_options` and `complete` (see the
-  `tool-calling` skill). The declaration rides on `prompt_descriptor::input`;
+  `tool-calling` skill). The declaration rides on `tool_descriptor::input`;
   there is no separate registry.
 - `tool_call.hpp`: the JSON face of that declaration — `schema::to_json_value`,
   `schema::parse` (a model's `input` object → argv), `tool_call::extract`
   (finding `{"tool": …}` blocks in an answer), `to_argv` and `format_result`.
-  JSON lives here so prompt translation units do not pay for nlohmann.
+  JSON lives here so tool translation units do not pay for nlohmann.
 - `sink.hpp` / `sink_types.hpp`: sink support — `parse_sink_args`,
   `render_sink_help`, `trim_context_lines`, `write_stdout`, `write_stderr` and
   `run_sink_tool` (see the `sinks` skill).

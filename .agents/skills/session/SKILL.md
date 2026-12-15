@@ -27,7 +27,7 @@ writes a state file.
 
 A **session** is a conversation. A **turn** is one user submission — the same
 thing the old history called a run. A turn owns **segments** (one per
-prompt/sink in a chain) and **messages/parts** (the AI transcript, tool calls,
+tool/sink in a chain) and **messages/parts** (the AI transcript, tool calls,
 and TUI events). Turns form a tree via `parent_id`; named **branches** point at
 a head turn. A session may also point at a parent session and a fork boundary.
 

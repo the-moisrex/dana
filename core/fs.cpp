@@ -176,7 +176,7 @@ namespace dana::fs {
                 return *hit; // installed layout: prompt sits in bin/
             }
             if (auto hit = in_dir(exe_dir.parent_path().parent_path() / "bin")) {
-                return *hit; // build layout: .../prompts/build/prompt
+                return *hit; // build layout: .../tools/build/prompt
             }
         }
         if (git_root) {

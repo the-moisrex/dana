@@ -17,10 +17,10 @@
 #include "runtime/history.hpp"
 #include "runtime/line_completion.hpp"
 #include "runtime/prompt_file.hpp"
-#include "runtime/prompt_registry.hpp"
 #include "runtime/sink.hpp"
 #include "runtime/stage.hpp"
 #include "runtime/terminal.hpp"
+#include "runtime/tool_registry.hpp"
 #include "runtime/wire.hpp"
 
 #include <algorithm>
@@ -164,7 +164,7 @@ namespace {
         std::string clipboard_;
     };
 
-    dana::segment_outcome run_prompt(dana::view const& in, dana::prompt_descriptor const& desc) {
+    dana::segment_outcome run_prompt(dana::view const& in, dana::tool_descriptor const& desc) {
         dana::result          out;
         dana::segment_outcome outcome;
         try {
@@ -182,7 +182,7 @@ namespace {
             outcome.silent          = out.silent;
             outcome.stdout_streamed = out.stdout_streamed;
             outcome.stderr_streamed = out.stderr_streamed;
-        } catch (dana::prompt_error const& err) {
+        } catch (dana::tool_error const& err) {
             auto clean              = dana::sanitize::sanitize(err.partial_output());
             outcome.out             = std::move(clean.text);
             outcome.redacted        = clean.redacted;
@@ -221,7 +221,7 @@ namespace {
         return wants_help(args);
     }
 
-    dana::segment_outcome render_help_result(dana::prompt_descriptor const& desc) {
+    dana::segment_outcome render_help_result(dana::tool_descriptor const& desc) {
         dana::segment_outcome outcome;
         std::ostringstream    help;
         if (desc.render_help_fn != nullptr) {
@@ -261,10 +261,10 @@ namespace {
     // What the dispatcher knows about one chain position: its descriptor and the
     // arguments the prompt actually sees (a sink's shared flags are stripped).
     struct segment {
-        dana::prompt_descriptor const* desc = nullptr;
-        std::string_view               name;
-        std::vector<std::string_view>  args;
-        dana::text::string_views       body;
+        dana::tool_descriptor const*  desc = nullptr;
+        std::string_view              name;
+        std::vector<std::string_view> args;
+        dana::text::string_views      body;
     };
 
     // A batch containing a file source, a file-filter step or a prompt that reads
@@ -466,7 +466,7 @@ int main(int argc, char** argv) {
             std::print(std::cout, "{}", R"(Usage:
   prompt --help
   prompt list
-  prompt list-prompts
+  prompt list.tools
   prompt <name> [args...]                # run a single prompt
   prompt <name> [-- arg1 arg2 ...]       # explicit end of prompt flags
 
@@ -540,7 +540,7 @@ Notes:
     the *.prompt files it can inline. shell/completions.fish forwards here.
   - 'prompt list' lists available prompts with the first paragraph of each
     prompt's help as the description (--names for bare names only).
-  - 'prompt list-prompts' prints the full help text of every available prompt.
+  - 'prompt list.tools' prints the full help text of every available prompt.
 )");
             return 0;
         }
@@ -637,7 +637,7 @@ Notes:
             while (!complete_name.empty() && (complete_name.front() == '.' || complete_name.front() == '-')) {
                 complete_name.remove_prefix(1);
             }
-            if (auto const* desc = dana::find_prompt(complete_name); desc != nullptr) {
+            if (auto const* desc = dana::find_tool(complete_name); desc != nullptr) {
                 std::ostringstream out;
                 dana::write_prompt_candidates(
                   *desc,
@@ -720,7 +720,7 @@ Notes:
     argv_span = std::span<char const* const>(argv_pointers.data(), argv_pointers.size());
 
     // Parse chained prompts
-    auto chain = dana::parse_chain(argv_span, dana::get_all_prompts());
+    auto chain = dana::parse_chain(argv_span, dana::get_all_tools());
     if (!chain.error.empty()) {
         std::println(std::cerr, "{}", chain.error);
         return 2;
@@ -742,7 +742,7 @@ Notes:
     bool                                        show_context = false;
     for (std::size_t i = 0; i < count; ++i) {
         auto const& inv  = chain.invocations.at(i);
-        auto const* desc = dana::find_prompt(inv.name);
+        auto const* desc = dana::find_tool(inv.name);
         if (desc == nullptr) {
             std::println(std::cerr, "prompt: prompt '{}' not found", inv.name);
             return 3;
@@ -766,7 +766,7 @@ Notes:
         sink_args.at(i)     = std::move(parsed);
     }
 
-    auto const plan = dana::plan_chain(chain, dana::get_all_prompts());
+    auto const plan = dana::plan_chain(chain, dana::get_all_tools());
     if (!plan.error.empty()) {
         std::println(std::cerr, "prompt: {}", plan.error);
         return 2;
@@ -857,7 +857,7 @@ Notes:
               .declared_ = &local,
             };
             segments.at(i).desc->declare(declaration);
-        } catch (dana::prompt_error const&) { // NOLINT(bugprone-empty-catch) — best effort
+        } catch (dana::tool_error const&) { // NOLINT(bugprone-empty-catch) — best effort
         }
         declared.merge(local, false);
     }
@@ -961,7 +961,7 @@ Notes:
         try {
             segments.at(i).desc->preflight(
               make_view(chain.invocations.at(i).name, segments.at(i).args, segments.at(i).body, prior, i));
-        } catch (dana::prompt_error const& err) {
+        } catch (dana::tool_error const& err) {
             if (!err.partial_output().empty()) {
                 std::print(std::cout, "{}", err.partial_output());
             }

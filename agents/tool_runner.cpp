@@ -110,7 +110,7 @@ namespace dana::agents {
         }
 
         // Instruction files discovered on demand. The names mirror the initial
-        // discovery in `prompts/agents.cpp`; the `.opencode/*.md` files are only
+        // discovery in `tools/agents.cpp`; the `.opencode/*.md` files are only
         // injected up front.
         constexpr std::array<std::string_view, 7> kInstructionNames = {
           "AGENTS.md",
@@ -183,7 +183,7 @@ namespace dana::agents {
             text::string_views const args(files);
             std::string              output;
             try {
-                output = run_sub_prompt(v, "clang-tidy", args, std::nullopt, nullptr, false).out;
+                output = run_sub_tool(v, "clang-tidy", args, std::nullopt, nullptr, false).out;
             } catch (std::exception const& failure) {
                 return "### Tool: clang-tidy (recheck)\nclang-tidy could not run: " + std::string(failure.what()) +
                        "\n";
@@ -413,7 +413,7 @@ namespace dana::agents {
         tool_batch_result outcome;
         try {
             outcome = run_tool_calls(*chain_, std::move(calls), exec_options);
-        } catch (prompt_error const& cancelled) {
+        } catch (tool_error const& cancelled) {
             // A decline (or a hard policy deny) stops the batch. The loop ends
             // the turn instead of letting the exception escape; the partial
             // blocks still describe what ran before the refusal.
@@ -498,7 +498,7 @@ namespace dana::agents {
             try {
                 std::vector<std::string> verify_args{config_->verify_command};
                 text::string_views const verify_views(verify_args);
-                auto const  checked       = run_sub_prompt(*chain_, "cli", verify_views, std::nullopt, nullptr, false);
+                auto const  checked       = run_sub_tool(*chain_, "cli", verify_views, std::nullopt, nullptr, false);
                 std::string verify_block  = "### Tool: verify\n";
                 verify_block             += aliases_->hide(checked.out);
                 if (!verify_block.ends_with('\n')) {

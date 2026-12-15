@@ -1,6 +1,6 @@
 // The `nolint` tool: it wraps the `edit` prompt to append the right clang-tidy
 // suppression comment, so the placement logic (and the stale-file guard) is
-// exercised through `run_sub_prompt` the way a tool call runs it.
+// exercised through `run_sub_tool` the way a tool call runs it.
 #include "../../runtime/errors.hpp"
 #include "../../runtime/facts.hpp"
 #include "../../runtime/stage.hpp"
@@ -72,8 +72,8 @@ namespace {
         }
         text::string_views const args(argv);
         try {
-            return {run_sub_prompt(ctx.make(), "nolint", args, std::nullopt, nullptr, false).out, {}};
-        } catch (prompt_error const& err) {
+            return {run_sub_tool(ctx.make(), "nolint", args, std::nullopt, nullptr, false).out, {}};
+        } catch (tool_error const& err) {
             return {{}, err.what()};
         }
     }

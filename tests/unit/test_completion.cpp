@@ -9,7 +9,7 @@
 #include "../../runtime/completion.hpp"
 #include "../../runtime/line_completion.hpp"
 #include "../../runtime/prompt_file.hpp"
-#include "../../runtime/prompt_registry.hpp"
+#include "../../runtime/tool_registry.hpp"
 
 #include <array>
 #include <cstdio>
@@ -209,28 +209,27 @@ namespace {
                "overengineering",
              })
         {
-            auto const* desc = find_prompt(name);
+            auto const* desc = find_tool(name);
             check(desc != nullptr, "prompt is registered");
             if (desc != nullptr) {
                 check(desc->complete_fn != nullptr, "prompt registered a complete_fn");
             }
         }
 
-        check(find_prompt("tse.analyze") != nullptr, "tse.analyze is registered");
-        check(find_prompt("tse.analyze") != nullptr && find_prompt("tse.analyze")->complete_fn == nullptr,
+        check(find_tool("tse.analyze") != nullptr, "tse.analyze is registered");
+        check(find_tool("tse.analyze") != nullptr && find_tool("tse.analyze")->complete_fn == nullptr,
               "tse.analyze takes no arguments, so it registers no complete_fn");
 
-        check(find_prompt("tse.analyze.history") != nullptr, "tse.analyze.history is registered");
+        check(find_tool("tse.analyze.history") != nullptr, "tse.analyze.history is registered");
+        check(find_tool("tse.analyze.history") != nullptr && find_tool("tse.analyze.history")->complete_fn == nullptr,
+              "tse.analyze.history takes no arguments, so it registers no complete_fn");
+
+        check(find_tool("tse.intraday.analysis") != nullptr, "tse.intraday.analysis is registered");
         check(
-          find_prompt("tse.analyze.history") != nullptr && find_prompt("tse.analyze.history")->complete_fn == nullptr,
-          "tse.analyze.history takes no arguments, so it registers no complete_fn");
+          find_tool("tse.intraday.analysis") != nullptr && find_tool("tse.intraday.analysis")->complete_fn == nullptr,
+          "tse.intraday.analysis takes no arguments, so it registers no complete_fn");
 
-        check(find_prompt("tse.intraday.analysis") != nullptr, "tse.intraday.analysis is registered");
-        check(find_prompt("tse.intraday.analysis") != nullptr &&
-                find_prompt("tse.intraday.analysis")->complete_fn == nullptr,
-              "tse.intraday.analysis takes no arguments, so it registers no complete_fn");
-
-        auto const* metadata = find_prompt("metadata");
+        auto const* metadata = find_tool("metadata");
         if (metadata != nullptr && metadata->render_help_fn != nullptr) {
             std::string help  = render([&](std::ostream& os) {
                 metadata->render_help_fn(os);
@@ -242,7 +241,7 @@ namespace {
             check(has_line(flags, "--head"), "metadata help advertises --head");
         }
 
-        auto const* clang_tidy = find_prompt("clang-tidy");
+        auto const* clang_tidy = find_tool("clang-tidy");
         if (clang_tidy != nullptr && clang_tidy->render_help_fn != nullptr) {
             std::string help  = render([&](std::ostream& os) {
                 clang_tidy->render_help_fn(os);
@@ -253,7 +252,7 @@ namespace {
             check(has_line(flags, "+config"), "clang-tidy help advertises +config");
         }
 
-        auto const* diagram = find_prompt("diagram");
+        auto const* diagram = find_tool("diagram");
         if (diagram != nullptr && diagram->complete_fn != nullptr) {
             std::vector<std::string_view> after{"--type"};
             std::string                   out = render([&](std::ostream& os) {
@@ -290,20 +289,20 @@ namespace {
     // the flags derived from the prompt's own help plus its complete_fn.
     void test_shared_prompt_candidates() {
         std::vector<std::string_view> const none;
-        if (auto const* metadata = find_prompt("metadata"); metadata != nullptr) {
+        if (auto const* metadata = find_tool("metadata"); metadata != nullptr) {
             std::string flags = render([&](std::ostream& os) {
                 write_prompt_candidates(*metadata, "--", none, os);
             });
             check(has_line(flags, "--format"), "shared: flags come from the prompt's own help");
             check(has_line(flags, "--head"), "shared: the shared options block contributes too");
         }
-        if (auto const* metadata = find_prompt("metadata"); metadata != nullptr) {
+        if (auto const* metadata = find_tool("metadata"); metadata != nullptr) {
             std::string flags = render([&](std::ostream& os) {
                 write_prompt_candidates(*metadata, "", none, os);
             });
             check(has_line(flags, "--format"), "shared: an empty prefix offers the prompt's flags");
         }
-        if (auto const* clang_tidy = find_prompt("clang-tidy"); clang_tidy != nullptr) {
+        if (auto const* clang_tidy = find_tool("clang-tidy"); clang_tidy != nullptr) {
             std::string flags = render([&](std::ostream& os) {
                 write_prompt_candidates(*clang_tidy, "", none, os);
             });
@@ -316,7 +315,7 @@ namespace {
             });
             check(!has_line(value_position, "--help"), "shared: a flag value does not offer flags");
         }
-        if (auto const* diagram = find_prompt("diagram"); diagram != nullptr) {
+        if (auto const* diagram = find_tool("diagram"); diagram != nullptr) {
             std::vector<std::string_view> after{"--type"};
             std::string                   values = render([&](std::ostream& os) {
                 write_prompt_candidates(*diagram, "", after, os);
@@ -471,7 +470,7 @@ namespace {
         // Through the shared renderer: `.read`/`.files` are file prompts, `.cat`
         // names FILE in its usage, and a flag value is not completed as a path.
         for (char const* name : {"read", "files", "cat"}) {
-            auto const* desc = find_prompt(name);
+            auto const* desc = find_tool(name);
             check(desc != nullptr, "file completion: the prompt is registered");
             if (desc == nullptr) {
                 continue;
@@ -483,7 +482,7 @@ namespace {
             check(has_candidate(via_prompt, "src/main.cpp"), "file completion: the prompt offers files");
         }
 
-        if (auto const* grep = find_prompt("grep"); grep != nullptr) {
+        if (auto const* grep = find_tool("grep"); grep != nullptr) {
             std::vector<std::string_view> const none;
             std::string                         via_grep = render([&](std::ostream& os) {
                 write_prompt_candidates(*grep, "main", none, os, root);
@@ -491,7 +490,7 @@ namespace {
             check(!has_candidate(via_grep, "src/main.cpp"), "file completion: a PATTERN operand is not a file");
         }
 
-        if (auto const* files = find_prompt("files"); files != nullptr) {
+        if (auto const* files = find_tool("files"); files != nullptr) {
             std::vector<std::string_view> const prior{"main.cpp"};
             std::string                         via_files = render([&](std::ostream& os) {
                 write_prompt_candidates(*files, "main", prior, os, root);
@@ -499,7 +498,7 @@ namespace {
             check(!has_candidate(via_files, "src/main.cpp"), "file completion: an already-typed file is not offered");
         }
 
-        if (auto const* read = find_prompt("read"); read != nullptr) {
+        if (auto const* read = find_tool("read"); read != nullptr) {
             std::vector<std::string_view> const offset{"--offset"};
             std::string                         after_flag = render([&](std::ostream& os) {
                 write_prompt_candidates(*read, "main", offset, os, root);
@@ -731,7 +730,7 @@ namespace {
            "chat.perplexity", "chat.avalai", "ai.chatgpt",    "ai.claude", "ai.dseek",    "ai.gap",    "ai.gemini",
            "ai.grok",         "ai.kimi",     "ai.perplexity", "ai.avalai", "ai.lms",      "ai.openai", "ai.openrouter"})
         {
-            auto const* desc = find_prompt(name);
+            auto const* desc = find_tool(name);
             check(desc != nullptr, "ai completion: the sink is registered");
             if (desc != nullptr) {
                 check(desc->complete_fn != nullptr, "ai completion: the sink registered a complete_fn");
@@ -739,7 +738,7 @@ namespace {
         }
 
         auto complete = [](char const* name, std::string_view prefix, std::vector<std::string_view> const& prior) {
-            auto const* desc = find_prompt(name);
+            auto const* desc = find_tool(name);
             if (desc == nullptr || desc->complete_fn == nullptr) {
                 return std::string{};
             }

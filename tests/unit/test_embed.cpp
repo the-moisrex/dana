@@ -102,7 +102,7 @@ namespace {
                   std::ignore  = file_options_or_throw(fixture.make());
                   std::println(stderr, "FAIL: {} (no exception)", what);
                   ++failures;
-              } catch (prompt_error const& e) {
+              } catch (tool_error const& e) {
                   check(e.exit_code() == 2, what);
                   check_eq(e.what(), want, what);
               }

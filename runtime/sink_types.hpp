@@ -7,7 +7,7 @@ namespace dana {
 
     // A chain segment is either an ordinary prompt or a sink. Sinks run at a
     // barrier: after every prompt before them, with the accumulated chain text as
-    // their input, and their answer becomes the text later prompts/sinks see.
+    // their input, and their answer becomes the text later tools/sinks see.
     // Contiguous sinks chain in argv order (each answer feeds the next).
     enum struct [[nodiscard]] chain_role : unsigned char {
         normal,

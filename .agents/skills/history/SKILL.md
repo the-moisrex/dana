@@ -1,14 +1,14 @@
 ---
 name: history
-description: The dana history store (runtime/history, .history family, .last, .history.find, .history.purge) — DB layout, deltas/replay, API, prompts, child runs and env knobs.
+description: The dana history store (runtime/history, .history family, .last, .history.find, .history.purge) — DB layout, deltas/replay, API, tools, child runs and env knobs.
 ---
 
-# History store (`runtime/history.{hpp,cpp}`, `prompts/history*.cpp`)
+# History store (`runtime/history.{hpp,cpp}`, `tools/history*.cpp`)
 
 Companion skills: `session`, `chain-contract`, `sinks`, `runtime-helpers`.
 
 The storage layer is the unified `dana.db` session store described in the
-`session` skill; this skill covers the history-facing queries and prompts.
+`session` skill; this skill covers the history-facing queries and tools.
 
 The dispatcher records **every invocation** as a turn in the unified `dana.db`
 session store (see the `session` skill), so an answer (e.g. from
@@ -19,7 +19,7 @@ flag and the terminal identity from `terminal::current()`), sets
 segment (in the no-sink accumulator loop and in `run_normal_batch`, and for
 skipped sinks and `update_from_sink` merges) and finishes with
 `history.finish(exit_code, incomplete)`. Recording is best-effort: a write
-failure is swallowed and can never fail a prompt run.
+failure is swallowed and can never fail a tool run.
 
 - **One turn per invocation.** A CLI run is a one-turn session; a chain child
   run joins the active session when `PROMPT_SESSION` names one (the TUI/ACP
@@ -49,7 +49,7 @@ failure is swallowed and can never fail a prompt run.
   (deletes whole sessions beyond the retention caps), and `display_path` (a path
   relative to the cwd when possible, so `$HOME` redaction does not corrupt a
   printed path).
-- **Prompts.** `prompts/history.cpp` registers `.history` (default emitted
+- **Tools.** `tools/history.cpp` registers `.history` (default emitted
   text; `--segment`, `--input`, `--all`, `--meta`, `--head`, `--here`; publishes
   `keys::save_stem`, the run's command-line slug such as `tse-foolad` or
   `note-one`, falling back to the run id), `.last`/`.history.last` (the
@@ -63,10 +63,10 @@ failure is swallowed and can never fail a prompt run.
   `--here`, and `--all`/`--empty`: by default it skips runs that emitted nothing
   and previews a run with the first line of its last emitted segment) and
   `.history.dir`;
-  `prompts/history_find.cpp` registers `.history.find` (QUERY, `--regex`,
+  `tools/history_find.cpp` registers `.history.find` (QUERY, `--regex`,
   `--case-sensitive`, `--name`, `--since`, `--limit`, `--context`, `--paths`,
   `--json`, `--here`; exit 1 via `soft_error` on no match);
-  `prompts/history_purge.cpp` registers `.history.purge` (`--older-than`,
+  `tools/history_purge.cpp` registers `.history.purge` (`--older-than`,
   `--keep`, `--max-size`, `--all`, `--dry-run`; protects `--keep` newest runs and
   `PROMPT_HISTORY_CURRENT`; `no_clipboard`). All register with `record = false`.
 - **Child runs.** An `.each` item (and a `.exec` child `prompt` chain) records its

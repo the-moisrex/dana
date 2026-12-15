@@ -1,18 +1,18 @@
 ---
 name: lsp
-description: The native LSP client behind the dana lsp.* prompts (symbols, definition, references, hover, rename, diagnostics, servers, request), the reusable broker daemon, the language-server registry and .lsp.json overrides.
+description: The native LSP client behind the dana lsp.* tools (symbols, definition, references, hover, rename, diagnostics, servers, request), the reusable broker daemon, the language-server registry and .lsp.json overrides.
 ---
 
-# LSP prompts and the reusable broker
+# LSP tools and the reusable broker
 
-Companion skills: `prompt-development`, `chain-contract`, `runtime-helpers`.
+Companion skills: `tool-development`, `chain-contract`, `runtime-helpers`.
 
 `lsp.*` is a native C++ LSP client, not a wrapper around an editor. It speaks
 JSON-RPC over stdio to a server it starts, or over a Unix socket/TCP to one that
 already exists. There are no new external dependencies: the transport uses
 `core/process`-style fork/exec and `nlohmann/json`.
 
-## Prompts
+## Tools
 
 | Prompt | What it does |
 | --- | --- |
@@ -23,7 +23,7 @@ already exists. There are no new external dependencies: the transport uses
 | `lsp.rename FILE:LINE:COL NEW_NAME` / `--symbol NAME NEW_NAME` | `textDocument/rename`, then applies the `WorkspaceEdit`. |
 | `lsp.diagnostics FILE…` | Opens the files, waits for `publishDiagnostics`, falls back to pull `textDocument/diagnostic`. |
 | `lsp.servers [--stop\|--stop-all]` | Lists the registry/overrides and stops brokers. |
-| `lsp.request METHOD [--params JSON] [--file FILE…]` | Raw request for methods without a dedicated prompt. |
+| `lsp.request METHOD [--params JSON] [--file FILE…]` | Raw request for methods without a dedicated tool. |
 
 Common flags: `--server CMD` (override the registry command), `--lang ID`
 (pick by key or extension), `--config PATH`, `--timeout SEC`, `--no-broker`,
@@ -31,7 +31,7 @@ Common flags: `--server CMD` (override the registry command), `--lang ID`
 
 ### Chain composition
 
-Like `.clang-tidy`, the `lsp.*` prompts fall back to the files the chain already
+Like `.clang-tidy`, the `lsp.*` tools fall back to the files the chain already
 mentioned. When no FILE argument is given, they use `file_scope(prior_of(v)).files()`
 and apply `.files.exclude` / `.files.scope`, so these work:
 
@@ -154,7 +154,7 @@ open documents, so the sequence still shares state.
 | `core/lsp/session.*` | Maps a `server_config` to `client_options` and opens/initializes a client. |
 | `core/lsp/broker.*` | Daemon loop, socket setup, RPC dispatch. |
 | `core/lsp/broker_client.*` | Socket path, acquire/spawn, `call`, `broker_running`, `stop_broker`. |
-| `prompts/lsp_common.hpp` | Shared flag parsing, server/root resolution, `run`/`run_sequence`, formatting. |
+| `tools/lsp_common.hpp` | Shared flag parsing, server/root resolution, `run`/`run_sequence`, formatting. |
 
 ## Tests
 
@@ -163,6 +163,6 @@ open documents, so the sequence still shares state.
 - `tests/unit/test_lsp_edit.cpp` — UTF-16/UTF-32 offsets, overlapping edits, same-file merge, dry run.
 - `tests/unit/test_lsp_config.cpp` — registry size, extension/language lookup, fingerprint, JSON round trip.
 - `tests/unit/test_lsp_broker_path.cpp` — socket path determinism.
-- `tests/integration/test_lsp.sh` + `tests/fixtures/fake_lsp_server.py` — every prompt, one-shot and broker reuse, rename apply/dry-run, raw request.
+- `tests/integration/test_lsp.sh` + `tests/fixtures/fake_lsp_server.py` — every tool, one-shot and broker reuse, rename apply/dry-run, raw request.
 
 Run `ctest --test-dir build-debug -R lsp`.

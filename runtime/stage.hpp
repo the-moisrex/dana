@@ -144,7 +144,7 @@ namespace dana {
     // The post-chain hook: run once after every segment has finished, in argv
     // order (deduplicated by descriptor). It sees the final artifacts and text,
     // so a prompt can act on what a later sink produced (`.commit +apply` commits
-    // the AI's answer). It reports failure by throwing `prompt_error`, exactly
+    // the AI's answer). It reports failure by throwing `tool_error`, exactly
     // like `preflight`; the dispatcher prints it and sets the exit code.
     struct [[nodiscard]] finalize_view {
         text::string_views args;
@@ -201,7 +201,7 @@ namespace dana {
     // optional `stdin_text`. `inherit_file_scope` is false for a tool call, which
     // must read a file even when the chain already embedded it (the `keys::files`
     // dedup record is dropped). Errors propagate to the caller as usual.
-    result run_sub_prompt(
+    result run_sub_tool(
       view const&                     parent,
       std::string_view                name,
       text::string_views              args,
@@ -209,10 +209,10 @@ namespace dana {
       facts const*                    extra_facts        = nullptr,
       bool                            inherit_file_scope = true);
 
-    // Like `run_sub_prompt`, but the child's chain text is `text` instead of
+    // Like `run_sub_tool`, but the child's chain text is `text` instead of
     // empty. A tool that runs a nested prompt (a subagent) needs this because
     // the AI prompts read their task from the chain text, not stdin.
-    result run_sub_prompt_text(
+    result run_sub_tool_text(
       view const&                     parent,
       std::string_view                name,
       text::string_views              args,

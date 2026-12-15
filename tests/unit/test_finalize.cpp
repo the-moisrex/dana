@@ -2,7 +2,7 @@
 // deduplicated, and fold the first non-zero exit code. The hooks are attached to
 // test-only prompts so the real catalog is untouched.
 #include "../../runtime/finalize.hpp"
-#include "../../runtime/prompt_registry.hpp"
+#include "../../runtime/tool_registry.hpp"
 
 #include <cstdio>
 #include <ostream>
@@ -47,21 +47,21 @@ namespace {
         throw soft_error{"test finalize: boom\n"};
     }
 
-    DANA_PROMPT({
+    DANA_TOOL({
       .name           = "test.finalize.a",
       .summary        = "test",
       .execute_fn     = &execute_stub,
       .render_help_fn = &render_help_stub,
       .finalize       = &finalize_a,
     });
-    DANA_PROMPT({
+    DANA_TOOL({
       .name           = "test.finalize.b",
       .summary        = "test",
       .execute_fn     = &execute_stub,
       .render_help_fn = &render_help_stub,
       .finalize       = &finalize_b,
     });
-    DANA_PROMPT({
+    DANA_TOOL({
       .name           = "test.finalize.fail",
       .summary        = "test",
       .execute_fn     = &execute_stub,
@@ -72,10 +72,10 @@ namespace {
     void test_runs_in_order_and_dedups() {
         calls().clear();
         std::vector<finalize_target> const targets{
-          {.desc = find_prompt("test.finalize.a"), .args = {}},
-          {.desc = find_prompt("test.finalize.b"), .args = {}},
-          {.desc = find_prompt("test.finalize.a"), .args = {}},
-          {                       .desc = nullptr, .args = {}},
+          {.desc = find_tool("test.finalize.a"), .args = {}},
+          {.desc = find_tool("test.finalize.b"), .args = {}},
+          {.desc = find_tool("test.finalize.a"), .args = {}},
+          {                     .desc = nullptr, .args = {}},
         };
         facts             known;
         environment const env;
@@ -91,8 +91,8 @@ namespace {
     void test_error_sets_code_and_continues() {
         calls().clear();
         std::vector<finalize_target> const targets{
-          {.desc = find_prompt("test.finalize.fail"), .args = {}},
-          {   .desc = find_prompt("test.finalize.b"), .args = {}},
+          {.desc = find_tool("test.finalize.fail"), .args = {}},
+          {   .desc = find_tool("test.finalize.b"), .args = {}},
         };
         facts const       known;
         environment const env;
@@ -108,7 +108,7 @@ namespace {
         calls().clear();
         // A prompt with no hook is skipped; `summarize` has none.
         std::vector<finalize_target> const none{
-          {.desc = find_prompt("summarize"), .args = {}},
+          {.desc = find_tool("summarize"), .args = {}},
         };
         facts const       known;
         environment const env;

@@ -14,8 +14,8 @@ namespace dana {
       facts const&                     known,
       std::string_view                 text,
       bool                             incomplete) {
-        int                                   code = 0;
-        std::vector<prompt_descriptor const*> ran;
+        int                                 code = 0;
+        std::vector<tool_descriptor const*> ran;
         for (auto const& target : targets) {
             auto const* desc = target.desc;
             if (desc == nullptr || desc->finalize == nullptr || std::ranges::find(ran, desc) != ran.end()) {
@@ -31,7 +31,7 @@ namespace dana {
             };
             try {
                 desc->finalize(hook_view);
-            } catch (prompt_error const& err) {
+            } catch (tool_error const& err) {
                 if (!err.partial_output().empty()) {
                     std::print(std::cout, "{}", err.partial_output());
                 }

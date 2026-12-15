@@ -5,10 +5,10 @@
 // goes through the executor and policy.
 #include "../../runtime/catalog_snapshot.hpp"
 #include "../../runtime/facts.hpp"
-#include "../../runtime/prompt_registry.hpp"
 #include "../../runtime/stage.hpp"
 #include "../../runtime/tool_call.hpp"
 #include "../../runtime/tool_exec.hpp"
+#include "../../runtime/tool_registry.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -68,7 +68,7 @@ namespace {
     std::string tool_names(fixture& ctx) {
         std::vector<std::string> const args{"--for", "chat", "--format", "names"};
         text::string_views const       views(args);
-        return run_sub_prompt(ctx.make(), "tools", views, std::nullopt, nullptr, false).out;
+        return run_sub_tool(ctx.make(), "tools", views, std::nullopt, nullptr, false).out;
     }
 
     bool names_contain(std::string const& names, std::string_view wanted) {
@@ -95,7 +95,7 @@ namespace {
         check(!names_contain(names, "nolint"), "plain: nolint is hidden");
         check(names_contain(names, "read"), "plain: ordinary tools remain");
 
-        auto const* tidy = find_prompt("clang-tidy");
+        auto const* tidy = find_tool("clang-tidy");
         check(tidy != nullptr && tidy->tool_available_fn != nullptr, "plain: clang-tidy has an availability hook");
         if (tidy != nullptr && tidy->tool_available_fn != nullptr) {
             check(!tidy->tool_available_fn(ctx.context()), "plain: availability hook says no");
@@ -109,7 +109,7 @@ namespace {
         check(names_contain(names, "clang-tidy"), "extra: clang-tidy advertised");
         check(names_contain(names, "nolint"), "extra: nolint advertised");
 
-        auto const* tidy = find_prompt("clang-tidy");
+        auto const* tidy = find_tool("clang-tidy");
         check(tidy != nullptr && tidy->tool_available_fn != nullptr && tidy->tool_available_fn(ctx.context()),
               "extra: availability hook says yes");
     }
@@ -127,7 +127,7 @@ namespace {
         std::ofstream(path) << "alpha\nbeta\n";
 
         fixture     ctx;
-        auto const* read = find_prompt("read");
+        auto const* read = find_tool("read");
         check(read != nullptr && read->input.has_value(), "snapshot: read is callable");
 
         tool_call::call call;
@@ -199,7 +199,7 @@ namespace {
 
     // Reproduce the loop's real snapshot path: build the native catalog, parse
     // it into ordinary `nlohmann::json` (keys sorted), fingerprint it the way
-    // `prompts/ai.cpp` does, then execute through the executor. This catches a
+    // `tools/ai.cpp` does, then execute through the executor. This catches a
     // serialization mismatch between the snapshot and `tool_schema_fingerprint`.
     void test_snapshot_from_native_catalog() {
         auto const path = std::filesystem::temp_directory_path() / "dana_catalog_native.txt";
@@ -208,8 +208,8 @@ namespace {
         fixture                        ctx;
         std::vector<std::string> const args{"--for", "native"};
         text::string_views const       views(args);
-        auto const catalog = run_sub_prompt(ctx.make(), "tools", views, std::nullopt, nullptr, false);
-        auto const parsed  = nlohmann::json::parse(catalog.out, nullptr, false);
+        auto const                     catalog = run_sub_tool(ctx.make(), "tools", views, std::nullopt, nullptr, false);
+        auto const                     parsed  = nlohmann::json::parse(catalog.out, nullptr, false);
         check(!parsed.is_discarded() && parsed.is_array(), "native catalog: parses");
 
         catalog_snapshot snapshot;

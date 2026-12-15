@@ -1,7 +1,7 @@
 // The edit prompt's harness-facing ergonomics: a no-op is a success (so an agent
 // loop does not treat a harmless repeat as a failed edit), an ambiguous match
 // names the lines, and a stale `--line` relocates instead of demanding a re-read.
-// Driven through `run_sub_prompt` exactly like a tool call.
+// Driven through `run_sub_tool` exactly like a tool call.
 #include "../../runtime/errors.hpp"
 #include "../../runtime/facts.hpp"
 #include "../../runtime/stage.hpp"
@@ -59,8 +59,8 @@ namespace {
         }
         text::string_views const args(argv);
         try {
-            return {run_sub_prompt(ctx.make(), "edit", args, std::nullopt, nullptr, false).out, {}};
-        } catch (prompt_error const& err) {
+            return {run_sub_tool(ctx.make(), "edit", args, std::nullopt, nullptr, false).out, {}};
+        } catch (tool_error const& err) {
             return {{}, err.what()};
         }
     }

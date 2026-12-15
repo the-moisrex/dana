@@ -4,8 +4,8 @@
 #include "core/strings.hpp"
 #include "errors.hpp"
 #include "json_schema.hpp"
-#include "prompt_registry.hpp"
 #include "schema_normalize.hpp"
+#include "tool_registry.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -874,7 +874,7 @@ namespace dana::tool_call {
     }
 
     std::vector<std::string> to_argv(call const& value) {
-        auto const* desc = find_prompt(value.name);
+        auto const* desc = find_tool(value.name);
         if (desc == nullptr) {
             throw usage_error{std::format("unknown tool '{}'\n", value.name)};
         }

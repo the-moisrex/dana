@@ -3,11 +3,11 @@
 #include "../core/environment.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/policy.hpp"
-#include "../runtime/prompt_registry.hpp"
 #include "../runtime/schema.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_exec.hpp"
+#include "../runtime/tool_registry.hpp"
 #include "protocol.hpp"
 
 #include <charconv>
@@ -26,7 +26,7 @@ namespace dana::mcp {
         constexpr std::string_view kServerName    = "dana";
         constexpr std::string_view kServerVersion = "1";
 
-        std::string tool_description(prompt_descriptor const& desc, catalog_context const& ctx) {
+        std::string tool_description(tool_descriptor const& desc, catalog_context const& ctx) {
             if (desc.tool_summary_fn != nullptr) {
                 return desc.tool_summary_fn(ctx);
             }
@@ -35,7 +35,7 @@ namespace dana::mcp {
 
         // The advertised input schema for one prompt: its declared schema, or the
         // remote schema for an MCP-backed descriptor.
-        json input_schema(prompt_descriptor const& desc, catalog_context const& ctx) {
+        json input_schema(tool_descriptor const& desc, catalog_context const& ctx) {
             if (!desc.remote_input_schema_json.empty()) {
                 return json::parse(desc.remote_input_schema_json);
             }
@@ -51,7 +51,7 @@ namespace dana::mcp {
 
         json tools_list(catalog_context const& ctx) {
             json tools = json::array();
-            auto add   = [&](prompt_descriptor const& desc) {
+            auto add   = [&](tool_descriptor const& desc) {
                 if (!desc.input && desc.remote_input_schema_json.empty()) {
                     return;
                 }
@@ -64,10 +64,10 @@ namespace dana::mcp {
                   {"inputSchema", input_schema(desc, ctx)},
                 });
             };
-            for (auto const& desc : get_all_prompts()) {
+            for (auto const& desc : get_all_tools()) {
                 add(desc);
             }
-            for (auto const* desc : get_dynamic_prompts()) {
+            for (auto const* desc : get_dynamic_tools()) {
                 add(*desc);
             }
             return tools;

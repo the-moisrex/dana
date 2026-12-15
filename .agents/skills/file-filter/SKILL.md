@@ -1,20 +1,20 @@
 ---
 name: file-filter
-description: The chain-wide file filter in dana (.files.only, .files.exclude, .files.scope) and the shared runtime file_filter/file_scope helpers that every file-selecting prompt applies.
+description: The chain-wide file filter in dana (.files.only, .files.exclude, .files.scope) and the shared runtime file_filter/file_scope helpers that every file-selecting tool applies.
 ---
 
 # Chain-wide file filter (`.files.only`, `.files.exclude`, `.files.scope`)
 
-Companion skills: `chain-contract`, `runtime-helpers`, `prompt-development`.
+Companion skills: `chain-contract`, `runtime-helpers`, `tool-development`.
 
-Three silent chain steps narrow what every file prompt in the same batch sees;
+Three silent chain steps narrow what every file tool in the same batch sees;
 they emit nothing (their report goes to stderr), so they never alter the context
-or the clipboard. `prompts/files_only.cpp`, `files_exclude.cpp` and
+or the clipboard. `tools/files_only.cpp`, `files_exclude.cpp` and
 `files_scope.cpp` register with `.files = file_effect::filters` (serializing a
 batch so a later `.files`/`.read` in it sees the fact). Filter steps are
 **batch-global, not positional**: `main.cpp`'s `batch_execution_order` runs every
 `file_effect::filters` segment before the rest of its sink-delimited run, so a filter
-written after a file prompt still applies to it (the prompt emits nothing, so the
+written after a file tool still applies to it (the tool emits nothing, so the
 reorder leaves the output untouched). Two consequences: `.files.exclude` steps
 accumulate (union), `.files.only` steps accumulate as AND groups, and
 `.files.scope` steps collapse to the last one in the batch (no mid-batch scope
@@ -52,7 +52,7 @@ normal resolver, `candidates()`/`directories()` produce the picker's (git-listed
 or walked) entries that are `selected()`, and
 `rg_globs()`/`grep_excludes()`/`rg_includes()`/`grep_includes()` translate the
 patterns into `rg -g` / GNU grep `--exclude`/`--exclude-dir`/`--include` flags.
-The engine globs are only an optimization: prompts that can inspect each path
+The engine globs are only an optimization: tools that can inspect each path
 post-filter with `selected()` so the AND groups are exact (`.grep` uses
 `--null`/`-Z` records for this). `filter_diff(diff)` keeps only the unified-diff
 blocks whose path is selected and preserves the leading text.
@@ -60,11 +60,11 @@ blocks whose path is selected and preserves the leading text.
 candidates to `fzf -m`; callers keep the bare `select_files(env)` when the
 filter is empty so `$FZF_DEFAULT_COMMAND` still applies. `core/glob.hpp`'s
 `dana::glob::match`/`has_wildcard` is the one matcher, shared with
-`core/git.cpp`'s diff path filter. The reach is every prompt that selects or
+`core/git.cpp`'s diff path filter. The reach is every tool that selects or
 embeds files (`.files`, `.read`, `.files.grep`/`.read.grep`, `.grep`, `.glob`,
 `.git.files`, `.git-dirty`, `.git.diff`, `.git.worktree.files`/`.diff`,
 `.verify`, `.commit`, `.paths`, `.clang-tidy`, `.compress`, `lsp.*`).
-Instructions-only prompts (`.bigo`, `.plan`, `.docstring`) take no FILE
+Instructions-only tools (`.bigo`, `.plan`, `.docstring`) take no FILE
 arguments and are not filtered.
 
 `.verify` and `.commit` also treat a bare positional argument as `--only`, and

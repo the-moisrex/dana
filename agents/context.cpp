@@ -117,7 +117,7 @@ namespace dana::agents {
         std::vector<std::string> argv;
         try {
             argv = tool_call::to_argv(call);
-        } catch (prompt_error const&) {
+        } catch (tool_error const&) {
             return false;
         }
         auto const decision = engine_->evaluate_tool(call.name, argv);

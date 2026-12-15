@@ -1,7 +1,7 @@
 #pragma once
 
-#include "prompt_registry.hpp"
 #include "sink_types.hpp"
+#include "tool_registry.hpp"
 
 #include <span>
 #include <string>
@@ -27,7 +27,7 @@ namespace dana {
 
     // No fixed limits: the arguments are views into argv, so an arbitrary chain
     // costs one small vector per invocation and nothing is silently truncated.
-    chain_result parse_chain(text::string_views argv, std::span<prompt_descriptor const> registry);
+    chain_result parse_chain(text::string_views argv, std::span<tool_descriptor const> registry);
 
     // A maximal run of ordinary prompts or sinks, in argv order. A normal run is
     // one batch (parallel when no stdin is pending); a sink run chains its sinks
@@ -44,6 +44,6 @@ namespace dana {
     };
 
     // Partition a parsed chain into maximal normal/sink runs.
-    chain_plan plan_chain(chain_result const& chain, std::span<prompt_descriptor const> registry);
+    chain_plan plan_chain(chain_result const& chain, std::span<tool_descriptor const> registry);
 
 } // namespace dana

@@ -5,7 +5,7 @@
 // opencode describes each tool's input with an annotated `Schema.Struct` and
 // hangs it off the tool registration. The same idea, ported: a prompt declares
 // a `schema::input` (typed parameters/operands) and the declaration is stored on
-// its `prompt_descriptor` — there is no second registry. The declaration drives
+// its `tool_descriptor` — there is no second registry. The declaration drives
 // the prompt's `Options:` help block, its completion candidates, the AI-facing
 // JSON Schema `.tools` emits, and the `schema::parse` step that turns a model's
 // JSON tool call into argv. The prompt's name and summary are not repeated here:
@@ -77,7 +77,7 @@ namespace dana::schema {
 
     // The typed input of a prompt that is also a callable tool. It carries only
     // the parameters and operands; the tool's name and description come from the
-    // `prompt_descriptor` it is attached to.
+    // `tool_descriptor` it is attached to.
     struct [[nodiscard]] input {
         std::vector<parameter> parameters;
         std::vector<operand>   operands;

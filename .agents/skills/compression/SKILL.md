@@ -55,7 +55,7 @@ network. The registry, the fenced-region scanner and the planner live in
   error sites and the `[  FAILED  ]` test names). `keys::focus` is
   newline-separated (`signals::parse_focus`/`join_focus`), and `.compress` reads
   both facts from `prior_of(v)`; `--for MODE` overrides the intent.
-- **`.compress [FILE…]`** (`prompts/compress.cpp`) is an ordinary prompt:
+- **`.compress [FILE…]`** (`tools/compress.cpp`) is an ordinary tool:
   with FILEs it compresses those files, and with no FILE it compresses the piped
   input (a fence-less source file is wrapped in a fence with a guessed language;
   a document already carrying fences is scanned for regions). A FILE argument is
@@ -67,7 +67,7 @@ network. The registry, the fenced-region scanner and the planner live in
   intent is not `general` or `--project` is given.
 - **`.compress.list`** prints the project line and every registered compressor
   with its one-line summary — the catalog face of the subsystem, and the menu an
-  AI reads to choose a unit. **`.project`** (`prompts/project.cpp`) detects
+  AI reads to choose a unit. **`.project`** (`tools/project.cpp`) detects
   the project shape (`project::detect`) and publishes
   `keys::project_language`/`project_build`/`project_build_dir`/`project_package`/
   `project_tests`; `.compress` shares the same (process-cached) detection and

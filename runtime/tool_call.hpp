@@ -86,7 +86,7 @@ namespace dana::tool_call {
     // output are never mistaken for calls.
     [[nodiscard]] std::vector<call> extract(std::string_view text);
 
-    // `find_prompt(name)` + `schema::parse`. Throws usage_error when the name is
+    // `find_tool(name)` + `schema::parse`. Throws usage_error when the name is
     // unknown or the prompt declares no input schema (i.e. is not a tool).
     [[nodiscard]] std::vector<std::string> to_argv(call const& value);
 

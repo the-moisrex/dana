@@ -2,8 +2,8 @@
 
 #include "../core/lsp/transport.hpp"
 #include "../runtime/errors.hpp"
-#include "../runtime/prompt_registry.hpp"
 #include "../runtime/tool_call.hpp"
+#include "../runtime/tool_registry.hpp"
 #include "protocol.hpp"
 
 #include <algorithm>
@@ -321,14 +321,14 @@ namespace dana::mcp {
                 std::string const namespaced = config.name + "__" + tool.name;
                 g_registered[namespaced]     = registered_tool{.owner = connection.get(), .remote_name = tool.name};
 
-                prompt_descriptor descriptor;
+                tool_descriptor descriptor;
                 descriptor.name                     = namespaced;
                 descriptor.summary                  = tool.description;
                 descriptor.tool_summary             = tool.description;
                 descriptor.remote_input_schema_json = tool.input_schema.dump();
                 descriptor.remote_exec_fn           = &execute_remote;
-                descriptor.category                 = prompt_category::mcp;
-                (void) register_dynamic_prompt(descriptor);
+                descriptor.category                 = tool_category::mcp;
+                (void) register_dynamic_tool(descriptor);
                 ++report.tools;
             }
             g_clients.push_back(std::move(connection));
@@ -339,7 +339,7 @@ namespace dana::mcp {
     void disconnect_all() {
         g_registered.clear();
         g_clients.clear();
-        clear_dynamic_prompts();
+        clear_dynamic_tools();
     }
 
     tool_result execute_remote(tool_call::call const& call, catalog_context const& /*ctx*/) {

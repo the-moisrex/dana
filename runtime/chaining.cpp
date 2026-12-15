@@ -1,6 +1,6 @@
 #include "chaining.hpp"
 
-#include "prompt_registry.hpp"
+#include "tool_registry.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -11,8 +11,8 @@
 
 namespace dana {
 
-    chain_result parse_chain(text::string_views argv, std::span<prompt_descriptor const> registry) {
-        auto find = [&](std::string_view name) -> prompt_descriptor const* {
+    chain_result parse_chain(text::string_views argv, std::span<tool_descriptor const> registry) {
+        auto find = [&](std::string_view name) -> tool_descriptor const* {
             for (auto const& d : registry) {
                 if (d.name == name) {
                     return &d;
@@ -162,9 +162,9 @@ namespace dana {
         return result;
     }
 
-    chain_plan plan_chain(chain_result const& chain, std::span<prompt_descriptor const> registry) {
-        chain_plan                            plan;
-        std::vector<prompt_descriptor const*> descriptors(chain.invocations.size(), nullptr);
+    chain_plan plan_chain(chain_result const& chain, std::span<tool_descriptor const> registry) {
+        chain_plan                          plan;
+        std::vector<tool_descriptor const*> descriptors(chain.invocations.size(), nullptr);
         for (std::size_t i = 0; i < chain.invocations.size(); ++i) {
             for (auto const& d : registry) {
                 if (d.name == chain.invocations[i].name) {

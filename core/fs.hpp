@@ -16,9 +16,9 @@ namespace dana::fs {
                                         std::optional<std::filesystem::path> const& git_root);
 
     // Resolve a repository utility (bin/run, bin/tse, bin/gtest-case, ...) without
-    // going through prompts/. Search order:
+    // going through tools/. Search order:
     //   1. exe_path's directory/<name>   (installed layout: prompt sits in bin/)
-    //   2. exe_path/../../bin/<name>     (build layout: .../prompts/build/prompt)
+    //   2. exe_path/../../bin/<name>     (build layout: .../tools/build/prompt)
     //   3. git_root/bin/<name>           (running from anywhere in the repo)
     //   4. walk up from cwd to <dir>/bin/<name>
     //   5. $PATH/<name>, as an absolute path (so `python3 <tool>` still works)

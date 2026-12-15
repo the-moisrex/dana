@@ -1,13 +1,13 @@
 ---
 name: agents
-description: The dana agent system under agents/ — stateful controllers that own the agentic loop. Covers the agent/bridge/toolset/tool_runner/permission/turn_loop architecture, auto-registered .ai.*/.chat.* prompt names, the plain/plan/build agents, persistence of the agent per session and turn, path aliasing, and how to add an agent.
+description: The dana agent system under agents/ — stateful controllers that own the agentic loop. Covers the agent/bridge/toolset/tool_runner/permission/turn_loop architecture, auto-registered .ai.*/.chat.* tool names, the plain/plan/build agents, persistence of the agent per session and turn, path aliasing, and how to add an agent.
 ---
 
 # Agents — `dana`
 
 Companion skills: `tool-calling` (schemas, executor, policy), `sinks`,
 `chain-contract` (view/result/facts), `session` (the durable store),
-`prompt-development`, `agentic-chains`.
+`tool-development`, `agentic-chains`.
 
 Agents are the **core** of dana's AI design. An agent is not a descriptor the
 caller consults; it is the controller that talks to the model, inspects the
@@ -23,8 +23,8 @@ There are two different loops. Do not conflate them:
 2. **The agentic loop** — send a turn, run the tool calls it contains, feed the
    results back, repeat. The agent owns this loop.
 
-The prompt registry stays the **tool** registry. Agents select and use tools;
-they never register tools. Adding a tool is still one `DANA_PROMPT`.
+The tool registry stays the **tool** registry. Agents select and use tools;
+they never register tools. Adding a tool is still one `DANA_TOOL`.
 
 ## Directory layout
 
@@ -34,7 +34,7 @@ agents/
   agent.hpp                # agent_info, agent, agent_context, agent_run, registry
   registry.cpp             # DANA_AGENT, lookup, name uniqueness
   context.cpp              # agent_context: facts, fold, permission, session ops
-  naming.cpp               # generated .ai.* / .chat.* prompt names
+  naming.cpp               # generated .ai.* / .chat.* tool names
   bridge/
     bridge.hpp             # bridge_mode + bridge interface
     chat_bridge.cpp        # browser chat: text protocol, owns history
@@ -200,7 +200,7 @@ These are *called by* agents and never call back into them:
   builds an empty one.
 - **`catalog`** — `build(toolset)` (text catalog), `build_native(toolset)`
   (OpenAI-style definitions), `snapshot(toolset)`. Moved out of
-  `prompts/ai.cpp`.
+  `tools/ai.cpp`.
 - **`tool_runner`** — `extract(turn)`, `run(batch)`, `fold(result, fold_mode)`,
   plus repeat detection, the read-version guard, and the verify/clang-tidy
   hooks. It is the single execution path for native, text, sub-agent, and MCP
@@ -257,12 +257,12 @@ Registration mechanics:
 
 - `agents::register_agent_prompts()` runs at the top of `app/prompt/main.cpp`,
   **before** `parse_chain`, and appends to the static registry via
-  `register_prompt`. Names live in a process-lifetime container so the borrowed
+  `register_tool`. Names live in a process-lifetime container so the borrowed
   `string_view`s stay valid.
-- `get_all_prompts()`, `parse_chain`, completion, `prompt list`, and `.tools`
+- `get_all_tools()`, `parse_chain`, completion, `prompt list`, and `.tools`
   all see the generated names with no signature changes.
-- Raise the prompt-registry capacity (250 → 512).
-- An agent name may not equal a provider token; `register_prompt` aborts on
+- Raise the tool-registry capacity (250 → 512).
+- An agent name may not equal a provider token; `register_tool` aborts on
   duplicates, so collisions fail loudly at startup.
 
 ## Persistence
@@ -447,7 +447,7 @@ placeholders, the header, the codec, the environment mapping).
 
 ## Integration
 
-- `.ai.*` / `.chat.*` prompts are generated from the provider × agent
+- `.ai.*` / `.chat.*` tools are generated from the provider × agent
   cross-product; `plain` is the default agent; `.loop` is gone.
 - ACP: `session/new { "agent": "plan" }`; `session_record.agent` persists it,
   and each turn records its own agent.

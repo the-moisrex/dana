@@ -2,7 +2,7 @@
 
 #include "../core/fuzzy.hpp"
 #include "../core/git.hpp"
-#include "prompt_registry.hpp"
+#include "tool_registry.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -370,7 +370,7 @@ namespace dana {
     } // namespace completion
 
     void write_prompt_candidates(
-      prompt_descriptor const&     desc,
+      tool_descriptor const&       desc,
       std::string_view             prefix,
       text::string_views           prior_args,
       std::ostream&                out,
@@ -404,7 +404,7 @@ namespace dana {
     }
 
     void write_step_names(std::ostream& out, std::string_view prefix, std::span<name_candidate const> candidates) {
-        auto const                  prompts = get_all_prompts();
+        auto const                  prompts = get_all_tools();
         std::vector<name_candidate> all;
         all.reserve(prompts.size() + candidates.size());
         for (auto const& desc : prompts) {

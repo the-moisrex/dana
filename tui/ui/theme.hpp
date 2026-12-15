@@ -28,32 +28,32 @@ namespace dana::tui {
         color thinking;
 
         [[nodiscard]] style base() const noexcept {
-            return style{.fg=fg, .bg=bg, .attrs=0};
+            return style{.fg = fg, .bg = bg, .attrs = 0};
         }
 
         [[nodiscard]] style panel_style() const noexcept {
-            return style{.fg=fg, .bg=panel, .attrs=0};
+            return style{.fg = fg, .bg = panel, .attrs = 0};
         }
 
         // The raised block a chat message (or the composer) sits on.
         [[nodiscard]] style surface_style() const noexcept {
-            return style{.fg=fg, .bg=surface, .attrs=0};
+            return style{.fg = fg, .bg = surface, .attrs = 0};
         }
 
         [[nodiscard]] style dim() const noexcept {
-            return style{.fg=muted, .bg=bg, .attrs=0};
+            return style{.fg = muted, .bg = bg, .attrs = 0};
         }
 
         [[nodiscard]] style border_style() const noexcept {
-            return style{.fg=border, .bg=bg, .attrs=0};
+            return style{.fg = border, .bg = bg, .attrs = 0};
         }
 
         [[nodiscard]] style accent_style() const noexcept {
-            return style{.fg=accent, .bg=bg, .attrs=attr_bold};
+            return style{.fg = accent, .bg = bg, .attrs = attr_bold};
         }
 
         [[nodiscard]] style code_style() const noexcept {
-            return style{.fg=code_fg, .bg=code_bg, .attrs=0};
+            return style{.fg = code_fg, .bg = code_bg, .attrs = 0};
         }
     };
 

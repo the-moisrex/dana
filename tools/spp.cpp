@@ -1,469 +1,636 @@
-#include "spp.hpp"
+#include "../toolkit/spp.hpp"
 
+#include "../compress/compress.hpp"
 #include "../compress/cpp_scan.hpp"
-#include "../core/fs.hpp"
-#include "../core/process.hpp"
-#include "core/strings.hpp"
-#include "symbol_index.hpp"
+#include "../compress/cpp_symbols.hpp"
+#include "../runtime/args.hpp"
+#include "../runtime/completion.hpp"
+#include "../runtime/embed.hpp"
+#include "../runtime/errors.hpp"
+#include "../runtime/project.hpp"
+#include "../runtime/tool_registry.hpp"
+#include "../toolkit/symbol_index.hpp"
 
 #include <algorithm>
-#include <atomic>
-#include <cctype>
+#include <array>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <string_view>
-#include <unistd.h>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
-namespace dana::tools {
+namespace dana {
 
     namespace {
-        using namespace std::string_view_literals;
 
-        constexpr auto c_extensions   = {".c"sv, ".h"sv};
-        constexpr auto cxx_extensions = {".cc"sv, ".cpp"sv, ".cxx"sv, ".c++"sv, ".hpp"sv, ".hh"sv, ".hxx"sv, ".ixx"sv};
-        constexpr auto c_patterns     = {"*.c"sv, "*.h"sv};
-        constexpr auto cxx_patterns =
-          {"*.cpp"sv, "*.cxx"sv, "*.ixx"sv, "*.cc"sv, "*.c++"sv, "*.h"sv, "*.hpp"sv, "*.hh"sv, "*.hxx"sv};
+        struct [[nodiscard]] spp_request {
+            std::vector<std::string> symbols;
+            bool                     file                = false;
+            bool                     deps                = false;
+            bool                     deps_all            = false;
+            bool                     deps_outline        = false;
+            bool                     deps_all_outline    = false;
+            bool                     callers             = false;
+            bool                     callers_all         = false;
+            bool                     callers_outline     = false;
+            bool                     callers_all_outline = false;
+        };
 
-        using dana::text::is_space;
+        [[nodiscard]] spp_request parse_spp_args(text::string_views args) {
+            spp_request request;
+            request.symbols.reserve(args.size());
 
-        using dana::text::trim_view;
-
-        using dana::text::lower;
-
-        [[nodiscard]] bool in_list(std::string_view value, auto const& list) noexcept {
-            return std::ranges::contains(list, value);
-        }
-
-        [[nodiscard]] bool is_header(std::string_view path) noexcept try {
-            auto const ext = lower(std::filesystem::path(path).extension().string());
-            return ext == ".h" || ext == ".hpp" || ext == ".hh" || ext == ".hxx" || ext == ".ixx";
-        } catch (...) {
-            return false;
-        }
-
-        [[nodiscard]] std::string_view
-        detect_language(std::string_view const path, bool const c_as_cxx, bool const cxx_as_c) {
-            auto const ext = lower(std::filesystem::path(path).extension().string());
-            if (c_as_cxx && in_list(ext, c_extensions)) {
-                return "c++";
-            }
-            if (cxx_as_c && in_list(ext, cxx_extensions)) {
-                return "c";
-            }
-            if (in_list(ext, cxx_extensions)) {
-                return "c++";
-            }
-            if (in_list(ext, c_extensions)) {
-                return "c";
-            }
-            return "c++";
-        }
-
-        [[nodiscard]] std::string_view language_std(std::string_view language) {
-            return language == "c++" ? "-std=c++26" : "-std=c23";
-        }
-
-        // A small POSIX shlex: whitespace splits, single/double quotes group, and
-        // backslash escapes the next character (outside single quotes).
-        [[nodiscard]] std::vector<std::string> shlex(std::string_view line) {
-            std::vector<std::string> tokens;
-            std::string              current;
-            bool                     have_token = false;
-            char                     quote      = '\0';
-            for (std::size_t i = 0; i < line.size(); ++i) {
-                char const c = line[i];
-                if (quote == '\0') {
-                    if (is_space(c)) {
-                        if (have_token) {
-                            tokens.push_back(std::move(current));
-                            current.clear();
-                            have_token = false;
-                        }
-                        continue;
+            std::size_t index = 0;
+            for (auto const arg : args) {
+                if (arg == "--head") {
+                    if (++index >= args.size()) [[unlikely]] {
+                        throw usage_error{"spp: --head requires an argument\n"};
                     }
-                    if (c == '\'' || c == '"') {
-                        quote      = c;
-                        have_token = true;
-                        continue;
-                    }
-                    if (c == '\\' && i + 1 < line.size()) {
-                        current.push_back(line[++i]);
-                        have_token = true;
-                        continue;
-                    }
-                    current.push_back(c);
-                    have_token = true;
-                } else if (c == quote) {
-                    quote = '\0';
-                } else if (c == '\\' && quote == '"' && i + 1 < line.size()) {
-                    current.push_back(line[++i]);
-                } else {
-                    current.push_back(c);
+                    continue;
                 }
+                if (is_number_flag(arg) || arg == kNoDedupFlag) {
+                    continue;
+                }
+
+                if (arg.starts_with('+')) {
+                    if (arg == "+file") {
+                        request.file = true;
+                    } else if (arg == "+deps") {
+                        request.deps = true;
+                    } else if (arg == "+deps.all") {
+                        request.deps_all = true;
+                    } else if (arg == "+deps.outline") {
+                        request.deps_outline = true;
+                    } else if (arg == "+deps.all.outline") {
+                        request.deps_all_outline = true;
+                    } else if (arg == "+callers") {
+                        request.callers = true;
+                    } else if (arg == "+callers.all") {
+                        request.callers_all = true;
+                    } else if (arg == "+callers.outline") {
+                        request.callers_outline = true;
+                    } else if (arg == "+callers.all.outline") {
+                        request.callers_all_outline = true;
+                    } else [[unlikely]] {
+                        throw usage_error{std::format(
+                          "spp: unknown modifier: {}\n"
+                          "Valid modifiers: +file, +deps, +deps.all, +deps.outline, +deps.all.outline, "
+                          "+callers, +callers.all, +callers.outline, +callers.all.outline\n",
+                          arg)};
+                    }
+                    continue;
+                }
+
+                if (arg.size() > 1 && arg.front() == '-' && arg != "-") [[unlikely]] {
+                    throw usage_error{std::format("spp: unknown option: {}\n", arg)};
+                }
+
+                request.symbols.emplace_back(arg);
             }
-            if (have_token) {
-                tokens.push_back(std::move(current));
-            }
-            return tokens;
+
+            return request;
         }
 
-        [[nodiscard]] bool keep_flag(std::string_view token) noexcept {
-            return token.starts_with('-') && !token.starts_with("--header-insertion") && !token.starts_with("--limit");
+        [[nodiscard]] std::string path_label(std::string_view path) {
+            return path.empty() ? std::string{"<unknown>"} : std::string(path);
         }
 
-        [[nodiscard]] std::string strip_chars(std::string_view text, std::string_view chars) {
-            while (!text.empty() && chars.find(text.front()) != std::string_view::npos) {
-                text.remove_prefix(1);
-            }
-            while (!text.empty() && chars.find(text.back()) != std::string_view::npos) {
-                text.remove_suffix(1);
-            }
-            return std::string(text);
-        }
-
-        void read_flags_file(std::filesystem::path const& path, std::vector<std::string>& flags) {
-            std::ifstream in(path, std::ios::binary);
-            if (!in) {
+        void append_numbered_text(std::string& output, std::string_view text, std::size_t start_line) {
+            if (text.empty()) {
                 return;
             }
-            std::string line;
-            while (std::getline(in, line)) {
-                std::string_view const trimmed = trim_view(line);
-                if (trimmed.empty() || trimmed.starts_with('#')) {
-                    continue;
-                }
-                if (auto const colon = trimmed.find(':'); colon != std::string_view::npos) {
-                    std::string_view key = trim_view(trimmed.substr(0, colon));
-                    while (key.starts_with('-')) {
-                        key.remove_prefix(1);
-                    }
-                    if (key == "Add" || key == "Remove" || key == "CompileFlags" || key == "Flags") {
-                        std::string const      body_storage = strip_chars(trim_view(trimmed.substr(colon + 1)), "[]");
-                        std::string_view const body         = body_storage;
-                        std::size_t            start        = 0;
-                        while (start <= body.size()) {
-                            auto const comma = body.find(',', start);
-                            auto const token =
-                              trim_view(body.substr(start, comma == std::string_view::npos ? comma : comma - start));
-                            if (keep_flag(token)) {
-                                flags.emplace_back(token);
-                            }
-                            if (comma == std::string_view::npos) {
-                                break;
-                            }
-                            start = comma + 1;
-                        }
-                        continue;
-                    }
-                }
-                for (auto const& raw : shlex(trimmed)) {
-                    auto const token = strip_chars(raw, ",[]");
-                    if (token.empty() || token == "-") {
-                        continue;
-                    }
-                    if (keep_flag(token)) {
-                        flags.push_back(token);
-                    }
-                }
-            }
-        }
 
-        [[nodiscard]] std::vector<std::string> read_clang_flags() {
-            std::vector<std::string> flags;
-            auto const               root = fs::find_git_root();
-            if (!root) {
-                return flags;
-            }
-            read_flags_file(*root / ".clang", flags);
-            read_flags_file(*root / ".clangd", flags);
-            return flags;
-        }
+            // Heuristic reserve: text length + ~8 bytes per line overhead (line numbers, colons, spaces)
+            // Avoids repeated buffer reallocations in output.
+            auto const            newline_count           = static_cast<std::size_t>(std::ranges::count(text, '\n'));
+            constexpr std::size_t estimated_line_overhead = 8;
+            output.reserve(output.size() + text.size() + (newline_count + 1) * estimated_line_overhead);
 
-        [[nodiscard]] std::vector<std::string> grep_files(
-          std::string_view const function,
-          std::string_view const language,
-          bool const             c_as_cxx,
-          bool const             cxx_as_c) {
-            std::vector<std::string_view> patterns;
-            if (language == "c") {
-                patterns.insert(patterns.end(), std::begin(c_patterns), std::end(c_patterns));
-                if (cxx_as_c) {
-                    patterns.insert(patterns.end(), std::begin(cxx_patterns), std::end(cxx_patterns));
-                }
-            } else if (language == "c++") {
-                patterns.insert(patterns.end(), std::begin(cxx_patterns), std::end(cxx_patterns));
-                if (c_as_cxx) {
-                    patterns.insert(patterns.end(), std::begin(c_patterns), std::end(c_patterns));
-                }
-            } else {
-                patterns.insert(patterns.end(), std::begin(c_patterns), std::end(c_patterns));
-                patterns.insert(patterns.end(), std::begin(cxx_patterns), std::end(cxx_patterns));
-            }
+            std::size_t line_no = (start_line == 0) ? 1 : start_line;
+            std::size_t pos     = 0;
 
-            std::vector<std::string>        argv{"git", "grep", "-l", std::string(function), "--"};
-            std::unordered_set<std::string> seen;
-            for (auto const pattern : patterns) {
-                if (seen.insert(std::string(pattern)).second) {
-                    argv.emplace_back(pattern);
-                }
-            }
+            while (pos < text.size()) {
+                auto const nl   = text.find('\n', pos);
+                auto const line = text.substr(pos, nl == std::string_view::npos ? std::string_view::npos : nl - pos);
 
-            auto const               result = process::command{argv}.capture_stderr().run();
-            std::vector<std::string> files;
-            std::size_t              start = 0;
-            while (start < result.stdout_data.size()) {
-                auto const end  = result.stdout_data.find('\n', start);
-                auto const stop = end == std::string::npos ? result.stdout_data.size() : end;
-                if (stop > start) {
-                    files.emplace_back(result.stdout_data.substr(start, stop - start));
-                }
-                start = end == std::string::npos ? result.stdout_data.size() : end + 1;
-            }
-            return files;
-        }
+                append_numbered_line(output, line_no, line);
 
-        struct [[nodiscard]] temp_file_guard {
-            std::filesystem::path path;
-            temp_file_guard()                                  = default;
-            temp_file_guard(temp_file_guard const&)            = delete;
-            temp_file_guard& operator=(temp_file_guard const&) = delete;
-
-            ~temp_file_guard() {
-                if (!path.empty()) {
-                    std::error_code ec;
-                    std::filesystem::remove(path, ec);
-                }
-            }
-        };
-
-        [[nodiscard]] std::string read_text_file(std::filesystem::path const& path) {
-            std::ifstream file(path, std::ios::binary);
-            if (!file) {
-                return {};
-            }
-            return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-        }
-
-        [[nodiscard]] bool is_word_char(char c) noexcept {
-            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
-        }
-
-        // The 1-based line of `function`'s declaration in `file`. The scanner is the
-        // primary source; a plain word search covers macros and anything the
-        // heuristic scanner does not classify.
-        [[nodiscard]] std::size_t declaration_line(std::string_view const function, std::string const& file) {
-            std::string const content = read_text_file(file);
-            if (content.empty()) {
-                return 0;
-            }
-
-            auto const scanned = compress::cpp::scan(content);
-            for (auto const& sym : scanned.symbols) {
-                if (!sym.close && !sym.name.empty() && sym.name == function) {
-                    return sym.line;
-                }
-            }
-
-            std::size_t line_no = 0;
-            std::size_t start   = 0;
-            while (start <= content.size()) {
-                auto const nl   = content.find('\n', start);
-                auto const line = std::string_view(content).substr(start, nl == std::string::npos ? nl : nl - start);
                 ++line_no;
-                for (std::size_t pos = line.find(function); pos != std::string_view::npos;
-                     pos             = line.find(function, pos + 1))
-                {
-                    bool const left = pos == 0 || !is_word_char(line[pos - 1]);
-                    bool const right =
-                      pos + function.size() >= line.size() || !is_word_char(line[pos + function.size()]);
-                    if (left && right) {
-                        return line_no;
-                    }
-                }
-                if (nl == std::string::npos) {
+                if (nl == std::string_view::npos) {
                     break;
                 }
-                start = nl + 1;
+                pos = nl + 1;
             }
-            return 0;
         }
 
-        struct extracted_file {
-            std::string text;
-            std::size_t line = 0;
+        void append_expansion(
+          std::string&               output,
+          std::string_view           symbol,
+          toolkit::expansion const&  expansion,
+          std::optional<std::size_t> head_lines) {
+            output += std::format("Symbol: {}\n", symbol);
+            if (expansion.parts.empty()) {
+                output += "(no expansion found)\n\n";
+                return;
+            }
+            for (auto const& part : expansion.parts) {
+                output += std::format("File: {}:{}\n", path_label(part.location.path), part.location.line);
+                output += "\n```cpp\n";
+                std::string const text = trim_context_nl(part.text, head_lines);
+                append_numbered_text(output, text, part.location.line);
+                output += "```\n\n";
+            }
+        }
+
+        [[nodiscard]] std::string
+        render_outline(std::filesystem::path const& root, std::string const& path, environment const& env) {
+            std::string const content = read_file(root / path);
+            if (content.empty()) {
+                return {};
+            }
+
+            compress::region region;
+            region.path = path;
+            region.lang = "cpp";
+            region.text = content;
+
+            compress::signals signals;
+            signals.project = project::detect(root, env);
+            signals.level   = 1;
+
+            auto outcome = compress::cpp_symbols::compress(region, signals);
+            if (!outcome.markdown.empty()) {
+                return outcome.markdown;
+            }
+            return compress::cpp::render(compress::cpp::scan(content), 1);
+        }
+
+        void append_outline(std::string&                 output,
+                            std::string const&           path,
+                            std::filesystem::path const& root,
+                            environment const&           env) {
+            std::string const outline = render_outline(root, path, env);
+            if (outline.empty()) {
+                return;
+            }
+            output += std::format("### {}\n\n", path);
+            output += "```cpp\n";
+            output += outline;
+            if (outline.back() != '\n') {
+                output.push_back('\n');
+            }
+            output += "```\n\n";
+        }
+
+        [[nodiscard]] std::vector<toolkit::symbol_entry> unique_entries(
+          std::vector<toolkit::symbol_entry> const& entries) {
+            std::vector<toolkit::symbol_entry> result;
+            std::unordered_set<std::string>    seen;
+            for (auto const& entry : entries) {
+                auto const key = entry.name + '\t' + entry.path + '\t' + std::to_string(entry.line);
+                if (seen.insert(key).second) {
+                    result.push_back(entry);
+                }
+            }
+            return result;
+        }
+
+        // The source lines `start`..`end` of `content` (1-based, inclusive), with
+        // `head_lines` capping the kept lines. Used for indexed entries, where the
+        // exact range is already known and clang would resolve a same-named
+        // standard-library symbol instead.
+        [[nodiscard]] std::string_view slice_lines(
+          std::string_view                 content,
+          std::size_t                      start,
+          std::size_t                      end,
+          std::optional<std::size_t> const head_lines = std::nullopt) noexcept {
+            if (content.empty() || (head_lines && *head_lines == 0)) {
+                return {};
+            }
+
+            start = (start == 0) ? 1 : start;
+            end   = std::max(start, (end == 0) ? start : end);
+
+            if (head_lines) {
+                std::size_t const line_count = end - start + 1;
+                if (*head_lines < line_count) {
+                    end = start + *head_lines - 1;
+                }
+            }
+
+            std::size_t current_line = 1;
+            std::size_t pos          = 0;
+
+            while (current_line < start && pos < content.size()) {
+                auto const nl = content.find('\n', pos);
+                if (nl == std::string_view::npos) {
+                    return {};
+                }
+                pos = nl + 1;
+                ++current_line;
+            }
+
+            if (pos >= content.size() && current_line < start) {
+                return {};
+            }
+
+            std::size_t const slice_start = pos;
+
+            while (current_line <= end && pos < content.size()) {
+                auto const nl = content.find('\n', pos);
+                if (nl == std::string_view::npos) {
+                    pos = content.size();
+                    break;
+                }
+                if (current_line == end) {
+                    pos = nl;
+                    break;
+                }
+                pos = nl + 1;
+                ++current_line;
+            }
+
+            return content.substr(slice_start, pos - slice_start);
+        }
+
+        void append_indexed_entry(
+          std::string&                 output,
+          toolkit::symbol_entry const& entry,
+          std::filesystem::path const& root,
+          std::optional<std::size_t>   head_lines) {
+            std::string const content = read_file(root / entry.path);
+            if (content.empty()) {
+                return;
+            }
+            auto const text = slice_lines(content, entry.line, entry.end_line, head_lines);
+            if (text.empty()) {
+                return;
+            }
+
+            output += std::format("Symbol: {}\nFile: {}:{}\n\n```cpp\n", entry.name, entry.path, entry.line);
+            append_numbered_text(output, text, entry.line);
+            output += "```\n\n";
+        }
+
+        void append_uncompressed_entries(
+          std::string&                              output,
+          std::string_view                          title,
+          std::vector<toolkit::symbol_entry> const& entries,
+          std::filesystem::path const&              root,
+          std::optional<std::size_t>                head_lines) {
+            if (entries.empty()) {
+                return;
+            }
+            output += std::format("## {}\n\n", title);
+            for (auto const& entry : entries) {
+                append_indexed_entry(output, entry, root, head_lines);
+            }
+        }
+
+        void append_outline_entries(
+          std::string&                              output,
+          std::string_view                          title,
+          std::vector<toolkit::symbol_entry> const& entries,
+          std::filesystem::path const&              root,
+          environment const&                        env,
+          std::unordered_set<std::string>&          emitted) {
+            if (entries.empty()) {
+                return;
+            }
+
+            std::vector<std::string> paths;
+            for (auto const& entry : entries) {
+                if (emitted.insert(entry.path).second) {
+                    paths.push_back(entry.path);
+                }
+            }
+            if (paths.empty()) {
+                return;
+            }
+
+            output += std::format("## {}\n\n", title);
+            for (auto const& path : paths) {
+                append_outline(output, path, root, env);
+            }
+        }
+
+        [[nodiscard]] std::optional<toolkit::symbol_entry>
+        entry_for(std::string_view symbol, toolkit::expansion const& expansion, std::filesystem::path const& root) {
+            if (auto entry = toolkit::find_symbol(symbol, root)) {
+                return entry;
+            }
+            if (!expansion.parts.empty()) {
+                auto const& location = expansion.parts.front().location;
+                return toolkit::symbol_entry{
+                  .name      = std::string(symbol),
+                  .path      = location.path,
+                  .line      = location.line,
+                  .end_line  = location.line,
+                  .kind      = {},
+                  .signature = {},
+                };
+            }
+            return std::nullopt;
+        }
+
+        // The `+` modifiers, shared by completion and the help text.
+        constexpr std::array<completion::item, 9> kSppModifiers = {
+          {
+           {.value = "+file", .description = "Compressed outline of the defining file(s)"},
+           {.value = "+deps", .description = "Direct dependencies, uncompressed"},
+           {.value = "+deps.all", .description = "Transitive dependencies, uncompressed"},
+           {.value = "+deps.outline", .description = "Direct dependencies, compressed outline"},
+           {.value = "+deps.all.outline", .description = "Transitive dependencies, compressed outline"},
+           {.value = "+callers", .description = "Direct callers, uncompressed"},
+           {.value = "+callers.all", .description = "Transitive callers, uncompressed"},
+           {.value = "+callers.outline", .description = "Direct callers, compressed outline"},
+           {.value = "+callers.all.outline", .description = "Transitive callers, compressed outline"},
+           },
         };
 
-        [[nodiscard]] std::filesystem::path make_temp_tu(std::filesystem::path const& header,
-                                                         std::string_view             language) {
-            static std::atomic<unsigned> counter{0};
-            auto const                   suffix = language == "c++" ? ".cpp" : ".c";
-            auto const                   path =
-              std::filesystem::temp_directory_path() /
-              std::format("prompt-spp-{}-{}{}", static_cast<long>(::getpid()), counter.fetch_add(1), suffix);
-            std::ofstream out(path, std::ios::binary);
-            out << "#include \"" << std::filesystem::absolute(header).string() << "\"\n";
-            return path;
-        }
-
-        [[nodiscard]] std::optional<extracted_file> extract_file(
-          std::string_view                function,
-          std::string const&              file,
-          spp_options const&              options,
-          std::vector<std::string> const& flags) {
-            if (std::error_code ec; !std::filesystem::exists(file, ec) || ec) [[unlikely]] {
-                return {};
+        void complete_spp(completion_request const& request, std::ostream& out) {
+            // The token after `--head` is a number; leave it to the shell.
+            if (!request.prior_args.empty() && request.prior_args.back() == "--head") {
+                return;
             }
-
-            auto const language = options.language.value_or(detect_language(file, options.c_as_cxx, options.cxx_as_c));
-            auto const standard = language_std(language);
-
-            std::optional<temp_file_guard> guard;
-            std::string                    target = file;
-            if (is_header(file)) {
-                guard.emplace();
-                guard->path = make_temp_tu(file, language);
-                target      = guard->path.string();
+            if (request.prefix.starts_with('+')) {
+                completion::write_items(out, request.prefix, kSppModifiers);
+                return;
             }
-
-            std::vector<std::string> argv{
-              "clang",
-              "-x",
-              std::string(language),
-              "-Xclang",
-              "-ast-dump-filter=" + std::string(function),
-              "-fsyntax-only",
-              "-Xclang",
-              "-ast-print",
-              "-fno-color-diagnostics",
-              "-fno-caret-diagnostics",
-              "-fno-delayed-template-parsing",
-              target,
-              std::string(standard),
-            };
-            for (auto const& flag : flags) {
-                bool const is_std     = flag.starts_with("-std=");
-                bool const is_cxx_std = flag.contains("++");
-                if (is_std && ((language == "c" && is_cxx_std) || (language == "c++" && !is_cxx_std))) {
-                    continue;
-                }
-                argv.emplace_back(flag);
+            if (request.prefix.empty()) {
+                completion::write_items(out, request.prefix, kSppModifiers);
+                return;
             }
-            for (auto const& dir : options.include_dirs) {
-                argv.emplace_back("-I");
-                argv.emplace_back(dir);
+            if (request.prefix.front() == '-') {
+                return;
             }
-
-            auto const result = process::command{argv}.capture_stderr().run();
-            if (trim_view(result.stdout_data).empty()) {
-                return {};
-            }
-
-            std::string output;
-            std::size_t start = 0;
-            while (start <= result.stdout_data.size()) {
-                auto const nl = result.stdout_data.find('\n', start);
-                auto const line =
-                  std::string_view(result.stdout_data).substr(start, nl == std::string::npos ? nl : nl - start);
-                if (!line.starts_with("Printing ")) {
-                    if (!output.empty()) {
-                        output.push_back('\n');
-                    }
-                    output.append(line);
-                }
-                if (nl == std::string::npos) {
-                    break;
-                }
-                start = nl + 1;
-            }
-            return extracted_file{.text = std::move(output), .line = declaration_line(function, file)};
-        }
-
-        void add_blocks(std::string_view                 text,
-                        std::vector<std::string>&        blocks,
-                        std::unordered_set<std::string>& seen) {
-            std::size_t start = 0;
-            while (start <= text.size()) {
-                auto const       sep   = text.find("\n\n", start);
-                std::string_view block = text.substr(start, sep == std::string_view::npos ? sep : sep - start);
-                block                  = trim_view(block);
-                if (!block.empty()) {
-                    std::string candidate(block);
-                    if (seen.insert(candidate).second) {
-                        blocks.emplace_back(std::move(candidate));
-                    }
-                }
-                if (sep == std::string_view::npos) {
-                    break;
-                }
-                start = sep + 2;
-            }
+            toolkit::complete_symbols(request.prefix, request.prior_args, request.git_root, out);
         }
 
     } // namespace
 
-    expansion expand_symbol(std::string_view const function, spp_options const& options) {
-        std::vector<std::string> files = options.files;
-        if (files.empty()) {
-            // Prefer the indexed declaration files: grepping every mention also
-            // returns call sites, and clang then prints the declaration from an
-            // included header while the caller labels it with the call site.
-            auto const root = fs::find_git_root();
-            if (root) {
-                for (auto const& entry : find_symbols(function, *root)) {
-                    if (std::ranges::find(files, entry.path) == files.end()) {
-                        files.push_back(entry.path);
-                    }
+    static void execute_spp(view const& v, result& r) {
+        auto const head_lines = head_lines_or_throw(v);
+        auto       request    = parse_spp_args(v.args);
+
+        // A modifier-only step (`.spp +deps.all`) continues the previous symbol
+        // step instead of failing, so `.spp X .spp +deps` means `.spp X .spp X +deps`.
+        if (request.symbols.empty()) {
+            if (auto const prior = prior_of(v).get(keys::symbol_names)) {
+                request.symbols = text::split_lines(*prior);
+            }
+        }
+        if (request.symbols.empty()) {
+            throw usage_error{"Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]\n"};
+        }
+
+        std::filesystem::path const root = env_of(v).git_root;
+
+        std::string output;
+        output += "Additional C++ symbol context:\n\n";
+
+        std::vector<toolkit::symbol_entry> dep_direct;
+        std::vector<toolkit::symbol_entry> dep_all;
+        std::vector<toolkit::symbol_entry> caller_direct;
+        std::vector<toolkit::symbol_entry> caller_all;
+        std::vector<std::string>           file_paths;
+
+        // The files this step emits, published as `keys::symbol_files` so a later
+        // `.verify` can narrow its change context to them. Seeded from any prior
+        // value so several `.spp` steps accumulate instead of overwriting.
+        std::vector<std::string>        scope_paths;
+        std::unordered_set<std::string> scope_seen;
+        auto const                      add_scope = [&](std::string const& path) {
+            if (!path.empty() && scope_seen.insert(path).second) {
+                scope_paths.push_back(path);
+            }
+        };
+        if (auto const prior = prior_of(v).get(keys::symbol_files)) {
+            for (auto const& path : text::split_lines(*prior)) {
+                add_scope(path);
+            }
+        }
+
+        // The source ranges this step emits, published as `keys::symbol_ranges`
+        // so `.verify` can keep only the diff hunks that touch the symbols.
+        std::vector<std::string>        range_lines;
+        std::unordered_set<std::string> range_seen;
+        auto const                      add_range = [&](std::string const& path, std::size_t start, std::size_t end) {
+            if (path.empty() || start == 0) {
+                return;
+            }
+            end             = std::max(end, start);
+            std::string key = std::format("{}\t{}\t{}", path, start, end);
+            if (range_seen.insert(key).second) {
+                range_lines.push_back(std::move(key));
+            }
+        };
+        auto const add_entry_range = [&](toolkit::symbol_entry const& entry) {
+            add_range(entry.path, entry.line, entry.end_line == 0 ? entry.line : entry.end_line);
+        };
+        auto const text_line_count = [](std::string_view text) -> std::size_t {
+            if (text.empty()) {
+                return 0;
+            }
+            auto count = static_cast<std::size_t>(std::ranges::count(text, '\n'));
+            if (!text.ends_with('\n')) {
+                ++count;
+            }
+            return count;
+        };
+        if (auto const prior = prior_of(v).get(keys::symbol_ranges)) {
+            for (auto const& line : text::split_lines(*prior)) {
+                if (range_seen.insert(line).second) {
+                    range_lines.push_back(line);
                 }
             }
-            if (files.empty()) {
-                files = grep_files(function, options.language.value_or(""), options.c_as_cxx, options.cxx_as_c);
-            }
         }
 
-        auto const flags = read_clang_flags();
+        for (auto const& symbol : request.symbols) {
+            auto expansion = toolkit::expand_symbol(symbol);
+            append_expansion(output, symbol, expansion, head_lines);
 
-        std::vector<expansion_part>     parts;
-        std::unordered_set<std::string> seen;
-        for (auto const& file : files) {
-            auto const extracted = extract_file(function, file, options, flags);
-            if (!extracted) {
-                continue;
-            }
-
-            // Keep one part per file: the block belongs to this file's declaration
-            // line, so numbering must restart for the next file. `seen` still drops
-            // a block the header and the source both produced.
-            std::vector<std::string> blocks;
-            add_blocks(extracted->text, blocks, seen);
-            if (blocks.empty()) {
-                continue;
-            }
-
-            std::string text;
-            for (std::size_t i = 0; i < blocks.size(); ++i) {
-                if (i != 0) {
-                    text += "\n\n";
+            for (auto const& part : expansion.parts) {
+                if (std::ranges::find(file_paths, part.location.path) == file_paths.end()) {
+                    file_paths.push_back(part.location.path);
                 }
-                text += blocks[i];
+                add_scope(part.location.path);
+                auto const lines = text_line_count(part.text);
+                if (lines != 0) {
+                    add_range(part.location.path, part.location.line, part.location.line + lines - 1);
+                }
             }
-            text.push_back('\n');
-            parts.push_back(expansion_part{
-              .location = {.path = file, .line = extracted->line},
-              .text     = std::move(text),
-            });
+
+            auto const entry = entry_for(symbol, expansion, root);
+            if (!entry) {
+                continue;
+            }
+            add_scope(entry->path);
+            add_entry_range(*entry);
+
+            if (request.deps || request.deps_all || request.deps_outline || request.deps_all_outline) {
+                toolkit::dependency_options options;
+                options.transitive = request.deps_all || request.deps_all_outline;
+                auto  found        = toolkit::dependencies(*entry, root, options);
+                auto& target       = (request.deps_all || request.deps_all_outline) ? dep_all : dep_direct;
+                target.insert(target.end(),
+                              std::make_move_iterator(found.begin()),
+                              std::make_move_iterator(found.end()));
+            }
+            if (request.callers || request.callers_all || request.callers_outline || request.callers_all_outline) {
+                toolkit::dependency_options options;
+                options.transitive = request.callers_all || request.callers_all_outline;
+                auto  found        = toolkit::callers(*entry, root, options);
+                auto& target       = (request.callers_all || request.callers_all_outline) ? caller_all : caller_direct;
+                target.insert(target.end(),
+                              std::make_move_iterator(found.begin()),
+                              std::make_move_iterator(found.end()));
+            }
         }
 
-        if (parts.empty()) {
-            return {};
+        dep_direct    = unique_entries(dep_direct);
+        dep_all       = unique_entries(dep_all);
+        caller_direct = unique_entries(caller_direct);
+        caller_all    = unique_entries(caller_all);
+
+        for (auto const* entries : {&dep_direct, &dep_all, &caller_direct, &caller_all}) {
+            for (auto const& entry : *entries) {
+                add_scope(entry.path);
+                add_entry_range(entry);
+            }
         }
-        return expansion{.parts = std::move(parts)};
+
+        if (request.deps) {
+            append_uncompressed_entries(output, "Dependencies (uncompressed)", dep_direct, root, head_lines);
+        }
+        if (request.deps_all) {
+            append_uncompressed_entries(output, "Dependencies (transitive, uncompressed)", dep_all, root, head_lines);
+        }
+        if (request.callers) {
+            append_uncompressed_entries(output, "Callers (uncompressed)", caller_direct, root, head_lines);
+        }
+        if (request.callers_all) {
+            append_uncompressed_entries(output, "Callers (transitive, uncompressed)", caller_all, root, head_lines);
+        }
+
+        std::unordered_set<std::string> emitted_outlines;
+        if (request.deps_outline) {
+            append_outline_entries(output, "Dependencies (outline)", dep_direct, root, env_of(v), emitted_outlines);
+        }
+        if (request.deps_all_outline) {
+            append_outline_entries(
+              output,
+              "Dependencies (transitive, outline)",
+              dep_all,
+              root,
+              env_of(v),
+              emitted_outlines);
+        }
+        if (request.callers_outline) {
+            append_outline_entries(output, "Callers (outline)", caller_direct, root, env_of(v), emitted_outlines);
+        }
+        if (request.callers_all_outline) {
+            append_outline_entries(
+              output,
+              "Callers (transitive, outline)",
+              caller_all,
+              root,
+              env_of(v),
+              emitted_outlines);
+        }
+        if (request.file) {
+            output += "## File context (outline)\n\n";
+            for (auto const& path : file_paths) {
+                if (emitted_outlines.insert(path).second) {
+                    append_outline(output, path, root, env_of(v));
+                }
+            }
+        }
+
+        // An outline represents the whole file, so `.verify` should not narrow it
+        // to the symbol ranges that happen to be in the outline.
+        for (auto const& path : emitted_outlines) {
+            add_range(path, 1, std::numeric_limits<std::size_t>::max());
+        }
+
+        // Remember the symbols so a later modifier-only `.spp` can continue them.
+        std::string symbol_fact;
+        for (auto const& symbol : request.symbols) {
+            symbol_fact += symbol;
+            symbol_fact.push_back('\n');
+        }
+        r.published.set(keys::symbol_names, symbol_fact);
+
+        if (!scope_paths.empty()) {
+            std::string fact;
+            for (auto const& path : scope_paths) {
+                fact += path;
+                fact.push_back('\n');
+            }
+            r.published.set(keys::symbol_files, fact);
+        }
+        if (!range_lines.empty()) {
+            std::string fact;
+            for (auto const& line : range_lines) {
+                fact += line;
+                fact.push_back('\n');
+            }
+            r.published.set(keys::symbol_ranges, fact);
+        }
+
+        // output += "Use the symbol context above when analyzing the issue.";
+        r.out = std::move(output);
+        r.err = {};
     }
 
-} // namespace dana::tools
+    static void render_help_spp(std::ostream& os) {
+        os << R"EOF(Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]
+
+Builds a C++ debugging prompt and expands the given symbols through `spp`.
+The symbol's declaration file and line are printed before each expansion, and
+the expanded lines are numbered from that declaration line.
+
+A step with only modifiers (for example `.spp +deps.all`) reuses the symbols
+expanded by the previous `.spp`, so `.spp X .spp +deps` equals
+`.spp X .spp X +deps`.
+
+Modifiers (order-independent, apply to every symbol on the line):
+  +file                 Compressed outline of the file(s) defining the symbol
+  +deps                 Direct dependencies, uncompressed
+  +deps.all             Transitive dependencies, uncompressed
+  +deps.outline         Direct dependencies, compressed outline
+  +deps.all.outline     Transitive dependencies, compressed outline
+  +callers              Direct callers/usages, uncompressed
+  +callers.all          Transitive callers/usages, uncompressed
+  +callers.outline      Direct callers, compressed outline
+  +callers.all.outline  Transitive callers, compressed outline
+
+A later `.verify` narrows its change context to the files and source ranges
+emitted here, so only changes inside these symbols are verified; add
+`+deps`/`+callers` to widen that scope, `+file` to `.verify` to keep whole
+files, or `+all` to ignore the selection entirely.
+
+Options:
+  --head N   Keep only the first N lines of each uncompressed expansion
+)EOF";
+    }
+
+    // This file is the prompt: it implements it and registers it at static-init time
+    // (no central list — see sdk/tool_registry.hpp).
+    DANA_TOOL({
+      .name           = "spp",
+      .summary        = "Builds a C++ debugging prompt and expands the given symbols through `spp`.",
+      .execute_fn     = &execute_spp,
+      .render_help_fn = &render_help_spp,
+      .complete_fn    = &complete_spp,
+      // A modifier-only step reads the symbols the previous `.spp` published.
+      .sequential     = true,
+    });
+
+} // namespace dana

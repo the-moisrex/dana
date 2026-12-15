@@ -36,7 +36,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(cmake/import.cmake)
 
-file(GLOB PROMPT_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/prompts/*.cpp")
+file(GLOB TOOL_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/*.cpp")
 # One file per extractor (`extract/extractors/<name>.cpp`), each self-registering like
 # a prompt; the grammar, plan and runner live in `runtime/extract.{hpp,cpp}`.
 file(GLOB_RECURSE EXTRACT_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/extract/*.cpp")
@@ -47,7 +47,7 @@ file(GLOB_RECURSE COMPRESS_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/c
 # The native AI engine (`ai/`): transport, providers, state and the shared CLI.
 file(GLOB_RECURSE AI_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ai/*.cpp")
 # Native ports of the old `~/cmd/bin` helpers used by prompts and the AI engine.
-file(GLOB_RECURSE TOOL_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/*.cpp")
+file(GLOB_RECURSE TOOLKIT_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/toolkit/*.cpp")
 # The C++ Core Guidelines indexer and snippet analyzer behind `.cpp.core`.
 file(GLOB_RECURSE CPP_CORE_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cpp/*.cpp")
 # The MCP server/client (external tool integration).
@@ -58,8 +58,8 @@ file(GLOB_RECURSE ACP_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/acp/*.
 file(GLOB_RECURSE AGENT_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/agents/*.cpp")
 
 # The `new` prompt embeds the runtime/SDK headers and an example prompt.
-set(PROMPT_ASSETS
-        prompt_registry_hpp|runtime/prompt_registry.hpp
+set(TOOL_ASSETS
+        tool_registry_hpp|runtime/tool_registry.hpp
         stage_hpp|runtime/stage.hpp
         facts_hpp|runtime/facts.hpp
         file_scope_hpp|runtime/file_scope.hpp
@@ -72,25 +72,25 @@ set(PROMPT_ASSETS
         sink_hpp|runtime/sink.hpp
         process_hpp|core/process.hpp
         fs_hpp|core/fs.hpp
-        example_fix_cpp|prompts/fix.cpp
+        example_fix_cpp|tools/fix.cpp
 )
-set(PROMPT_ASSET_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
-set(PROMPT_ASSET_HPP ${PROMPT_ASSET_DIR}/prompt_assets.hpp)
-set(PROMPT_ASSET_DEPS ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-assets.cmake)
-foreach(asset IN LISTS PROMPT_ASSETS)
+set(TOOL_ASSET_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+set(TOOL_ASSET_HPP ${TOOL_ASSET_DIR}/tool_assets.hpp)
+set(TOOL_ASSET_DEPS ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-assets.cmake)
+foreach(asset IN LISTS TOOL_ASSETS)
     string(FIND "${asset}" "|" bar)
     math(EXPR asset_start "${bar} + 1")
     string(SUBSTRING "${asset}" ${asset_start} -1 asset_relpath)
-    list(APPEND PROMPT_ASSET_DEPS "${CMAKE_CURRENT_SOURCE_DIR}/${asset_relpath}")
+    list(APPEND TOOL_ASSET_DEPS "${CMAKE_CURRENT_SOURCE_DIR}/${asset_relpath}")
 endforeach()
 add_custom_command(
-        OUTPUT ${PROMPT_ASSET_HPP}
+        OUTPUT ${TOOL_ASSET_HPP}
         COMMAND ${CMAKE_COMMAND}
-        "-DASSET_OUT=${PROMPT_ASSET_HPP}"
+        "-DASSET_OUT=${TOOL_ASSET_HPP}"
         "-DASSET_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
-        "-DASSET_FILES=${PROMPT_ASSETS}"
+        "-DASSET_FILES=${TOOL_ASSETS}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-assets.cmake"
-        DEPENDS ${PROMPT_ASSET_DEPS}
+        DEPENDS ${TOOL_ASSET_DEPS}
         VERBATIM
 )
 
@@ -144,7 +144,7 @@ add_library(dana_lib SHARED
         runtime/policy.cpp
         runtime/project.cpp
         runtime/prompt_file.cpp
-        runtime/prompt_registry.cpp
+        runtime/tool_registry.cpp
         runtime/question.cpp
         runtime/schema.cpp
         runtime/schema_normalize.cpp
@@ -160,20 +160,20 @@ add_library(dana_lib SHARED
         ${EXTRACT_SRCS}
         ${COMPRESS_SRCS}
         ${AI_SRCS}
-        ${TOOL_SRCS}
+        ${TOOLKIT_SRCS}
         ${CPP_CORE_SRCS}
         ${MCP_SRCS}
         ${ACP_SRCS}
         ${AGENT_SRCS}
-        ${PROMPT_SRCS}
+        ${TOOL_SRCS}
 )
-target_sources(dana_lib PRIVATE ${PROMPT_ASSET_HPP})
+target_sources(dana_lib PRIVATE ${TOOL_ASSET_HPP})
 set_target_properties(dana_lib PROPERTIES OUTPUT_NAME dana)
 
 target_compile_features(dana_lib PUBLIC cxx_std_26)
 target_include_directories(dana_lib PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
-        ${PROMPT_ASSET_DIR}
+        ${TOOL_ASSET_DIR}
 )
 target_link_libraries(dana_lib PUBLIC
         nlohmann_json::nlohmann_json

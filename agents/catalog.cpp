@@ -3,7 +3,7 @@
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
 #include "../runtime/facts.hpp"
-#include "../runtime/prompt_registry.hpp"
+#include "../runtime/tool_registry.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -94,13 +94,13 @@ namespace dana::agents {
     std::string build_chat_catalog(view const& v, toolset const& tools, agent_config const& config) {
         auto const               args = catalog_args(tools, config, "chat");
         text::string_views const views(args);
-        return run_sub_prompt(v, "tools", views).out;
+        return run_sub_tool(v, "tools", views).out;
     }
 
     std::vector<nlohmann::json> build_native_tools(view const& v, toolset const& tools, agent_config const& config) {
         auto const               args = catalog_args(tools, config, "native");
         text::string_views const views(args);
-        auto const               catalog = run_sub_prompt(v, "tools", views).out;
+        auto const               catalog = run_sub_tool(v, "tools", views).out;
         nlohmann::json           parsed  = nlohmann::json::parse(catalog, nullptr, false);
         if (parsed.is_discarded() || !parsed.is_array()) {
             throw soft_error{"agent: could not build the native tool catalog\n"};
@@ -225,7 +225,7 @@ namespace dana::agents {
                 out += "  check on a line instead of hand-editing the line.\n";
             }
             if (config.agents && !env_of(v).git_root.empty()) {
-                auto const agents = run_sub_prompt(v, "agents", {});
+                auto const agents = run_sub_tool(v, "agents", {});
                 text::append_block(out, agents.out);
             }
             return out;

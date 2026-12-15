@@ -1,6 +1,6 @@
 #include "function.hpp"
 
-#include "prompt_registry.hpp"
+#include "tool_registry.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -42,7 +42,7 @@ namespace dana {
         }
 
         bool is_step(function_table const& table, std::string_view name) {
-            return find_prompt(name) != nullptr || table.contains(name);
+            return find_tool(name) != nullptr || table.contains(name);
         }
 
         // A function call's arguments run until the next step, so a following `.note`
@@ -139,7 +139,7 @@ namespace dana {
                     continue;
                 }
                 if (auto const name = dotted_name(tokens[k])) {
-                    if (auto const* desc = find_prompt(*name); desc != nullptr && desc->takes_body) {
+                    if (auto const* desc = find_tool(*name); desc != nullptr && desc->takes_body) {
                         ++depth;
                     }
                 }
@@ -371,7 +371,7 @@ namespace dana {
                 }
 
                 if (auto const name = dotted_name(token)) {
-                    if (auto const* desc = find_prompt(*name); desc != nullptr && desc->takes_body) {
+                    if (auto const* desc = find_tool(*name); desc != nullptr && desc->takes_body) {
                         ++ctx.body_depth;
                     }
                 }
@@ -452,7 +452,7 @@ namespace dana {
             error = "prompt: '" + def.name + "' is reserved and cannot be a function";
             return false;
         }
-        if (find_prompt(def.name) != nullptr) {
+        if (find_tool(def.name) != nullptr) {
             error = "prompt: '" + def.name + "' is a built-in step; a function cannot shadow it";
             return false;
         }
@@ -494,7 +494,7 @@ namespace dana {
                     continue;
                 }
                 if (auto const name = dotted_name(tokens[k])) {
-                    if (auto const* desc = find_prompt(*name); desc != nullptr && desc->takes_body) {
+                    if (auto const* desc = find_tool(*name); desc != nullptr && desc->takes_body) {
                         ++depth;
                     }
                 }

@@ -7,11 +7,11 @@ description: How dana sinks work as chain barriers — registration, shared flag
 
 Companion skills: `chain-contract`, `agents`, `tool-calling`, `history`.
 
-A sink is a chain barrier, not an ordinary prompt. Register it with the same
-`DANA_PROMPT` descriptor, adding `.role = chain_role::sink`:
+A sink is a chain barrier, not an ordinary tool. Register it with the same
+`DANA_TOOL` descriptor, adding `.role = chain_role::sink`:
 
 ```cpp
-DANA_PROMPT({
+DANA_TOOL({
     .name           = "<name>",
     .summary        = "<summary>",
     .execute_fn     = &execute_<name>,
@@ -44,21 +44,21 @@ and let its answer become the context later segments see.
   checks `isatty()` would drop its colour/Markdown. Pass its force-terminal flag
   when `isatty(STDOUT_FILENO)`, keep the styled bytes display-only, and take the
   chain context from a plain side channel (a `--context-file` read back into
-  `r.out`), so rich frames never reach the clipboard or the next prompt. Forward
+  `r.out`), so rich frames never reach the clipboard or the next tool. Forward
   the terminal size too (`--width`/`--height`, from `TIOCGWINSZ`): the child
   cannot measure a terminal it is not attached to. The native `ai.*` sinks now
   render in-process, but the same split applies to any external tool sink.
 - **Help:** call `render_sink_help(out)` for the shared `Options:` block; the
-  prompt's own help follows it. Completion derives every flag from that block.
-- **Failure:** throw `prompt_error` like any prompt. The dispatcher catches it,
+  tool's own help follows it. Completion derives every flag from that block.
+- **Failure:** throw `tool_error` like any tool. The dispatcher catches it,
   applies the sink's `--on-error` policy, and keeps a failed source batch tainted
   so each later sink can decide again. A sink that is not run because the source
-  batch failed is named on stderr (`prompt: .save not run: an earlier prompt
+  batch failed is named on stderr (`prompt: .save not run: an earlier tool
   failed; pass --on-error continue …`), so a skipped sink is never silent.
   Fan-out sinks are captured and emitted in argv order (no interleaved live
   streams); chained sinks stream as they run.
 - **Post-chain step:** after the last sink, `runtime/finalize` runs each
-  prompt's optional `finalize` hook (set on the descriptor with
+  tool's optional `finalize` hook (set on the descriptor with
   `.finalize = &fn`) once per descriptor in argv order, with the final facts and
   text. `.commit +apply` uses
   it to stage and commit the AI's answer, so the dispatcher no longer
@@ -73,13 +73,13 @@ and let its answer become the context later segments see.
   `r.no_clipboard`): once that sink succeeds, the dispatcher drops the
   accumulated text, the filename hint, the redaction flag, the barrier stderr
   and the source-batch taint, while emitted output, the clipboard and the exit
-  status stay untouched. `.clear` (`prompts/clear.cpp`) does only that;
-  `.flush` (`prompts/save.cpp`) does it after a completed write, so a failed
-  save keeps the context. A prompt that knows a good filename publishes the
+  status stay untouched. `.clear` (`tools/clear.cpp`) does only that;
+  `.flush` (`tools/save.cpp`) does it after a completed write, so a failed
+  save keeps the context. A tool that knows a good filename publishes the
   basename stem as the `keys::save_stem` fact (`r.published.set(keys::save_stem,
   stem)`), which the dispatcher carries through parallel children to later
-  sinks; a prompt with no preferred name simply publishes nothing. `.save`
-  (`prompts/save.cpp`) is the reference passthrough sink: it writes the same
+  sinks; a tool with no preferred name simply publishes nothing. `.save`
+  (`tools/save.cpp`) is the reference passthrough sink: it writes the same
   context an AI sink receives, refuses to overwrite unless `--force`, sanitizes
   the hint and appends `.md` to derived names. With no explicit `FILE`/`DIR` its
   `declare_` hook additionally publishes `keys::save_wants_name`, which is what
@@ -88,31 +88,31 @@ and let its answer become the context later segments see.
   suppresses the request. `tse`, `tse.codal`,
   `tse.intraday` and `files` provide hints. `.flush` shares `.save`'s parser,
   preflight and writer, with its own command name in messages. `.c.c`
-  (`prompts/clipboard.cpp`) is the clipboard passthrough: it copies the
+  (`tools/clipboard.cpp`) is the clipboard passthrough: it copies the
   context to the system clipboard and leaves it unchanged, so it can sit before
   another sink. Its paste counterparts `.clipboard` and `.c.p` are ordinary
-  source prompts — a source never receives the chain context, which is exactly
+  source tools — a source never receives the chain context, which is exactly
   why copying has to be a sink.
-- **Stash snapshots:** `.stash` (`prompts/stash.cpp`) is a silent sink that
+- **Stash snapshots:** `.stash` (`tools/stash.cpp`) is a silent sink that
   reads `view.chain` (the raw `chain_state`, not the legend-prefixed
   `view.text`) and `view.prior`, and writes one JSON file per name through
-  `runtime/stash.{hpp,cpp}`. `.stashed` (`prompts/stashed.cpp`) is the restore
+  `runtime/stash.{hpp,cpp}`. `.stashed` (`tools/stashed.cpp`) is the restore
   sink: it sets `result::restore` (a whole `chain_state`) and
   `result::restore_append`; the dispatcher assigns it in `update_from_sink`
   without deriving anything from the sink's output. It registers
-  `keeps_stdin=true` (`prompt_descriptor::keeps_stdin`), so a pending pipe is
+  `keeps_stdin=true` (`tool_descriptor::keeps_stdin`), so a pending pipe is
   left for a later sink instead of being folded into the context it replaces;
   `result::silent` keeps `--quiet` out of stdout/clipboard while the context is
   still restored. `.stash.list`/`.stash.show`/`.stash.drop` are ordinary
-  `record=false` prompts.
+  `record=false` tools.
 - **Path transforms:** `.paths.hide` and `.paths.reveal`
-  (`prompts/paths_alias.cpp`) are silent sinks that rewrite the context in
+  (`tools/paths_alias.cpp`) are silent sinks that rewrite the context in
   place and emit nothing. `.paths.hide` maps the working directory, the git root
   and any PATH arguments to stable placeholders and publishes
   `keys::path_alias`; `.paths.reveal` restores the real paths from that fact.
   Every `ai.*`/`chat.*` sink reads the fact to hide what it sends and reveal the
   answer. See the `agents` skill.
-- `ai.*`/`chat.*` (`prompts/ai.cpp`) is the reference family. The nine
+- `ai.*`/`chat.*` (`tools/ai.cpp`) is the reference family. The nine
   browser-session providers are the `chat.*` sinks (`chat.chatgpt`,
   `chat.claude`, `chat.dseek`, `chat.gap`, `chat.gemini`, `chat.grok`,
   `chat.kimi`, `chat.perplexity`, `chat.avalai`); the matching `ai.*` sinks (`ai.chatgpt`, …)
@@ -176,7 +176,7 @@ and let its answer become the context later segments see.
   handshake. Web providers (`grok`, `avalai`, `gap`) use an idle timeout plus
   websocket pings instead of a fixed turn deadline, so a long answer is never
   cut off, and `avalai` resumes an interrupted turn from the conversation
-  history rather than resending the prompt. Knobs: `PROMPT_AI_RETRIES` (3),
+  history rather than resending the tool. Knobs: `PROMPT_AI_RETRIES` (3),
   `PROMPT_AI_RETRY_DELAY_MS` (500), `PROMPT_AI_RETRY_MAX_DELAY_MS` (8000),
   `PROMPT_AI_RETRY_BUDGET_MS` (180000), `PROMPT_AI_RETRY_FOREVER` (1; set to 0
   to restore bounded retries for debugging), `PROMPT_AI_CONNECT_TIMEOUT` (15),

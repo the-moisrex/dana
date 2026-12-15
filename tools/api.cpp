@@ -1,0 +1,47 @@
+#include "../runtime/args.hpp"
+#include "../runtime/embed.hpp"
+#include "../runtime/tool_registry.hpp"
+
+#include <filesystem>
+#include <string>
+
+namespace dana {
+
+    static void execute_api(view const& v, result& r) {
+        auto opts = file_options_or_throw(v);
+
+        std::string output  = R"PROMPT(Review this API design.
+Look for confusing names, inconsistent behavior, unclear contracts, weak validation, awkward call sites, leaky abstractions, and backward-compatibility risks.
+Suggest the smallest meaningful API improvements, explain the tradeoffs briefly, and provide a git diff for the recommended changes.
+)PROMPT";
+        output             += '\n';
+
+        std::string error;
+        auto        sources = collect_file_args(v);
+        for (auto const& file : sources.files) {
+            output += embed_file_block(file, opts);
+        }
+        warn_missing_files(error, sources.missing);
+
+        r.out = std::move(output);
+        r.err = std::move(error);
+    }
+
+    static void render_help_api(std::ostream& os) {
+        os << file_usage_help("api") << R"EOF(
+Review this API design.
+
+Options:
+)EOF" << file_options_help("the embedded context");
+    }
+
+    // This file is the prompt: it implements it and registers it at static-init time
+    // (no central list — see sdk/tool_registry.hpp).
+    DANA_TOOL({
+      .name           = "api",
+      .summary        = "Review this API design.",
+      .execute_fn     = &execute_api,
+      .render_help_fn = &render_help_api,
+    });
+
+} // namespace dana

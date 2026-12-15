@@ -7,11 +7,11 @@ description: Use BEFORE exploring the repo, running grep/rg/find/cat/git diff, r
 
 This project builds `prompt`, so the fastest — and cheapest — way to work on it
 is to **use it**. The main agent's context is the expensive resource; local
-deterministic prompts and the `.ai.*` providers are cheap. Treat the tool as
-your pair: deterministic prompts collect facts, one AI sink reasons over them,
+deterministic tools and the `.ai.*` providers are cheap. Treat the tool as
+your pair: deterministic tools collect facts, one AI sink reasons over them,
 and the chain is the batch.
 
-Companion skills: `prompt-development`, `chain-contract`, `agentic-chains`,
+Companion skills: `tool-development`, `chain-contract`, `agentic-chains`,
 `sinks`, `agents`, `compression`, `history`.
 
 ## Use this skill first (hard rule)
@@ -37,10 +37,10 @@ Start with the cheapest chain that can answer the question:
 
 ```bash
 # Locate and embed the code that mentions a symbol.
-prompt .read.grep 'register_prompt' runtime
+prompt .read.grep 'register_tool' runtime
 
 # Understand a file and its tests together.
-prompt .read prompts/gtest_case.cpp tests/unit/test_chaining.cpp
+prompt .read tools/gtest_case.cpp tests/unit/test_chaining.cpp
 
 # See exactly what changed before editing.
 prompt .git.diff
@@ -74,7 +74,7 @@ yourself.
   parallel and keeps the context in-process; separate shell calls re-read files,
   re-pay startup and lose the accumulated context.
 
-## Gather information with deterministic prompts
+## Gather information with deterministic tools
 
 Prefer these over `cat`/`rg`/`find` in the shell — they produce chain-ready,
 deduplicated, filter-aware output and never call an AI:
@@ -113,7 +113,7 @@ context is both cheaper and easier for the reviewing model.
 | Check the area you touched | `prompt .read.grep 'TODO\|FIXME' PATH .chat.gap --no-thinking` |
 
 The AI recipe is a starting point: ask it for a concrete port plan or a diff,
-then verify the answer with a deterministic prompt before editing. Do not paste
+then verify the answer with a deterministic tool before editing. Do not paste
 the whole repo into your own context to do work a cheap chain can do.
 
 ## Collaborate with other AIs
@@ -135,7 +135,7 @@ prompt .note "Find regressions in this diff." .git.diff .chat.gap --no-thinking
 
 # Hand a model the exact files that mention a symbol, then ask.
 prompt .note "Does this registration order stay consistent?" \
-       .read.grep 'register_prompt' runtime .chat.chatgpt --no-thinking
+       .read.grep 'register_tool' runtime .chat.chatgpt --no-thinking
 
 # Cross-check two models; the panel argues and returns a verdict.
 prompt .verify .ai.debate dseek gap --no-thinking
@@ -164,8 +164,8 @@ answer.
 # One invocation: gather the registration code, the tests and the diff,
 # then ask one model to review all of it.
 prompt .note "Review these changes for correctness and missing tests." \
-       .read.grep 'register_prompt' runtime \
-       .read.grep 'register_prompt' tests \
+       .read.grep 'register_tool' runtime \
+       .read.grep 'register_tool' tests \
        .git.diff \
        .chat.dseek --no-thinking
 ```
@@ -195,7 +195,7 @@ chain. Add `.note "..."` when you want to ask a specific question about the
 diff.
 
 Treat a finding as a hypothesis, not an order: reproduce it with a deterministic
-prompt (`.read`, `.read.grep`, `.grep`) before editing. If the model is wrong,
+tool (`.read`, `.read.grep`, `.grep`) before editing. If the model is wrong,
 say so and move on — the point is a cheap independent check, not deference.
 
 ## Cost discipline

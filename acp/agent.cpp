@@ -17,11 +17,11 @@
 #include "../runtime/facts.hpp"
 #include "../runtime/permission.hpp"
 #include "../runtime/policy.hpp"
-#include "../runtime/prompt_registry.hpp"
 #include "../runtime/question.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_exec.hpp"
+#include "../runtime/tool_registry.hpp"
 #include "../runtime/tool_result.hpp"
 #include "protocol.hpp"
 #include "session.hpp"
@@ -415,7 +415,7 @@ namespace dana::acp {
             bool                           chain  = false;
             if (!tokens.empty() && tokens.front().size() > 1 && tokens.front().front() == '.') {
                 std::string_view const name(tokens.front().data() + 1, tokens.front().size() - 1);
-                chain = name == "reply" || find_prompt(name) != nullptr;
+                chain = name == "reply" || find_tool(name) != nullptr;
             }
             if (!chain) {
                 std::string const text(user_text);
@@ -768,7 +768,7 @@ namespace dana::acp {
 
         [[nodiscard]] std::string build_catalog(session_state& session, std::string_view mode) {
             std::vector<std::string> const args = catalog_args(mode);
-            return run_sub_prompt(*session.current, "tools", text::string_views(args)).out;
+            return run_sub_tool(*session.current, "tools", text::string_views(args)).out;
         }
 
         // The tool names a read-only agent may use. The catalog itself is shared;
@@ -1493,7 +1493,7 @@ namespace dana::acp {
                 // The semantic gate: the call is an `(action, resource)` request
                 // and the editor's permission request settles an ask. An
                 // "always" answer persists a project-scoped grant.
-                auto const*         desc = find_prompt(call.name);
+                auto const*         desc = find_tool(call.name);
                 permission::request req;
                 req.action = std::string(
                   permission::action_for(call.name, desc != nullptr ? desc->permission_action : std::string_view{}));
@@ -1651,7 +1651,7 @@ namespace dana::acp {
                     if (name == "reply") {
                         return true;
                     }
-                    return find_prompt(name) != nullptr;
+                    return find_tool(name) != nullptr;
                 };
 
                 // A message that does not start with a known `.prompt` is a note:

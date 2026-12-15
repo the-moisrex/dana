@@ -5,11 +5,11 @@ description: The dana extract/act layer (.expect, .extract, .exec, .each), its b
 
 # Agentic chain layer (`.expect`, `.extract`, `.exec`, `.each`)
 
-Companion skills: `tool-calling`, `agents`, `prompt-development`.
+Companion skills: `tool-calling`, `agents`, `tool-development`.
 
-Four prompts turn a chain into an extract/act loop; the in-process extractor
+Four tools turn a chain into an extract/act loop; the in-process extractor
 engine owns the selector grammar and the response contracts, so the native
-prompts call it directly rather than shelling out.
+tools call it directly rather than shelling out.
 
 - **`.expect [NAME=]SELECTOR…`** asks the engine's contract renderer for every
   entry, appends the combined instruction to the context (the next AI sink sees
@@ -62,7 +62,7 @@ target), so its output feeds `.extract`/`.exec` without an explicit `.expect`.
 `.each` substitutes `{field}` (any table column or item key), `{item}`,
 `{body}`, `{index}`, `{n}` and `{file}` (a temporary file holding the item, for
 `.files`). Item data only ever reaches argv: a whole-token placeholder whose
-value resolves to a prompt name or `.end` is rejected. A `{field}` program is
+value resolves to a tool name or `.end` is rejected. A `{field}` program is
 allowed (it is dynamic, so the child's policy approves the resolved command).
 
 ## Execution and permissions
@@ -88,7 +88,7 @@ and `PROMPT_INNER_ALLOW`/`PROMPT_INNER_YES`. Rules are
 for the rest). More specific rules win, then the higher source; deny wins a full
 tie, then allow, then ask. `--yes` turns an ask into an allow but never
 overrides a deny. An ask with no `/dev/tty` is a soft failure with the rule
-hint. Prompts are trusted code, but a generated `prompt …` chain is displayed
+hint. Tools are trusted code, but a generated `prompt …` chain is displayed
 whole and approved through `require_chain`. `.each` pre-approves the static
 `.exec` programs in its body once and passes the program names as
 `PROMPT_INNER_ALLOW`; a dynamic command asks in the child.
@@ -108,7 +108,7 @@ feed-back and exhaustion.
 # Markdown extractor engine (`runtime/extract.*`)
 
 The selector grammar, the response contracts and the extraction itself are one
-in-process engine; the four agentic prompts and the standalone `bin/md.extract`
+in-process engine; the four agentic tools and the standalone `bin/md.extract`
 CLI share it, so they can never disagree.
 
 - **One file = one extractor.** An extractor is `extract/<name>.cpp`
@@ -116,7 +116,7 @@ CLI share it, so they can never disagree.
   `dana::extract::register_extractor("<name>", "<summary>", &run_<name>);`.
   CMake globs the sources, so no other file changes. The registry is a fixed
   array of `extractor_capacity` slots and aborts at startup when it
-  overflows (like the prompt registry) rather than silently dropping a kind.
+  overflows (like the tool registry) rather than silently dropping a kind.
   The registered kinds are `code`, `table`, `section`, `frontmatter`,
   `command`, `field`, `auto`, `json`, `function`, `filename`, plus the `any`
   alias.
@@ -134,7 +134,7 @@ CLI share it, so they can never disagree.
   before/after) that every extractor reads; `extract/render.*` holds the
   output modes (`render_selection`, `drop_first_line`/`join_blocks`) and the
   `--pick` fzf picker, and `extract/common.hpp` the comma-list, language
-  family and `label: value` helpers. The four prompts include
+  family and `label: value` helpers. The four tools include
   `"../extract/render.hpp"` and call the engine directly — no subprocess.
 - **Standalone CLI.** `app/md-extract/main.cpp` is `bin/md.extract`: the
   flag-based interface (`--kind`/`--lang`/`--select`/`--items`/`--contract`/

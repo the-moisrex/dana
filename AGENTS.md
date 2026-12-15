@@ -1,7 +1,7 @@
-# AGENTS.md — `dana` (native prompt dispatcher, C++)
+# AGENTS.md — `dana` (native tool dispatcher, C++)
 
 This directory builds the `prompt` command: a native C++ dispatcher where every
-prompt is a `prompts/<name>.cpp` that registers itself. There is no scripting
+prompt is a `tools/<name>.cpp` that registers itself. There is no scripting
 runtime and no prompt-file scanning; the repo-wide guide is `../AGENTS.md`.
 
 The working guide is split into focused skills under `.agents/skills/`. Each
@@ -13,7 +13,7 @@ location for OpenCode and other agent tools, so no config file is needed.
 
 | Skill | Use it for |
 | --- | --- |
-| `prompt-development` | Chain parsing, build/test/lint, adding or changing a prompt or sink registration, and porting an external `bin/` script to native C++. **Start here.** |
+| `tool-development` | Chain parsing, build/test/lint, adding or changing a tool or sink registration, and porting an external `bin/` script to native C++. **Start here.** |
 | `dogfooding` | Use `prompt` itself **before** exploring: gather context with `.read.grep`/`.files`/`.git.diff`, offload judgment to `.ai.*`, and batch a whole chain into one invocation. |
 | `chain-contract` | `dana::view`/`dana::result`, errors, stdin, parallelism, facts and merge rules, output bytes, text rendering. |
 | `file-filter` | `.files.only` / `.files.exclude` / `.files.scope` and the shared `file_filter`/`file_scope` helpers. |
@@ -23,7 +23,7 @@ location for OpenCode and other agent tools, so no config file is needed.
 | `compression` | `compress/`, `.compress`, `.compress.list`, `.project`, `.compress.delegate`. |
 | `session` | The unified SQLite state store (`dana.db`): sessions/turns/segments, facts timeline, forking/branching, workspaces/tabs, blobs, migrations. **Start here for any state work.** |
 | `history` | The history query layer over the session store: `.history` family, `.last`, `.history.find`, `.history.purge`, env knobs. |
-| `runtime-helpers` | Reference for every `runtime/` helper so prompts reuse them instead of re-open-coding loops. |
+| `runtime-helpers` | Reference for every `runtime/` helper so tools reuse them instead of re-open-coding loops. |
 | `completion` | `--complete` / `--complete-line`, flag auto-completion, positional callbacks, function/prompt-file candidates. |
 | `tool-calling` | The tool-calling harness: typed schemas, `schema::parse`, `.tools`, `.tools.run`, extractors, canonical call/result, the shared executor, native vs text transports, sessions/transcript, the policy engine, compaction, MCP and ACP. |
 | `agents` | The `agents/` core: stateful controllers that own the agentic loop, the chat/API bridges, toolset/tool_runner/permission, auto-registered `.ai.*`/`.chat.*` names, per-turn agent persistence, path aliasing, and the `plain`/`plan`/`build` agents. **Start here for any AI-agent work.** |
@@ -51,5 +51,5 @@ and must stay warning-free under **both GCC and clang**. `enable_testing()` and
 `ctest`. `.clang-tidy` is warnings-as-errors; the whole tree must stay
 clang-format clean.
 
-See `prompt-development` for the full workflow and the prompt-registration
+See `tool-development` for the full workflow and the tool-registration
 contract.

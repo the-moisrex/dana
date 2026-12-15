@@ -3,7 +3,7 @@
 #include "chaining.hpp"
 #include "errors.hpp"
 #include "extract.hpp"
-#include "prompt_registry.hpp"
+#include "tool_registry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -69,7 +69,7 @@ namespace dana::agent {
                     std::vector<std::string> inner(spec.command.begin() + 1, spec.command.end());
                     walk_tokens(inner, commands);
                 }
-            } catch (dana::prompt_error const&) { // NOLINT(bugprone-empty-catch) — the child reports it.
+            } catch (dana::tool_error const&) { // NOLINT(bugprone-empty-catch) — the child reports it.
             }
         }
 
@@ -82,7 +82,7 @@ namespace dana::agent {
                 // todo: is this safe?
                 argv.emplace_back(token.data());
             }
-            auto const chain = parse_chain(argv, get_all_prompts());
+            auto const chain = parse_chain(argv, get_all_tools());
             if (!chain.error.empty()) {
                 return;
             }
@@ -100,7 +100,7 @@ namespace dana::agent {
                 // todo: is this safe?
                 argv.emplace_back(token.data());
             }
-            auto const chain = parse_chain(argv, get_all_prompts());
+            auto const chain = parse_chain(argv, get_all_tools());
             if (!chain.error.empty()) [[unlikely]] {
                 throw usage_error{chain.error + "\n"};
             }

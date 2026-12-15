@@ -26,7 +26,7 @@ namespace dana::agents {
         // and relies on compaction, while the web/chat loop sets 25. A model
         // that never stops calling tools is also bounded by the repeat-call
         // guard and the context budget.
-        int max_turns                  = 0;
+        int max_turns = 0;
 
         // todo: per-turn cap is stupid. We should remove it.
         // Per-turn call cap (0 = unlimited). Excess calls are dropped with a note

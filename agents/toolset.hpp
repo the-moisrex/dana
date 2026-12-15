@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace dana {
-    struct prompt_descriptor;
+    struct tool_descriptor;
 } // namespace dana
 
 namespace dana::agents {
@@ -21,7 +21,7 @@ namespace dana::agents {
     struct [[nodiscard]] tool_ref {
         tool_ref() = default;
 
-        explicit tool_ref(prompt_descriptor const* descriptor) noexcept : descriptor_(descriptor) {}
+        explicit tool_ref(tool_descriptor const* descriptor) noexcept : descriptor_(descriptor) {}
 
         [[nodiscard]] explicit operator bool() const noexcept {
             return descriptor_ != nullptr;
@@ -35,7 +35,7 @@ namespace dana::agents {
         friend bool operator==(tool_ref const&, tool_ref const&) = default;
 
       private:
-        prompt_descriptor const* descriptor_ = nullptr;
+        tool_descriptor const* descriptor_ = nullptr;
     };
 
     // Resolve a registered tool by name. Returns an empty ref for an unknown

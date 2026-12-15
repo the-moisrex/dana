@@ -1,10 +1,10 @@
-#include "../../tools/tse_screen_review.hpp"
+#include "../../toolkit/tse_screen_review.hpp"
 
 #include <cstdio>
 #include <print>
 #include <string>
 
-namespace tse = dana::tools::tse;
+namespace tse = dana::toolkit::tse;
 
 namespace {
 

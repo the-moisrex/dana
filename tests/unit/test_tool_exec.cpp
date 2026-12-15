@@ -191,7 +191,7 @@ namespace {
         bool              aborted = false;
         try {
             (void) run_tools_in_text(ctx.make(), answer, opts);
-        } catch (prompt_error const& err) {
+        } catch (tool_error const& err) {
             aborted = std::string_view{err.what()} == "no";
         }
 

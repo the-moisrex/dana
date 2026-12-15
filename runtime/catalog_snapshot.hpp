@@ -12,7 +12,7 @@
 // rejected here. Catalog omission is not authorization, so a direct call to a
 // hidden tool still goes through the policy engine.
 
-#include "prompt_registry.hpp"
+#include "tool_registry.hpp"
 
 #include <string>
 #include <string_view>
@@ -38,6 +38,6 @@ namespace dana {
 
     // Fingerprint of a descriptor's canonical input schema. Empty when the
     // prompt is not callable (it declares no input schema).
-    [[nodiscard]] std::string tool_schema_fingerprint(prompt_descriptor const& desc);
+    [[nodiscard]] std::string tool_schema_fingerprint(tool_descriptor const& desc);
 
 } // namespace dana

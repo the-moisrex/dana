@@ -13,13 +13,13 @@ namespace dana {
     // status.
     //
     // The chain keeps running after a failure — the first non-zero status wins.
-    struct [[nodiscard]] prompt_error : std::runtime_error {
+    struct [[nodiscard]] tool_error : std::runtime_error {
         // NOLINTNEXTLINE(performance-unnecessary-value-param) — by value on purpose: callers std::move the message in.
-        prompt_error(int const   exit_code,
-                     std::string message,
-                     std::string partial_output = {},
-                     bool const  no_clipboard   = false,
-                     bool const  stdin_consumed = false)
+        tool_error(int const   exit_code,
+                   std::string message,
+                   std::string partial_output = {},
+                   bool const  no_clipboard   = false,
+                   bool const  stdin_consumed = false)
           // runtime_error's ctor takes a const& and copies; the message is
           // consumed there, partial_ still moves. NOLINT: no way to move into it.
           : std::runtime_error(std::move(message)), // NOLINT(performance-move-const-arg)
@@ -52,21 +52,21 @@ namespace dana {
     };
 
     // Argument/usage failures (bash `exit 2`).
-    struct [[nodiscard]] usage_error : prompt_error {
+    struct [[nodiscard]] usage_error : tool_error {
         explicit usage_error(std::string message,
                              std::string partial_output = {},
                              bool        no_clipboard   = false,
                              bool        stdin_consumed = false)
-          : prompt_error(2, std::move(message), std::move(partial_output), no_clipboard, stdin_consumed) {}
+          : tool_error(2, std::move(message), std::move(partial_output), no_clipboard, stdin_consumed) {}
     };
 
     // Runtime failures (bash `exit 1`).
-    struct [[nodiscard]] soft_error : prompt_error {
+    struct [[nodiscard]] soft_error : tool_error {
         explicit soft_error(std::string message,
                             std::string partial_output = {},
                             bool        no_clipboard   = false,
                             bool        stdin_consumed = false)
-          : prompt_error(1, std::move(message), std::move(partial_output), no_clipboard, stdin_consumed) {}
+          : tool_error(1, std::move(message), std::move(partial_output), no_clipboard, stdin_consumed) {}
     };
 
 } // namespace dana

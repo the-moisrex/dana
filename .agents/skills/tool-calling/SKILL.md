@@ -6,14 +6,14 @@ description: Dana's tool-calling harness — typed tool schemas, schema::parse, 
 # Tool calling and the harness
 
 Companion skills: `agentic-chains`, `agents`, `completion`, `runtime-helpers`,
-`sinks`, `prompt-development`.
+`sinks`, `tool-development`.
 
-A prompt can describe itself as a typed *tool* — the shape an agent reads before
+A tool can describe itself as a typed *tool* — the shape an agent reads before
 composing a chain — and, when it does, it is also **callable**: a model's JSON
-tool call is parsed into that prompt's argv and run. There is one registry, not
-two: the declaration is `prompt_descriptor::input` (`std::optional<schema::input>`),
-set with `.input = schema::make_input({...}, {...})` on the same `DANA_PROMPT`
-descriptor that registers the prompt.
+tool call is parsed into that tool's argv and run. There is one registry, not
+two: the declaration is `tool_descriptor::input` (`std::optional<schema::input>`),
+set with `.input = schema::make_input({...}, {...})` on the same `DANA_TOOL`
+descriptor that registers the tool.
 
 The harness has **two transports and one contract**. API providers (`ai.*`) use
 native structured `tool_calls`; web/browser providers (`chat.*`) and API models
@@ -44,11 +44,11 @@ building the vectors can allocate.
 
 ## 2. A schema is optional — but only a declared one is executable
 
-A prompt with no declaration is described by `from_help(help)`, a best-effort
+A tool with no declaration is described by `from_help(help)`, a best-effort
 parse of its own `Options:` block (the flag spellings left of the two-space
 column, `-i,` as the short alias, a trailing `N`/`MODE`/`<file>` as the value
 placeholder and the integer/string basis). That fallback is **catalog-only**:
-`.tools` uses it so every prompt is described, but `schema::parse` is never run
+`.tools` uses it so every tool is described, but `schema::parse` is never run
 against it, so a guessed flag can never become an execution contract.
 
 ## 3. The execution contract
@@ -91,17 +91,17 @@ spelling including its `+`/`--` prefix, operands with `x-positional`, a
 summary, an `Options:` block). `complete(tool, request, out)` is the
 schema-derived completion callback — flags from every parameter plus an
 `enum_flag`'s values (used by `.glob`/`.grep`, whose `complete_fn` is a thin
-`schema::complete(*find_prompt(name)->input, req, os)`).
+`schema::complete(*find_tool(name)->input, req, os)`).
 
 ## 5. `.tools` — the catalog face
 
 `.tools [--category …] [--only NAME,…] [--exclude NAME,…] [--compact] [--for human|chat] [--format markdown|json|names]`
-(`prompts/tools.cpp`) walks `get_all_prompts()` (plus dynamic MCP tools),
-keeps each prompt's declared schema or derives one with `from_help`, filters by
-`prompt_category` (derived from the name by `category_for`; `core`, `ai`,
-`history`, `catalog`, `code`, `git`, `tse`, `other`, `mcp`), orders the prompts
-with `prompt_descriptor_less`, and prints markdown (default), one
-`name [category] summary` line per prompt (`--compact`), a JSON array
+(`tools/tools.cpp`) walks `get_all_tools()` (plus dynamic MCP tools),
+keeps each tool's declared schema or derives one with `from_help`, filters by
+`tool_category` (derived from the name by `category_for`; `core`, `ai`,
+`history`, `catalog`, `code`, `git`, `tse`, `other`, `mcp`), orders the tools
+with `tool_descriptor_less`, and prints markdown (default), one
+`name [category] summary` line per tool (`--compact`), a JSON array
 (`--format json`) or the bare names. `--for chat` emits the calling protocol plus
 the JSON catalog of the **callable** tools only (those with a declared schema),
 dumped on one compact line (no indentation — it is machine-facing; a human
@@ -111,19 +111,19 @@ to batch every independent call into one answer — preferably as one
 to reuse the previous call's — so a chat turn does not cost a round trip per
 call. It also points at line-based `edit` (`line`/`end`/`new`, optional
 `expect`) so a model can change a few lines without repeating the old text.
-`--only`/`--exclude` narrow the catalog by prompt name (the agent loop uses them
+`--only`/`--exclude` narrow the catalog by tool name (the agent loop uses them
 to advertise a short, task-specific list). The catalog is sent **once per
 session**; a resumed session gets only a compact `## Tools (updated)` block when
 the catalog fingerprint changes.
 
 ## 6. `.tools.run` — the text-mode sink
 
-`.tools.run` (`prompts/tools_run.cpp`) closes the text loop. It extracts the
+`.tools.run` (`tools/tools_run.cpp`) closes the text loop. It extracts the
 calls from the accumulated context with `tool_call::extract` (a fenced ```json
 block, a bare JSON document, a top-level array, or a `{"calls": [...]}` batch;
 only objects with a `tool` key — or items under `calls` — count, so ordinary
 code samples are ignored), resolves each name with `to_argv`
-(`find_prompt` + `schema::parse`), and runs each through `tool_exec::execute`
+(`find_tool` + `schema::parse`), and runs each through `tool_exec::execute`
 (the same path as the agent loop) — policy, truncation, output validation and
 all. It appends a compact `### Tool: <name>` block (`tool_call::format_result`)
 to the context: no input echo and no `Status: ok` line, because it is replayed
@@ -144,7 +144,7 @@ flows on. The flow is
 ## 7. Inline tool markup
 
 `tool_call::extract` also reads the markup DeepSeek (and Anthropic-style
-prompts) emit as text instead of structured `tool_calls`:
+tools) emit as text instead of structured `tool_calls`:
 
 ```text
 <｜126｜ calls>
@@ -173,9 +173,9 @@ extractor grammar and the sink never disagree about what a call is.
 
 ## 9. The opencode ports
 
-`prompt glob` (`prompts/glob.cpp`) lists files matching a glob
+`prompt glob` (`tools/glob.cpp`) lists files matching a glob
 (`rg --files -g PATTERN`, `find` fallback; `--path DIR`, `--head N`),
-`prompt grep` (`prompts/grep.cpp`) searches file contents (`rg -n` with
+`prompt grep` (`tools/grep.cpp`) searches file contents (`rg -n` with
 `--include`/`-i`/`--max`, `grep -rnI` fallback; `PATTERN [PATH]`, `--head N`),
 `prompt read` reads a file/directory with numbered lines, and `files`, `cli`,
 `run`, `edit` and `write` declare their own schemas too. Each derives its
@@ -183,7 +183,7 @@ extractor grammar and the sink never disagree about what a call is.
 operand plus `old`/`new`/`old-file`/`new-file`/`all`/`diff`/`dry-run`/`head`;
 `write` takes the `file` operand plus `--content TEXT`, which writes exactly
 that text instead of the chain context — necessary because a tool call runs in a
-child prompt whose context starts empty.
+child tool whose context starts empty.
 
 ---
 
@@ -213,7 +213,7 @@ struct call {
 A provider call id is only unique within a response, so internal identity is
 `(session_id, turn_id, id)`. Keep the provider id intact for the immediate
 `role: tool` message. Text calls get dense `call_<index>` ids after dedupe.
-`to_argv(call)` is `find_prompt` + `schema::parse`; `describe(call)` is the
+`to_argv(call)` is `find_tool` + `schema::parse`; `describe(call)` is the
 one-line progress label; `format_result(call, output, exit, ok)` is the compact
 `### Tool:` block.
 
@@ -247,12 +247,12 @@ struct tool_result {
 The three-way `optional` distinguishes "no structured value" from "the value is
 JSON null" from "the value is JSON". Error mapping: `usage_error` from
 `schema::parse`/unknown tool → `invalid_arguments`/`unknown_tool`; policy
-denial/cancel → `permission_denied`/`cancelled`; `prompt_error` →
+denial/cancel → `permission_denied`/`cancelled`; `tool_error` →
 `internal_error` unless a timeout/transient marker; an output-schema miss →
 `invalid_structured_output`; a tool hidden by `tool_available_fn` →
 `unavailable`.
 
-## 12. Registry extensions (`runtime/prompt_registry.hpp`, append only)
+## 12. Registry extensions (`runtime/tool_registry.hpp`, append only)
 
 Appended after `.input`: `output_schema` (JSON Schema literal),
 `compiled_output_schema` (filled by the registry), `idempotent`,
@@ -263,8 +263,8 @@ non-pinned. `tool_summary_fn` falls back to `tool_summary`, then `summary`.
 `tool_available_fn` affects the catalog and yields `unavailable` at execution; it
 does **not** authorize. `pinned` bypasses ordinary automatic catalog omission,
 never explicit exclusion, unavailability, or a hard security restriction.
-`register_dynamic_prompt`/`clear_dynamic_prompts`/`get_dynamic_prompts` hold
-runtime-discovered tools (MCP) beside the fixed registry; `find_prompt` searches
+`register_dynamic_tool`/`clear_dynamic_tools`/`get_dynamic_tools` hold
+runtime-discovered tools (MCP) beside the fixed registry; `find_tool` searches
 both.
 
 ## 13. Catalog context and snapshot
@@ -286,7 +286,7 @@ authorization, so a direct call to a hidden tool still goes through policy.
 
 `execute(current, call, ctx, opts)` is the single per-call path. Order:
 
-1. Resolve the descriptor (`find_prompt`); missing → `unknown_tool`.
+1. Resolve the descriptor (`find_tool`); missing → `unknown_tool`.
 2. Availability (`tool_available_fn`; remote tools) → `unavailable`.
 3. Validate arguments against `input` (including `json_blob` subschemas) →
    `invalid_arguments`.
@@ -295,7 +295,7 @@ authorization, so a direct call to a hidden tool still goes through policy.
    Read-only tools reach `allow` through this same policy path; there is no
    unprotected bypass route.
 6. Background requested → `unavailable` (jobs are deferred).
-7. Execute via `run_sub_prompt` in-process (or `remote_exec_fn` for MCP).
+7. Execute via `run_sub_tool` in-process (or `remote_exec_fn` for MCP).
 8. If `output_schema` and `validate_output`: parse stdout as JSON, validate →
    `invalid_structured_output` on failure.
 9. Build `tool_result`.
@@ -445,7 +445,7 @@ provider tools.
 
 - **Server:** `prompt --mcp-server [--yes]` exposes the registry over stdio.
   Newline-delimited JSON-RPC 2.0; `initialize`, `ping`, `tools/list` (every
-  prompt with an input schema, plus discovered tools), `tools/call`, which
+  tool with an input schema, plus discovered tools), `tools/call`, which
   builds a `tool_call::call` and dispatches through `tool_exec::execute`. One
   policy engine per session so `[a]lways` persists. A stdio server has no
   terminal, so an ask without `--yes` fails cleanly instead of reading the
@@ -453,7 +453,7 @@ provider tools.
 - **Client:** `mcp/client.*` connects over the reusable LSP byte transport,
   initializes, lists tools, and forwards calls. Discovered tools register as
   `<server>__<tool>` dynamic descriptors (remote JSON Schema +
-  `remote_exec_fn`), so `.tools` advertises them and `find_prompt` finds them
+  `remote_exec_fn`), so `.tools` advertises them and `find_tool` finds them
   without a bypass route. `tool_exec::execute` authorizes the namespaced name
   (plus `key=value` arguments) before the remote request, then
   truncates/validates the result like any other tool.
@@ -504,7 +504,7 @@ provider tools.
 
 1. **Two transports, one contract.** Native API and text chat produce the same
    `call` and consume the same `tool_result`.
-2. **One registry, one executor.** The prompt registry is the tool registry;
+2. **One registry, one executor.** The tool registry is the tool registry;
    every origin resolves, validates, authorizes and executes through the same
    function.
 3. **Typed results, typed errors.** `ok == (error == error_kind::none)`; never
@@ -518,7 +518,7 @@ provider tools.
    unless a tool opts in.
 7. **Mode-aware transcript.** API providers get structured entries; web
    providers keep text and opaque site history. Never pretend they are the same.
-8. **Keep CLI-shaped tools.** Dana's tools are prompts; the CLI schema is the
+8. **Keep CLI-shaped tools.** Dana's tools are tools; the CLI schema is the
    execution contract. `json_blob` is the escape hatch, not a replacement.
 9. **Evidence over speculation.** Do not assume a provider/API shape; record
    fixtures or cite the source.
@@ -539,7 +539,7 @@ Adapted: `tool_result` built on Dana's existing `tool_exec`/exception types;
 descriptor fields append-only; **one** native adapter for the `openai_compat`
 family (every `*-api` variant shares it — do not write one adapter per
 provider); canonical transcript coexists with opaque web history; `execute` is
-a thin layer over `run_sub_prompt`; jobs are spec-first and deferred.
+a thin layer over `run_sub_tool`; jobs are spec-first and deferred.
 
 Rejected or deferred: a second set of types duplicating `tool_call::call` /
 `schema::input` / `tool_exec`; a `format` enum on `tool_result` (the
@@ -581,15 +581,15 @@ them as part of tool calling:
 | Strict JSON Schema | `runtime/json_schema.{hpp,cpp}` |
 | Catalog context / snapshot | `runtime/catalog_context.hpp`, `runtime/catalog_snapshot.{hpp,cpp}` |
 | Executor | `runtime/tool_exec.{hpp,cpp}` |
-| Registry / descriptors | `runtime/prompt_registry.{hpp,cpp}` |
-| Policy | `runtime/policy.{hpp,cpp}`, `prompts/policy.cpp` |
+| Registry / descriptors | `runtime/tool_registry.{hpp,cpp}` |
+| Policy | `runtime/policy.{hpp,cpp}`, `tools/policy.cpp` |
 | Transcript / sessions | `ai/transcript.{hpp,cpp}`, `ai/state.cpp`, `ai/sink_session.*` |
 | Compaction | `ai/compaction.{hpp,cpp}` |
 | Native transport | `ai/providers/provider.hpp`, `ai/providers/openai_compat.*`, `ai/cli.hpp` |
-| Agent loop | `agents/turn_loop.{hpp,cpp}`, `agents/standard.{hpp,cpp}`, `prompts/ai.cpp` |
-| Catalog / sink | `prompts/tools.cpp`, `prompts/tools_run.cpp` |
-| MCP | `mcp/*`, `prompts/mcp.cpp` |
-| ACP | `acp/*`, `prompts/acp.cpp` |
+| Agent loop | `agents/turn_loop.{hpp,cpp}`, `agents/standard.{hpp,cpp}`, `tools/ai.cpp` |
+| Catalog / sink | `tools/tools.cpp`, `tools/tools_run.cpp` |
+| MCP | `mcp/*`, `tools/mcp.cpp` |
+| ACP | `acp/*`, `tools/acp.cpp` |
 
 ## 26. Testing
 
@@ -611,10 +611,10 @@ them as part of tool calling:
 
 ## 27. Developer guide: registering a tool
 
-A tool is still one `DANA_PROMPT` in `prompts/<name>.cpp`:
+A tool is still one `DANA_TOOL` in `tools/<name>.cpp`:
 
 ```cpp
-DANA_PROMPT(
+DANA_TOOL(
   {.name           = "read",
    .summary        = "...",
    .tool_summary   = "...",              // model-facing
@@ -631,19 +631,19 @@ DANA_PROMPT(
 
 Rules:
 
-- Declare `.input` to be callable; without it the prompt is catalog-only.
+- Declare `.input` to be callable; without it the tool is catalog-only.
 - Use `json_blob` for nested data; keep the CLI contract.
 - Declare `.output_schema` only if the tool emits JSON on stdout.
 - Set `idempotent`/`parallel_safe` only when true.
 - Use `pinned` sparingly (core read/write/edit/grep/glob/files); it is not an
   authorization override.
 - Availability/summary callbacks only when context genuinely changes them.
-- Register a remote/MCP tool with `register_dynamic_prompt` and a
+- Register a remote/MCP tool with `register_dynamic_tool` and a
   `remote_exec_fn`; it then rides the same catalog, executor and policy.
 
 ## 28. `.skill.gen`
 
-`.skill.gen` (`prompts/skill_gen.cpp`) builds on the same save-hint machinery as
+`.skill.gen` (`tools/skill_gen.cpp`) builds on the same save-hint machinery as
 `.delegate`: it turns a task (an argument or stdin) into a request for a
 `SKILL.md`, appends the loader's format and an output contract, publishes
 `keys::expect = code:markdown` (plus `save.stem=field:filename` when a later

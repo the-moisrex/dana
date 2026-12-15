@@ -2,7 +2,7 @@
 // The important invariant: a registry field that is present but `null` (skills.sh
 // has no slug, clawhub has no repo, GitHub has no slug or install count) must be
 // passed through as `null` instead of throwing a nlohmann `type_error`.
-#include "../../tools/find_skills.hpp"
+#include "../../toolkit/find_skills.hpp"
 
 #include <cstdio>
 #include <nlohmann/json.hpp>
@@ -86,7 +86,7 @@ namespace {
     }
 
     void test_null_fields_are_preserved() {
-        json const out = tools::flatten_skill_results(sample_document());
+        json const out = toolkit::flatten_skill_results(sample_document());
 
         check(out.is_array() && out.size() == 3, "one flattened record per registry row");
         if (!out.is_array() || out.size() != 3) {
@@ -119,21 +119,21 @@ namespace {
     }
 
     void test_missing_and_malformed_input() {
-        check(tools::flatten_skill_results(json::object()).empty(), "an empty document flattens to nothing");
-        check(tools::flatten_skill_results(json(nullptr)).empty(), "null input flattens to nothing");
-        check(tools::flatten_skill_results(json::array()).empty(), "array input flattens to nothing");
+        check(toolkit::flatten_skill_results(json::object()).empty(), "an empty document flattens to nothing");
+        check(toolkit::flatten_skill_results(json(nullptr)).empty(), "null input flattens to nothing");
+        check(toolkit::flatten_skill_results(json::array()).empty(), "array input flattens to nothing");
 
         json const partial = {
           {"skills_sh",  json::array()},
           {  "clawhub",        nullptr},
           {   "github", json::object()},
         };
-        check(tools::flatten_skill_results(partial).empty(), "missing or non-array boards are skipped");
+        check(toolkit::flatten_skill_results(partial).empty(), "missing or non-array boards are skipped");
 
         json const sparse = {
           {"skills_sh", json::array({json::object()})}
         };
-        json const out = tools::flatten_skill_results(sparse);
+        json const out = toolkit::flatten_skill_results(sparse);
         check(out.is_array() && out.size() == 1, "a sparse row still flattens");
         if (out.is_array() && out.size() == 1) {
             check_str(out[0]["name"].get<std::string>(), "", "missing name becomes an empty string");

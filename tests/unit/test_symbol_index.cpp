@@ -4,8 +4,8 @@
 // only rely on the built-in scanner and never on a particular ctags version.
 #include "../../core/strings.hpp"
 #include "../../runtime/completion.hpp"
-#include "../../runtime/prompt_registry.hpp"
-#include "../../tools/symbol_index.hpp"
+#include "../../runtime/tool_registry.hpp"
+#include "../../toolkit/symbol_index.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -82,7 +82,7 @@ namespace {
                 had   = true;
             }
             ::setenv("PROMPT_SYMBOL_CACHE_DIR", dir.c_str(), 1);
-            tools::reset_symbol_index();
+            toolkit::reset_symbol_index();
         }
 
         ~cache_scope() {
@@ -91,7 +91,7 @@ namespace {
             } else {
                 ::unsetenv("PROMPT_SYMBOL_CACHE_DIR");
             }
-            tools::reset_symbol_index();
+            toolkit::reset_symbol_index();
         }
     };
 
@@ -143,7 +143,7 @@ namespace {
                    "}\n");
     }
 
-    bool has_symbol(std::vector<tools::symbol_entry> const& entries, std::string_view name) {
+    bool has_symbol(std::vector<toolkit::symbol_entry> const& entries, std::string_view name) {
         for (auto const& entry : entries) {
             if (entry.name == name) {
                 return true;
@@ -158,13 +158,13 @@ namespace {
         cache_scope const cache(tree.root / "cache");
         write_fixture(tree.root);
 
-        auto const& entries = tools::symbol_index(tree.root);
+        auto const& entries = toolkit::symbol_index(tree.root);
         check(has_symbol(entries, "Widget"), "index: the struct is found");
         check(has_symbol(entries, "helper"), "index: the free function is found");
         check(has_symbol(entries, "size"), "index: the member function is found");
         check(has_symbol(entries, "use_widget"), "index: the second file is scanned");
 
-        auto const helper = tools::find_symbol("helper", tree.root);
+        auto const helper = toolkit::find_symbol("helper", tree.root);
         check(helper.has_value(), "index: find_symbol resolves a name");
         if (helper) {
             check(helper->path == "a.cpp", "index: paths are repository-relative");
@@ -172,7 +172,7 @@ namespace {
             check(helper->end_line >= helper->line, "index: the closing line is recorded");
         }
 
-        check(!tools::find_symbol("no_such_symbol", tree.root).has_value(), "index: an unknown name is absent");
+        check(!toolkit::find_symbol("no_such_symbol", tree.root).has_value(), "index: an unknown name is absent");
     }
 
     // The cache is written, and a changed file is the only thing rescanned.
@@ -180,7 +180,7 @@ namespace {
         cache_scope const cache(tree.root / "cache");
         write_fixture(tree.root);
 
-        auto const& first = tools::symbol_index(tree.root);
+        auto const& first = toolkit::symbol_index(tree.root);
         check(has_symbol(first, "helper"), "cache: the initial index is built");
 
         bool            cache_exists = false;
@@ -194,8 +194,8 @@ namespace {
 
         // A second lookup in a fresh process-memo state reads the cache and keeps
         // every symbol.
-        tools::reset_symbol_index();
-        auto const& reused = tools::symbol_index(tree.root);
+        toolkit::reset_symbol_index();
+        auto const& reused = toolkit::symbol_index(tree.root);
         check(has_symbol(reused, "helper") && has_symbol(reused, "Widget"), "cache: a revalidation keeps the entries");
 
         // Change one file: the new symbol appears and the untouched files stay.
@@ -210,8 +210,8 @@ namespace {
           "int added_later() {\n"
           "    return 0;\n"
           "}\n");
-        tools::reset_symbol_index();
-        auto const& changed = tools::symbol_index(tree.root);
+        toolkit::reset_symbol_index();
+        auto const& changed = toolkit::symbol_index(tree.root);
         check(has_symbol(changed, "added_later"), "cache: a changed file is rescanned");
         check(has_symbol(changed, "helper"), "cache: an unchanged file keeps its entries");
     }
@@ -222,19 +222,19 @@ namespace {
         cache_scope const cache(tree.root / "cache");
         write_fixture(tree.root);
 
-        auto const target = tools::find_symbol("use_widget", tree.root);
+        auto const target = toolkit::find_symbol("use_widget", tree.root);
         check(target.has_value(), "graph: the target is indexed");
         if (target) {
-            auto const deps = tools::dependencies(*target, tree.root);
+            auto const deps = toolkit::dependencies(*target, tree.root);
             check(has_symbol(deps, "Widget"), "graph: a type used by the target is a dependency");
             check(has_symbol(deps, "size"), "graph: a member called by the target is a dependency");
             check(!has_symbol(deps, "use_widget"), "graph: the target is not its own dependency");
         }
 
-        auto const helper = tools::find_symbol("helper", tree.root);
+        auto const helper = toolkit::find_symbol("helper", tree.root);
         check(helper.has_value(), "graph: the callee is indexed");
         if (helper) {
-            auto const callers = tools::callers(*helper, tree.root);
+            auto const callers = toolkit::callers(*helper, tree.root);
             check(has_symbol(callers, "size"), "graph: the enclosing function is a caller");
             check(!has_symbol(callers, "helper"), "graph: a symbol is not its own caller");
         }
@@ -248,13 +248,13 @@ namespace {
 
         std::ostringstream                  out;
         std::vector<std::string_view> const prior;
-        tools::complete_symbols("use", prior, tree.root, out);
+        toolkit::complete_symbols("use", prior, tree.root, out);
         check(has_line(out.str(), "use_widget\tb.cpp:3"), "completion: a matching symbol carries its location");
         check(!out.str().contains("helper"), "completion: the prefix filters unrelated symbols");
 
         std::ostringstream                  typed;
         std::vector<std::string_view> const prior_typed{"use_widget"};
-        tools::complete_symbols("use", prior_typed, tree.root, typed);
+        toolkit::complete_symbols("use", prior_typed, tree.root, typed);
         check(typed.str().empty(), "completion: an already typed symbol is not offered again");
     }
 
@@ -282,15 +282,15 @@ namespace {
           ec);
 
         path_scope const path(bin);
-        tools::reset_symbol_index();
-        auto const& entries = tools::symbol_index(tree.root);
+        toolkit::reset_symbol_index();
+        auto const& entries = toolkit::symbol_index(tree.root);
         check(has_symbol(entries, "ctags_only"), "ctags: an entry only ctags knows about is merged in");
         check(has_symbol(entries, "helper"), "ctags: the scanner's entries survive the merge");
     }
 
     // The `spp` prompt registered a complete_fn and offers the `+` modifiers.
     void test_prompt_wiring(temp_tree const& tree) {
-        auto const* spp = find_prompt("spp");
+        auto const* spp = find_tool("spp");
         check(spp != nullptr, "wiring: spp is registered");
         if (spp == nullptr || spp->complete_fn == nullptr) {
             check(false, "wiring: spp registered a complete_fn");

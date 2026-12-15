@@ -3,7 +3,7 @@
 #include "completion.hpp"
 #include "function.hpp"
 #include "prompt_file.hpp"
-#include "prompt_registry.hpp"
+#include "tool_registry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -143,7 +143,7 @@ namespace dana {
                 bool const             prefixed = !token.empty() && (token.front() == '.' || token.front() == '-');
                 std::string_view const name     = step_name(token);
                 if (prefixed || !c.has_step) {
-                    if (auto const* desc = find_prompt(name); desc != nullptr) {
+                    if (auto const* desc = find_tool(name); desc != nullptr) {
                         c.step           = desc->name;
                         c.has_step       = true;
                         c.step_is_prompt = true;
@@ -179,7 +179,7 @@ namespace dana {
         // AI providers take models as positional operands, not paths, and their
         // other value flags (`-m`, `--system`, `--api-key`, …) are never files.
         // Only `-f`/`--file` (and the `--file=` form) wants the shell's paths.
-        bool ai_wants_files(prompt_descriptor const& desc, std::string_view current, text::string_views args) {
+        bool ai_wants_files(tool_descriptor const& desc, std::string_view current, text::string_views args) {
             if (desc.files_completion == file_completion::changed) {
                 return false; // the prompt's own candidates already list changed files
             }
@@ -270,7 +270,7 @@ namespace dana {
             return false;
         }
 
-        auto const* desc = here.step_is_prompt ? find_prompt(here.step) : nullptr;
+        auto const* desc = here.step_is_prompt ? find_tool(here.step) : nullptr;
         if (desc == nullptr) {
             return false;
         }

@@ -1,7 +1,7 @@
 #include "catalog_snapshot.hpp"
 
-#include "prompt_registry.hpp"
 #include "tool_call.hpp"
+#include "tool_registry.hpp"
 
 namespace dana {
 
@@ -14,7 +14,7 @@ namespace dana {
         return nullptr;
     }
 
-    std::string tool_schema_fingerprint(prompt_descriptor const& desc) {
+    std::string tool_schema_fingerprint(tool_descriptor const& desc) {
         if (!desc.input) {
             return {};
         }
