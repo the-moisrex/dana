@@ -216,7 +216,7 @@ namespace dana {
                       catalog_context const&          ctx,
                       std::optional<std::string_view> extra,
                       std::optional<std::string_view> excluded) {
-            // Explicit exclusion always wins, even for a pinned tool.
+            // Explicit exclusion always wins.
             if (names_contain(opts.exclude, desc.name)) {
                 return false;
             }
@@ -231,7 +231,7 @@ namespace dana {
                 return false;
             }
             // An explicit allow-list is also a user decision, not automatic
-            // omission, so pinned does not override it.
+            // omission.
             if (!opts.only.empty()) {
                 return names_contain(opts.only, desc.name);
             }
@@ -241,11 +241,6 @@ namespace dana {
                 return true;
             }
             if (opts.all_categories) {
-                return true;
-            }
-            // Pinned tools survive an ordinary category filter; authorization is
-            // a separate concern and is never granted here.
-            if (desc.pinned) {
                 return true;
             }
             return has_category(desc.category, opts.categories);

@@ -252,17 +252,13 @@ denial/cancel → `permission_denied`/`cancelled`; `tool_error` →
 ## 12. Registry extensions (`runtime/tool_registry.hpp`, append only)
 
 Appended after `.input`: `output_schema` (JSON Schema literal),
-`compiled_output_schema` (filled by the registry), `idempotent`,
-`parallel_safe`, `background`, `pinned`, `tool_summary_fn`,
+`compiled_output_schema` (filled by the registry), `tool_summary_fn`,
 `tool_available_fn`, `remote_input_schema_json`, `remote_exec_fn`, and
-`category`. Defaults are safe: sequential, non-idempotent, non-background,
-non-pinned. `tool_summary_fn` falls back to `tool_summary`, then `summary`.
+`category`. `tool_summary_fn` falls back to `tool_summary`, then `summary`.
 `tool_available_fn` affects the catalog and yields `unavailable` at execution; it
-does **not** authorize. `pinned` bypasses ordinary automatic catalog omission,
-never explicit exclusion, unavailability, or a hard security restriction.
-`register_dynamic_tool`/`clear_dynamic_tools`/`get_dynamic_tools` hold
-runtime-discovered tools (MCP) beside the fixed registry; `find_tool` searches
-both.
+does **not** authorize. `register_dynamic_tool`/`clear_dynamic_tools`/
+`dynamic_tools` hold runtime-discovered tools (MCP) beside the fixed registry;
+`find_tool` searches both.
 
 ## 13. Catalog context and snapshot
 
@@ -381,8 +377,7 @@ a synthetic "already answered earlier; not re-executed" result so the current
 assistant message stays valid. Old `{role, text}` records still load (migration
 is additive). `kMaxMessages = 60`. Do **not** promise exactly-once execution: a
 crash after an external side effect but before its result is persisted leaves an
-ambiguous outcome; rely on explicit `idempotent` declarations, not call-id
-deduplication alone.
+ambiguous outcome; call-id deduplication alone cannot make a call safe to repeat.
 
 ## 18. Policy engine (`runtime/policy.*`)
 
@@ -510,8 +505,7 @@ provider tools.
    in.
 5. **Visibility ≠ availability ≠ authorization.** Catalog filtering is a token
    optimization; authorization is a security boundary.
-6. **Safe defaults.** Sequential, non-idempotent, non-background, non-pinned
-   unless a tool opts in.
+6. **Safe defaults.** Sequential unless a tool opts in.
 7. **Mode-aware transcript.** API providers get structured entries; web
    providers keep text and opaque site history. Never pretend they are the same.
 8. **Keep CLI-shaped tools.** Dana's tools are tools; the CLI schema is the
@@ -619,19 +613,13 @@ DANA_TOOL(
    .input          = schema::make_input(
      {schema::int_flag("offset", "..."), schema::bool_flag("num", "...")},
      {schema::argument("FILE", "...", true, true)}),
-   .output_schema  = R"({"type":"object","properties":{"text":{"type":"string"}},"required":["text"]})",
-   .idempotent     = true,
-   .parallel_safe  = true,
-   .pinned         = true});
+   .output_schema  = R"({"type":"object","properties":{"text":{"type":"string"}},"required":["text"]})"});
 ```
 
 Rules:
 
 - Declare `.input` to be callable; without it the tool is catalog-only.
 - Declare `.output_schema` only if the tool emits JSON on stdout.
-- Set `idempotent`/`parallel_safe` only when true.
-- Use `pinned` sparingly (core read/write/edit/grep/glob/files); it is not an
-  authorization override.
 - Availability/summary callbacks only when context genuinely changes them.
 - Register a remote/MCP tool with `register_dynamic_tool` and a
   `remote_exec_fn`; it then rides the same catalog, executor and policy.

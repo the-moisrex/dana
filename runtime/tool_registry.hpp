@@ -100,7 +100,6 @@ namespace dana {
         // header show; `tool_summary` is the model-facing description `.tools`
         // advertises and defaults to `summary` when empty.
         std::string_view name;
-        // todo: do we need both of these? Should we remove one of them?
         std::string_view summary;
         std::string_view tool_summary{};
 
@@ -137,8 +136,9 @@ namespace dana {
         // category is metadata rather than a hard-coded name check.
         std::string_view permission_action{};
         // True when the tool can mutate the workspace. The agent catalog uses
-        // this instead of hard-coding the edit/write tool names.
-        // todo: this is an stupid idea to have `edits_files`. This should be a free function that uses permission system, and the permissions that the tools themselves provide.
+        // this instead of hard-coding the edit/write tool names. It is narrower
+        // than the permission layer's mutating actions: shell tools mutate too,
+        // but a read-only agent must not treat them as an editing capability.
         bool            edits_files      = false;
         file_effect     files            = file_effect::none;
         file_completion files_completion = file_completion::all;
@@ -157,18 +157,6 @@ namespace dana {
         char const* output_schema                              = nullptr;
         // The compiled form of `output_schema`; filled by the registry.
         json_schema::Schema const* compiled_output_schema      = nullptr;
-        // Safe to repeat the same call. Default false.
-        // todo: idempotent is not being used anywhere.
-        bool idempotent                                        = false;
-        // Explicit opt-in; the default is sequential.
-        // todo: paralell_safe is not being used anywhere.
-        bool parallel_safe                                     = false;
-        // May start a durable background job. Default false (jobs are deferred).
-        // todo: I don't think `background` is being used anywhere either.
-        bool background                                        = false;
-        // Bypasses ordinary automatic catalog omission, never authorization.
-        // todo: this pinned thing is an stupid idea and should be removed:
-        bool pinned                                            = false;
         // Context-dependent description / availability. A null summary falls back
         // to `tool_summary`, then `summary`. Availability never authorizes.
         std::string (*tool_summary_fn)(catalog_context const&) = nullptr;
