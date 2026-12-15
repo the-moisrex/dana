@@ -21,12 +21,14 @@ namespace dana::agents {
         task<agent_result> run(agent_context& ctx) override {
             auto const result = ctx.transport().send(ctx.input());
             ctx.transport().save();
+            if (result.status != 0) {
+                throw agent_failure{tool_status::internal_error, "the turn failed"};
+            }
 
             agent_result out;
             out.answer  = result.answer;
             out.context = result.answer;
             out.turns   = 1;
-            out.status  = result.status;
             co_return out;
         }
     };

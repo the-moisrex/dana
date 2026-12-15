@@ -50,6 +50,12 @@ namespace dana {
             depth_guard& operator=(depth_guard&&)      = delete;
         };
 
+        // The tool hides itself once the nesting cap is reached, so the catalog
+        // and the executor agree instead of failing the call late.
+        bool subagent_available(catalog_context const& /*ctx*/) {
+            return g_subagent_depth < kMaxSubagentDepth;
+        }
+
         tool_result fail(tool_call::call const& call, tool_status kind, std::string message) {
             tool_result out;
             out.call_id       = call.id;
@@ -83,11 +89,6 @@ namespace dana {
             auto const child_agent = agents::create_agent(agent);
             if (child_agent == nullptr) {
                 return fail(call, tool_status::invalid_arguments, "subagent: unknown agent '" + agent + "'\n");
-            }
-            if (!child_agent->info().subagent) {
-                return fail(call,
-                            tool_status::invalid_arguments,
-                            "subagent: '" + agent + "' is a primary agent and cannot run as a subagent\n");
             }
             if (g_subagent_depth >= kMaxSubagentDepth) {
                 return fail(call,
@@ -147,8 +148,9 @@ namespace dana {
       .execute_fn        = &execute_subagent_prompt,
       .role              = chain_role::sink,
       .permission_action = "subagent",
+      .tool_available_fn = &subagent_available,
       .remote_input_schema_json =
-        R"({"type":"object","properties":{"agent":{"type":"string","description":"A registered agent name, e.g. general or explore."},"description":{"type":"string","description":"A short label for the task."},"prompt":{"type":"string","description":"The self-contained task for the child."},"model":{"type":"string","description":"Optional model override."}},"required":["agent","description","prompt"],"additionalProperties":false})",
+        R"({"type":"object","properties":{"agent":{"type":"string","description":"A registered agent name, e.g. build or explore."},"description":{"type":"string","description":"A short label for the task."},"prompt":{"type":"string","description":"The self-contained task for the child."},"model":{"type":"string","description":"Optional model override."}},"required":["agent","description","prompt"],"additionalProperties":false})",
       .remote_exec_fn = &execute_subagent,
       .category       = dana::tool_category::core,
     });

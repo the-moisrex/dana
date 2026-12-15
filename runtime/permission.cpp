@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -833,6 +834,82 @@ namespace dana::permission {
             return {reply_kind::reject, "denied for this session\n"};
         }
         return {reply_kind::reject, "tool call cancelled\n"};
+    }
+
+    bool shell_input_is_read_only(nlohmann::json const& input) {
+        auto const basename = [](std::string_view program) {
+            auto const slash = program.find_last_of('/');
+            return slash == std::string_view::npos ? program : program.substr(slash + 1);
+        };
+
+        std::vector<std::string> words;
+        auto const               entry = input.find("command");
+        if (entry != input.end()) {
+            if (entry->is_string()) {
+                // The `cli` tool receives one shell string, so split it into
+                // words before looking at the program and its arguments.
+                std::istringstream stream{entry->get_ref<std::string const&>()};
+                std::string        word;
+                while (stream >> word) {
+                    words.push_back(std::move(word));
+                }
+            } else if (entry->is_array()) {
+                for (auto const& value : *entry) {
+                    if (value.is_string()) {
+                        words.push_back(value.get<std::string>());
+                    }
+                }
+            }
+        }
+        if (words.empty()) {
+            return true;
+        }
+
+        auto const contains_word = [&](std::string_view wanted) {
+            return std::ranges::any_of(words, [&](std::string const& word) {
+                return word == wanted;
+            });
+        };
+
+        std::string_view const                            program = basename(words.front());
+        static constexpr std::array<std::string_view, 12> writers = {
+          "rm",
+          "rmdir",
+          "mv",
+          "cp",
+          "mkdir",
+          "touch",
+          "tee",
+          "dd",
+          "truncate",
+          "chmod",
+          "chown",
+          "patch",
+        };
+        if (std::ranges::find(writers, program) != writers.end()) {
+            return false;
+        }
+        if (program == "sed" && contains_word("-i")) {
+            return false;
+        }
+        if (program == "git") {
+            static constexpr std::array<std::string_view, 9> readers = {
+              "status",
+              "diff",
+              "log",
+              "show",
+              "rev-parse",
+              "ls-files",
+              "grep",
+              "blame",
+              "branch",
+            };
+            if (words.size() < 2) {
+                return true;
+            }
+            return std::ranges::find(readers, std::string_view{words.at(1)}) != readers.end();
+        }
+        return true;
     }
 
 } // namespace dana::permission

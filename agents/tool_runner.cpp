@@ -320,7 +320,7 @@ namespace dana::agents {
         exec_options.max_calls = config_->loop.max_calls_per_turn;
         exec_options.snapshot  = snapshot_;
         exec_options.authorize = [this](tool_call::call const& call, std::string& reason) {
-            return permission_.allow(call, reason);
+            return allow(permission_, call, reason);
         };
         exec_options.on_start = [this](tool_call::call const& call) {
             if (display_->tool_start) {

@@ -25,6 +25,18 @@ namespace dana {
 
     namespace {
 
+        // The tool only exists when there is an interactive channel to answer it.
+        // An unattended session (a child agent, a script) hides it instead of
+        // failing a call the model could not have avoided.
+        bool question_available(catalog_context const& ctx) {
+            return ctx.ask_question != nullptr && *ctx.ask_question;
+        }
+
+        std::string question_guidance(catalog_context const& /*ctx*/) {
+            return "- Ask a clarifying question only when a decision genuinely needs the user;\n"
+                   "  otherwise make a reasonable assumption and continue.\n";
+        }
+
         tool_result fail(tool_call::call const& call, tool_status kind, std::string message) {
             tool_result out;
             out.call_id       = call.id;
@@ -166,6 +178,8 @@ namespace dana {
       .execute_fn        = &execute_question_prompt,
       .role              = chain_role::sink,
       .permission_action = "question",
+      .tool_available_fn = &question_available,
+      .guidance_fn       = &question_guidance,
       .remote_input_schema_json =
         R"({"type":"object","properties":{"questions":{"type":"array","items":{"type":"object","properties":{"question":{"type":"string"},"header":{"type":"string"},"options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"description":{"type":"string"}},"required":["label","description"],"additionalProperties":false}},"multiple":{"type":"boolean"}},"required":["question","header","options"],"additionalProperties":false}}},"required":["questions"],"additionalProperties":false})",
       .remote_exec_fn = &execute_question,

@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,9 +46,6 @@ namespace dana::agents {
     struct [[nodiscard]] agent_info {
         std::string_view name;
         std::string_view description;
-        // False for a primary agent (build/plan): it may run at the top level
-        // but cannot be spawned as a subagent.
-        bool subagent = true; // todo: ehhh, how bad must be designing this that we need a boolean for this?
     };
 
     struct [[nodiscard]] agent_result {
@@ -55,14 +53,23 @@ namespace dana::agents {
         std::string transcript;
         // The agent's folded context (what `append`/`replace` produced).
         std::string context;
-        // Stderr text the agent wants the dispatcher to print (e.g. the
-        // `--print-prompt` path-alias legend).
-        std::string err;
         int         turns     = 0;
-        int         status    = 0;
         bool        exhausted = false;
-        std::string error;
-        // todo: what is this? why do we have two `err`/`error` strings? Is this the best solution or maybe even throwing custom exceptions even better than this?
+        // The user declined a tool call. The answer/transcript hold the partial
+        // run; the dispatcher decides the exit code, so this is not a failure.
+        bool cancelled        = false;
+    };
+
+    // A fatal agent error. The loop throws it instead of returning an error
+    // string; the dispatcher catches it at the boundary and maps `status` to an
+    // exit code. User cancellation is a normal `agent_result` with
+    // `cancelled`, not an exception.
+    struct [[nodiscard]] agent_failure : std::runtime_error {
+        tool_status status;
+
+        agent_failure(tool_status const value, std::string const& message)
+          : std::runtime_error(message),
+            status(value) {}
     };
 
     // The CLI/session knobs an agent reads. Parsed by the dispatcher; the agent
@@ -149,8 +156,11 @@ namespace dana::agents {
 
         [[nodiscard]] bridge& transport();
         [[nodiscard]] bool    has_bridge() const noexcept;
-        void                  set_bridge(std::unique_ptr<bridge> value); // todo: is `bridge&&` better or unique_ptr?
-        void                  set_reopen_bridge(std::function<std::unique_ptr<bridge>(std::string_view)> value);
+        // The context owns the opened conversation and may replace it (the chat
+        // fallback reopens with another model), so ownership transfer is a
+        // `unique_ptr`, not a borrowed `bridge&&`.
+        void set_bridge(std::unique_ptr<bridge> value);
+        void set_reopen_bridge(std::function<std::unique_ptr<bridge>(std::string_view)> value);
         // Re-open the provider with another model (the chat fallback). Returns
         // null when no factory was wired.
         [[nodiscard]] std::unique_ptr<bridge> reopen(std::string_view model);

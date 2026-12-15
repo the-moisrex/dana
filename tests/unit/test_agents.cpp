@@ -82,24 +82,27 @@ int main() {
 
         auto const  gate = plan->permission();
         std::string reason;
-        check(!gate.allow(make_call("edit"), reason), "plan denies edit");
-        check(!gate.allow(make_call("cli",
-                                    {
-                                      {"command", "rm -rf build"}
+        check(!dana::agents::allow(gate, make_call("edit"), reason), "plan denies edit");
+        check(!dana::agents::allow(gate,
+                                   make_call("cli",
+                                             {
+                                               {"command", "rm -rf build"}
         }),
-                          reason),
+                                   reason),
               "plan denies a write command");
-        check(gate.allow(make_call("cli",
-                                   {
-                                     {"command", "git status"}
+        check(dana::agents::allow(gate,
+                                  make_call("cli",
+                                            {
+                                              {"command", "git status"}
         }),
-                         reason),
+                                  reason),
               "plan allows a read command");
-        check(!gate.allow(make_call("cli",
-                                    {
-                                      {"command", "sed -i s/a/b/ f"}
+        check(!dana::agents::allow(gate,
+                                   make_call("cli",
+                                             {
+                                               {"command", "sed -i s/a/b/ f"}
         }),
-                          reason),
+                                   reason),
               "plan denies sed -i");
     }
 
@@ -117,7 +120,7 @@ int main() {
         check(!empty_whitelist.visible(find_tool("read")), "an empty whitelist hides every tool");
         check(!empty_whitelist.can_edit(), "an empty whitelist cannot edit");
         std::string reason;
-        check(build->permission().allow(make_call("edit"), reason), "build allows edit");
+        check(dana::agents::allow(build->permission(), make_call("edit"), reason), "build allows edit");
     }
 
     // Coroutines: a lazy task is driven to completion by `sync_wait`.

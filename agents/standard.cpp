@@ -179,15 +179,17 @@ namespace dana::agents {
         };
 
         auto const loop_result = run_loop(initial, loop, hooks);
+        if (loop_result.status != 0) {
+            throw agent_failure{tool_status::internal_error, loop_result.error};
+        }
 
         agent_result result;
         result.answer     = loop_result.answer;
         result.transcript = loop_result.transcript;
         result.context    = ctx.context();
         result.turns      = loop_result.turns;
-        result.status     = loop_result.status;
         result.exhausted  = loop_result.exhausted;
-        result.error      = loop_result.error;
+        result.cancelled  = loop_result.cancelled;
         co_return result;
     }
 

@@ -1,100 +1,10 @@
 #include "agent.hpp"
 #include "standard.hpp"
 
-#include <algorithm>
-#include <array>
-#include <sstream>
 #include <string>
-#include <string_view>
 #include <utility>
-#include <vector>
 
 namespace dana::agents {
-
-    namespace {
-
-        std::string_view basename(std::string_view program) {
-            auto const slash = program.find_last_of('/');
-            return slash == std::string_view::npos ? program : program.substr(slash + 1);
-        }
-
-        std::vector<std::string> command_words(nlohmann::json const& input) {
-            std::vector<std::string> words;
-            auto const               entry = input.find("command");
-            if (entry == input.end()) {
-                return words;
-            }
-            if (entry->is_string()) {
-                std::istringstream stream{entry->get_ref<std::string const&>()};
-                std::string        word;
-                while (stream >> word) {
-                    words.push_back(std::move(word));
-                }
-            } else if (entry->is_array()) {
-                for (auto const& value : *entry) {
-                    if (value.is_string()) {
-                        words.push_back(value.get<std::string>());
-                    }
-                }
-            }
-            return words;
-        }
-
-        bool contains_word(std::vector<std::string> const& words, std::string_view wanted) {
-            return std::ranges::any_of(words, [&](std::string const& word) {
-                return word == wanted;
-            });
-        }
-
-        // The explore agent may run only read-only inspection commands.
-        // todo: this sounds like something should be in a policy/permission directory/file and generalized. This is a very nasty implementation; this hack must go away.
-        bool read_only_command(nlohmann::json const& input) {
-            auto const words = command_words(input);
-            if (words.empty()) {
-                return true;
-            }
-            std::string_view const                            program = basename(words.front());
-            static constexpr std::array<std::string_view, 12> writers = {
-              "rm",
-              "rmdir",
-              "mv",
-              "cp",
-              "mkdir",
-              "touch",
-              "tee",
-              "dd",
-              "truncate",
-              "chmod",
-              "chown",
-              "patch",
-            };
-            if (std::ranges::find(writers, program) != writers.end()) {
-                return false;
-            }
-            if (program == "sed" && contains_word(words, "-i")) {
-                return false;
-            }
-            if (program == "git") {
-                static constexpr std::array<std::string_view, 9> readers = {
-                  "status",
-                  "diff",
-                  "log",
-                  "show",
-                  "rev-parse",
-                  "ls-files",
-                  "grep",
-                  "blame",
-                  "branch",
-                };
-                if (words.size() < 2) {
-                    return true;
-                }
-                return std::ranges::find(readers, std::string_view{words.at(1)}) != readers.end();
-            }
-            return true;
-        }
-
-    } // namespace
 
     // The explore subagent: a search specialist that never mutates the
     // workspace. It can read, grep, glob, fetch and run read-only commands, and
@@ -136,7 +46,7 @@ namespace dana::agents {
                     reason = "the explore agent is read-only: '" + call.name + "' is not available\n";
                     return false;
                 }
-                if (call.name == "cli" && !read_only_command(call.input)) {
+                if (call.name == "cli" && !permission::shell_input_is_read_only(call.input)) {
                     reason = "the explore agent only runs read-only commands\n";
                     return false;
                 }

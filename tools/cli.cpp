@@ -69,6 +69,14 @@ Options:
     // (no central list — see sdk/tool_registry.hpp).
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
 
+    namespace {
+        std::string cli_guidance(catalog_context const& /*ctx*/) {
+            return "- Prefer dedicated tools over shell commands; fall back to the shell when a tool\n"
+                   "  cannot do what you need. Do not chain commands with separators like\n"
+                   "  `echo \"====\";` or `printf '---'`; the output becomes noisy.\n";
+        }
+    } // namespace
+
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_TOOL({
       .name              = "cli",
@@ -86,7 +94,8 @@ Options:
         {
           schema::argument("COMMAND", "Command and arguments to run", true, true),
         }),
-      .category = dana::tool_category::core,
+      .guidance_fn = &cli_guidance,
+      .category    = dana::tool_category::core,
     });
 
 } // namespace dana

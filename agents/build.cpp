@@ -10,13 +10,11 @@ namespace dana::agents {
     class build_agent final : public agent {
       public:
         agent_info info() const override {
-            return {.name = "build", .description = "Full coding agent with read/write tools", .subagent = false};
+            return {.name = "build", .description = "Full coding agent with read/write tools"};
         }
 
         [[nodiscard]] std::string instructions(agent_context const& ctx) const override {
-            toolset const& tools = ctx.tools_visible();
-            bool const     edit  = tools.can_edit();
-            std::string    out;
+            std::string out;
             if (ctx.native()) {
                 out +=
                   "You are a coding agent running in a harness. Help the user accomplish their\n"
@@ -120,24 +118,6 @@ namespace dana::agents {
                   "- Avoid repeating the same tool call with the same arguments once you have\n"
                   "  useful results.\n"
                   "- When referencing code, use `file_path:line_number`.\n";
-            }
-            // todo: the edit tool, question tool, and so on are responsible for adding these information. We should be able to have access to some function or something to run the available tools that we're allowing them to run, and then get these instructions from the tool/prompt registry or call callbacks or something that add this. Manual labor here is not allowed; tools/prompts must handle their own shit.
-            if (edit) {
-                out +=
-                  "\nYou may modify files. Read a file before changing it, prefer a targeted\n"
-                  "edit over rewriting, and verify your change when a check is available.\n";
-            } else {
-                out +=
-                  "\nYou are read-only in this session: do not attempt to edit, write or run\n"
-                  "mutating commands. Explain the issue and propose the exact change instead.\n";
-            }
-            if (tools.visible(find_tool("question"))) {
-                out +=
-                  "\nAsk a clarifying question only when a decision genuinely needs the user;\n"
-                  "otherwise make a reasonable assumption and continue.\n";
-            }
-            if (tools.visible(find_tool("todowrite"))) {
-                out += "\nFor a multi-step task, keep a short todo list and update it as you go.\n";
             }
             return out;
         }

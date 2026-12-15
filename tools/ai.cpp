@@ -1,7 +1,7 @@
 #include "../agents/agent.hpp"
+#include "../agents/agent_prompt.hpp"
 #include "../agents/bridge.hpp"
 #include "../agents/catalog.hpp"
-#include "../agents/dispatch.hpp"
 #include "../agents/naming.hpp"
 #include "../agents/tool_runner.hpp"
 #include "../agents/toolset.hpp"
@@ -776,7 +776,7 @@ namespace {
     // Resolve a provider token in the mode the prompt name selected: `ai.gap`
     // means the API variant (`gap-api`) when one exists, while `chat.gap`
     // always means the browser-session provider.
-    std::string canonical_for_mode(std::string_view mode, std::string_view name) {
+    std::string canonical_for_mode(agents::agent_mode mode, std::string_view name) {
         // A name that already carries a mode prefix keeps it; a bare name takes
         // the prompt name's mode (`ai.gap` -> `gap-api`, `chat.gap` -> `gap`).
         if (name.starts_with("ai.") || name.starts_with("chat.")) {
@@ -784,7 +784,7 @@ namespace {
                 return *canonical;
             }
         }
-        std::string const qualified = std::string(mode) + "." + std::string(name);
+        std::string const qualified = std::string(agents::to_string(mode)) + "." + std::string(name);
         if (auto const canonical = canonical_provider(qualified); canonical) {
             return *canonical;
         }
@@ -795,7 +795,7 @@ namespace {
         loop_cli cli;
         cli.provider = parsed.provider.empty() ? std::string{} : canonical_for_mode(parsed.mode, parsed.provider);
         if (!parsed.agent.empty()) {
-            cli.agent = parsed.agent;
+            cli.agent = std::string(parsed.agent);
         }
 
         std::size_t i = 0;
@@ -968,7 +968,7 @@ namespace {
         // of the same kind: the name's mode is a hint for the implicit lookup.
         auto const mode_ok   = [&](std::string_view name) {
             auto* const found = ai::find_provider(name);
-            return found == nullptr || found->info().api == (parsed.mode == "ai");
+            return found == nullptr || found->info().api == (parsed.mode == agents::agent_mode::ai);
         };
         if (provider.empty()) {
             if (auto const prior = prior_of(v).get(keys::ai_provider); prior && *prior != "debate") {
@@ -1207,14 +1207,18 @@ namespace {
             }
         });
 
-        auto const result = agents::sync_wait(agent->run(context));
-
-        if (result.status != 0) {
-            throw tool_error{result.status,
-                             "ai.agent: " + result.error + "\n",
+        agents::agent_result result;
+        try {
+            result = agents::sync_wait(agent->run(context));
+        } catch (agents::agent_failure const& failure) {
+            throw tool_error{to_exit_code(failure.status),
+                             "ai.agent: " + std::string(failure.what()) + "\n",
                              r.out,
                              r.no_clipboard,
                              in_of(v).piped()};
+        }
+        if (result.cancelled) {
+            throw tool_error{130, "ai.agent: cancelled\n", r.out, r.no_clipboard, in_of(v).piped()};
         }
         if (result.exhausted) {
             write_stderr(
@@ -1993,14 +1997,14 @@ namespace {
 
 namespace dana {
 
-    // The single dispatcher behind every generated `.ai.*` / `.chat.*` name.
-    void execute_agent_prompt(view const& v, result& r) {
+    // The single entry point behind every generated `.ai.*` / `.chat.*` name.
+    void run_agent_prompt(view const& v, result& r) {
         auto const parsed = agents::parse_agent_prompt(v.name);
         if (parsed.agent == "plain") {
-            std::string provider = parsed.provider;
-            auto const  mode_ok  = [&](std::string_view name) {
+            std::string provider{parsed.provider};
+            auto const  mode_ok = [&](std::string_view name) {
                 auto* const found = ai::find_provider(name);
-                return found == nullptr || found->info().api == (parsed.mode == "ai");
+                return found == nullptr || found->info().api == (parsed.mode == agents::agent_mode::ai);
             };
             if (provider.empty()) {
                 if (auto const prior = prior_of(v).get(keys::ai_provider); prior && *prior != "debate") {

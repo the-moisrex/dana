@@ -66,7 +66,7 @@ namespace dana::agents {
         options.engine    = engine_;
         options.snapshot  = snapshot_;
         options.authorize = [this](tool_call::call const& value, std::string& reason) {
-            return permission_.allow(value, reason);
+            return allow(permission_, value, reason);
         };
 
         catalog_context const catalog{

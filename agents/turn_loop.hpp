@@ -123,6 +123,8 @@ namespace dana::agents {
         int         turns  = 0;
         // True when max_turns was reached while the model was still calling tools.
         bool exhausted     = false;
+        // The user declined a call. The answer/transcript hold the partial run.
+        bool cancelled     = false;
         // Non-zero when a turn failed; `error` then carries the message.
         int         status = 0;
         std::string error;

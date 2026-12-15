@@ -128,6 +128,12 @@ namespace dana {
 
     } // namespace
 
+    namespace {
+        std::string todo_guidance(catalog_context const& /*ctx*/) {
+            return "- For a multi-step task, keep a short todo list and update it as you go.\n";
+        }
+    } // namespace
+
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_TOOL({
       .name              = "todowrite",
@@ -136,6 +142,7 @@ namespace dana {
       .execute_fn        = &execute_todos_prompt,
       .role              = chain_role::sink,
       .permission_action = "todowrite",
+      .guidance_fn       = &todo_guidance,
       .remote_input_schema_json =
         R"({"type":"object","properties":{"todos":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["pending","in_progress","completed","cancelled"]}},"required":["content","status"],"additionalProperties":false}}},"required":["todos"],"additionalProperties":false})",
       .remote_exec_fn = &execute_todos,

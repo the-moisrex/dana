@@ -249,8 +249,7 @@ namespace dana::agents {
                 }
                 text::append_block(result.transcript, *native_blocks);
                 if (io.tools_cancelled && io.tools_cancelled()) {
-                    result.status = 130;
-                    result.error  = "the tool call was cancelled";
+                    result.cancelled = true;
                     return finish(std::move(result));
                 }
                 prompt = {};
@@ -311,8 +310,7 @@ namespace dana::agents {
 
             text::append_block(result.transcript, *blocks);
             if (io.tools_cancelled && io.tools_cancelled()) {
-                result.status = 130;
-                result.error  = "the tool call was cancelled";
+                result.cancelled = true;
                 return finish(std::move(result));
             }
             std::string const tool_text =

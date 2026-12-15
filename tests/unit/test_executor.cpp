@@ -206,7 +206,7 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
         check(!dismissed.ask_question, "question: no channel by default");
         auto const cancelled = execute_tool(ctx.make(), call, dismissed, opts);
         check(!ok(cancelled), "question: no channel is not ok");
-        check(cancelled.status == tool_status::cancelled, "question: no channel cancels");
+        check(cancelled.status == tool_status::unavailable, "question: no channel is unavailable");
     }
 
     void test_patch() {
@@ -263,21 +263,12 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
 
         auto const missing_chain = tool_call::call{
           .name  = "subagent",
-          .input = {{"agent", "general"}, {"description", "x"}, {"prompt", "do it"}},
+          .input = {{"agent", "build"}, {"description", "x"}, {"prompt", "do it"}},
           .block = {},
         };
         auto const unavailable = execute_tool(ctx.make(), missing_chain, ctx.context(), opts);
         check(!ok(unavailable), "subagent: no chain is not ok");
         check(unavailable.status == tool_status::unavailable, "subagent: no chain is unavailable");
-
-        auto const build = tool_call::call{
-          .name  = "subagent",
-          .input = {{"agent", "build"}, {"description", "x"}, {"prompt", "do it"}},
-          .block = {},
-        };
-        auto const rejected = execute_tool(ctx.make(), build, ctx.context(), opts);
-        check(!ok(rejected), "subagent: build is rejected");
-        check(rejected.status == tool_status::invalid_arguments, "subagent: build is an argument error");
     }
 
     void test_content_is_bounded() {

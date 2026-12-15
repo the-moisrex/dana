@@ -25,11 +25,6 @@ namespace dana::agents {
 
         template <typename T>
         struct task_promise {
-            // todo: make these private member fields
-            std::optional<T>        value{};
-            std::exception_ptr      error{};
-            std::coroutine_handle<> continuation;
-
             task<T> get_return_object();
 
             std::suspend_always initial_suspend() noexcept {
@@ -60,14 +55,17 @@ namespace dana::agents {
             void unhandled_exception() {
                 error = std::current_exception();
             }
+
+          private:
+            std::optional<T>        value{};
+            std::exception_ptr      error{};
+            std::coroutine_handle<> continuation;
+
+            friend struct task<T>;
         };
 
         template <>
         struct task_promise<void> {
-            // todo: make these private member fields
-            std::exception_ptr      error{};
-            std::coroutine_handle<> continuation;
-
             task<void> get_return_object();
 
             std::suspend_always initial_suspend() noexcept {
@@ -96,6 +94,12 @@ namespace dana::agents {
             void unhandled_exception() {
                 error = std::current_exception();
             }
+
+          private:
+            std::exception_ptr      error{};
+            std::coroutine_handle<> continuation;
+
+            friend struct task<void>;
         };
 
     } // namespace detail

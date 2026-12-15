@@ -539,6 +539,18 @@ Options:
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
+    namespace {
+        std::string clang_tidy_guidance(catalog_context const& ctx) {
+            if (ctx.prior == nullptr || !ctx.prior->get(keys::clang_tidy)) {
+                return {};
+            }
+            return "- This is a clang-tidy session: the `clang-tidy` tool re-runs the checks on the\n"
+                   "  files you name, and edited files are re-checked automatically after each\n"
+                   "  edit (only what changed is reported). Use the `nolint` tool to suppress a\n"
+                   "  check on a line instead of hand-editing the line.\n";
+        }
+    } // namespace
+
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_TOOL({
       .name              = "clang-tidy",
@@ -566,6 +578,7 @@ Options:
         },
         {schema::argument("FILE", "The source file(s) to check.", true, true)}),
       .tool_available_fn = &tidy_tool_available,
+      .guidance_fn       = &clang_tidy_guidance,
       .category          = dana::tool_category::code,
     });
 

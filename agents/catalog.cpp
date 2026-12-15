@@ -160,6 +160,33 @@ namespace dana::agents {
             return {};
         }
 
+        // Append each visible tool's own guidance, in catalog order. A tool that
+        // needs no prompt text leaves `guidance_fn` null; a tool that is not
+        // available in this session contributes nothing.
+        void append_tool_guidance(std::string& out, toolset const& tools, catalog_context const& ctx) {
+            for (auto const name : list_tool_names()) {
+                auto const* desc = ::dana::find_tool(name);
+                if (desc == nullptr || desc->guidance_fn == nullptr) {
+                    continue;
+                }
+                if (!tools.visible(tool_ref{desc})) {
+                    continue;
+                }
+                if (desc->tool_available_fn != nullptr && !desc->tool_available_fn(ctx)) {
+                    continue;
+                }
+                auto const text = desc->guidance_fn(ctx);
+                if (text.empty()) {
+                    continue;
+                }
+                out += '\n';
+                out += text;
+                if (!out.ends_with('\n')) {
+                    out += '\n';
+                }
+            }
+        }
+
         std::string agent_system_raw(
           view const&         v,
           toolset const&      tools,
@@ -176,21 +203,6 @@ namespace dana::agents {
             out += alias::workspace_header(env_of(v).working_dir, env_of(v).git_root, aliases);
             out += "\nRules:\n";
             out += "- Read a file before you change it; use `read`, `grep` and `glob` to find things.\n";
-            bool const can_edit = tools.can_edit();
-            if (can_edit) {
-                out += "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n";
-            }
-            if (tools.visible(find_tool("edit"))) {
-                out += "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n";
-                out += "  and `new` (plus optional `expect`) instead of repeating the old text.\n";
-                out += "- `edit` also accepts exact `old`/`new` text; `--all` replaces every occurrence.\n";
-            }
-            if (tools.visible(find_tool("cli")) || tools.visible(find_tool("shell")) || tools.visible(find_tool("run")))
-            {
-                out += "- Prefer dedicated tools over shell commands; fall back to the shell when a tool\n";
-                out += "  cannot do what you need. Do not chain commands with separators like\n";
-                out += "  `echo \"====\";` or `printf '---'`; the output becomes noisy.\n";
-            }
             if (native) {
                 out += "- Run independent tool calls in parallel; they run at the same time, so they\n";
                 out += "  cannot depend on each other. Split dependent calls into separate steps.\n";
@@ -218,12 +230,12 @@ namespace dana::agents {
             out += "  files are on disk: always `read` a file before you `edit` it. A `--line`\n";
             out += "  edit without `expect` (or `old`) is refused unless the file was read just\n";
             out += "  before it; pass `expect`/`old` for a self-validating edit, or read again.\n";
-            if (prior_of(v).get(keys::clang_tidy)) {
-                out += "- This is a clang-tidy session: the `clang-tidy` tool re-runs the checks on the\n";
-                out += "  files you name, and edited files are re-checked automatically after each\n";
-                out += "  edit (only what changed is reported). Use the `nolint` tool to suppress a\n";
-                out += "  check on a line instead of hand-editing the line.\n";
-            }
+            catalog_context const tool_ctx{
+              .workspace = env_of(v).working_dir.string(),
+              .prior     = &prior_of(v),
+              .chain     = &v,
+            };
+            append_tool_guidance(out, tools, tool_ctx);
             if (config.agents && !env_of(v).git_root.empty()) {
                 auto const agents = run_sub_tool(v, "agents", {});
                 text::append_block(out, agents.out);

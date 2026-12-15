@@ -40,11 +40,12 @@ namespace dana::agents {
         std::function<void(permission::request const&)> on_always;
         // The interactive channel for the `question` tool.
         question::ask_fn ask_question;
-
-        // todo: make this a free function
-        [[nodiscard]] bool allow(tool_call::call const& call, std::string& reason) const {
-            return !predicate || predicate(call, reason);
-        }
     };
+
+    // True when the gate's own predicate accepts the call. An empty predicate
+    // allows every call; the global policy engine is the second gate.
+    [[nodiscard]] inline bool allow(permission_gate const& gate, tool_call::call const& call, std::string& reason) {
+        return !gate.predicate || gate.predicate(call, reason);
+    }
 
 } // namespace dana::agents

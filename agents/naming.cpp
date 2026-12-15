@@ -3,7 +3,7 @@
 #include "../ai/providers/registry.hpp"
 #include "../runtime/tool_registry.hpp"
 #include "agent.hpp"
-#include "dispatch.hpp"
+#include "agent_prompt.hpp"
 
 #include <cstdlib>
 #include <deque>
@@ -57,11 +57,11 @@ namespace dana::agents {
 
         bool registered = false;
 
-        void add(std::string const& name, std::string const& summary) {
+        void add(std::string name, std::string summary) {
             register_tool(tool_descriptor{
-              .name           = intern(name),
-              .summary        = intern(summary),
-              .execute_fn     = &::dana::execute_agent_prompt,
+              .name           = intern(std::move(name)),
+              .summary        = intern(std::move(summary)),
+              .execute_fn     = &::dana::run_agent_prompt,
               .render_help_fn = &render_agent_help,
               .role           = chain_role::sink,
               .category       = tool_category::ai,
@@ -100,25 +100,25 @@ namespace dana::agents {
         agent_prompt_name out;
         auto const        dot = name.find('.');
         if (dot == std::string_view::npos) {
-            out.agent = std::string(name);
+            out.agent = name;
             return out;
         }
-        out.mode        = std::string(name.substr(0, dot));
+        out.mode        = name.substr(0, dot) == "chat" ? agent_mode::chat : agent_mode::ai;
         auto const rest = name.substr(dot + 1);
         auto const next = rest.find('.');
         if (next == std::string_view::npos) {
             // A known agent name means a providerless prompt; anything else is a
             // provider token with the default agent.
             if (find_agent_info(rest) != nullptr) {
-                out.agent = std::string(rest);
+                out.agent = rest;
             } else {
-                out.provider = std::string(rest);
+                out.provider = rest;
                 out.agent    = "plain";
             }
             return out;
         }
-        out.provider = std::string(rest.substr(0, next));
-        out.agent    = std::string(rest.substr(next + 1));
+        out.provider = rest.substr(0, next);
+        out.agent    = rest.substr(next + 1);
         if (out.agent.empty()) {
             out.agent = "plain";
         }
@@ -126,7 +126,6 @@ namespace dana::agents {
     }
 
     void register_agent_prompts() {
-        // todo: optimize this, too many allocations
         if (registered) {
             return;
         }
@@ -134,21 +133,52 @@ namespace dana::agents {
 
         validate_agent_names();
         auto const agents = list_agents();
+
+        // Build each name and summary in a reused buffer and move it into the
+        // intern store, so the cross-product does not allocate a temporary per
+        // concatenation.
+        std::string name;
+        std::string summary;
         for (auto const& provider : ai::all_providers()) {
-            auto const&       info  = provider->info();
-            auto const        token = strip_api(info.name);
-            std::string const mode  = info.api ? "ai" : "chat";
+            auto const&            info  = provider->info();
+            auto const             token = strip_api(info.name);
+            std::string_view const mode  = info.api ? "ai" : "chat";
             // The bare `<mode>.<token>` names stay with the static sink
             // registrations (they carry the provider help and completion); the
             // generated names add the agent suffix.
             for (auto const& value : agents) {
-                add(mode + "." + token + "." + std::string(value.name),
-                    std::string(value.description) + " via " + std::string(info.label) + ".");
+                name.clear();
+                name.reserve(mode.size() + token.size() + value.name.size() + 2);
+                name.append(mode);
+                name.push_back('.');
+                name.append(token);
+                name.push_back('.');
+                name.append(value.name);
+
+                summary.clear();
+                summary.reserve(value.description.size() + info.label.size() + 6);
+                summary.append(value.description);
+                summary.append(" via ");
+                summary.append(info.label);
+                summary.push_back('.');
+
+                add(std::move(name), std::move(summary));
             }
         }
         for (auto const& value : agents) {
-            add("ai." + std::string(value.name), std::string(value.description) + " (API provider).");
-            add("chat." + std::string(value.name), std::string(value.description) + " (web provider).");
+            name.clear();
+            name.reserve(value.name.size() + 3);
+            name.append("ai.").append(value.name);
+            summary.clear();
+            summary.append(value.description).append(" (API provider).");
+            add(std::move(name), std::move(summary));
+
+            name.clear();
+            name.reserve(value.name.size() + 5);
+            name.append("chat.").append(value.name);
+            summary.clear();
+            summary.append(value.description).append(" (web provider).");
+            add(std::move(name), std::move(summary));
         }
     }
 

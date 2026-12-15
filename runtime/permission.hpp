@@ -195,6 +195,12 @@ namespace dana::permission {
     [[nodiscard]] bool    allows(policy const& subject, std::string_view action, std::string_view resource);
     [[nodiscard]] outcome assert_not_denied(policy const& subject, request const& req);
 
+    // True when a shell tool's input only inspects the workspace. `input` is the
+    // tool's JSON argument object; its `command` field may be a string or an
+    // argv array. Best-effort: it recognizes common mutating programs and `git`
+    // subcommands, and treats anything it does not know as read-only.
+    [[nodiscard]] bool shell_input_is_read_only(nlohmann::json const& input);
+
     // A TTY approval prompt. Returns `reject` when no terminal is available.
     [[nodiscard]] reply tty_ask(request const& req);
 

@@ -1477,6 +1477,17 @@ Options:
 )EOF" << file_options_help("the scan region (--head limits how many lines are searched)");
     }
 
+    namespace {
+        std::string edit_guidance(catalog_context const& /*ctx*/) {
+            return "- You may modify files. Read a file before changing it, prefer a targeted\n"
+                   "  edit over rewriting, and verify your change when a check is available.\n"
+                   "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n"
+                   "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n"
+                   "  and `new` (plus optional `expect`) instead of repeating the old text.\n"
+                   "- `edit` also accepts exact `old`/`new` text; `--all` replaces every occurrence.\n";
+        }
+    } // namespace
+
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_TOOL({
       .name              = "edit",
@@ -1503,7 +1514,8 @@ Options:
           schema::int_flag("head", "Only search the first N lines."),
         },
         {schema::argument("path", "The file to edit.", true)}),
-      .category = dana::tool_category::code,
+      .guidance_fn = &edit_guidance,
+      .category    = dana::tool_category::code,
     });
 
 } // namespace dana

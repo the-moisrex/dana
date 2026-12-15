@@ -162,36 +162,28 @@ namespace {
               "trim: never starts with an orphan tool result");
     }
 
-    void test_build_instructions_follow_toolset() {
+    void test_tool_guidance_follows_toolset() {
         fixture ctx;
         auto    v = ctx.make();
 
-        auto agent = dana::agents::create_agent("build");
-        check(agent != nullptr, "build: the agent is registered");
-        if (!agent) {
-            return;
-        }
-
-        dana::agents::agent_context context(v, agent->info(), v.text);
-        context.set_native(true);
+        dana::agents::agent_config config;
+        dana::alias::table const   aliases;
+        std::string_view const     instructions = "You are a coding agent.";
 
         dana::agents::toolset editing;
-        context.set_tools_visible(editing);
-        auto const writable = agent->instructions(context);
+        auto const writable = dana::agents::build_agent_system(v, editing, config, aliases, true, instructions);
         check_contains(writable, "coding agent", "build: native instructions");
         check_contains(writable, "may modify files", "build: writable variant");
 
         dana::agents::toolset read_only;
         read_only.exclude(dana::agents::find_tool("edit"));
         read_only.exclude(dana::agents::find_tool("write"));
-        context.set_tools_visible(read_only);
-        auto const readonly = agent->instructions(context);
-        check_contains(readonly, "read-only", "build: read-only variant");
+        auto const readonly = dana::agents::build_agent_system(v, read_only, config, aliases, true, instructions);
         check_absent(readonly, "may modify files", "build: no edit claim without edit tools");
     }
 
-    void test_subagents_are_registered() {
-        check(dana::agents::find_agent_info("general") != nullptr, "general: registered");
+    void test_agents_are_registered() {
+        check(dana::agents::find_agent_info("build") != nullptr, "build: registered");
         check(dana::agents::find_agent_info("explore") != nullptr, "explore: registered");
         check(dana::agents::find_agent_info("plan") != nullptr, "plan: registered");
     }
@@ -202,8 +194,8 @@ int main() {
     test_system_user_split();
     test_combined_message_matches_split();
     test_catalog_only_in_text_user();
-    test_build_instructions_follow_toolset();
-    test_subagents_are_registered();
+    test_tool_guidance_follows_toolset();
+    test_agents_are_registered();
     test_repair_answers_every_call();
     test_trim_never_starts_with_tool();
 

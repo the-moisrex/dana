@@ -162,6 +162,10 @@ namespace dana {
         // to `tool_summary`, then `summary`. Availability never authorizes.
         std::string (*tool_summary_fn)(catalog_context const&) = nullptr;
         bool (*tool_available_fn)(catalog_context const&)      = nullptr;
+        // Model-facing usage guidance, appended to the system prompt when the
+        // tool is visible. A tool owns its own instructions; the builder never
+        // hard-codes tool-specific text. Empty means the tool needs none.
+        std::string (*guidance_fn)(catalog_context const&)     = nullptr;
 
         // MCP-backed tools: the canonical JSON Schema for the remote input and
         // the executor. Both are empty/null for native tools. The dynamic
