@@ -88,9 +88,9 @@ namespace dana::git {
 
     struct [[nodiscard]] diff_request {
         diff_target              target = diff_target::workdir;
-        std::string              revision;         // revision target: base revision
-        std::string              exclude_revision; // `--not`: diff exclude_revision..revision
-        std::vector<std::string> pathspec;         // cwd-relative or absolute paths
+        std::string              revision{};         // revision target: base revision
+        std::string              exclude_revision{}; // `--not`: diff exclude_revision..revision
+        std::vector<std::string> pathspec{};         // cwd-relative or absolute paths
         bool                     name_only              = false;
         bool                     name_status            = false;
         bool                     include_untracked      = false;

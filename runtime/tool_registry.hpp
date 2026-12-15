@@ -100,7 +100,8 @@ namespace dana {
         // header show; `tool_summary` is the model-facing description `.tools`
         // advertises and defaults to `summary` when empty.
         std::string_view name;
-        std::string_view summary;
+        // todo: do we need both of these summaries?
+        std::string_view summary{};
         std::string_view tool_summary{};
 
         // Core callbacks. Every segment, sinks included, has the same signature: a
@@ -201,7 +202,7 @@ namespace dana {
 
     // Every tool registers itself: each tools/<name>.cpp ends with one
     // `DANA_TOOL({ .name = ..., ... });` call, which runs at static-init time,
-    // before main. Nothing centralises the list, so adding a tool means editing
+    // before main. Nothing centralizes the list, so adding a tool means editing
     // exactly one file. A registration only fails when the catalog outgrows
     // tool_registry_capacity, and it aborts rather than returning false, so a
     // silently missing tool is impossible.
