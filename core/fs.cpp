@@ -446,5 +446,23 @@ namespace dana::fs {
         return {path.data(), path.size()};
     }
 
+    std::string file_stamp(std::string_view const path) {
+        std::error_code err;
+        auto const      size = std::filesystem::file_size(path, err);
+        if (err) [[unlikely]] {
+            return {};
+        }
+        auto const mtime = std::filesystem::last_write_time(path, err);
+        if (err) [[unlikely]] {
+            return {};
+        }
+        return std::to_string(size) + ":" + std::to_string(mtime.time_since_epoch().count());
+    }
+
+    std::string path_key(std::string_view const path) {
+        std::error_code err;
+        auto const      canonical = std::filesystem::weakly_canonical(path, err);
+        return err ? std::string(path) : canonical.string();
+    }
 
 } // namespace dana::fs

@@ -283,6 +283,7 @@ namespace dana {
       .execute_fn        = &execute_nolint,
       .render_help_fn    = &render_help_nolint,
       .permission_action = "edit",
+      .edits_files       = true,
       .input             = schema::make_input(
         {
           schema::int_flag("line", "The 1-based line the diagnostic is reported on (required)."),

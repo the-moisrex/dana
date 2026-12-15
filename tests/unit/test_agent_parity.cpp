@@ -7,8 +7,7 @@
 
 #include "../../agents/agent.hpp"
 #include "../../agents/bridge.hpp"
-#include "../../agents/catalog.hpp"
-#include "../../agents/tool_runner.hpp"
+#include "../../agents/prompt_builder.hpp"
 #include "../../ai/transcript.hpp"
 #include "../../runtime/facts.hpp"
 #include "../../runtime/stage.hpp"

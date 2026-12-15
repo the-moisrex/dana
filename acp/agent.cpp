@@ -2,7 +2,7 @@
 
 #include "../agents/agent.hpp"
 #include "../agents/naming.hpp"
-#include "../agents/turn_loop.hpp"
+#include "../agents/turn_driver.hpp"
 #include "../ai/cli.hpp"
 #include "../ai/session.hpp"
 #include "../ai/sink_session.hpp"
@@ -1939,7 +1939,7 @@ namespace dana::acp {
                     }
                 };
 
-                auto const  result = agents::run_loop(initial, loop, io);
+                auto const  result = agents::run_turn_driver(initial, loop, io);
                 std::string reason;
                 int         exit_code = 0;
                 if (session.cancelled) {

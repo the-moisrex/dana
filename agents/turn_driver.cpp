@@ -1,11 +1,9 @@
-#include "turn_loop.hpp"
+#include "turn_driver.hpp"
 
 #include "../ai/compaction.hpp"
 #include "../core/strings.hpp"
 
 #include <algorithm>
-#include <array>
-#include <cctype>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,72 +19,6 @@ namespace dana::agents {
         // Snap to a newline only when it is within the last fifth of the prefix.
         constexpr std::size_t kNewlineSnapNumerator   = 4U;
         constexpr std::size_t kNewlineSnapDenominator = 5U;
-
-        // A web model sometimes falls back to its site's own agent and refuses
-        // ("I can't access the workspace", "the tools aren't connected"). Detect
-        // that so the loop can nudge it instead of ending on the refusal.
-        bool looks_like_refusal(std::string_view answer) {
-            // Models often write the apostrophe as U+2019 ("can’t", "wasn’t"),
-            // so fold the typographic forms to ASCII before matching. Without
-            // this a refusal written that way slips through and ends the loop.
-            std::string lower;
-            lower.reserve(answer.size());
-            for (std::size_t i = 0; i < answer.size();) {
-                if (answer.substr(i, 3) == "\xE2\x80\x99" || answer.substr(i, 3) == "\xE2\x80\x98" ||
-                    answer.substr(i, 3) == "\xE2\x80\xB2")
-                {
-                    lower.push_back('\'');
-                    i += 3;
-                    continue;
-                }
-                if (answer.substr(i, 2) == "\xC2\xB4") {
-                    lower.push_back('\'');
-                    i += 2;
-                    continue;
-                }
-                char const character = answer[i++];
-                lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
-            }
-            constexpr std::array<std::string_view, 14> negations{
-              "can't",
-              "cannot",
-              "couldn't",
-              "could not",
-              "unable",
-              "not able",
-              "don't have",
-              "do not have",
-              "not available",
-              "not connected",
-              "wasn't able",
-              "weren't able",
-              "isn't able",
-              "aren't able"};
-            constexpr std::array<std::string_view, 10> subjects{
-              "tool",
-              "terminal",
-              "workspace",
-              "access",
-              "connected",
-              "repository",
-              "file",
-              "change",
-              "edit",
-              "task"};
-            auto const has = [&lower](auto const& needles) {
-                return std::ranges::any_of(needles, [&lower](std::string_view needle) {
-                    return lower.contains(needle);
-                });
-            };
-            return has(negations) && has(subjects);
-        }
-
-        // A fenced block in a no-call answer is a patch or a report, not a tool
-        // call (the tool-call extractor already consumed any valid call). This
-        // also catches refusals written in another language.
-        bool contains_fenced_block(std::string_view answer) {
-            return answer.contains("```");
-        }
 
     } // namespace
 
@@ -161,7 +93,8 @@ namespace dana::agents {
         return out;
     }
 
-    loop_result run_loop(std::string initial, loop_options const& options, loop_io const& io) {
+    loop_result
+    run_turn_driver(std::string initial, loop_options const& options, loop_io const& io, turn_policy const& policy) {
         loop_result       result;
         std::size_t const initial_tokens = ai::compaction::estimate_tokens(initial);
         std::string       prompt         = std::move(initial);
@@ -258,43 +191,28 @@ namespace dana::agents {
 
             auto blocks = io.run_tools(answered.answer);
             if (!blocks) {
-                bool const marker = !options.completion_marker.empty() &&
-                                    text::trim(text::strip_newlines(answered.answer)) == options.completion_marker;
-                bool const failed = io.tools_failed && io.tools_failed();
-                // A nudge can also confirm that the previous answer was the
-                // finished result; keep that answer instead of the marker. Only
-                // trust it when a tool actually ran, the site did not take over
-                // the turn, and the last call did not fail.
-                if (marker && acted && !answered.used_site_tools && refusals > 0 && !failed) {
-                    result.answer = std::move(last_answer);
-                    return finish(std::move(result));
+                no_tool_call_context const context{
+                  .answer          = answered.answer,
+                  .used_site_tools = answered.used_site_tools,
+                  .acted           = acted,
+                  .tools_failed    = io.tools_failed && io.tools_failed(),
+                  .refusals        = refusals,
+                  .last_answer     = last_answer,
+                };
+                no_tool_call_decision decision;
+                if (policy.on_no_tool_call) {
+                    decision = policy.on_no_tool_call(context);
                 }
-                // A web model can fall back to its site's own agent (its Python
-                // sandbox, a canvas report), refuse ("I can't access the
-                // workspace", in any language) or reply with a patch instead of
-                // calling a tool. Nudge it before accepting that as the answer.
-                bool const retryable =
-                  failed || answered.used_site_tools || looks_like_refusal(answered.answer) ||
-                  (options.nudge_on_no_action && contains_fenced_block(answered.answer)) ||
-                  (options.nudge_on_no_action && !acted) || (marker && !acted);
-                if (refusals < options.refusal_retries && !options.refusal_nudge.empty() && retryable) {
+                if (decision.action == no_tool_call_decision::kind::nudge) {
                     ++refusals;
                     if (io.status) {
                         io.status("! no tool call; nudging the model\n");
                     }
                     last_answer = std::move(answered.answer);
-                    prompt      = options.refusal_nudge;
-                    if (failed) {
-                        prompt +=
-                          "\nThe last tool call failed. Read its error, correct the input, and emit a new "
-                          "call; do not reply DONE. If an `edit` failed with \"Could not find oldString\", "
-                          "the file changed since your snapshot: call `read` on it again before editing.\n";
-                    }
+                    prompt      = std::move(decision.prompt);
                     continue;
                 }
-                // The marker without any tool call is not a finished result;
-                // keep the substantive answer we were nudging away from.
-                if (marker && !acted && !last_answer.empty()) {
+                if (decision.action == no_tool_call_decision::kind::keep_previous) {
                     result.answer = std::move(last_answer);
                     return finish(std::move(result));
                 }

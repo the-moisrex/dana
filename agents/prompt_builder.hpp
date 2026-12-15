@@ -1,8 +1,9 @@
 #pragma once
 
-// The tool catalog an agent advertises, shared by the text and native
-// transports. The catalog is built from the prompt registry; the agent only
-// chooses a `toolset`.
+// The prompt builder: turns an agent's toolset, instructions and the chain view
+// into the system/user prompt parts for the text and native transports. Tool
+// usage guidance comes from each visible tool's `guidance_fn`; the builder
+// never hard-codes tool-specific text.
 
 #include "../runtime/alias.hpp"
 #include "../runtime/errors.hpp"
@@ -64,6 +65,39 @@ namespace dana::agents {
       std::string const&  catalog,
       bool                include_setup,
       bool                include_catalog,
+      std::string_view    instructions);
+
+    // The structured first prompt: the system and user parts kept separate so a
+    // native transport can send the system part as a real system message.
+    struct [[nodiscard]] prompt_parts {
+        std::string system;
+        std::string user;
+    };
+
+    struct [[nodiscard]] prompt_input {
+        view const&         chain;
+        toolset const&      tools;
+        agent_config const& config;
+        alias::table const& aliases;
+        bool                native = false;
+        std::string const&  catalog;
+        bool                include_setup   = true;
+        bool                include_catalog = true;
+        std::string_view    instructions;
+    };
+
+    [[nodiscard]] prompt_parts build_prompt(prompt_input const& input);
+
+    // The first message of a resumed session: no setup block, and the catalog
+    // only when the tool list changed on a chat transport.
+    [[nodiscard]] std::string build_resume_message(
+      view const&         v,
+      toolset const&      tools,
+      agent_config const& config,
+      alias::table const& aliases,
+      bool                native,
+      std::string const&  catalog,
+      bool                catalog_changed,
       std::string_view    instructions);
 
 } // namespace dana::agents

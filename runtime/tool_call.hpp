@@ -96,6 +96,10 @@ namespace dana::tool_call {
     [[nodiscard]] std::string describe(std::string_view name, nlohmann::json const& input);
     [[nodiscard]] std::string describe(call const& value);
 
+    // A string or string-array field from a call's JSON input. Missing or
+    // non-string entries are skipped.
+    [[nodiscard]] std::vector<std::string> input_strings(nlohmann::json const& input, std::string_view key);
+
     // The model-facing result block, kept compact because it is replayed on
     // every later turn:
     //

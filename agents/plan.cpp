@@ -1,55 +1,16 @@
 #include "agent.hpp"
-#include "standard.hpp"
+#include "loop.hpp"
+#include "read_only.hpp"
+#include "request.hpp"
 
 #include <string>
 #include <utility>
 
 namespace dana::agents {
 
-    // NOLINTNEXTLINE(misc-use-internal-linkage)
-    class plan_agent final : public agent {
-      public:
-        agent_info info() const override {
-            return {.name = "plan", .description = "Read-only planning agent"};
-        }
+    namespace {
 
-        toolset tools() const override {
-            toolset value;
-            value.exclude(find_tool("edit"));
-            value.exclude(find_tool("write"));
-            value.exclude(find_tool("run"));
-            return value;
-        }
-
-        [[nodiscard]] bool read_only() const override {
-            return true;
-        }
-
-        permission_gate permission() const override {
-            permission_gate gate;
-            // The read-only default denies shell; the predicate below already
-            // rejects mutating commands, so widen shell back to allow for the
-            // read-only inspection commands the plan agent is meant to run.
-            gate.rules = {
-              {             .action = "shell", .resource = "*", .verdict = permission::effect::allow},
-              {.action = "external_directory", .resource = "*", .verdict = permission::effect::allow},
-              {          .action = "subagent", .resource = "*",  .verdict = permission::effect::deny},
-            };
-            gate.predicate = [](tool_call::call const& call, std::string& reason) {
-                if (call.name == "edit" || call.name == "write" || call.name == "run") {
-                    reason = "the plan agent is read-only: '" + call.name + "' is not available\n";
-                    return false;
-                }
-                if (call.name == "cli" && !permission::shell_input_is_read_only(call.input)) {
-                    reason = "the plan agent only runs read-only commands\n";
-                    return false;
-                }
-                return true;
-            };
-            return gate;
-        }
-
-        [[nodiscard]] std::string instructions(agent_context const&) const override {
+        std::string plan_instructions() {
             return R"HELP(You are in PLAN MODE. Your goal is to produce a detailed, decision-complete
 implementation plan before writing any code.
 
@@ -115,11 +76,23 @@ Produce a structured plan with these sections:
 )HELP";
         }
 
-        task<agent_result> run(agent_context& ctx) override {
-            standard_options options;
-            options.loop         = ctx.config().loop;
-            options.instructions = instructions(ctx);
-            return run_standard(ctx, std::move(options));
+    } // namespace
+
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
+    class plan_agent final : public agent {
+      public:
+        agent_info info() const override {
+            return {.name = "plan", .description = "Read-only planning agent"};
+        }
+
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters)
+        task<agent_result> run(agent_request& request) override {
+            loop_spec spec;
+            spec.tools        = read_only_toolset(false);
+            spec.instructions = plan_instructions();
+            spec.permission   = read_only_gate("plan");
+            spec.read_only    = true;
+            co_return run_agent_loop(request, std::move(spec));
         }
     };
 

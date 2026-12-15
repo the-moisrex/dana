@@ -168,4 +168,20 @@ namespace dana::cpp_core {
         return download(cache_dir(env) / "CppCoreGuidelines.md");
     }
 
+    bool is_source_file(std::string_view const path) noexcept {
+        auto const dot = path.rfind('.');
+        if (dot == std::string_view::npos) {
+            return false;
+        }
+        std::string_view const ext = path.substr(dot);
+        for (
+          std::string_view const candidate : {".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".ixx"})
+        {
+            if (ext == candidate) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 } // namespace dana::cpp_core

@@ -15,6 +15,15 @@ namespace dana::agents {
               : session_(std::move(session)),
                 config_(std::move(config)) {}
 
+            [[nodiscard]] bridge_capabilities capabilities() const noexcept override {
+                return {
+                  .mode           = mode(),
+                  .native_tools   = native_tools(),
+                  .owns_history   = owns_history(),
+                  .context_tokens = context_tokens(),
+                };
+            }
+
             [[nodiscard]] bool native_tools() const noexcept override {
                 return session_.instance != nullptr && session_.instance->info().native_tools;
             }

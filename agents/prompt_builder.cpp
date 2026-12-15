@@ -1,4 +1,4 @@
-#include "catalog.hpp"
+#include "prompt_builder.hpp"
 
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
@@ -231,9 +231,10 @@ namespace dana::agents {
             out += "  edit without `expect` (or `old`) is refused unless the file was read just\n";
             out += "  before it; pass `expect`/`old` for a self-validating edit, or read again.\n";
             catalog_context const tool_ctx{
-              .workspace = env_of(v).working_dir.string(),
-              .prior     = &prior_of(v),
-              .chain     = &v,
+              .session_id = {},
+              .workspace  = env_of(v).working_dir.string(),
+              .prior      = &prior_of(v),
+              .chain      = &v,
             };
             append_tool_guidance(out, tools, tool_ctx);
             if (config.agents && !env_of(v).git_root.empty()) {
@@ -315,6 +316,51 @@ namespace dana::agents {
         }
         out += agent_user_raw(v, tools, native, catalog, include_setup, include_catalog);
         return aliases.hide(out);
+    }
+
+    prompt_parts build_prompt(prompt_input const& input) {
+        prompt_parts parts;
+        if (input.include_setup) {
+            parts.system = input.aliases.hide(agent_system_raw(
+              input.chain,
+              input.tools,
+              input.config,
+              input.aliases,
+              input.native,
+              input.instructions));
+        }
+        parts.user = input.aliases.hide(agent_user_raw(
+          input.chain,
+          input.tools,
+          input.native,
+          input.catalog,
+          input.include_setup,
+          input.include_catalog));
+        return parts;
+    }
+
+    std::string build_resume_message(
+      view const&         v,
+      toolset const&      tools,
+      agent_config const& config,
+      alias::table const& aliases,
+      bool                native,
+      std::string const&  catalog,
+      bool                catalog_changed,
+      std::string_view    instructions) {
+        prompt_input const input{
+          .chain           = v,
+          .tools           = tools,
+          .config          = config,
+          .aliases         = aliases,
+          .native          = native,
+          .catalog         = catalog,
+          .include_setup   = false,
+          .include_catalog = !native && catalog_changed,
+          .instructions    = instructions,
+        };
+        auto const parts = build_prompt(input);
+        return parts.system + parts.user;
     }
 
 } // namespace dana::agents

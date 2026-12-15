@@ -1,9 +1,10 @@
 // The agent registry and the controller contract: registration, lookup,
 // catalog visibility, the execution boundary, and the coroutine task type.
-// The plan/build agents register themselves through `DANA_AGENT`, so linking
-// the library is enough to populate the registry.
+// The plan/build/explore agents register themselves through `DANA_AGENT`, so
+// linking the library is enough to populate the registry.
 
 #include "../../agents/agent.hpp"
+#include "../../agents/read_only.hpp"
 #include "../../agents/task.hpp"
 
 #include <iostream>
@@ -71,8 +72,8 @@ int main() {
     check(build != nullptr, "build can be created");
     check(create_agent("does-not-exist") == nullptr, "creating an unknown agent returns null");
 
-    if (plan != nullptr) {
-        auto const tools = plan->tools();
+    {
+        auto const tools = read_only_toolset(false);
         check(!tools.visible(find_tool("edit")), "plan hides edit");
         check(!tools.visible(find_tool("write")), "plan hides write");
         check(!tools.visible(find_tool("run")), "plan hides run");
@@ -80,7 +81,7 @@ int main() {
         check(tools.visible(find_tool("grep")), "plan sees grep");
         check(!tools.can_edit(), "plan is not editable");
 
-        auto const  gate = plan->permission();
+        auto const  gate = read_only_gate("plan");
         std::string reason;
         check(!dana::agents::allow(gate, make_call("edit"), reason), "plan denies edit");
         check(!dana::agents::allow(gate,
@@ -106,12 +107,22 @@ int main() {
               "plan denies sed -i");
     }
 
+    {
+        auto const tools = read_only_toolset(true);
+        check(!tools.visible(find_tool("edit")), "explore hides edit");
+        check(!tools.visible(find_tool("question")), "explore hides question");
+        check(!tools.visible(find_tool("subagent")), "explore hides subagent");
+        check(!tools.visible(find_tool("todowrite")), "explore hides todowrite");
+        check(tools.visible(find_tool("read")), "explore sees read");
+        check(!tools.can_edit(), "explore is not editable");
+    }
+
     if (build != nullptr) {
-        auto const tools = build->tools();
-        check(tools.visible(find_tool("edit")), "build sees edit");
-        check(tools.visible(find_tool("write")), "build sees write");
-        check(tools.visible(find_tool("cli")), "build sees cli");
-        check(tools.can_edit(), "build is editable");
+        toolset all;
+        check(all.visible(find_tool("edit")), "build sees edit");
+        check(all.visible(find_tool("write")), "build sees write");
+        check(all.visible(find_tool("cli")), "build sees cli");
+        check(all.can_edit(), "build is editable");
         check(find_tool("edit").edits_files(), "edit declares edits_files");
         check(!find_tool("does-not-exist"), "unknown tool ref is empty");
 
@@ -119,8 +130,9 @@ int main() {
         empty_whitelist.set_only({});
         check(!empty_whitelist.visible(find_tool("read")), "an empty whitelist hides every tool");
         check(!empty_whitelist.can_edit(), "an empty whitelist cannot edit");
-        std::string reason;
-        check(dana::agents::allow(build->permission(), make_call("edit"), reason), "build allows edit");
+        std::string     reason;
+        permission_gate gate;
+        check(dana::agents::allow(gate, make_call("edit"), reason), "an empty gate allows edit");
     }
 
     // Coroutines: a lazy task is driven to completion by `sync_wait`.

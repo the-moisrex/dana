@@ -6,6 +6,7 @@
 #include "schema.hpp"
 #include "sink_types.hpp"
 #include "stage.hpp"
+#include "tool_hooks.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -24,6 +25,7 @@ namespace dana {
 
     // Forward declarations for the MCP executor hook on `tool_descriptor`.
     struct tool_result;
+    struct tool_batch_result;
 
     namespace tool_call {
         struct call;
@@ -74,6 +76,28 @@ namespace dana {
     using preflight_fn = void (*)(view const&);
     using declare_fn   = void (*)(declaration&);
     using finalize_fn  = void (*)(finalize_view const&);
+
+    // What a post-call or post-batch hook contributes to the model-facing
+    // result. `extra` is appended to the tool blocks, `status` is a progress
+    // line for stderr.
+    struct [[nodiscard]] tool_hook_output {
+        std::string extra;
+        std::string status;
+    };
+
+    // Execution hooks a tool owns. The agent loop calls them generically for
+    // every call; none of them may be keyed on a tool name in the agent layer.
+    //
+    // `guard_fn` rejects a call before authorization (e.g. a blind line edit).
+    // `after_call_fn` observes a finished call and may append text (e.g. nearby
+    // instruction files after a read). `after_batch_fn` runs once per batch for
+    // each visible tool that declares one (e.g. a clang-tidy recheck).
+    // `repeat_key_fn` contributes tool-specific identity to repeat detection.
+    using tool_guard_fn = bool (*)(tool_call::call const&, tool_hook_context const&, std::string& reason);
+    using tool_after_call_fn =
+      void (*)(tool_call::call const&, tool_result const&, tool_hook_context const&, tool_hook_output&);
+    using tool_after_batch_fn = void (*)(tool_batch_result const&, tool_hook_context const&, tool_hook_output&);
+    using tool_repeat_key_fn  = std::string (*)(tool_call::call const&, tool_hook_context const&);
 
     // What a tool does to the chain-wide file selection. `embeds` is a tool
     // that embeds file content; `filters` is one that publishes a new selection
@@ -166,6 +190,11 @@ namespace dana {
         // tool is visible. A tool owns its own instructions; the builder never
         // hard-codes tool-specific text. Empty means the tool needs none.
         std::string (*guidance_fn)(catalog_context const&)     = nullptr;
+        // Per-call execution hooks (see `tool_hook_context`).
+        tool_guard_fn       guard_fn                           = nullptr;
+        tool_after_call_fn  after_call_fn                      = nullptr;
+        tool_after_batch_fn after_batch_fn                     = nullptr;
+        tool_repeat_key_fn  repeat_key_fn                      = nullptr;
 
         // MCP-backed tools: the canonical JSON Schema for the remote input and
         // the executor. Both are empty/null for native tools. The dynamic

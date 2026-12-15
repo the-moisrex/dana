@@ -1,11 +1,14 @@
 #include "../ai/http.hpp"
+#include "../core/fs.hpp"
 #include "../core/hash.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
+#include "../runtime/tool_call.hpp"
 #include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_result.hpp"
 #include "read_url.hpp"
 
 #include <algorithm>
@@ -18,6 +21,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -480,6 +484,132 @@ namespace dana {
         r.published.set(keys::files, scope.fact());
     }
 
+    namespace {
+
+        // Instruction files discovered on demand. The names mirror the initial
+        // discovery in `tools/agents.cpp`; the `.opencode/*.md` files are only
+        // injected up front.
+        constexpr std::array<std::string_view, 7> kInstructionNames = {
+          "AGENTS.md",
+          "CLAUDE.md",
+          "COPILOT.md",
+          ".cursorrules",
+          ".github/copilot-instructions.md",
+          "CONVENTIONS.md",
+          "ARCHITECTURE.md",
+        };
+
+        std::string canonical_key(std::filesystem::path const& path) {
+            return fs::path_key(path.string());
+        }
+
+        // True when `dir` is `root` or a descendant of it. Comparing path
+        // components avoids the `/repo2` vs `/repo` prefix trap.
+        bool is_under(std::filesystem::path const& dir, std::filesystem::path const& root) {
+            auto const relative = dir.lexically_relative(root);
+            if (relative.empty()) {
+                return false;
+            }
+            auto const first = relative.begin();
+            return first == relative.end() || *first != "..";
+        }
+
+        // The directories from `dir` up to `root`, nearest first. Empty when
+        // `dir` is not under `root`.
+        std::vector<std::filesystem::path> upward_chain(std::filesystem::path dir, std::filesystem::path const& root) {
+            std::vector<std::filesystem::path> chain;
+            if (root.empty() || !is_under(dir, root)) {
+                return chain;
+            }
+            while (!dir.empty()) {
+                chain.push_back(dir);
+                if (dir == root) {
+                    break;
+                }
+                auto const parent = dir.parent_path();
+                if (parent == dir) {
+                    break;
+                }
+                dir = parent;
+            }
+            return chain;
+        }
+
+        std::string read_instruction(std::filesystem::path const& path) {
+            std::ifstream in(path, std::ios::binary);
+            if (!in.good()) {
+                return {};
+            }
+            std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            std::string out  = "\nFile: ";
+            out             += path.filename().string();
+            out             += "\n```text\n";
+            out             += body;
+            if (!out.ends_with('\n')) {
+                out += '\n';
+            }
+            out += "```\n";
+            return out;
+        }
+
+        // Record the file's current version after a successful read/write, and
+        // inject nearby instruction files after a read so a file's own directory
+        // instructions reach the model without a separate call.
+        void read_after_call(tool_call::call const&   call,
+                             tool_result const&       result,
+                             tool_hook_context const& ctx,
+                             tool_hook_output&        out) {
+            if (!ok(result) || ctx.chain == nullptr) {
+                return;
+            }
+            auto& state = file_read_state_for(ctx);
+            if (!state.instructions_seeded) {
+                state.instructions_seeded = true;
+                for (auto const& dir : upward_chain(env_of(*ctx.chain).working_dir, env_of(*ctx.chain).git_root)) {
+                    for (auto const name : kInstructionNames) {
+                        state.seen_instructions.insert(canonical_key(dir / name));
+                    }
+                }
+            }
+            for (auto const& file : tool_call::input_strings(call.input, "file")) {
+                auto const key   = fs::path_key(file);
+                auto const stamp = fs::file_stamp(key);
+                if (!stamp.empty()) {
+                    state.versions[key] = stamp;
+                }
+
+                std::filesystem::path const path{file};
+                for (auto const& dir : upward_chain(path.parent_path(), env_of(*ctx.chain).git_root)) {
+                    for (auto const name : kInstructionNames) {
+                        auto const      candidate = dir / name;
+                        std::error_code ec;
+                        if (!std::filesystem::is_regular_file(candidate, ec) || ec) {
+                            continue;
+                        }
+                        auto const canonical = canonical_key(candidate);
+                        if (!state.seen_instructions.insert(canonical).second) {
+                            continue;
+                        }
+                        out.extra += read_instruction(candidate);
+                    }
+                }
+            }
+        }
+
+        std::string read_repeat_key(tool_call::call const& call, tool_hook_context const& /*ctx*/) {
+            std::string key;
+            for (auto const& path : tool_call::input_strings(call.input, "file")) {
+                auto const canonical  = fs::path_key(path);
+                key                  += canonical;
+                key                  += '=';
+                key                  += fs::file_stamp(canonical);
+                key                  += '\0';
+            }
+            return key;
+        }
+
+    } // namespace
+
     static void render_help_read(std::ostream& os) {
         os << file_usage_help("read", "[--offset N] [FILE...]") << R"EOF(
 Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line number. Downloads are cached under the user's cache directory.
@@ -516,7 +646,9 @@ Options:
         {
           schema::argument("FILE", "File or directory to read", true, true),
         }),
-      .category = dana::tool_category::core,
+      .after_call_fn = &read_after_call,
+      .repeat_key_fn = &read_repeat_key,
+      .category      = dana::tool_category::core,
     });
 
 } // namespace dana

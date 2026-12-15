@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace dana::cpp_core {
 
@@ -33,5 +34,8 @@ namespace dana::cpp_core {
     // when `refresh` is set). Throws soft_error with an actionable message when
     // the file cannot be read or downloaded.
     [[nodiscard]] source_file load_guidelines(environment const& env, bool refresh);
+
+    // True when `path` has a C++ source or header extension.
+    [[nodiscard]] bool is_source_file(std::string_view path) noexcept;
 
 } // namespace dana::cpp_core

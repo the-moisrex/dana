@@ -386,6 +386,7 @@ namespace dana {
       .execute_fn        = &execute_patch_prompt,
       .role              = chain_role::sink,
       .permission_action = "edit",
+      .edits_files       = true,
       .remote_input_schema_json =
         R"({"type":"object","properties":{"patchText":{"type":"string","description":"A unified diff with ---/+++ file headers and @@ hunks."}},"required":["patchText"],"additionalProperties":false})",
       .remote_exec_fn = &execute_patch,

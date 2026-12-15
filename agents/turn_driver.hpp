@@ -1,26 +1,24 @@
 #pragma once
 
-// The provider-independent agentic loop behind `.ai.loop`: send the task, read
-// the answer, run the tool calls it contains, feed the results back, repeat
-// until the model answers without a call (or the turn budget runs out).
+// The provider-independent turn driver: send the task, read the answer, run
+// the tool calls it contains, feed the results back, repeat until the model
+// answers without a call (or the turn budget runs out).
 //
-// Everything with a side effect is injected, so the loop itself is pure logic
-// and unit-testable without a provider: `turn` runs one assistant turn,
-// `run_tools` executes the calls in an answer (returning nullopt when there
-// were none) and `status` receives the one-line progress notes for stderr.
+// Everything with a side effect is injected, so the driver itself is pure logic
+// and unit-testable without a provider. Policy decisions about a turn that made
+// no tool call (chat nudging, refusal retries, completion markers) belong to the
+// agent and arrive through `turn_policy`.
 
 #include "../ai/cli.hpp"
 
 #include <cstddef>
 #include <functional>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace dana::agents {
 
-    // todo: the word "loop" is not meaningful enough find better name for it (I though agent meant the same thing?)
     struct [[nodiscard]] loop_options {
         // Hard stop; 0 means no turn cap. The native/API loop leaves this at 0
         // and relies on compaction, while the web/chat loop sets 25. A model
@@ -28,7 +26,6 @@ namespace dana::agents {
         // guard and the context budget.
         int max_turns = 0;
 
-        // todo: per-turn cap is stupid. We should remove it.
         // Per-turn call cap (0 = unlimited). Excess calls are dropped with a note
         // that names them, so the model resends only those.
         std::size_t max_calls_per_turn = 64;
@@ -44,35 +41,16 @@ namespace dana::agents {
         // is still running and that the tools are the ones from the first
         // message keeps the model from declaring them unavailable.
         std::string tool_result_prefix;
-        // How many times a turn that did not call a tool may be answered with
-        // `refusal_nudge` instead of ending the loop. Web models sometimes fall
-        // back to their site's own agent and refuse ("I can't access the
-        // workspace") or answer with a patch instead of acting; one nudge
-        // usually gets them to emit the tool call.
-        int         refusal_retries = 0;
-        std::string refusal_nudge;
-        // Also nudge when the answer contains a fenced code block, or when no
-        // tool has run at all yet. A planner that replies with a patch, a
-        // report, or "I can't access the files" (in any language) has not done
-        // the task; this catches refusals the keyword check misses.
-        // todo: this is an stupid design flaw. The chat agents should handle this nudging; no need for this option, I think!
-        bool nudge_on_no_action = false;
-        // If a nudged turn answers with exactly this word, the previous answer
-        // was already a finished result: keep it and stop instead of replacing
-        // it with the marker.
-        // todo: we should remove this; any non-tool-calling respond should be considered as completion, we don't need a marker.
-        std::string completion_marker;
-        // Context compaction (Phase 7). `context_tokens` is the model window
-        // (0 = the provider/mode default). The loop keeps the chat tool blocks
-        // inside this budget and compacts the final transcript.
+        // Context compaction. `context_tokens` is the model window (0 = the
+        // provider/mode default). The loop keeps the chat tool blocks inside
+        // this budget and compacts the final transcript.
         std::size_t              context_tokens      = 0;
         std::size_t              reserved_completion = 4096;
         std::size_t              safety_margin       = 1024;
-        std::vector<std::string> focus; // todo: WTF is this?
+        std::vector<std::string> focus;
         // Optional LLM summarizer used by compaction when the context window is
         // running out. Empty means the deterministic drop/compress/truncate
         // cascade only.
-        // todo: why do we need this here?
         std::function<std::string(std::string_view)> summarize;
         // Appended to the prompt of the final allowed step. Native transports
         // also set `toolChoice: "none"`, so the model summarizes instead of
@@ -83,8 +61,6 @@ namespace dana::agents {
     };
 
     struct [[nodiscard]] loop_io {
-        // todo: do we need all of these to be std::function? Can they be std::function_ref?
-
         // One assistant turn. `status != 0` aborts the loop.
         std::function<ai::turn_result(std::string_view)> turn;
         // Execute the calls in an answer. nullopt means "no calls": the loop is done.
@@ -115,6 +91,34 @@ namespace dana::agents {
         std::function<std::string()> pending_background;
     };
 
+    // What the driver tells an agent's policy about a turn that made no tool
+    // call.
+    struct [[nodiscard]] no_tool_call_context {
+        std::string_view answer;
+        bool             used_site_tools = false;
+        bool             acted           = false;
+        bool             tools_failed    = false;
+        int              refusals        = 0;
+        std::string_view last_answer;
+    };
+
+    struct [[nodiscard]] no_tool_call_decision {
+        enum struct kind : unsigned char {
+            finish,
+            nudge,
+            keep_previous,
+        };
+
+        kind        action = kind::finish;
+        std::string prompt;
+    };
+
+    struct [[nodiscard]] turn_policy {
+        // Decide what happens when a turn has no tool calls. Empty finishes
+        // with the answer.
+        std::function<no_tool_call_decision(no_tool_call_context const&)> on_no_tool_call;
+    };
+
     struct [[nodiscard]] loop_result {
         // The last assistant answer (also on exhaustion).
         std::string answer;
@@ -130,7 +134,11 @@ namespace dana::agents {
         std::string error;
     };
 
-    loop_result run_loop(std::string initial, loop_options const& options, loop_io const& io);
+    loop_result run_turn_driver(
+      std::string         initial,
+      loop_options const& options,
+      loop_io const&      io,
+      turn_policy const&  policy = {});
 
     // Keep the first `head_lines` lines and at most `max_bytes` bytes, appending a
     // one-line note when anything was dropped. 0 disables either limit.

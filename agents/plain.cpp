@@ -1,7 +1,8 @@
 #include "agent.hpp"
-#include "bridge.hpp"
+#include "loop.hpp"
+#include "request.hpp"
 
-#include <string>
+#include <utility>
 
 namespace dana::agents {
 
@@ -15,21 +16,12 @@ namespace dana::agents {
             return {.name = "plain", .description = "One turn, no tools"};
         }
 
-        // The context is a stack object in the caller that outlives the drained
-        // task; the reference is safe here, so silence the generic lint.
         // NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters)
-        task<agent_result> run(agent_context& ctx) override {
-            auto const result = ctx.transport().send(ctx.input());
-            ctx.transport().save();
-            if (result.status != 0) {
-                throw agent_failure{tool_status::internal_error, "the turn failed"};
-            }
-
-            agent_result out;
-            out.answer  = result.answer;
-            out.context = result.answer;
-            out.turns   = 1;
-            co_return out;
+        task<agent_result> run(agent_request& request) override {
+            loop_spec spec;
+            spec.tools.set_only({});
+            spec.single_turn = true;
+            co_return run_agent_loop(request, std::move(spec));
         }
     };
 

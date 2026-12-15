@@ -882,6 +882,24 @@ namespace dana::tool_call {
         return describe(value.name, value.input);
     }
 
+    std::vector<std::string> input_strings(nlohmann::json const& input, std::string_view key) {
+        std::vector<std::string> values;
+        auto const               it = input.find(std::string(key));
+        if (it == input.end()) {
+            return values;
+        }
+        if (it->is_string()) {
+            values.push_back(it->get<std::string>());
+        } else if (it->is_array()) {
+            for (auto const& item : *it) {
+                if (item.is_string()) {
+                    values.push_back(item.get<std::string>());
+                }
+            }
+        }
+        return values;
+    }
+
     std::string format_result(call const& value, std::string_view output, int exit_code, bool ok) {
         // Keep this block small: it is replayed into the model's context on every
         // later turn. The model already knows the call it made, so echoing the

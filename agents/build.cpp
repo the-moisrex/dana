@@ -1,21 +1,21 @@
 #include "agent.hpp"
-#include "standard.hpp"
+#include "loop.hpp"
+#include "request.hpp"
 
 #include <string>
 #include <utility>
 
 namespace dana::agents {
 
-    // NOLINTNEXTLINE(misc-use-internal-linkage)
-    class build_agent final : public agent {
-      public:
-        agent_info info() const override {
-            return {.name = "build", .description = "Full coding agent with read/write tools"};
+    namespace {
+
+        bool is_native(agent_request const& request) noexcept {
+            return request.provider != nullptr && request.provider->native_tools;
         }
 
-        [[nodiscard]] std::string instructions(agent_context const& ctx) const override {
+        std::string build_instructions(bool const native) {
             std::string out;
-            if (ctx.native()) {
+            if (native) {
                 out +=
                   "You are a coding agent running in a harness. Help the user accomplish their\n"
                   "goals using the tools you have available.\n"
@@ -108,7 +108,7 @@ namespace dana::agents {
                   "- Do not revert, reset, or discard changes you did not make. Never run\n"
                   "  destructive commands such as `git reset --hard`, `git checkout --`, or\n"
                   "  recursive deletes on broad paths unless the user clearly asked; ask first\n"
-                  "  when scope is unclear.\n"
+                  "  when scope is unclear. Prefer non-interactive git commands.\n"
                   "\n"
                   "# Tool usage\n"
                   "- Prefer dedicated tools over shell commands; fall back to the shell when a\n"
@@ -122,11 +122,20 @@ namespace dana::agents {
             return out;
         }
 
-        task<agent_result> run(agent_context& ctx) override {
-            standard_options options;
-            options.loop         = ctx.config().loop;
-            options.instructions = instructions(ctx);
-            return run_standard(ctx, std::move(options));
+    } // namespace
+
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
+    class build_agent final : public agent {
+      public:
+        agent_info info() const override {
+            return {.name = "build", .description = "Full coding agent with read/write tools"};
+        }
+
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters)
+        task<agent_result> run(agent_request& request) override {
+            loop_spec spec;
+            spec.instructions = build_instructions(is_native(request));
+            co_return run_agent_loop(request, std::move(spec));
         }
     };
 

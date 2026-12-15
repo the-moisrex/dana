@@ -1,8 +1,11 @@
+#include "../core/fs.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/schema.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/tool_call.hpp"
 #include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_result.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -158,6 +161,28 @@ Examples:
         render_sink_help(os);
     }
 
+    namespace {
+        // Writing a file makes its new content the current version for the
+        // read-before-edit guard.
+        void write_after_call(
+          tool_call::call const&   call,
+          tool_result const&       result,
+          tool_hook_context const& ctx,
+          tool_hook_output& /*out*/) {
+            if (!ok(result)) {
+                return;
+            }
+            auto& state = file_read_state_for(ctx);
+            for (auto const& file : tool_call::input_strings(call.input, "file")) {
+                auto const key   = fs::path_key(file);
+                auto const stamp = fs::file_stamp(key);
+                if (!stamp.empty()) {
+                    state.versions[key] = stamp;
+                }
+            }
+        }
+    } // namespace
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
@@ -177,7 +202,8 @@ Examples:
           schema::str_flag("content", "The exact text to write (byte for byte).", "TEXT"),
         },
         {schema::argument("file", "The file to write.", true)}),
-      .category = dana::tool_category::code,
+      .after_call_fn = &write_after_call,
+      .category      = dana::tool_category::code,
     });
 
 } // namespace dana

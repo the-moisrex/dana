@@ -1,11 +1,14 @@
 #include "../core/fs.hpp"
 #include "../core/git.hpp"
 #include "../core/process.hpp"
+#include "../cpp/source.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/diagnostics.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
+#include "../runtime/tool_call.hpp"
+#include "../runtime/tool_exec.hpp"
 #include "../runtime/tool_registry.hpp"
 #include "core/strings.hpp"
 
@@ -549,6 +552,89 @@ Options:
                    "  edit (only what changed is reported). Use the `nolint` tool to suppress a\n"
                    "  check on a line instead of hand-editing the line.\n";
         }
+
+        struct tidy_state {
+            bool                                 initialized = false;
+            bool                                 active      = false;
+            std::vector<diagnostics::diagnostic> baseline;
+        };
+
+        std::string clang_tidy_recheck(view const&                           v,
+                                       std::vector<std::string> const&       files,
+                                       std::vector<diagnostics::diagnostic>& baseline) {
+            text::string_views const args(files);
+            std::string              output;
+            try {
+                output = run_sub_tool(v, "clang-tidy", args, std::nullopt, nullptr, false).out;
+            } catch (std::exception const& failure) {
+                return "### Tool: clang-tidy (recheck)\nclang-tidy could not run: " + std::string(failure.what()) +
+                       "\n";
+            }
+            if (output.find("command not found") != std::string::npos ||
+                output.find("Error while processing") != std::string::npos)
+            {
+                return {};
+            }
+
+            auto const parsed = diagnostics::parse(output);
+            auto const now    = diagnostics::filter_to_targets(parsed.diagnostics, files);
+            auto const before = diagnostics::filter_to_targets(baseline, files);
+            auto const change = diagnostics::diff(before, now);
+
+            std::erase_if(baseline, [&](diagnostics::diagnostic const& d) {
+                return diagnostics::matches_targets(d.path, files);
+            });
+            baseline.insert(baseline.end(), now.begin(), now.end());
+
+            return "### Tool: clang-tidy (recheck)\n" + diagnostics::format_change(change);
+        }
+
+        // Re-check edited C++ sources after a batch. The hook owns the whole
+        // clang-tidy session behavior; the agent loop only sees a descriptor
+        // with an `after_batch_fn` and `edits_files` metadata.
+        void tidy_after_batch(tool_batch_result const& outcome, tool_hook_context const& ctx, tool_hook_output& out) {
+            if (ctx.chain == nullptr) {
+                return;
+            }
+            auto& state = hook_state<tidy_state>(ctx, "clang-tidy");
+            if (!state.initialized) {
+                state.initialized = true;
+                state.active      = prior_of(*ctx.chain).get(keys::clang_tidy).has_value();
+                if (auto const blob = prior_of(*ctx.chain).get(keys::clang_tidy_baseline)) {
+                    state.baseline = diagnostics::parse(*blob).diagnostics;
+                }
+            }
+            if (!state.active) {
+                return;
+            }
+            std::vector<std::string> files;
+            for (auto const& call : outcome.calls) {
+                auto const* desc = find_tool(call.name);
+                if (desc == nullptr || !desc->edits_files) {
+                    continue;
+                }
+                std::string path;
+                for (char const* key : {"path", "file"}) {
+                    auto const it = call.input.find(key);
+                    if (it != call.input.end() && it->is_string()) {
+                        path = it->get<std::string>();
+                        break;
+                    }
+                }
+                if (!path.empty() && cpp_core::is_source_file(path) && std::ranges::find(files, path) == files.end()) {
+                    files.push_back(path);
+                }
+            }
+            if (files.empty()) {
+                return;
+            }
+            auto const change = clang_tidy_recheck(*ctx.chain, files, state.baseline);
+            if (change.empty()) {
+                return;
+            }
+            out.extra  = change;
+            out.status = "  ⚙ clang-tidy recheck (" + std::to_string(files.size()) + " file(s))\n";
+        }
     } // namespace
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
@@ -579,6 +665,7 @@ Options:
         {schema::argument("FILE", "The source file(s) to check.", true, true)}),
       .tool_available_fn = &tidy_tool_available,
       .guidance_fn       = &clang_tidy_guidance,
+      .after_batch_fn    = &tidy_after_batch,
       .category          = dana::tool_category::code,
     });
 

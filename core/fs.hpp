@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -36,5 +37,13 @@ namespace dana::fs {
 
 
     [[nodiscard]] std::string_view self_binary() noexcept;
+
+    // A stable identity for a file's current content version: size and mtime.
+    // Empty when the file cannot be stat'd.
+    [[nodiscard]] std::string file_stamp(std::string_view path);
+
+    // The canonical key for a path, falling back to the input when it cannot be
+    // resolved.
+    [[nodiscard]] std::string path_key(std::string_view path);
 
 } // namespace dana::fs

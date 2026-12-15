@@ -1,9 +1,9 @@
 #include "../agents/agent.hpp"
 #include "../agents/agent_prompt.hpp"
 #include "../agents/bridge.hpp"
-#include "../agents/catalog.hpp"
 #include "../agents/naming.hpp"
-#include "../agents/tool_runner.hpp"
+#include "../agents/request.hpp"
+#include "../agents/session.hpp"
 #include "../agents/toolset.hpp"
 #include "../ai/cli.hpp"
 #include "../ai/models.hpp"
@@ -913,48 +913,6 @@ namespace {
         return cli;
     }
 
-    // The semantic policy for an agent turn: routine work is allowed, `.env`
-    // reads and access outside the workspace ask, and a project-scoped "always"
-    // grant is a fallback that can only settle an ask (never widen a deny or
-    // override an allow). User and project permission files are layered over the
-    // defaults, then the agent's own rules.
-    permission::policy
-    build_agent_permission_policy(view const& v, bool read_only, std::span<permission::rule const> agent_rules = {}) {
-        std::string                   error;
-        auto const&                   env     = env_of(v);
-        auto const                    project = env.working_dir.string();
-        auto const                    saved   = state::permission_list(project, error);
-        std::vector<permission::rule> grants;
-        grants.reserve(saved.size());
-        for (auto const& record : saved) {
-            grants.push_back({record.action, record.resource, permission::effect::allow});
-        }
-        auto base = permission::default_agent_policy(read_only);
-
-        std::string config_error;
-        auto const  user_rules = permission::load_rules(permission::user_permissions_path(), config_error);
-        if (!config_error.empty()) {
-            std::println(stderr, "prompt: {}", config_error);
-        }
-        config_error.clear();
-        auto const root          = env.git_root.empty() ? env.working_dir : env.git_root;
-        auto const project_rules = permission::load_rules(root / ".prompt" / "permissions.json", config_error);
-        if (!config_error.empty()) {
-            std::println(stderr, "prompt: {}", config_error);
-        }
-        if (!user_rules.empty()) {
-            base = permission::override_with(std::move(base), user_rules);
-        }
-        if (!project_rules.empty()) {
-            base = permission::override_with(std::move(base), project_rules);
-        }
-        if (!agent_rules.empty()) {
-            base = permission::override_with(std::move(base),
-                                             std::vector<permission::rule>(agent_rules.begin(), agent_rules.end()));
-        }
-        return permission::with_saved_grants(std::move(base), grants);
-    }
-
     void execute_ai_loop(view const& v, result& r, agents::agent_prompt_name const& parsed) {
         loop_cli cli = parse_loop_args(v, parsed);
 
@@ -1015,103 +973,21 @@ namespace {
             }
         }
 
-        bool const        native      = setup.instance->info().native_tools;
-        agents::toolset   toolset     = agents::effective_toolset(agent->tools(), cli.config);
-        std::string const catalog     = native ? std::string{} : agents::build_chat_catalog(v, toolset, cli.config);
-        std::string const fingerprint = agents::catalog_fingerprint(catalog);
-        // The instructions may differ between transports (the build agent has a
-        // native and a text variant), so resolve them with the real mode set.
-        agents::agent_context prompt_context(v, agent->info(), v.text);
-        prompt_context.set_native(native);
-        std::string const instructions = agent->instructions(prompt_context);
-        std::string const full_initial =
-          agents::build_agent_message(v, toolset, cli.config, aliases, native, catalog, true, !native, instructions);
-        if (cli.config.print_prompt) {
-            r.out = full_initial;
-            r.err = aliases.describe();
-            return;
-        }
-        if (native) {
-            setup.tools = agents::build_native_tools(v, toolset, cli.config);
-            // Native requests carry the agent prompt as a real system message
-            // instead of folding it into the first user turn.
-            if (!setup.options.system.empty()) {
-                setup.options.system_parts.push_back(setup.options.system);
-                setup.options.system.clear();
+        // `--print-prompt` answers without touching the chain context or opening
+        // a provider session.
+        if (!cli.config.print_prompt) {
+            refuse_if_no_changes(v);
+            if (text::strip_newlines(v.text).empty()) {
+                throw soft_error{"ai.agent: no chain context to send\n"};
             }
-            setup.options.system_parts.push_back(
-              agents::build_agent_system(v, toolset, cli.config, aliases, native, instructions));
         }
 
-        catalog_snapshot snapshot;
-        {
-            std::vector<nlohmann::json> const defs =
-              native ? setup.tools : agents::build_native_tools(v, toolset, cli.config);
-            snapshot.entries.reserve(defs.size());
-            for (auto const& tool : defs) {
-                auto const& fn = tool.at("function");
-                snapshot.entries.push_back({
-                  .name        = fn.at("name").get<std::string>(),
-                  .fingerprint = fn.at("parameters").dump(),
-                });
-            }
-        }
-        refuse_if_no_changes(v);
-        if (text::strip_newlines(v.text).empty()) {
-            throw soft_error{"ai.agent: no chain context to send\n"};
-        }
-        setup.options.context_tokens      = cli.config.loop.context_tokens;
-        setup.options.reserved_completion = cli.config.loop.reserved_completion;
-        setup.options.focus               = cli.config.loop.focus;
-        auto       session                = ai::open_sink_session(std::move(setup));
-        bool const color                  = stderr_wants_color(session.options.no_color);
-        bool const json                   = session.options.json;
-        bool const no_color               = session.options.no_color;
-        bool const raw                    = session.options.raw;
+        bool const color    = stderr_wants_color(setup.options.no_color);
+        bool const json     = setup.options.json;
+        bool const no_color = setup.options.no_color;
+        bool const raw      = setup.options.raw;
 
-        std::string           pending_usage;
-        agents::bridge_config bridge_config;
-        bridge_config.cli       = session.options;
-        bridge_config.summarize = ai::make_summarizer(session);
-        bridge_config.out       = [&v, &r, json](std::string_view chunk) {
-            if (json) {
-                write_stdout(v, r, chunk);
-            }
-        };
-        bridge_config.err = [&v, &r, &pending_usage](std::string_view chunk) {
-            if (chunk.find("[usage]") != std::string_view::npos) {
-                pending_usage.append(chunk);
-                return;
-            }
-            write_stderr(v, r, chunk);
-        };
-        auto transport = agents::make_bridge(std::move(session), std::move(bridge_config));
-
-        agents::agent_context context(v, agent->info(), v.text);
-        context.set_bridge(std::move(transport));
-        context.set_config(cli.config);
-        context.set_aliases(&aliases);
-        context.set_native(native);
-        context.set_has_edit_tools(toolset.can_edit());
-        context.set_tools_visible(toolset);
-        context.set_catalog(catalog);
-        context.set_fingerprint(fingerprint);
-        context.set_snapshot(&snapshot);
-        {
-            agents::permission_gate gate = agent->permission();
-            gate.policy                  = std::make_shared<permission::policy const>(
-              build_agent_permission_policy(v, cli.config.read_only || agent->read_only(), gate.rules));
-            gate.ask           = &permission::tty_ask;
-            gate.ask_question  = &question::tty_ask;
-            auto const project = env_of(v).working_dir.string();
-            gate.on_always     = [project](permission::request const& req) {
-                std::string error;
-                for (auto const& resource : req.save) {
-                    (void) state::permission_save(project, req.action, resource, error);
-                }
-            };
-            context.set_permission(std::move(gate));
-        }
+        std::string pending_usage;
 
         agents::agent_display display;
         display.status = [&v, &r, color](std::string_view text) {
@@ -1157,38 +1033,65 @@ namespace {
             }
             write_stderr(v, r, dimmed(label + "\n", color));
         };
-        context.set_display(std::move(display));
 
-        context.set_tools(std::make_unique<agents::tool_runner>(
-          v,
-          aliases,
-          context.config(),
-          context.display(),
-          context.permission(),
-          &snapshot));
-
-        context.set_reopen_bridge([&v, &r, &pending_usage, provider, json, forward = cli.config.forward](
-                                    std::string_view model) -> std::unique_ptr<agents::bridge> {
-            std::vector<std::string> args;
-            for (std::size_t index = 0; index < forward.size(); ++index) {
-                std::string_view const arg = forward[index];
-                if (arg == "-m" || arg == "--model") {
-                    ++index;
-                    continue;
-                }
-                if (arg.starts_with("--model=")) {
-                    continue;
-                }
-                args.emplace_back(arg);
+        agents::transport_policy transport;
+        transport.ask          = &permission::tty_ask;
+        transport.ask_question = &question::tty_ask;
+        auto const project     = env_of(v).working_dir.string();
+        transport.on_always    = [project](permission::request const& request) {
+            std::string error;
+            for (auto const& resource : request.save) {
+                (void) state::permission_save(project, request.action, resource, error);
             }
-            args.emplace_back("-m");
-            args.emplace_back(model);
-            text::string_views const views(args);
+        };
+
+        agents::chain_session_ops session_ops(v);
+        std::string               rendered_prompt;
+
+        auto open_transport = [&v, &r, &pending_usage, &cli, provider, json](
+                                std::string_view              model_override,
+                                agents::transport_spec const& spec) -> std::unique_ptr<agents::bridge> {
             try {
-                auto                  fallback = ai::open_sink_session(ai::prepare_sink(provider, views));
+                std::vector<std::string> args;
+                if (model_override.empty()) {
+                    args.reserve(cli.config.forward.size());
+                    for (std::string_view const arg : cli.config.forward) {
+                        args.emplace_back(arg);
+                    }
+                } else {
+                    for (std::size_t index = 0; index < cli.config.forward.size(); ++index) {
+                        std::string_view const arg = cli.config.forward[index];
+                        if (arg == "-m" || arg == "--model") {
+                            ++index;
+                            continue;
+                        }
+                        if (arg.starts_with("--model=")) {
+                            continue;
+                        }
+                        args.emplace_back(arg);
+                    }
+                    args.emplace_back("-m");
+                    args.emplace_back(model_override);
+                }
+                text::string_views const views(args);
+                auto                     prepared = ai::prepare_sink(provider, views);
+                if (!spec.tools.empty()) {
+                    prepared.tools = spec.tools;
+                }
+                if (!spec.system_prompt.empty()) {
+                    if (!prepared.options.system.empty()) {
+                        prepared.options.system_parts.push_back(prepared.options.system);
+                        prepared.options.system.clear();
+                    }
+                    prepared.options.system_parts.push_back(spec.system_prompt);
+                }
+                prepared.options.context_tokens      = cli.config.loop.context_tokens;
+                prepared.options.reserved_completion = cli.config.loop.reserved_completion;
+                prepared.options.focus               = cli.config.loop.focus;
+                auto                  session        = ai::open_sink_session(std::move(prepared));
                 agents::bridge_config config;
-                config.cli       = fallback.options;
-                config.summarize = ai::make_summarizer(fallback);
+                config.cli       = session.options;
+                config.summarize = ai::make_summarizer(session);
                 config.out       = [&v, &r, json](std::string_view chunk) {
                     if (json) {
                         write_stdout(v, r, chunk);
@@ -1201,21 +1104,42 @@ namespace {
                     }
                     write_stderr(v, r, chunk);
                 };
-                return agents::make_bridge(std::move(fallback), std::move(config));
+                return agents::make_bridge(std::move(session), std::move(config));
             } catch (std::exception const&) {
-                return nullptr;
+                if (!model_override.empty()) {
+                    return nullptr;
+                }
+                throw;
             }
-        });
+        };
+
+        agents::agent_request request{
+          .chain           = v,
+          .input           = v.text,
+          .config          = cli.config,
+          .aliases         = aliases,
+          .display         = std::move(display),
+          .session         = &session_ops,
+          .provider        = &setup.instance->info(),
+          .transport       = std::move(transport),
+          .open_transport  = open_transport,
+          .rendered_prompt = &rendered_prompt,
+        };
 
         agents::agent_result result;
         try {
-            result = agents::sync_wait(agent->run(context));
+            result = agents::sync_wait(agent->run(request));
         } catch (agents::agent_failure const& failure) {
             throw tool_error{to_exit_code(failure.status),
                              "ai.agent: " + std::string(failure.what()) + "\n",
                              r.out,
                              r.no_clipboard,
                              in_of(v).piped()};
+        }
+        if (cli.config.print_prompt) {
+            r.out = rendered_prompt;
+            r.err = aliases.describe();
+            return;
         }
         if (result.cancelled) {
             throw tool_error{130, "ai.agent: cancelled\n", r.out, r.no_clipboard, in_of(v).piped()};
@@ -1229,7 +1153,6 @@ namespace {
                 color));
         }
 
-        context.transport().save();
         r.out = aliases.reveal(cli.config.loop.transcript ? result.transcript : result.answer);
         r.published.set(keys::ai_provider, provider);
         r.published.set(keys::agent, cli.agent);
@@ -2000,32 +1923,6 @@ namespace dana {
     // The single entry point behind every generated `.ai.*` / `.chat.*` name.
     void run_agent_prompt(view const& v, result& r) {
         auto const parsed = agents::parse_agent_prompt(v.name);
-        if (parsed.agent == "plain") {
-            std::string provider{parsed.provider};
-            auto const  mode_ok = [&](std::string_view name) {
-                auto* const found = ai::find_provider(name);
-                return found == nullptr || found->info().api == (parsed.mode == agents::agent_mode::ai);
-            };
-            if (provider.empty()) {
-                if (auto const prior = prior_of(v).get(keys::ai_provider); prior && *prior != "debate") {
-                    if (auto const canonical = canonical_provider(*prior); canonical && mode_ok(*canonical)) {
-                        provider = *canonical;
-                    }
-                }
-            }
-            if (provider.empty()) {
-                if (auto const last = last_ai_provider(false); last && *last != "debate") {
-                    if (auto const canonical = canonical_provider(*last); canonical && mode_ok(*canonical)) {
-                        provider = *canonical;
-                    }
-                }
-            }
-            if (provider.empty()) {
-                throw usage_error{"ai.plain: no provider given and no chat found; name one, e.g. `.ai.gap`\n"};
-            }
-            execute_ai_argv(v, r, provider, v.args, v.text);
-            return;
-        }
         execute_ai_loop(v, r, parsed);
     }
 

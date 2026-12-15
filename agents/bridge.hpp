@@ -24,6 +24,13 @@ namespace dana::agents {
         api,
     };
 
+    struct [[nodiscard]] bridge_capabilities {
+        bridge_mode mode           = bridge_mode::chat;
+        bool        native_tools   = false;
+        bool        owns_history   = false;
+        std::size_t context_tokens = 0;
+    };
+
     // The per-bridge wiring: the provider CLI options, the loop's output
     // callbacks, and the optional compaction summarizer.
     struct [[nodiscard]] bridge_config {
@@ -44,6 +51,8 @@ namespace dana::agents {
         bridge& operator=(bridge const&) = delete;
         bridge(bridge&&)                 = delete;
         bridge& operator=(bridge&&)      = delete;
+
+        [[nodiscard]] virtual bridge_capabilities capabilities() const noexcept = 0;
 
         [[nodiscard]] virtual bridge_mode mode() const noexcept         = 0;
         [[nodiscard]] virtual bool        native_tools() const noexcept = 0;

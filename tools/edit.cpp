@@ -1,9 +1,11 @@
+#include "../core/fs.hpp"
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/schema.hpp"
 #include "../runtime/signals.hpp"
+#include "../runtime/tool_call.hpp"
 #include "../runtime/tool_registry.hpp"
 #include "core/strings.hpp"
 
@@ -1486,6 +1488,35 @@ Options:
                    "  and `new` (plus optional `expect`) instead of repeating the old text.\n"
                    "- `edit` also accepts exact `old`/`new` text; `--all` replaces every occurrence.\n";
         }
+
+        // A line-mode edit without `expect`/`old` is only safe when the file was
+        // read in this run and has not changed since. The guard owns this rule;
+        // the agent loop only knows the descriptor has a guard.
+        bool edit_guard(tool_call::call const& call, tool_hook_context const& ctx, std::string& reason) {
+            if (!call.input.contains("line") || call.input.contains("expect") || call.input.contains("old") ||
+                call.input.contains("old-file"))
+            {
+                return true;
+            }
+            auto const paths = tool_call::input_strings(call.input, "path");
+            if (paths.empty()) {
+                return true;
+            }
+            std::string const& path  = paths.front();
+            std::string const  key   = fs::path_key(path);
+            auto const&        state = file_read_state_for(ctx);
+            auto const         it    = state.versions.find(key);
+            if (it == state.versions.end()) {
+                reason =
+                  "edit: read " + path + " before a line edit, or pass `expect`/`old` so a stale line fails loudly\n";
+                return false;
+            }
+            if (it->second != fs::file_stamp(key)) {
+                reason = "edit: " + path + " changed since it was read; read it again, or pass `expect`/`old`\n";
+                return false;
+            }
+            return true;
+        }
     } // namespace
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
@@ -1515,6 +1546,7 @@ Options:
         },
         {schema::argument("path", "The file to edit.", true)}),
       .guidance_fn = &edit_guidance,
+      .guard_fn    = &edit_guard,
       .category    = dana::tool_category::code,
     });
 
