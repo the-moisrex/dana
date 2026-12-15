@@ -185,6 +185,7 @@ Options:
       .render_help_fn = &render_help_tse_codal,
       .complete_fn    = &tse_data::complete_instrument,
       .declare        = &tse_data::declare_identifier,
+      .category       = dana::tool_category::tse,
     });
 
 } // namespace dana

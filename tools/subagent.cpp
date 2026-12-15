@@ -140,15 +140,17 @@ namespace dana {
     } // namespace
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
-    DANA_TOOL(
-      {.name              = "subagent",
-       .summary           = "Run another agent on a self-contained task and return its answer.",
-       .tool_summary      = "Run another agent on a self-contained task and return its answer.",
-       .execute_fn        = &execute_subagent_prompt,
-       .role              = chain_role::sink,
-       .permission_action = "subagent",
-       .remote_input_schema_json =
-         R"({"type":"object","properties":{"agent":{"type":"string","description":"A registered agent name, e.g. general or explore."},"description":{"type":"string","description":"A short label for the task."},"prompt":{"type":"string","description":"The self-contained task for the child."},"model":{"type":"string","description":"Optional model override."}},"required":["agent","description","prompt"],"additionalProperties":false})",
-       .remote_exec_fn = &execute_subagent});
+    DANA_TOOL({
+      .name              = "subagent",
+      .summary           = "Run another agent on a self-contained task and return its answer.",
+      .tool_summary      = "Run another agent on a self-contained task and return its answer.",
+      .execute_fn        = &execute_subagent_prompt,
+      .role              = chain_role::sink,
+      .permission_action = "subagent",
+      .remote_input_schema_json =
+        R"({"type":"object","properties":{"agent":{"type":"string","description":"A registered agent name, e.g. general or explore."},"description":{"type":"string","description":"A short label for the task."},"prompt":{"type":"string","description":"The self-contained task for the child."},"model":{"type":"string","description":"Optional model override."}},"required":["agent","description","prompt"],"additionalProperties":false})",
+      .remote_exec_fn = &execute_subagent,
+      .category       = dana::tool_category::core,
+    });
 
 } // namespace dana

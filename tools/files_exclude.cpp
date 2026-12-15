@@ -108,6 +108,7 @@ Examples:
       .execute_fn     = &execute_files_exclude,
       .render_help_fn = &render_help_files_exclude,
       .files          = file_effect::filters,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

@@ -37,6 +37,7 @@ Options:
                         "this prompt to include it in the AI context.",
       .execute_fn     = &execute_stdin,
       .render_help_fn = &render_help_stdin,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

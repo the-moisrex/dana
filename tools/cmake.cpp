@@ -160,6 +160,7 @@ Options:
                         "context on the CMake build setup.",
       .execute_fn     = &execute_cmake,
       .render_help_fn = &render_help_cmake,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

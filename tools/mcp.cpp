@@ -184,6 +184,7 @@ namespaced tool, e.g. `deny dana__run`.
       .summary        = "Connect to MCP servers, discover their tools, and call them through the executor.",
       .execute_fn     = &execute_mcp,
       .render_help_fn = &render_help_mcp,
+      .category       = dana::tool_category::catalog,
     });
 
 } // namespace dana

@@ -75,6 +75,7 @@ Options:
       .summary        = kSummary,
       .execute_fn     = &execute_cpp_noexcept,
       .render_help_fn = &render_help_cpp_noexcept,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

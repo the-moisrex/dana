@@ -129,6 +129,7 @@ Options:
         "no data and takes no arguments: chain it after the data prompt (`prompt .tse فولاد .tse.analyze.history`).",
       .execute_fn     = &execute_tse_analyze_history,
       .render_help_fn = &render_help_tse_analyze_history,
+      .category       = dana::tool_category::tse,
     });
 
 } // namespace dana

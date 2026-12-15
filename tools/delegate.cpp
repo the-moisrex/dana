@@ -32,7 +32,7 @@ namespace dana {
         // tool_descriptor_less so it matches `prompt list`. The registry is the
         // complete prompt catalog, so no tools/ directory is needed.
         std::string build_prompt_list() {
-            auto                                prompts = dana::get_all_tools();
+            auto                                prompts = dana::all_tools();
             std::vector<tool_descriptor const*> sorted;
             sorted.reserve(prompts.size());
             for (auto const& desc : prompts) {
@@ -188,6 +188,7 @@ Options:
                         "another AI for help with a coding problem.",
       .execute_fn     = &execute_delegate,
       .render_help_fn = &render_help_delegate,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

@@ -101,6 +101,7 @@ This prompt carries no data and takes no arguments: chain it after a file prompt
                         "implementation plan before writing any code.",
       .execute_fn     = &execute_plan,
       .render_help_fn = &render_help_plan,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

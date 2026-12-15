@@ -424,6 +424,7 @@ namespace dana {
       .execute_fn     = &execute_opportunities,
       .render_help_fn = &render_help_opportunities,
       .complete_fn    = &complete_opportunities,
+      .category       = dana::tool_category::other,
     });
 
 } // namespace dana

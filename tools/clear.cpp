@@ -46,6 +46,7 @@ Examples:
       .render_help_fn = &render_help_clear,
       .role           = chain_role::sink,
       .stream_output  = false,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

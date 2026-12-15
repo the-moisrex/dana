@@ -50,6 +50,7 @@ Options:
       .summary        = "Append one file's contents as plain prompt text.",
       .execute_fn     = &execute_cat,
       .render_help_fn = &render_help_cat,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

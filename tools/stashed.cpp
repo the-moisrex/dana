@@ -232,6 +232,7 @@ store.
       .complete_fn    = &complete_stash_names,
       .stream_output  = false,
       .keeps_stdin    = true,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

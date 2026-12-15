@@ -221,6 +221,7 @@ policy engine, so the remote agent cannot widen what this machine allows.
       .summary        = "Connect to an external ACP agent, run a prompt, and stream its updates.",
       .execute_fn     = &execute_acp,
       .render_help_fn = &render_help_acp,
+      .category       = dana::tool_category::ai,
     });
 
 } // namespace dana

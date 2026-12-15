@@ -404,7 +404,7 @@ namespace dana {
     }
 
     void write_step_names(std::ostream& out, std::string_view prefix, std::span<name_candidate const> candidates) {
-        auto const                  prompts = get_all_tools();
+        auto const                  prompts = all_tools();
         std::vector<name_candidate> all;
         all.reserve(prompts.size() + candidates.size());
         for (auto const& desc : prompts) {

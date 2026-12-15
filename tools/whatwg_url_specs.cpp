@@ -78,6 +78,7 @@ Options:
       .summary    = "Fetches relevant sections of the WHATWG URL specification and adds them to the prompt context.",
       .execute_fn = &execute_whatwg_url_specs,
       .render_help_fn = &render_help_whatwg_url_specs,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

@@ -56,6 +56,7 @@ Options:
       .summary        = "Review C++ code for opportunities to reduce compile time.",
       .execute_fn     = &execute_compile_time,
       .render_help_fn = &render_help_compile_time,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

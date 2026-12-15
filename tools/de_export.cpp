@@ -138,6 +138,7 @@ Options:
                         "of headers.",
       .execute_fn     = &execute_de_export,
       .render_help_fn = &render_help_de_export,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

@@ -96,6 +96,7 @@ Options:
       .execute_fn     = &execute_expect,
       .render_help_fn = &render_help_expect,
       .complete_fn    = &extract::complete_selector,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

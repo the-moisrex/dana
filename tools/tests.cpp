@@ -50,6 +50,7 @@ Options:
       .summary        = "Review this code and identify the highest-value missing tests.",
       .execute_fn     = &execute_tests,
       .render_help_fn = &render_help_tests,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

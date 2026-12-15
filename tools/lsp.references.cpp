@@ -109,6 +109,7 @@ Options:
       .summary        = "Ask the language server for every reference to a symbol.",
       .execute_fn     = &execute_lsp_references,
       .render_help_fn = &render_help_lsp_references,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

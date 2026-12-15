@@ -99,6 +99,7 @@ Options:
       .summary        = "Ask the language server for the hover text of a symbol.",
       .execute_fn     = &execute_lsp_hover,
       .render_help_fn = &render_help_lsp_hover,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

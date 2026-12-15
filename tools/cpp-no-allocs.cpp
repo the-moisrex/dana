@@ -37,6 +37,7 @@ Options:
       .summary        = "Ask the AI to rewrite this code so it performs no heap allocations.",
       .execute_fn     = &execute_cpp_no_allocations,
       .render_help_fn = &render_help_cpp_no_allocations,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

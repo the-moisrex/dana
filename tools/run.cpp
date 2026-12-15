@@ -204,23 +204,25 @@ Options:
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
-    DANA_TOOL(
-      {.name           = "run",
-       .summary        = "Runs `bin/run` with the provided arguments and builds a debugging prompt from its output. If "
-                         "stdin is piped in, it debugs the piped run output instead.",
-       .tool_summary   = "Runs `bin/run` with the provided arguments and builds a debugging prompt from its output.",
-       .execute_fn     = &execute_run,
-       .render_help_fn = &render_help_run,
-       .complete_fn    = &complete_run,
-       .declare        = &declare_run,
-       .permission_action = "shell",
-       .input             = schema::make_input(
-         {
-           schema::int_flag("head", "Keep only the first N lines of the run output"),
-           schema::bool_flag("gtest", "Include Google Test output"),
-         },
-         {
-           schema::argument("TARGET", "Build target or run arguments", false, true),
-         })});
+    DANA_TOOL({
+      .name           = "run",
+      .summary        = "Runs `bin/run` with the provided arguments and builds a debugging prompt from its output. If "
+                        "stdin is piped in, it debugs the piped run output instead.",
+      .tool_summary   = "Runs `bin/run` with the provided arguments and builds a debugging prompt from its output.",
+      .execute_fn     = &execute_run,
+      .render_help_fn = &render_help_run,
+      .complete_fn    = &complete_run,
+      .declare        = &declare_run,
+      .permission_action = "shell",
+      .input             = schema::make_input(
+        {
+          schema::int_flag("head", "Keep only the first N lines of the run output"),
+          schema::bool_flag("gtest", "Include Google Test output"),
+        },
+        {
+          schema::argument("TARGET", "Build target or run arguments", false, true),
+        }),
+      .category = dana::tool_category::code,
+    });
 
 } // namespace dana

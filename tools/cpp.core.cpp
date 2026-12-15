@@ -492,6 +492,7 @@ Examples:
       .complete_fn      = &complete_cpp_core,
       .append_context   = true,
       .files_completion = file_completion::none,
+      .category         = dana::tool_category::code,
     });
 
 } // namespace dana

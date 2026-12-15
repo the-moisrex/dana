@@ -66,6 +66,7 @@ Options:
                         "benchmarks to measure performance.",
       .execute_fn     = &execute_benchmark,
       .render_help_fn = &render_help_benchmark,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

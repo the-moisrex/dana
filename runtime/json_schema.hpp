@@ -2,9 +2,9 @@
 
 // A deliberately small, strict JSON Schema validator.
 //
-// It exists so a declared `output_schema` (and every `json_blob` subschema) can
-// be checked against the same rules the model is told about. The design is an
-// allowlist: every keyword it understands is a deliberate, tested decision, and
+// It exists so a declared `output_schema` can be checked against the same rules
+// the model is told about. The design is an allowlist: every keyword it
+// understands is a deliberate, tested decision, and
 // anything else is rejected at parse time rather than silently ignored. That is
 // the difference between "the output is valid" and "we skipped a rule and called
 // it valid".

@@ -140,6 +140,7 @@ Options:
                         "for the `tools/` dispatcher following its conventions.",
       .execute_fn     = &execute_new,
       .render_help_fn = &render_help_new,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace

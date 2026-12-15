@@ -190,6 +190,7 @@ Examples:
       .render_help_fn = &render_help_extract,
       .role           = chain_role::sink,
       .complete_fn    = &extract::complete_selector,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

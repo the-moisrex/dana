@@ -21,7 +21,7 @@ namespace dana {
                 throw usage_error{"prompt list.tools: takes no arguments\n"};
             }
         }
-        auto prompts = get_all_tools();
+        auto prompts = all_tools();
 
         // Sort by name (shared with list/delegate).
         std::vector<tool_descriptor const*> sorted;
@@ -75,6 +75,7 @@ See also: prompt list (short descriptions, one line per prompt).
                         "via their --help output; .txt/.md prompts are printed in full.",
       .execute_fn     = &execute_list_tools,
       .render_help_fn = &render_help_list_tools,
+      .category       = dana::tool_category::catalog,
     });
 
 } // namespace dana

@@ -379,15 +379,17 @@ namespace dana {
     } // namespace
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
-    DANA_TOOL(
-      {.name              = "patch",
-       .summary           = "Apply a multi-file unified diff in one call.",
-       .tool_summary      = "Apply a multi-file unified diff in one call.",
-       .execute_fn        = &execute_patch_prompt,
-       .role              = chain_role::sink,
-       .permission_action = "edit",
-       .remote_input_schema_json =
-         R"({"type":"object","properties":{"patchText":{"type":"string","description":"A unified diff with ---/+++ file headers and @@ hunks."}},"required":["patchText"],"additionalProperties":false})",
-       .remote_exec_fn = &execute_patch});
+    DANA_TOOL({
+      .name              = "patch",
+      .summary           = "Apply a multi-file unified diff in one call.",
+      .tool_summary      = "Apply a multi-file unified diff in one call.",
+      .execute_fn        = &execute_patch_prompt,
+      .role              = chain_role::sink,
+      .permission_action = "edit",
+      .remote_input_schema_json =
+        R"({"type":"object","properties":{"patchText":{"type":"string","description":"A unified diff with ---/+++ file headers and @@ hunks."}},"required":["patchText"],"additionalProperties":false})",
+      .remote_exec_fn = &execute_patch,
+      .category       = dana::tool_category::code,
+    });
 
 } // namespace dana

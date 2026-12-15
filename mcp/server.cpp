@@ -64,10 +64,10 @@ namespace dana::mcp {
                   {"inputSchema", input_schema(desc, ctx)},
                 });
             };
-            for (auto const& desc : get_all_tools()) {
+            for (auto const& desc : all_tools()) {
                 add(desc);
             }
-            for (auto const* desc : get_dynamic_tools()) {
+            for (auto const* desc : dynamic_tools()) {
                 add(*desc);
             }
             return tools;

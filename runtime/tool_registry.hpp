@@ -16,6 +16,10 @@
 #include <string_view>
 #include <vector>
 
+namespace dana::json_schema {
+    class Schema;
+} // namespace dana::json_schema
+
 namespace dana {
 
     // Forward declarations for the MCP executor hook on `tool_descriptor`.
@@ -25,24 +29,43 @@ namespace dana {
         struct call;
     } // namespace tool_call
 
-    // The catalog grouping `.tools` filters on. It is metadata on the tool, so it
-    // lives on the descriptor; `category_for` derives it from the name at
-    // registration time, and a tool that wants an explicit grouping is one line
-    // in that lookup.
-    enum struct [[nodiscard]] tool_category : std::uint8_t {
-        core,    // chaining primitives and context builders
-        ai,      // AI sinks
-        history, // browsing the store
-        catalog, // list, list.tools, tools, auto
-        code,    // fix, review, refactor, run, ...
-        git,     // commit, repo, verify, git.*
-        tse,     // market data
-        mcp,     // tools discovered from a remote MCP server
-        other,   // everything else
+    // The catalog grouping `.tools` filters on. It is a bit mask, so a tool can
+    // belong to more than one grouping (`tool_category::ai | tool_category::code`).
+    // Every tool declares its own category in its `DANA_TOOL` registration; the
+    // registry rejects a tool that leaves it unset.
+    enum struct [[nodiscard]] tool_category : std::uint16_t {
+        none    = 0,
+        core    = 1U << 0, // chaining primitives and context builders
+        ai      = 1U << 1, // AI sinks
+        history = 1U << 2, // browsing the store
+        catalog = 1U << 3, // list, list.tools, tools, auto
+        code    = 1U << 4, // fix, review, refactor, run, ...
+        git     = 1U << 5, // commit, repo, verify, git.*
+        tse     = 1U << 6, // market data
+        mcp     = 1U << 7, // tools discovered from a remote MCP server
+        other   = 1U << 8, // everything else
     };
 
-    [[nodiscard]] std::string_view to_string(tool_category value) noexcept;
-    tool_category                  category_for(std::string_view name) noexcept;
+    [[nodiscard]] constexpr tool_category operator|(tool_category const lhs, tool_category const rhs) noexcept {
+        return static_cast<tool_category>(static_cast<std::uint16_t>(lhs) | static_cast<std::uint16_t>(rhs));
+    }
+
+    [[nodiscard]] constexpr tool_category operator&(tool_category const lhs, tool_category const rhs) noexcept {
+        return static_cast<tool_category>(static_cast<std::uint16_t>(lhs) & static_cast<std::uint16_t>(rhs));
+    }
+
+    constexpr tool_category& operator|=(tool_category& lhs, tool_category const rhs) noexcept {
+        lhs = lhs | rhs;
+        return lhs;
+    }
+
+    // True when `set` contains `bit` (or any of the bits in `bit`).
+    [[nodiscard]] constexpr bool has_category(tool_category const set, tool_category const bit) noexcept {
+        return (set & bit) != tool_category::none;
+    }
+
+    // Comma-separated names of the set bits, or "none".
+    [[nodiscard]] std::string to_string(tool_category value);
 
     // One execute signature for every segment, sinks included: a sink is a role in
     // the descriptor, not a different function type. The dispatcher owns the
@@ -77,6 +100,7 @@ namespace dana {
         // header show; `tool_summary` is the model-facing description `.tools`
         // advertises and defaults to `summary` when empty.
         std::string_view name;
+        // todo: do we need both of these? Should we remove one of them?
         std::string_view summary;
         std::string_view tool_summary{};
 
@@ -134,12 +158,16 @@ namespace dana {
         // The compiled form of `output_schema`; filled by the registry.
         json_schema::Schema const* compiled_output_schema      = nullptr;
         // Safe to repeat the same call. Default false.
+        // todo: idempotent is not being used anywhere.
         bool idempotent                                        = false;
         // Explicit opt-in; the default is sequential.
+        // todo: paralell_safe is not being used anywhere.
         bool parallel_safe                                     = false;
         // May start a durable background job. Default false (jobs are deferred).
+        // todo: I don't think `background` is being used anywhere either.
         bool background                                        = false;
         // Bypasses ordinary automatic catalog omission, never authorization.
+        // todo: this pinned thing is an stupid idea and should be removed:
         bool pinned                                            = false;
         // Context-dependent description / availability. A null summary falls back
         // to `tool_summary`, then `summary`. Availability never authorizes.
@@ -154,21 +182,24 @@ namespace dana {
         std::string remote_input_schema_json{};
         tool_result (*remote_exec_fn)(tool_call::call const&, catalog_context const&) = nullptr;
 
-        // Derived from the name at registration time; never set by a tool.
-        tool_category category = tool_category::other;
+        // Chosen by the tool itself. `none` means the tool forgot to declare it,
+        // and `register_tool` aborts rather than silently filing it under `other`.
+        tool_category category = tool_category::none;
     };
 
-    std::span<tool_descriptor const> get_all_tools();
+    std::span<tool_descriptor const> all_tools();
 
     // Dynamic tools discovered at runtime (MCP tools). They live beside the
     // fixed registry, are found by `find_tool`, and are advertised by `.tools`.
     // `register_dynamic_tool` copies the descriptor's borrowed strings into
     // stable storage and returns the stored copy.
-    tool_descriptor const*              register_dynamic_tool(tool_descriptor desc);
-    void                                clear_dynamic_tools();
-    std::vector<tool_descriptor const*> get_dynamic_tools();
+    tool_descriptor const* register_dynamic_tool(tool_descriptor desc);
+    void                   clear_dynamic_tools();
+    // todo: can we make this `std::span`?
+    [[nodiscard]] std::vector<tool_descriptor const*> dynamic_tools();
 
-    tool_descriptor const* find_tool(std::string_view name);
+    /// Find tool based on name
+    [[nodiscard]] tool_descriptor const* find_tool(std::string_view name) noexcept;
 
     // Locale-aware name ordering (LC_COLLATE from the environment), shared by
     // list/list.tools/delegate so the catalog has one order.

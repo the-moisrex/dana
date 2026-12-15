@@ -497,24 +497,26 @@ Options:
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
-    DANA_TOOL(
-      {.name = "read",
-       .summary =
-         "Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line "
-         "number.",
-       .execute_fn        = &execute_read,
-       .render_help_fn    = &render_help_read,
-       .permission_action = "read",
-       .files             = file_effect::embeds,
-       .input             = schema::make_input(
-         {
-           schema::int_flag("offset", "Start reading from line or entry N (1-based, default 1)"),
-           schema::int_flag("head", "Keep only the first N lines or entries"),
-           schema::bool_flag("num", "Number the lines"),
-           schema::bool_flag("force", "Re-read the full body even if an unchanged note was shown."),
-         },
-         {
-           schema::argument("FILE", "File or directory to read", true, true),
-         })});
+    DANA_TOOL({
+      .name = "read",
+      .summary =
+        "Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line "
+        "number.",
+      .execute_fn        = &execute_read,
+      .render_help_fn    = &render_help_read,
+      .permission_action = "read",
+      .files             = file_effect::embeds,
+      .input             = schema::make_input(
+        {
+          schema::int_flag("offset", "Start reading from line or entry N (1-based, default 1)"),
+          schema::int_flag("head", "Keep only the first N lines or entries"),
+          schema::bool_flag("num", "Number the lines"),
+          schema::bool_flag("force", "Re-read the full body even if an unchanged note was shown."),
+        },
+        {
+          schema::argument("FILE", "File or directory to read", true, true),
+        }),
+      .category = dana::tool_category::core,
+    });
 
 } // namespace dana

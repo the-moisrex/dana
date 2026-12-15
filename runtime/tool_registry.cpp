@@ -37,103 +37,46 @@ namespace dana {
         }
     } // namespace
 
-    std::string_view to_string(tool_category const value) noexcept {
+    std::string to_string(tool_category const value) {
+        if (value == tool_category::none) {
+            return "none";
+        }
+        std::string out;
+        auto const  append = [&out](std::string_view const name) {
+            if (!out.empty()) {
+                out.push_back(',');
+            }
+            out.append(name);
+        };
         using enum tool_category;
-        switch (value) {
-            case core: return "core";
-            case ai: return "ai";
-            case history: return "history";
-            case catalog: return "catalog";
-            case code: return "code";
-            case git: return "git";
-            case tse: return "tse";
-            case mcp: return "mcp";
-            case other: return "other";
+        if (has_category(value, core)) {
+            append("core");
         }
-        return "other";
-    }
-
-    tool_category category_for(std::string_view const name) noexcept {
-        if (name.starts_with("ai.")) {
-            return tool_category::ai;
+        if (has_category(value, ai)) {
+            append("ai");
         }
-        if (name == "tse" || name.starts_with("tse.")) {
-            return tool_category::tse;
+        if (has_category(value, history)) {
+            append("history");
         }
-        if (name == "last" || name == "last.ai" || name.starts_with("history")) {
-            return tool_category::history;
+        if (has_category(value, catalog)) {
+            append("catalog");
         }
-        if (name == "commit" || name == "repo" || name == "verify" || name == "gh.issue" || name.starts_with("git.")) {
-            return tool_category::git;
+        if (has_category(value, code)) {
+            append("code");
         }
-        if (name == "list" || name == "list.tools" || name == "tools" || name == "auto") {
-            return tool_category::catalog;
+        if (has_category(value, git)) {
+            append("git");
         }
-
-        static constexpr auto kCore = std::to_array<std::string_view>({
-          "note",    "files", "stdin",   "clipboard",  "c.p",        "c.c",        "length",        "save",
-          "flush",   "stash", "stashed", "stash.list", "stash.show", "stash.drop", "clear",         "expect",
-          "extract", "exec",  "each",    "delegate",   "skill.gen",  "compress",   "compress.list", "compress.delegate",
-          "project", "glob",  "grep",    "read",       "paths",      "cli",
-        });
-        for (auto const entry : kCore) {
-            if (name == entry) {
-                return tool_category::core;
-            }
+        if (has_category(value, tse)) {
+            append("tse");
         }
-
-        static constexpr auto kCode = std::to_array<std::string_view>({
-          "fix",
-          "review",
-          "tests",
-          "refactor",
-          "cpp",
-          "cpp.core",
-          "cpp-reviewer",
-          "run",
-          "clang-tidy",
-          "cmake",
-          "gdb",
-          "spp",
-          "gtest",
-          "gtest-case",
-          "new",
-          "debug",
-          "benchmark",
-          "bigo",
-          "branchless",
-          "comments",
-          "compile-time",
-          "docstring",
-          "explain",
-          "hoist-if",
-          "migrate",
-          "optimize-prompt",
-          "overengineering",
-          "perf",
-          "security",
-          "stupid",
-          "table-lookup",
-          "api",
-          "ci",
-          "docker",
-          "readme",
-          "symbols",
-          "fs8.mod",
-          "fs8.test",
-          "de-export",
-          "plan",
-          "man",
-          "cppman",
-          "whatwg-url-specs",
-        });
-        for (auto const entry : kCode) {
-            if (name == entry) {
-                return tool_category::code;
-            }
+        if (has_category(value, mcp)) {
+            append("mcp");
         }
-
-        return tool_category::other;
+        if (has_category(value, other)) {
+            append("other");
+        }
+        return out;
     }
 
     bool tool_descriptor_less(tool_descriptor const* a, tool_descriptor const* b) noexcept {
@@ -148,11 +91,11 @@ namespace dana {
         return a->name < b->name; // collation-equal names: deterministic tiebreak
     }
 
-    std::span<tool_descriptor const> get_all_tools() {
+    std::span<tool_descriptor const> all_tools() {
         return {tools_storage.data(), tools_count};
     }
 
-    std::vector<tool_descriptor const*> get_dynamic_tools() {
+    std::vector<tool_descriptor const*> dynamic_tools() {
         // A deque has no contiguous `data()`, so hand out stable pointers.
         std::vector<tool_descriptor const*> pointers;
         pointers.reserve(dynamic().tools.size());
@@ -183,10 +126,10 @@ namespace dana {
         dynamic().strings.clear();
     }
 
-    tool_descriptor const* find_tool(std::string_view name) {
-        for (std::size_t i = 0; i < tools_count; ++i) {
-            if (tools_storage[i].name == name) {
-                return &tools_storage[i];
+    tool_descriptor const* find_tool(std::string_view const name) noexcept try {
+        for (auto const& desc : tools_storage) {
+            if (desc.name == name) [[likely]] {
+                return &desc;
             }
         }
         for (auto const& desc : dynamic().tools) {
@@ -194,10 +137,13 @@ namespace dana {
                 return &desc;
             }
         }
+        [[unlikely]] { return nullptr; }
+    } catch (...) {
         return nullptr;
     }
 
     std::vector<std::string_view> list_tool_names() {
+        // todo: jesus optimize this:
         std::vector<tool_descriptor const*> sorted;
         sorted.reserve(tools_count);
         for (std::size_t i = 0; i < tools_count; ++i) {
@@ -215,6 +161,14 @@ namespace dana {
     bool register_tool(tool_descriptor desc) noexcept try {
         if (desc.name.empty() || desc.execute_fn == nullptr) [[unlikely]] {
             std::println(stderr, "prompt: register_tool: a tool needs a name and an executor");
+            std::abort();
+        }
+
+        if (desc.category == tool_category::none) [[unlikely]] {
+            std::println(stderr,
+                         "prompt: '{:.{}}': a tool must declare its category",
+                         desc.name.data(),
+                         static_cast<int>(desc.name.size()));
             std::abort();
         }
 
@@ -253,26 +207,10 @@ namespace dana {
                 std::abort();
             }
         };
-        if (desc.input) {
-            for (auto& par : desc.input->parameters) {
-                if (par.kind == schema::type::json) {
-                    if (par.subschema_json == nullptr) [[unlikely]] {
-                        std::println(stderr,
-                                     "prompt: '{:.{}}': json_blob '{}' has no subschema",
-                                     desc.name.data(),
-                                     static_cast<int>(desc.name.size()),
-                                     par.name);
-                        std::abort();
-                    }
-                    par.compiled_subschema = compile_schema(par.subschema_json, "json_blob subschema");
-                }
-            }
-        }
         if (desc.output_schema != nullptr) {
             desc.compiled_output_schema = compile_schema(desc.output_schema, "output_schema");
         }
 
-        desc.category                   = category_for(desc.name);
         tools_storage.at(tools_count++) = std::move(desc);
         return true;
     } catch (std::exception const& err) {

@@ -2036,6 +2036,7 @@ namespace {
       .render_help_fn = &render_help_ai_chatgpt,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_chatgpt,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2045,6 +2046,7 @@ namespace {
       .render_help_fn = &render_help_ai_claude,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_claude,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2054,6 +2056,7 @@ namespace {
       .render_help_fn = &render_help_ai_dseek,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_dseek,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2063,6 +2066,7 @@ namespace {
       .render_help_fn = &render_help_ai_gap,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gap,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2072,6 +2076,7 @@ namespace {
       .render_help_fn = &render_help_ai_gemini,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gemini,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2081,6 +2086,7 @@ namespace {
       .render_help_fn = &render_help_ai_grok,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_grok,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2090,6 +2096,7 @@ namespace {
       .render_help_fn = &render_help_ai_kimi,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_kimi,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2099,6 +2106,7 @@ namespace {
       .render_help_fn = &render_help_ai_perplexity,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_perplexity,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2108,6 +2116,7 @@ namespace {
       .render_help_fn = &render_help_ai_avalai,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_avalai,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2118,6 +2127,7 @@ namespace {
       .render_help_fn = &render_help_ai_chatgpt_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_chatgpt_api,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2127,6 +2137,7 @@ namespace {
       .render_help_fn = &render_help_ai_claude_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_claude_api,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2136,6 +2147,7 @@ namespace {
       .render_help_fn = &render_help_ai_dseek_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_dseek_api,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2145,6 +2157,7 @@ namespace {
       .render_help_fn = &render_help_ai_gap_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gap_api,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2154,6 +2167,7 @@ namespace {
       .render_help_fn = &render_help_ai_gemini_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gemini_api,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2163,6 +2177,7 @@ namespace {
       .render_help_fn = &render_help_ai_grok_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_grok_api,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2173,6 +2188,7 @@ namespace {
       .render_help_fn = &render_help_ai_kimi_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_kimi_api,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2182,6 +2198,7 @@ namespace {
       .render_help_fn = &render_help_ai_perplexity_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_perplexity_api,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2191,6 +2208,7 @@ namespace {
       .render_help_fn = &render_help_ai_avalai_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_avalai_api,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2201,6 +2219,7 @@ namespace {
       .render_help_fn = &render_help_ai_lms,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_lms,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2212,6 +2231,7 @@ namespace {
       .render_help_fn = &render_help_ai_openai,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_openai,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2221,6 +2241,7 @@ namespace {
       .render_help_fn = &render_help_ai_openrouter,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_openrouter,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2230,6 +2251,7 @@ namespace {
       .render_help_fn = &render_help_ai_debate,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_debate,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2239,6 +2261,7 @@ namespace {
       .render_help_fn = &render_help_ai_reply,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_reply,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2248,6 +2271,7 @@ namespace {
       .render_help_fn = &render_help_ai_reply,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_reply,
+      .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
@@ -2257,6 +2281,7 @@ namespace {
       .render_help_fn = &render_help_ai_debate,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_debate,
+      .category       = dana::tool_category::ai,
     });
 
 } // namespace

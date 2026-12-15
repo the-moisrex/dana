@@ -908,6 +908,7 @@ Options:
       .render_help_fn = &render_help_history,
       .complete_fn    = &complete_history,
       .record         = false,
+      .category       = dana::tool_category::history,
     });
 
     DANA_TOOL({
@@ -917,6 +918,7 @@ Options:
       .render_help_fn = &render_help_history_last,
       .complete_fn    = &complete_history,
       .record         = false,
+      .category       = dana::tool_category::history,
     });
 
     DANA_TOOL({
@@ -926,6 +928,7 @@ Options:
       .render_help_fn = &render_help_history_last,
       .complete_fn    = &complete_history,
       .record         = false,
+      .category       = dana::tool_category::history,
     });
 
     DANA_TOOL({
@@ -935,6 +938,7 @@ Options:
       .render_help_fn = &render_help_history_list,
       .complete_fn    = &complete_list,
       .record         = false,
+      .category       = dana::tool_category::history,
     });
 
     DANA_TOOL({
@@ -943,6 +947,7 @@ Options:
       .execute_fn     = &execute_history_dir,
       .render_help_fn = &render_help_history_dir,
       .record         = false,
+      .category       = dana::tool_category::history,
     });
 
     DANA_TOOL({
@@ -952,6 +957,7 @@ Options:
       .render_help_fn = &render_help_last_ai,
       .complete_fn    = &complete_last_ai,
       .record         = false,
+      .category       = dana::tool_category::history,
     });
 
     DANA_TOOL({
@@ -961,5 +967,6 @@ Options:
       .render_help_fn = &render_help_last_ai,
       .complete_fn    = &complete_last_ai,
       .record         = false,
+      .category       = dana::tool_category::history,
     });
 } // namespace

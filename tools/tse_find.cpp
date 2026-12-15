@@ -26,6 +26,7 @@ namespace dana {
         "execute the command and relax filters until the screen returns matches.",
       .execute_fn     = &execute_tse_find,
       .render_help_fn = &render_help_tse_find,
+      .category       = dana::tool_category::tse,
     });
 
 } // namespace dana

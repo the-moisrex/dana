@@ -73,6 +73,7 @@ Options:
       .summary        = "Replace conditional logic with precomputed table lookups.",
       .execute_fn     = &execute_table_lookup,
       .render_help_fn = &render_help_table_lookup,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

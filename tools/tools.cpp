@@ -33,12 +33,12 @@ namespace dana {
         };
 
         struct [[nodiscard]] tools_options {
-            format                     how             = format::markdown;
-            audience                   who             = audience::human;
-            bool                       format_explicit = false;
-            bool                       compact         = false;
-            bool                       all_categories  = true;
-            std::vector<tool_category> categories;
+            format        how             = format::markdown;
+            audience      who             = audience::human;
+            bool          format_explicit = false;
+            bool          compact         = false;
+            bool          all_categories  = true;
+            tool_category categories      = tool_category::none;
             // Prompt names to keep (empty = every name) and to drop. The agentic loop
             // uses these to hand the model a short, task-specific tool list.
             std::vector<std::string> only;
@@ -67,6 +67,9 @@ namespace dana {
             if (name == "tse") {
                 return tool_category::tse;
             }
+            if (name == "mcp") {
+                return tool_category::mcp;
+            }
             if (name == "other") {
                 return tool_category::other;
             }
@@ -76,7 +79,7 @@ namespace dana {
         void add_categories(tools_options& opts, std::string_view list) {
             if (list == "all") {
                 opts.all_categories = true;
-                opts.categories.clear();
+                opts.categories     = tool_category::none;
                 return;
             }
             opts.all_categories = false;
@@ -89,7 +92,7 @@ namespace dana {
                 if (!category.has_value()) {
                     throw usage_error{"tools: unknown category '" + std::string(part) + "'\n"};
                 }
-                opts.categories.push_back(*category);
+                opts.categories |= *category;
                 if (end == std::string_view::npos) {
                     break;
                 }
@@ -245,7 +248,7 @@ namespace dana {
             if (desc.pinned) {
                 return true;
             }
-            return std::ranges::find(opts.categories, desc.category) != opts.categories.end();
+            return has_category(desc.category, opts.categories);
         }
 
         // The tool schema for one registered prompt: its declared schema when it has
@@ -383,10 +386,10 @@ without a tool block.
             }
             prompts.push_back(&desc);
         };
-        for (auto const& desc : get_all_tools()) {
+        for (auto const& desc : all_tools()) {
             add_desc(desc);
         }
-        for (auto const* desc : get_dynamic_tools()) {
+        for (auto const* desc : dynamic_tools()) {
             add_desc(*desc);
         }
         std::sort(prompts.begin(), prompts.end(), tool_descriptor_less);
@@ -462,7 +465,7 @@ agentic chain reads before composing a `prompt ...` command or a JSON tool call.
 
 Options:
   --category NAME[,NAME...]  Only these categories (default: all). Names: core,
-                             ai, history, catalog, code, git, tse, other.
+                             ai, history, catalog, code, git, tse, mcp, other.
   --only NAME[,NAME...]      Only these prompt names (default: all)
   --exclude NAME[,NAME...]   Drop these prompt names
   --compact                  One line per prompt: name [category] summary
@@ -491,6 +494,7 @@ See also: `.list` (short descriptions), `.list.tools` (full help),
       .summary        = "Describe the prompt catalog as tool schemas (markdown, JSON Schema or names).",
       .execute_fn     = &execute_tools,
       .render_help_fn = &render_help_tools,
+      .category       = dana::tool_category::catalog,
     });
 
 } // namespace dana

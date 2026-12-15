@@ -255,4 +255,5 @@ DANA_TOOL({
   .complete_fn       = &complete_grep,
   .permission_action = "grep",
   .input             = grep_schema(),
+  .category          = dana::tool_category::core,
 });

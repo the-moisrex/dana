@@ -927,6 +927,7 @@ Examples:
       .role           = chain_role::sink,
       .complete_fn    = &extract::complete_selector,
       .takes_body     = true,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

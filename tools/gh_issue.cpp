@@ -137,6 +137,7 @@ Options:
                         "or produces a generic implementation prompt.",
       .execute_fn     = &execute_gh_issue,
       .render_help_fn = &render_help_gh_issue,
+      .category       = dana::tool_category::git,
     });
 
 } // namespace dana

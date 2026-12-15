@@ -235,6 +235,7 @@ Options:
         "Builds an article-writing prompt from stdin, fetching subtitles from a URL or a downloaded media file.",
       .execute_fn     = &execute_yt,
       .render_help_fn = &render_help_yt,
+      .category       = dana::tool_category::other,
     });
 
 } // namespace dana

@@ -46,6 +46,7 @@ Options:
       .summary        = "Review this code like a strong practical reviewer.",
       .execute_fn     = &execute_review,
       .render_help_fn = &render_help_review,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

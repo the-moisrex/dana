@@ -51,6 +51,7 @@ Options:
       .summary        = "Hoist invariant if statements out of loops for performance.",
       .execute_fn     = &execute_hoist_if,
       .render_help_fn = &render_help_hoist_if,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

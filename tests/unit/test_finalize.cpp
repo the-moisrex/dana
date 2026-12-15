@@ -53,6 +53,7 @@ namespace {
       .execute_fn     = &execute_stub,
       .render_help_fn = &render_help_stub,
       .finalize       = &finalize_a,
+      .category       = tool_category::other,
     });
     DANA_TOOL({
       .name           = "test.finalize.b",
@@ -60,6 +61,7 @@ namespace {
       .execute_fn     = &execute_stub,
       .render_help_fn = &render_help_stub,
       .finalize       = &finalize_b,
+      .category       = tool_category::other,
     });
     DANA_TOOL({
       .name           = "test.finalize.fail",
@@ -67,6 +69,7 @@ namespace {
       .execute_fn     = &execute_stub,
       .render_help_fn = &render_help_stub,
       .finalize       = &finalize_fail,
+      .category       = tool_category::other,
     });
 
     void test_runs_in_order_and_dedups() {

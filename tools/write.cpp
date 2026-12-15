@@ -161,21 +161,23 @@ Examples:
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
-    DANA_TOOL(
-      {.name              = "write",
-       .summary           = "Write the accumulated chain context (or --content) to FILE, overwriting it if it exists.",
-       .tool_summary      = "Write text to a file, creating parent directories and overwriting an existing file.",
-       .execute_fn        = &execute_write,
-       .render_help_fn    = &render_help_write,
-       .role              = chain_role::sink,
-       .preflight         = &preflight_write,
-       .stream_output     = false,
-       .permission_action = "edit",
-       .edits_files       = true,
-       .input             = schema::make_input(
-         {
-           schema::str_flag("content", "The exact text to write (byte for byte).", "TEXT"),
-         },
-         {schema::argument("file", "The file to write.", true)})});
+    DANA_TOOL({
+      .name              = "write",
+      .summary           = "Write the accumulated chain context (or --content) to FILE, overwriting it if it exists.",
+      .tool_summary      = "Write text to a file, creating parent directories and overwriting an existing file.",
+      .execute_fn        = &execute_write,
+      .render_help_fn    = &render_help_write,
+      .role              = chain_role::sink,
+      .preflight         = &preflight_write,
+      .stream_output     = false,
+      .permission_action = "edit",
+      .edits_files       = true,
+      .input             = schema::make_input(
+        {
+          schema::str_flag("content", "The exact text to write (byte for byte).", "TEXT"),
+        },
+        {schema::argument("file", "The file to write.", true)}),
+      .category = dana::tool_category::code,
+    });
 
 } // namespace dana

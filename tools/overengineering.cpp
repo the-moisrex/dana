@@ -270,6 +270,7 @@ Options:
       .execute_fn     = &execute_overengineering,
       .render_help_fn = &render_help_overengineering,
       .complete_fn    = &complete_overengineering,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

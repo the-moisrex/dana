@@ -284,6 +284,7 @@ Options:
       .render_help_fn = &render_help_tse_intraday,
       .complete_fn    = &tse_data::complete_instrument,
       .declare        = &tse_data::declare_identifier,
+      .category       = dana::tool_category::tse,
     });
 
     DANA_TOOL({
@@ -297,6 +298,7 @@ Options:
         "prompt (`prompt .tse.intraday فولاد .tse.intraday.analysis`).",
       .execute_fn     = &execute_tse_intraday_analysis,
       .render_help_fn = &render_help_tse_intraday_analysis,
+      .category       = dana::tool_category::tse,
     });
 
 } // namespace dana

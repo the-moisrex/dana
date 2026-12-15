@@ -72,6 +72,7 @@ Options:
       .summary        = "Rewrite this C++ code to be branchless.",
       .execute_fn     = &execute_branchless,
       .render_help_fn = &render_help_branchless,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

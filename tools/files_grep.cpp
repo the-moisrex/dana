@@ -225,6 +225,7 @@ namespace dana {
       .execute_fn     = &execute_files_grep,
       .render_help_fn = &render_help_files_grep,
       .files          = file_effect::embeds,
+      .category       = dana::tool_category::core,
     });
     DANA_TOOL({
       .name           = "read.grep",
@@ -232,6 +233,7 @@ namespace dana {
       .execute_fn     = &execute_read_grep,
       .render_help_fn = &render_help_read_grep,
       .files          = file_effect::embeds,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

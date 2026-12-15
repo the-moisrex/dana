@@ -47,6 +47,7 @@ Options:
       .summary        = "Find the stupid mistakes in this code.",
       .execute_fn     = &execute_stupid,
       .render_help_fn = &render_help_stupid,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

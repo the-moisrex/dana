@@ -291,6 +291,7 @@ as well, and shell completion offers only changed files.
       .finalize         = &finalize_commit,
       .files            = file_effect::none,
       .files_completion = file_completion::changed,
+      .category         = dana::tool_category::git,
     });
 
 } // namespace dana

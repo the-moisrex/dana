@@ -54,6 +54,7 @@ Examples:
         "works standalone or chained onto a data prompt.",
       .execute_fn     = &execute_tse_times,
       .render_help_fn = &render_help_tse_times,
+      .category       = dana::tool_category::tse,
     });
 
 } // namespace dana

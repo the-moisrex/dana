@@ -126,6 +126,7 @@ Examples:
       .render_help_fn = &render_help_files_only,
       .complete_fn    = &complete_files_only,
       .files          = file_effect::filters,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

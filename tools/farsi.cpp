@@ -26,6 +26,7 @@ Options:
       .summary        = "Translate to Farsi.",
       .execute_fn     = &execute_farsi,
       .render_help_fn = &render_help_farsi,
+      .category       = dana::tool_category::other,
     });
 
 } // namespace dana

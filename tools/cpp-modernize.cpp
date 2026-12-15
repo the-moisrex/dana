@@ -33,6 +33,7 @@ Options:
       .summary        = "Modernize this C++ code to the C++ Core Guidelines and C++26.",
       .execute_fn     = &execute_cpp_modernize,
       .render_help_fn = &render_help_cpp_modernize,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

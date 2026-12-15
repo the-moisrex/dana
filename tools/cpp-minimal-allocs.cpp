@@ -33,6 +33,7 @@ Options:
       .summary        = "Ask the AI to rewrite this code to use as few heap allocations as possible.",
       .execute_fn     = &execute_cpp_minimal_allocations,
       .render_help_fn = &render_help_cpp_minimal_allocations,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

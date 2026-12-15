@@ -151,6 +151,7 @@ Examples:
       .summary        = "Read from the clipboard and embed the content as context for the AI.",
       .execute_fn     = &execute_clipboard,
       .render_help_fn = &render_help_clipboard,
+      .category       = dana::tool_category::core,
     });
 
     // `.c.p` is the short paste alias; it reuses the same executor.
@@ -159,6 +160,7 @@ Examples:
       .summary        = "Paste alias for `.clipboard`: read the clipboard and embed the content as context.",
       .execute_fn     = &execute_cp,
       .render_help_fn = &render_help_cp,
+      .category       = dana::tool_category::core,
     });
 
     // `.c.c` is the copy sink: the chain context goes to the clipboard unchanged.
@@ -169,6 +171,7 @@ Examples:
       .render_help_fn = &render_help_cc,
       .role           = chain_role::sink,
       .stream_output  = false,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

@@ -93,6 +93,7 @@ Options:
       .execute_fn     = &execute_debug,
       .render_help_fn = &render_help_debug,
       .declare        = &declare_debug,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

@@ -82,7 +82,7 @@ namespace dana::agent {
                 // todo: is this safe?
                 argv.emplace_back(token.data());
             }
-            auto const chain = parse_chain(argv, get_all_tools());
+            auto const chain = parse_chain(argv, all_tools());
             if (!chain.error.empty()) {
                 return;
             }
@@ -100,7 +100,7 @@ namespace dana::agent {
                 // todo: is this safe?
                 argv.emplace_back(token.data());
             }
-            auto const chain = parse_chain(argv, get_all_tools());
+            auto const chain = parse_chain(argv, all_tools());
             if (!chain.error.empty()) [[unlikely]] {
                 throw usage_error{chain.error + "\n"};
             }

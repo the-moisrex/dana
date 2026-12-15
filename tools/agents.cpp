@@ -178,6 +178,7 @@ Options:
       .execute_fn     = &execute_agents,
       .render_help_fn = &render_help_agents,
       .files          = file_effect::embeds,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

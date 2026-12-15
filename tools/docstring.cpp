@@ -47,6 +47,7 @@ Asks the AI to add or improve docstrings for functions, classes, and methods in 
                         "it after a file prompt, e.g. `prompt .files a.cpp .docstring`.",
       .execute_fn     = &execute_docstring,
       .render_help_fn = &render_help_docstring,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

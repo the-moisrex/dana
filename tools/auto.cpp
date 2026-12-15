@@ -406,6 +406,7 @@ Options:
                         "text, or 'english' (translate) for other languages like Arabic.",
       .execute_fn     = &execute_auto,
       .render_help_fn = &render_help_auto,
+      .category       = dana::tool_category::catalog,
     });
 
 } // namespace dana

@@ -42,6 +42,7 @@ Options:
       .summary        = "Review this API design.",
       .execute_fn     = &execute_api,
       .render_help_fn = &render_help_api,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

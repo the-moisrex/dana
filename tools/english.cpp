@@ -28,4 +28,5 @@ DANA_TOOL({
   .summary        = "Translate to English.",
   .execute_fn     = &execute_english,
   .render_help_fn = &render_help_english,
+  .category       = dana::tool_category::other,
 });

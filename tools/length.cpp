@@ -631,6 +631,7 @@ Examples:
       .execute_fn     = &execute_length,
       .render_help_fn = &render_help_length,
       .complete_fn    = &complete_length,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

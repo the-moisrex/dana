@@ -654,6 +654,7 @@ Options:
                     "names are prefix matches.",
       .execute_fn = &execute_gtest_case,
       .render_help_fn = &render_help_gtest_case,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

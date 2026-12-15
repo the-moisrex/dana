@@ -49,6 +49,7 @@ Options:
                         "it works, and its expected impact. No hashtags or weird emojis.",
       .execute_fn     = &execute_tweets,
       .render_help_fn = &render_help_tweets,
+      .category       = dana::tool_category::other,
     });
 
 } // namespace dana

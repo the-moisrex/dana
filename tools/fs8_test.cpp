@@ -10,6 +10,7 @@ namespace dana {
 
     namespace {
 
+        // todo: make this general, and put it in markdown directory
         void embed_file(std::string&                 out,
                         std::string&                 err,
                         std::filesystem::path const& path,
@@ -29,14 +30,14 @@ namespace dana {
             out                    += "```\n";
         }
 
+        // todo: use git_root, this is stupid
         std::filesystem::path find_foresight_root() {
             auto dir = std::filesystem::current_path();
             while (dir != dir.root_path() && dir != std::filesystem::path("/")) {
-                if (std::filesystem::is_regular_file(dir / "AGENTS.md") && std::filesystem::is_directory(dir / "mods"))
-                {
+                if (is_regular_file(dir / "AGENTS.md") && is_directory(dir / "mods")) {
                     return dir;
                 }
-                auto parent = dir.parent_path();
+                auto const parent = dir.parent_path();
                 if (parent == dir) {
                     break;
                 }
@@ -151,6 +152,7 @@ Options:
                         "inside the foresight git repo (or a subdirectory of it).",
       .execute_fn     = &execute_fs8_test,
       .render_help_fn = &render_help_fs8_test,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

@@ -97,6 +97,7 @@ already contain a Codal block still render it; new ones contain market data only
       .render_help_fn = &render_help_tse,
       .complete_fn    = &tse_data::complete_instrument,
       .declare        = &tse_data::declare_identifier,
+      .category       = dana::tool_category::tse,
     });
 
 } // namespace dana

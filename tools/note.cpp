@@ -76,6 +76,7 @@ Options:
       .summary        = "Add a note to the prompt.",
       .execute_fn     = &execute_note,
       .render_help_fn = &render_help_note,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

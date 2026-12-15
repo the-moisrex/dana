@@ -114,6 +114,7 @@ Options:
       .execute_fn     = &execute_git_files,
       .render_help_fn = &render_help_git_files,
       .files          = file_effect::embeds,
+      .category       = dana::tool_category::git,
     });
 
 } // namespace dana

@@ -232,6 +232,7 @@ Examples:
       .render_help_fn = &render_help_history_purge,
       .complete_fn    = &complete_purge,
       .record         = false,
+      .category       = dana::tool_category::history,
     });
 
 } // namespace dana

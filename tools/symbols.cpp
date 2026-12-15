@@ -58,6 +58,7 @@ Options:
                         "otherwise it reads stdin. Example: `prompt symbols $(fzf)`",
       .execute_fn     = &execute_symbols,
       .render_help_fn = &render_help_symbols,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

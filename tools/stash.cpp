@@ -615,6 +615,7 @@ Options:
       .complete_fn    = &complete_stash_names,
       .preflight      = &preflight_stash,
       .stream_output  = false,
+      .category       = dana::tool_category::core,
     });
 
     DANA_TOOL({
@@ -623,6 +624,7 @@ Options:
       .execute_fn     = &execute_stash_list,
       .render_help_fn = &render_help_stash_list,
       .record         = false,
+      .category       = dana::tool_category::core,
     });
 
     DANA_TOOL({
@@ -632,6 +634,7 @@ Options:
       .render_help_fn = &render_help_stash_show,
       .complete_fn    = &complete_stash_names,
       .record         = false,
+      .category       = dana::tool_category::core,
     });
 
     DANA_TOOL({
@@ -641,6 +644,7 @@ Options:
       .render_help_fn = &render_help_stash_drop,
       .complete_fn    = &complete_stash_names,
       .record         = false,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

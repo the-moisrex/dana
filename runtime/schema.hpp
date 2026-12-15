@@ -25,10 +25,6 @@
 #include <string_view>
 #include <vector>
 
-namespace dana::json_schema {
-    class Schema;
-} // namespace dana::json_schema
-
 namespace dana::schema {
 
     // The parameter types the CLI can express. Strings and value flags dominate;
@@ -37,10 +33,6 @@ namespace dana::schema {
         boolean,
         string,
         integer,
-        // A nested JSON value carried as one `--name <json>` argument. The
-        // subschema is an opaque literal here so this header stays JSON-free;
-        // `tool_call.cpp` parses and validates it.
-        json,
     };
 
     [[nodiscard]] std::string_view to_string(type value);
@@ -58,12 +50,6 @@ namespace dana::schema {
         // for a mode toggle such as clang-tidy's `+fix`. A `+` flag has no short alias.
         std::string flag_prefix = "--";
         std::string alias; // short flag without dashes ("h"); "" for none
-        // Only for `type::json`: the JSON Schema literal the value must satisfy.
-        // A string literal owned by the prompt's translation unit; never freed.
-        char const* subschema_json                    = nullptr;
-        // Filled by the registry from `subschema_json` (compiled once); opaque so
-        // this header stays JSON-free. Null means "parse on demand" (unit tests).
-        json_schema::Schema const* compiled_subschema = nullptr;
     };
 
     // A documented positional operand (a FILE, a PATTERN, ...). Schemas keep these
@@ -97,17 +83,6 @@ namespace dana::schema {
     parameter
     multi_flag(std::string name, std::string description, std::string placeholder = "VALUE", std::string alias = {});
 
-    // A nested JSON value carried as one `--name <json>` argument. `subschema_json`
-    // is an opaque literal parsed by `tool_call.cpp` (this header stays JSON-free).
-    struct [[nodiscard]] json_blob_options {
-        std::string name;
-        std::string description;
-        char const* subschema_json = nullptr;
-        bool        required       = false;
-    };
-
-    parameter json_blob(json_blob_options opts);
-
     operand argument(std::string name, std::string description, bool required = false, bool variadic = false);
     input   make_input(std::vector<parameter> parameters, std::vector<operand> operands = {});
 
@@ -117,11 +92,8 @@ namespace dana::schema {
     // never executable.
     input from_help(std::string_view help);
 
-    // Renderers. `to_json` is implemented in `sdk/tool_call.cpp` (the JSON-aware
+    // Renderers. The JSON forms live in `tool_call.hpp` (the JSON-aware
     // translation unit), so this header stays free of nlohmann.
-    [[nodiscard]] std::string to_json(std::string_view name, std::string_view summary, input const& value); // pretty
-                                                                                                            // JSON
-                                                                                                            // Schema
     [[nodiscard]] std::string
     to_markdown(std::string_view name, std::string_view summary, input const& value); // an AI-facing description
     [[nodiscard]] std::string render_options(input const& value, std::string_view extra = {});

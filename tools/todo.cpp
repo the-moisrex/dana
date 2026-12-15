@@ -129,15 +129,17 @@ namespace dana {
     } // namespace
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
-    DANA_TOOL(
-      {.name              = "todowrite",
-       .summary           = "Replace the session's todo list and get a compact summary back.",
-       .tool_summary      = "Replace the session's todo list and get a compact summary back.",
-       .execute_fn        = &execute_todos_prompt,
-       .role              = chain_role::sink,
-       .permission_action = "todowrite",
-       .remote_input_schema_json =
-         R"({"type":"object","properties":{"todos":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["pending","in_progress","completed","cancelled"]}},"required":["content","status"],"additionalProperties":false}}},"required":["todos"],"additionalProperties":false})",
-       .remote_exec_fn = &execute_todos});
+    DANA_TOOL({
+      .name              = "todowrite",
+      .summary           = "Replace the session's todo list and get a compact summary back.",
+      .tool_summary      = "Replace the session's todo list and get a compact summary back.",
+      .execute_fn        = &execute_todos_prompt,
+      .role              = chain_role::sink,
+      .permission_action = "todowrite",
+      .remote_input_schema_json =
+        R"({"type":"object","properties":{"todos":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["pending","in_progress","completed","cancelled"]}},"required":["content","status"],"additionalProperties":false}}},"required":["todos"],"additionalProperties":false})",
+      .remote_exec_fn = &execute_todos,
+      .category       = dana::tool_category::core,
+    });
 
 } // namespace dana

@@ -64,6 +64,7 @@ namespace dana::agents {
               .execute_fn     = &::dana::execute_agent_prompt,
               .render_help_fn = &render_agent_help,
               .role           = chain_role::sink,
+              .category       = tool_category::ai,
             });
         }
 

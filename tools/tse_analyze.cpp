@@ -134,6 +134,7 @@ Options:
         "prompt (`prompt .tse فولاد .tse.analyze`), adding `.tse.codal` when filings are needed.",
       .execute_fn     = &execute_tse_analyze,
       .render_help_fn = &render_help_tse_analyze,
+      .category       = dana::tool_category::tse,
     });
 
 } // namespace dana

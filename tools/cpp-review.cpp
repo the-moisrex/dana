@@ -60,6 +60,7 @@ Options:
       .summary        = "Builds a prompt for reviewing C++ code from stdin or embedded files.",
       .execute_fn     = &execute_cpp_reviewer,
       .render_help_fn = &render_help_cpp_reviewer,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

@@ -91,6 +91,7 @@ Options:
       .execute_fn     = &execute_regression,
       .render_help_fn = &render_help_regression,
       .declare        = &declare_regression,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

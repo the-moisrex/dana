@@ -158,24 +158,26 @@ Options:
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
-    DANA_TOOL(
-      {.name         = "files",
-       .summary      = "Appends the given fuzzily found files or directory contents as Markdown code blocks. "
-                       "If you're inside a Git repository, file headings are printed relative to the repository root. "
-                       "If no files are provided, `fzf -m` is used to choose them interactively.",
-       .tool_summary = "Appends the given fuzzily found files or directory contents as Markdown code blocks. "
-                       "If you're inside a Git repository, file headings are printed relative to the repository root.",
-       .execute_fn   = &execute_files,
-       .render_help_fn    = &render_help_files,
-       .permission_action = "read",
-       .files             = file_effect::embeds,
-       .input             = schema::make_input(
-         {
-           schema::int_flag("head", "Keep only the first N lines of each embedded file"),
-           schema::bool_flag("num", "Number the lines"),
-         },
-         {
-           schema::argument("FILE", "File or directory to embed", false, true),
-         })});
+    DANA_TOOL({
+      .name              = "files",
+      .summary           = "Appends the given fuzzily found files or directory contents as Markdown code blocks. "
+                           "If you're inside a Git repository, file headings are printed relative to the repository root. "
+                           "If no files are provided, `fzf -m` is used to choose them interactively.",
+      .tool_summary      = "Appends the given fuzzily found files or directory contents as Markdown code blocks. "
+                           "If you're inside a Git repository, file headings are printed relative to the repository root.",
+      .execute_fn        = &execute_files,
+      .render_help_fn    = &render_help_files,
+      .permission_action = "read",
+      .files             = file_effect::embeds,
+      .input             = schema::make_input(
+        {
+          schema::int_flag("head", "Keep only the first N lines of each embedded file"),
+          schema::bool_flag("num", "Number the lines"),
+        },
+        {
+          schema::argument("FILE", "File or directory to embed", false, true),
+        }),
+      .category = dana::tool_category::core,
+    });
 
 } // namespace dana

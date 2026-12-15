@@ -67,22 +67,19 @@ accepted for a variadic operand or a repeatable flag (treated as a one-element
 list), and a one-element array is accepted for a scalar operand, so the model is
 not forced to wrap a single file/command.
 
-**`json_blob`** is the escape hatch for nested JSON while keeping the CLI schema
-as the execution contract: `schema.hpp` stays JSON-free and the subschema is an
-opaque `const char*`; `schema::parse` validates the value against it, then emits
-`--<name> <json-string>`. `json_schema::Schema` is a strict allowlist validator
-(`type`, `properties`, `required`, `items`, `enum`, `const`, `minimum`,
-`maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`,
-`additionalProperties` boolean; annotations ignored; everything else rejected at
-parse time). It keeps int64/uint64 exact, compares mixed int/float exactly, and
-counts `minLength`/`maxLength` in Unicode code points. `output_schema` on a
-descriptor is parsed/compiled once at registry finalization; execution only reads
-the cache. Whatever the provider is told is acceptable must also be accepted by
-`schema::parse` (the alignment invariant, tested for every parameter kind).
+`json_schema::Schema` is a strict allowlist validator (`type`, `properties`,
+`required`, `items`, `enum`, `const`, `minimum`, `maximum`, `minLength`,
+`maxLength`, `minItems`, `maxItems`, `additionalProperties` boolean; annotations
+ignored; everything else rejected at parse time). It keeps int64/uint64 exact,
+compares mixed int/float exactly, and counts `minLength`/`maxLength` in Unicode
+code points. `output_schema` on a descriptor is parsed/compiled once at registry
+finalization; execution only reads the cache. Whatever the provider is told is
+acceptable must also be accepted by `schema::parse` (the alignment invariant,
+tested for every parameter kind).
 
 ## 4. Renderers and completion
 
-`to_json`/`schema::to_json_value` emits one flat JSON-Schema object
+`schema::to_json_value` emits one flat JSON-Schema object
 (`input.properties` keyed by name, each with an `x-flag` carrying the full
 spelling including its `+`/`--` prefix, operands with `x-positional`, a
 `required` array). `input_to_json` is the **canonical, model-visible** schema
@@ -288,8 +285,7 @@ authorization, so a direct call to a hidden tool still goes through policy.
 
 1. Resolve the descriptor (`find_tool`); missing → `unknown_tool`.
 2. Availability (`tool_available_fn`; remote tools) → `unavailable`.
-3. Validate arguments against `input` (including `json_blob` subschemas) →
-   `invalid_arguments`.
+3. Validate arguments against `input` → `invalid_arguments`.
 4. `schema::parse` → argv (or forward raw JSON for a remote tool).
 5. Policy (`policy::engine::evaluate_tool`) → `permission_denied`/`cancelled`.
    Read-only tools reach `allow` through this same policy path; there is no
@@ -519,7 +515,7 @@ provider tools.
 7. **Mode-aware transcript.** API providers get structured entries; web
    providers keep text and opaque site history. Never pretend they are the same.
 8. **Keep CLI-shaped tools.** Dana's tools are tools; the CLI schema is the
-   execution contract. `json_blob` is the escape hatch, not a replacement.
+   execution contract.
 9. **Evidence over speculation.** Do not assume a provider/API shape; record
    fixtures or cite the source.
 10. **No arbitrary C++ after `fork()`.** Background work must re-enter through a
@@ -530,7 +526,7 @@ provider tools.
 Adopted from the earlier design work: one registry/executor; typed results and
 errors; visibility ≠ availability ≠ authorization; safe defaults; streaming
 accumulation keyed by stream identity; canonical transcript with call ids;
-structured output validation; `json_blob`; a strict JSON-Schema allowlist;
+structured output validation; a strict JSON-Schema allowlist;
 `--yes` only bypasses asks; no arbitrary C++ after `fork()`; audit before code;
 defer parallel execution.
 
@@ -596,9 +592,9 @@ them as part of tool calling:
 - **Unit:** `test_schema` (factories, renderers, `from_help`, completion),
   `test_tool_call` (parse/extract/format/argv), `test_tool_result`,
   `test_json_schema` (adversarial keywords, precision, code-point lengths,
-  depth/size), the `json_blob` alignment test, `test_policy` (precedence, hard
-  tier, provenance), `test_catalog_snapshot`, `test_transcript`,
-  `test_compaction`, `test_mcp_protocol`, `test_acp_protocol`.
+  depth/size), `test_policy` (precedence, hard tier, provenance),
+  `test_catalog_snapshot`, `test_transcript`, `test_compaction`,
+  `test_mcp_protocol`, `test_acp_protocol`.
 - **Provider:** recorded fixtures for `openai_compat` (single/multiple/
   interleaved/malformed/incomplete/round-trip).
 - **Integration:** `test_ai_native` (native loop + resume), `test_catalog`,
@@ -632,7 +628,6 @@ DANA_TOOL(
 Rules:
 
 - Declare `.input` to be callable; without it the tool is catalog-only.
-- Use `json_blob` for nested data; keep the CLI contract.
 - Declare `.output_schema` only if the tool emits JSON on stdout.
 - Set `idempotent`/`parallel_safe` only when true.
 - Use `pinned` sparingly (core read/write/edit/grep/glob/files); it is not an

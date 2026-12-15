@@ -45,6 +45,7 @@ Options:
       .summary        = "Review this for performance issues.",
       .execute_fn     = &execute_perf,
       .render_help_fn = &render_help_perf,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

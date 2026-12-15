@@ -720,7 +720,7 @@ Notes:
     argv_span = std::span<char const* const>(argv_pointers.data(), argv_pointers.size());
 
     // Parse chained prompts
-    auto chain = dana::parse_chain(argv_span, dana::get_all_tools());
+    auto chain = dana::parse_chain(argv_span, dana::all_tools());
     if (!chain.error.empty()) {
         std::println(std::cerr, "{}", chain.error);
         return 2;
@@ -766,7 +766,7 @@ Notes:
         sink_args.at(i)     = std::move(parsed);
     }
 
-    auto const plan = dana::plan_chain(chain, dana::get_all_tools());
+    auto const plan = dana::plan_chain(chain, dana::all_tools());
     if (!plan.error.empty()) {
         std::println(std::cerr, "prompt: {}", plan.error);
         return 2;

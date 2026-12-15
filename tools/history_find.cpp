@@ -366,6 +366,7 @@ Examples:
       .render_help_fn = &render_help_history_find,
       .complete_fn    = &complete_find,
       .record         = false,
+      .category       = dana::tool_category::history,
     });
 
 } // namespace dana

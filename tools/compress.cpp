@@ -534,6 +534,7 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
       .render_help_fn = &render_help_compress,
       .complete_fn    = &complete_compress,
       .files          = file_effect::embeds,
+      .category       = dana::tool_category::core,
     });
 
     DANA_TOOL({
@@ -541,6 +542,7 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
       .summary        = "List the project shape and every registered compressor with its one-line summary.",
       .execute_fn     = &execute_compress_list,
       .render_help_fn = &render_help_compress_list,
+      .category       = dana::tool_category::core,
     });
 
     DANA_TOOL({
@@ -549,6 +551,7 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
       .execute_fn     = &execute_compress_delegate,
       .render_help_fn = &render_help_compress_delegate,
       .complete_fn    = &complete_compress,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

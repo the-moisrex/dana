@@ -66,7 +66,7 @@ namespace {
         check_contains(markdown, "--head N", "to_markdown shows a value placeholder");
         check_contains(markdown, "FILE (required)", "to_markdown marks a required operand");
 
-        std::string const json = schema::to_json("demo", "A demo tool.", tool);
+        std::string const json = schema::to_json_value("demo", "A demo tool.", tool).dump(2);
         check_contains(json, R"("name": "demo")", "to_json has the name");
         check_contains(json, R"("type": "boolean")", "to_json maps the boolean type");
         check_contains(json, R"("type": "integer")", "to_json maps the integer type");
@@ -136,7 +136,7 @@ Options:
         check(tool.parameters[0].flag_prefix == "+", "mode_flag uses the + prefix");
         check(tool.parameters[0].kind == schema::type::boolean, "mode_flag is boolean");
         check_contains(schema::to_markdown("demo", "A demo tool.", tool), "+fix", "to_markdown renders +fix");
-        check_contains(schema::to_json("demo", "A demo tool.", tool),
+        check_contains(schema::to_json_value("demo", "A demo tool.", tool).dump(2),
                        R"("x-flag": "+fix")",
                        "to_json renders the + flag spelling");
 

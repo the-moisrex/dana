@@ -285,6 +285,7 @@ Options:
       .summary = "Extracts file paths from stdin and/or arguments, resolves each, and embeds only Git-tracked files.",
       .execute_fn     = &execute_paths,
       .render_help_fn = &render_help_paths,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

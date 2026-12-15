@@ -69,10 +69,10 @@ namespace dana::agents {
         if (only_active_) {
             return std::ranges::any_of(only_, editable);
         }
-        if (std::ranges::any_of(get_all_tools(), editable, as_ref)) {
+        if (std::ranges::any_of(all_tools(), editable, as_ref)) {
             return true;
         }
-        auto const dynamic = get_dynamic_tools();
+        auto const dynamic = dynamic_tools();
         return std::ranges::any_of(dynamic, editable, [](tool_descriptor const* descriptor) {
             return tool_ref{descriptor};
         });

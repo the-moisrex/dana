@@ -78,6 +78,7 @@ Examples:
         "chained onto a data prompt.",
       .execute_fn     = &execute_tse_rigor,
       .render_help_fn = &render_help_tse_rigor,
+      .category       = dana::tool_category::tse,
     });
 
 } // namespace dana

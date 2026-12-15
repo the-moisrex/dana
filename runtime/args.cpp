@@ -9,6 +9,7 @@
 
 namespace dana {
 
+    // todo: this can be optimized
     std::string parse_head_option(text::string_views args, std::optional<std::size_t>& head_lines, bool strict) {
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (args.at(i) != "--head") {
@@ -17,7 +18,7 @@ namespace dana {
             if (i + 1 >= args.size()) {
                 return "Missing value for --head\n";
             }
-            std::string_view value = args[i + 1];
+            auto const value = args[i + 1];
             if (!strict) {
                 // Scripts with their own parser accept any value verbatim (they
                 // never read it); bash's `shift 2` keeps the last --head.
@@ -127,8 +128,8 @@ namespace dana {
                 continue;
             }
             std::filesystem::path file(args.at(i));
-            if (std::filesystem::is_regular_file(file)) {
-                result.files.push_back(std::move(file));
+            if (is_regular_file(file)) {
+                result.files.emplace_back(std::move(file));
             } else {
                 result.missing.push_back(args.at(i));
             }

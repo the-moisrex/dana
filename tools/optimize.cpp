@@ -53,6 +53,7 @@ Options:
       .summary        = "Ask the AI to analyze and improve an input prompt.",
       .execute_fn     = &execute_optimize_prompt,
       .render_help_fn = &render_help_optimize_prompt,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

@@ -631,6 +631,7 @@ Options:
       .complete_fn    = &complete_spp,
       // A modifier-only step reads the symbols the previous `.spp` published.
       .sequential     = true,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

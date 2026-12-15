@@ -50,6 +50,7 @@ Options:
       .summary        = "Refactor this while preserving behavior.",
       .execute_fn     = &execute_refactor,
       .render_help_fn = &render_help_refactor,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

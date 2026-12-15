@@ -43,6 +43,7 @@ Asks the AI to calculate the Big O time and space complexity of the algorithms i
                         "file prompt, e.g. `prompt .files a.cpp .bigo`.",
       .execute_fn     = &execute_bigo,
       .render_help_fn = &render_help_bigo,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

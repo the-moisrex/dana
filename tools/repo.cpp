@@ -363,6 +363,7 @@ Arguments:
                     "a high-level view of the codebase.",
       .execute_fn = &execute_repo,
       .render_help_fn = &render_help_repo,
+      .category       = dana::tool_category::git,
     });
 
 } // namespace dana

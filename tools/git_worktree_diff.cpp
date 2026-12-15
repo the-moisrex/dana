@@ -124,6 +124,7 @@ Options:
                         "those files.",
       .execute_fn     = &execute_git_worktree_diff,
       .render_help_fn = &render_help_git_worktree_diff,
+      .category       = dana::tool_category::git,
     });
 
 } // namespace dana

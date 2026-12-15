@@ -119,6 +119,7 @@ See also: `.skill` (load and manage cached skills), `.delegate` (generate a
                         "($XDG_DATA_HOME/agents/skills/<name>/SKILL.md).",
       .execute_fn     = &execute_skill_gen,
       .render_help_fn = &render_help_skill_gen,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

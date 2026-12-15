@@ -36,6 +36,7 @@ Options:
                         "directly instead of applying a patch or git diff.",
       .execute_fn     = &execute_cli_patch,
       .render_help_fn = &render_help_cli_patch,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

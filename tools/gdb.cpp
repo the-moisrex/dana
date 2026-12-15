@@ -97,6 +97,7 @@ Options:
                         "code (e.g., tracking variables in loops, pretty-printing).",
       .execute_fn     = &execute_gdb,
       .render_help_fn = &render_help_gdb,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

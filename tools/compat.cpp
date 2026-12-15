@@ -74,6 +74,7 @@ Options:
       .summary        = help_summary,
       .execute_fn     = &execute_compat,
       .render_help_fn = &render_help_compat,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

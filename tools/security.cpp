@@ -47,6 +47,7 @@ Options:
       .summary        = "Review this for security and safety issues.",
       .execute_fn     = &execute_security,
       .render_help_fn = &render_help_security,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

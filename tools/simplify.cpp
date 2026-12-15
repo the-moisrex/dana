@@ -27,6 +27,7 @@ Options:
       .summary        = "Simplify code while preserving its existing behavior and public interfaces.",
       .execute_fn     = &execute_simplify,
       .render_help_fn = &render_help_simplify,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

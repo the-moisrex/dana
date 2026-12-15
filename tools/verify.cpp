@@ -677,6 +677,7 @@ as well, and shell completion offers only changed files.
       .complete_fn      = &completion::write_changed_file_values,
       .files            = file_effect::embeds,
       .files_completion = file_completion::changed,
+      .category         = dana::tool_category::git,
     });
 
 } // namespace dana

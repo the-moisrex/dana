@@ -102,6 +102,7 @@ Examples:
       .render_help_fn = &render_help_paths_hide,
       .role           = chain_role::sink,
       .stream_output  = false,
+      .category       = dana::tool_category::core,
     });
 
     DANA_TOOL({
@@ -111,6 +112,7 @@ Examples:
       .render_help_fn = &render_help_paths_reveal,
       .role           = chain_role::sink,
       .stream_output  = false,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

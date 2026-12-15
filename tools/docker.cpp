@@ -59,6 +59,7 @@ Options:
                         "container configurations for best practices.",
       .execute_fn     = &execute_docker,
       .render_help_fn = &render_help_docker,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

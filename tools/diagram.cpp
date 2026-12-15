@@ -96,6 +96,7 @@ Options:
       .execute_fn     = &execute_diagram,
       .render_help_fn = &render_help_diagram,
       .complete_fn    = &complete_diagram,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

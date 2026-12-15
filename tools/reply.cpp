@@ -92,6 +92,7 @@ reports that there is nothing to reply to.
       .execute_fn     = &execute_reply,
       .render_help_fn = &render_help_reply,
       .role           = chain_role::sink,
+      .category       = dana::tool_category::ai,
     });
 
 } // namespace dana

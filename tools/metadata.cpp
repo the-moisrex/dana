@@ -76,6 +76,7 @@ Options:
       .execute_fn     = &execute_metadata,
       .render_help_fn = &render_help_metadata,
       .complete_fn    = &complete_metadata,
+      .category       = dana::tool_category::other,
     });
 
 } // namespace dana

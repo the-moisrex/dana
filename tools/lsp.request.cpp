@@ -96,6 +96,7 @@ Options:
       .summary        = "Send a raw LSP request to the language server and print the JSON result.",
       .execute_fn     = &execute_lsp_request,
       .render_help_fn = &render_help_lsp_request,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

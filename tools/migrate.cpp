@@ -58,6 +58,7 @@ Options:
                         "APIs, language versions, or patterns.",
       .execute_fn     = &execute_migrate,
       .render_help_fn = &render_help_migrate,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

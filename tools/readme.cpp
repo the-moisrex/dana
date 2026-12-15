@@ -78,6 +78,7 @@ Options:
                         "files are provided, analyzes them to generate accurate documentation.",
       .execute_fn     = &execute_readme,
       .render_help_fn = &render_help_readme,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

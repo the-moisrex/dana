@@ -156,6 +156,7 @@ Options:
                         "inside the foresight git repo (or a subdirectory of it).",
       .execute_fn     = &execute_fs8_mod,
       .render_help_fn = &render_help_fs8_mod,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

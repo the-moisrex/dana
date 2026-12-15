@@ -158,6 +158,7 @@ See also: `.tools` (the catalog), `.exec` (run an argv command), `.extract`.
       .execute_fn     = &execute_tools_run,
       .render_help_fn = &render_help_tools_run,
       .role           = chain_role::sink,
+      .category       = dana::tool_category::catalog,
     });
 
 } // namespace dana

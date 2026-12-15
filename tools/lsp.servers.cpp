@@ -152,6 +152,7 @@ Options:
       .summary        = "List the configured language servers and stop their reusable brokers.",
       .execute_fn     = &execute_lsp_servers,
       .render_help_fn = &render_help_lsp_servers,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

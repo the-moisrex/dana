@@ -361,6 +361,7 @@ namespace dana {
       .summary        = "Collect multiple AI chat outputs via the clipboard and combine them into a single prompt.",
       .execute_fn     = &execute_ai_said,
       .render_help_fn = &render_help_ai_said,
+      .category       = dana::tool_category::ai,
     });
 
 } // namespace dana

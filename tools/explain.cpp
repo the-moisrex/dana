@@ -44,6 +44,7 @@ Options:
       .summary        = "Explain this clearly and concretely.",
       .execute_fn     = &execute_explain,
       .render_help_fn = &render_help_explain,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

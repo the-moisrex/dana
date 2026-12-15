@@ -53,6 +53,7 @@ Options:
       .summary        = "Ask the AI to write Google Test (gtest) unit tests for the provided code.",
       .execute_fn     = &execute_gtest,
       .render_help_fn = &render_help_gtest,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

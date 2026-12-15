@@ -159,15 +159,17 @@ namespace dana {
     } // namespace
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
-    DANA_TOOL(
-      {.name              = "question",
-       .summary           = "Ask the user a structured question and return the answer.",
-       .tool_summary      = "Ask the user a structured question and return the answer.",
-       .execute_fn        = &execute_question_prompt,
-       .role              = chain_role::sink,
-       .permission_action = "question",
-       .remote_input_schema_json =
-         R"({"type":"object","properties":{"questions":{"type":"array","items":{"type":"object","properties":{"question":{"type":"string"},"header":{"type":"string"},"options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"description":{"type":"string"}},"required":["label","description"],"additionalProperties":false}},"multiple":{"type":"boolean"}},"required":["question","header","options"],"additionalProperties":false}}},"required":["questions"],"additionalProperties":false})",
-       .remote_exec_fn = &execute_question});
+    DANA_TOOL({
+      .name              = "question",
+      .summary           = "Ask the user a structured question and return the answer.",
+      .tool_summary      = "Ask the user a structured question and return the answer.",
+      .execute_fn        = &execute_question_prompt,
+      .role              = chain_role::sink,
+      .permission_action = "question",
+      .remote_input_schema_json =
+        R"({"type":"object","properties":{"questions":{"type":"array","items":{"type":"object","properties":{"question":{"type":"string"},"header":{"type":"string"},"options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"description":{"type":"string"}},"required":["label","description"],"additionalProperties":false}},"multiple":{"type":"boolean"}},"required":["question","header","options"],"additionalProperties":false}}},"required":["questions"],"additionalProperties":false})",
+      .remote_exec_fn = &execute_question,
+      .category       = dana::tool_category::core,
+    });
 
 } // namespace dana

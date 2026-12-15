@@ -139,6 +139,7 @@ Options:
                         "and untracked files.",
       .execute_fn     = &execute_git_diff,
       .render_help_fn = &render_help_git_diff,
+      .category       = dana::tool_category::git,
     });
 
 } // namespace dana

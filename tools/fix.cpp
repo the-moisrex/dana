@@ -84,6 +84,7 @@ Options:
       .execute_fn     = &execute_fix,
       .render_help_fn = &render_help_fix,
       .declare        = &declare_fix,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

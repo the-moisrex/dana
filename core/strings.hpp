@@ -356,6 +356,10 @@ namespace dana::text {
             return ops.read(base, index);
         }
 
+        [[nodiscard]] string_view_type at(size_type const index) const {
+            return at(static_cast<index_type>(index));
+        }
+
         [[nodiscard]] string_view_type back() const noexcept {
             assert(m_size > 0);
             return ops.read(base, m_size - 1);

@@ -135,6 +135,7 @@ Options:
       .execute_fn     = &execute_ci,
       .render_help_fn = &render_help_ci,
       .files          = file_effect::embeds,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

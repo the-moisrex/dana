@@ -458,6 +458,7 @@ EXAMPLES:
       .execute_fn     = &execute_git_dirty,
       .render_help_fn = &render_help_git_dirty,
       .files          = file_effect::embeds,
+      .category       = dana::tool_category::git,
     });
 
 } // namespace dana

@@ -110,6 +110,7 @@ If stdin is a single URL, it tries to fetch subtitles/text first.
                         "fetch subtitles/text first.",
       .execute_fn     = &execute_summarize,
       .render_help_fn = &render_help_summarize,
+      .category       = dana::tool_category::other,
     });
 
 } // namespace dana

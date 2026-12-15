@@ -27,7 +27,7 @@ namespace dana {
         }
 
         // Sort by name (shared with list.tools/delegate).
-        auto                                prompts = get_all_tools();
+        auto                                prompts = all_tools();
         std::vector<tool_descriptor const*> sorted;
         sorted.reserve(prompts.size());
         for (auto const& desc : prompts) {
@@ -85,6 +85,7 @@ Options:
       .summary        = "List all available prompts with a short description.",
       .execute_fn     = &execute_list,
       .render_help_fn = &render_help_list,
+      .category       = dana::tool_category::catalog,
     });
 
 } // namespace dana

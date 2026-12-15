@@ -103,6 +103,7 @@ Options:
       .summary        = "Ask the language server where a symbol is defined.",
       .execute_fn     = &execute_lsp_definition,
       .render_help_fn = &render_help_lsp_definition,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

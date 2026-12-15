@@ -106,7 +106,7 @@ namespace dana {
             for (auto const token : tokens) {
                 argv.emplace_back(token);
             }
-            auto const chain = parse_chain(argv, get_all_tools());
+            auto const chain = parse_chain(argv, all_tools());
             if (!chain.error.empty()) {
                 throw usage_error{chain.error + "\n"};
             }
@@ -280,6 +280,7 @@ Examples:
       .render_help_fn = &render_help_exec,
       .role           = chain_role::sink,
       .complete_fn    = &extract::complete_selector,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

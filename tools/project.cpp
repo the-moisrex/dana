@@ -91,6 +91,7 @@ Options:
       .summary        = "Detects the project shape and publishes the `project.*` facts.",
       .execute_fn     = &execute_project,
       .render_help_fn = &render_help_project,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

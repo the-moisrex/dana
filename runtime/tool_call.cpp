@@ -3,7 +3,6 @@
 #include "../extract/document.hpp"
 #include "core/strings.hpp"
 #include "errors.hpp"
-#include "json_schema.hpp"
 #include "schema_normalize.hpp"
 #include "tool_registry.hpp"
 
@@ -64,32 +63,6 @@ namespace dana::schema {
         // mapping metadata that only Dana's own catalog uses.
         nlohmann::ordered_json parameter_property(parameter const& par, bool internal) {
             using nlohmann::ordered_json;
-            if (par.kind == type::json) {
-                if (par.subschema_json == nullptr && par.compiled_subschema == nullptr) {
-                    throw usage_error{std::format("tool '{}': json_blob has no subschema\n", par.name)};
-                }
-                std::optional<json_schema::Schema> parsed;
-                json_schema::Schema const*         subschema = par.compiled_subschema;
-                if (subschema == nullptr) {
-                    parsed.emplace(json_schema::Schema::parse_literal(par.subschema_json));
-                    subschema = &*parsed;
-                }
-                ordered_json property;
-                if (par.repeatable) {
-                    property["type"]  = "array";
-                    property["items"] = subschema->value();
-                } else {
-                    property = subschema->value();
-                }
-                if (!par.description.empty()) {
-                    property["description"] = par.description;
-                }
-                if (internal) {
-                    property["x-flag"] = par.flag_prefix + par.name;
-                }
-                return property;
-            }
-
             ordered_json      property;
             std::string const base = std::string(to_string(par.kind));
             if (par.repeatable && par.kind != type::boolean) {
@@ -177,10 +150,6 @@ namespace dana::schema {
         return schema;
     }
 
-    std::string to_json(std::string_view name, std::string_view summary, input const& value) {
-        return to_json_value(name, summary, value).dump(2);
-    }
-
     std::vector<std::string> parse(input const& value, nlohmann::json const& input) {
         if (!input.is_object()) {
             throw usage_error{"tool input must be a JSON object\n"};
@@ -204,34 +173,6 @@ namespace dana::schema {
                 }
                 if (it->get<bool>()) {
                     argv.push_back(par.flag_prefix + par.name);
-                }
-                continue;
-            }
-
-            if (par.kind == type::json) {
-                if (par.subschema_json == nullptr && par.compiled_subschema == nullptr) {
-                    throw usage_error{std::format("tool input '{}': json_blob has no subschema\n", par.name)};
-                }
-                std::optional<json_schema::Schema> parsed;
-                json_schema::Schema const*         subschema = par.compiled_subschema;
-                if (subschema == nullptr) {
-                    parsed.emplace(json_schema::Schema::parse_literal(par.subschema_json));
-                    subschema = &*parsed;
-                }
-                auto const push_json = [&](nlohmann::json const& item) {
-                    subschema->validate(item);
-                    argv.push_back(par.flag_prefix + par.name);
-                    argv.push_back(item.dump());
-                };
-                if (par.repeatable) {
-                    if (!it->is_array()) {
-                        throw usage_error{std::format("tool input '{}': expected an array of JSON values\n", par.name)};
-                    }
-                    for (auto const& item : *it) {
-                        push_json(item);
-                    }
-                } else {
-                    push_json(*it);
                 }
                 continue;
             }

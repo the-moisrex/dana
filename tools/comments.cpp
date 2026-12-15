@@ -47,6 +47,7 @@ Options:
       .summary        = "Improve the comments and inline documentation here.",
       .execute_fn     = &execute_comments,
       .render_help_fn = &render_help_comments,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

@@ -1,6 +1,6 @@
 // The strict JSON Schema validator: the allowlist, the precision rules and the
-// code-point length semantics. This is the contract `output_schema` and every
-// `json_blob` subschema are checked against.
+// code-point length semantics. This is the contract `output_schema` is checked
+// against.
 #include "../../runtime/errors.hpp"
 #include "../../runtime/json_schema.hpp"
 

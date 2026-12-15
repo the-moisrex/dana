@@ -533,6 +533,7 @@ Examples:
       .preflight      = &preflight_save,
       .declare        = &declare_save,
       .stream_output  = false,
+      .category       = dana::tool_category::core,
     });
 
     // `.flush` shares this file because it is the same write path plus the
@@ -547,6 +548,7 @@ Examples:
       .preflight      = &preflight_flush,
       .declare        = &declare_save,
       .stream_output  = false,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

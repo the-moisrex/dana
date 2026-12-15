@@ -167,6 +167,7 @@ cannot redirect the reset. Project and environment rules are untouched.
       .summary        = "Print the effective command policy with each rule's source and verdict.",
       .execute_fn     = &execute_policy_list,
       .render_help_fn = &render_help_policy_list,
+      .category       = dana::tool_category::core,
     });
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
@@ -175,6 +176,7 @@ cannot redirect the reset. Project and environment rules are untouched.
       .summary        = "Clear the user command policy file (atomic, 0600, symlink-safe).",
       .execute_fn     = &execute_policy_reset,
       .render_help_fn = &render_help_policy_reset,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

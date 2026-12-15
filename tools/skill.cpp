@@ -636,6 +636,7 @@ Examples:
       .execute_fn = &execute_skill,
       .render_help_fn = &render_help_skill,
       .complete_fn    = &complete_skill,
+      .category       = dana::tool_category::core,
     });
 
 } // namespace dana

@@ -134,6 +134,7 @@ Options:
       .summary        = "Print the diagnostics the language server reports for the given files.",
       .execute_fn     = &execute_lsp_diagnostics,
       .render_help_fn = &render_help_lsp_diagnostics,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

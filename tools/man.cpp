@@ -76,6 +76,7 @@ Options:
                         "block. This is essentially a shorthand for `prompt cli man -P cat <page>`.",
       .execute_fn     = &execute_man,
       .render_help_fn = &render_help_man,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

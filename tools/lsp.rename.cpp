@@ -194,6 +194,7 @@ Options:
                         "them with --dry-run).",
       .execute_fn     = &execute_lsp_rename,
       .render_help_fn = &render_help_lsp_rename,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

@@ -114,6 +114,7 @@ Options:
                         "bisecting, and other git operations.",
       .execute_fn     = &execute_git,
       .render_help_fn = &render_help_git,
+      .category       = dana::tool_category::git,
     });
 
 } // namespace dana

@@ -92,6 +92,7 @@ Options:
                         "stdin, it automatically simplifies the prompt to focus on fixing the compilation issues.",
       .execute_fn     = &execute_cpp,
       .render_help_fn = &render_help_cpp,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace dana

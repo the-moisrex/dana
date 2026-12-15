@@ -189,6 +189,7 @@ Examples:
       .complete_fn       = &complete_glob,
       .permission_action = "glob",
       .input             = glob_schema(),
+      .category          = dana::tool_category::core,
     });
 
 } // namespace dana

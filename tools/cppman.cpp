@@ -70,6 +70,7 @@ Options:
                         "(which pulls from cppreference.com) and appends it to the prompt context.",
       .execute_fn     = &execute_cppman,
       .render_help_fn = &render_help_cppman,
+      .category       = dana::tool_category::code,
     });
 
 } // namespace
