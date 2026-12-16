@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace dana::capability {
 
@@ -57,20 +58,24 @@ namespace dana::capability {
         all        = read_write | network | executable | subagent | question | clipboard | mcp | lsp,
     };
 
+    [[nodiscard]] constexpr auto operator+(access const value) noexcept {
+        return std::to_underlying(value);
+    }
+
     [[nodiscard]] constexpr access operator|(access const lhs, access const rhs) noexcept {
-        return static_cast<access>(static_cast<std::uint32_t>(lhs) | static_cast<std::uint32_t>(rhs));
+        return static_cast<access>(+lhs | +rhs);
     }
 
     [[nodiscard]] constexpr access operator&(access const lhs, access const rhs) noexcept {
-        return static_cast<access>(static_cast<std::uint32_t>(lhs) & static_cast<std::uint32_t>(rhs));
+        return static_cast<access>(+lhs & +rhs);
     }
 
     [[nodiscard]] constexpr access operator^(access const lhs, access const rhs) noexcept {
-        return static_cast<access>(static_cast<std::uint32_t>(lhs) ^ static_cast<std::uint32_t>(rhs));
+        return static_cast<access>(+lhs ^ +rhs);
     }
 
     [[nodiscard]] constexpr access operator~(access const value) noexcept {
-        return static_cast<access>(~static_cast<std::uint32_t>(value));
+        return static_cast<access>(~+value);
     }
 
     constexpr access& operator|=(access& lhs, access const rhs) noexcept {
