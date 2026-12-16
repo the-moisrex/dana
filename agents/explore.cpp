@@ -10,7 +10,7 @@ namespace dana::agents {
 
     namespace {
 
-        std::string explore_instructions(bool const native) {
+        std::string_view explore_instructions(bool const native) noexcept {
             if (native) {
                 return "You are an exploration specialist. Search the workspace and report what you\n"
                        "find. You are read-only: never create, modify, delete, move or copy files, and\n"
@@ -24,29 +24,25 @@ namespace dana::agents {
                    "absolute paths and concise findings in plain prose with no tool block.\n";
         }
 
+        // The explore subagent: a search specialist that never mutates the
+        // workspace. It can read, grep, glob, fetch and run read-only commands, and
+        // returns absolute paths and concise findings.
+        struct explore_agent final : agent {
+            agent_info info() const override {
+                return {.name = "explore", .description = "Read-only search specialist"};
+            }
+
+            task<agent_result> run(agent_request& request) override {
+                bool const native = request.provider != nullptr && request.provider->native_tools;
+                loop_spec  spec;
+                spec.granted      = read_only_access();
+                spec.instructions = explore_instructions(native);
+                co_return run_agent_loop(request, std::move(spec));
+            }
+        };
+
     } // namespace
-
-    // The explore subagent: a search specialist that never mutates the
-    // workspace. It can read, grep, glob, fetch and run read-only commands, and
-    // returns absolute paths and concise findings.
-    // NOLINTNEXTLINE(misc-use-internal-linkage)
-    class explore_agent final : public agent {
-      public:
-        agent_info info() const override {
-            return {.name = "explore", .description = "Read-only search specialist"};
-        }
-
-        // NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters)
-        task<agent_result> run(agent_request& request) override {
-            bool const native = request.provider != nullptr && request.provider->native_tools;
-            loop_spec  spec;
-            spec.granted      = read_only_access();
-            spec.instructions = explore_instructions(native);
-            co_return run_agent_loop(request, std::move(spec));
-        }
-    };
 
 } // namespace dana::agents
 
-// NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp, fuchsia-statically-constructed-objects)
 DANA_AGENT("explore", "Read-only search specialist", ::dana::agents::explore_agent)
