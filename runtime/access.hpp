@@ -19,29 +19,29 @@
 namespace dana::capability {
 
     // NOLINTNEXTLINE(performance-enum-size) — the mask is a 32-bit permission word.
-    enum access : std::uint32_t {
+    enum struct [[nodiscard]] access : std::uint32_t {
         none = 0,
 
         // Atoms.
-        read_dir        = 1U << 0,
-        write_dir       = 1U << 1,
-        read_repo       = 1U << 2,
-        write_repo      = 1U << 3,
-        read_worktree   = 1U << 4,
-        write_worktree  = 1U << 5,
-        read_external   = 1U << 6,
-        write_external  = 1U << 7,
-        read_env        = 1U << 8,
-        write_env       = 1U << 9,
-        network_read    = 1U << 10,
-        network_write   = 1U << 11,
-        executable      = 1U << 12,
-        subagent        = 1U << 13,
-        question        = 1U << 14,
-        clipboard_read  = 1U << 15,
-        clipboard_write = 1U << 16,
-        mcp             = 1U << 17,
-        lsp             = 1U << 18,
+        read_dir        = 1U << 0U,
+        write_dir       = 1U << 1U,
+        read_repo       = 1U << 2U,
+        write_repo      = 1U << 3U,
+        read_worktree   = 1U << 4U,
+        write_worktree  = 1U << 5U,
+        read_external   = 1U << 6U,
+        write_external  = 1U << 7U,
+        read_env        = 1U << 8U,
+        write_env       = 1U << 9U,
+        network_read    = 1U << 10U,
+        network_write   = 1U << 11U,
+        executable      = 1U << 12U,
+        subagent        = 1U << 13U,
+        question        = 1U << 14U,
+        clipboard_read  = 1U << 15U,
+        clipboard_write = 1U << 16U,
+        mcp             = 1U << 17U,
+        lsp             = 1U << 18U,
 
         // Composites.
         cwd        = read_dir | write_dir,
@@ -85,7 +85,7 @@ namespace dana::capability {
 
     // True when any bit of `needed` is present in `granted`.
     [[nodiscard]] constexpr bool has(access const granted, access const needed) noexcept {
-        return (granted & needed) != none;
+        return (granted & needed) != access::none;
     }
 
     // True when every bit of `needed` is present in `granted`.
