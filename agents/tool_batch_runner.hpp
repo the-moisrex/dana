@@ -28,6 +28,7 @@ namespace dana::agents {
 
     struct bridge;
 
+    // todo: add docstring
     struct [[nodiscard]] tool_batch {
         std::vector<tool_batch_result::call_result> results;
         std::string                                 blocks;
@@ -37,6 +38,7 @@ namespace dana::agents {
         bool cancelled = false;
     };
 
+    // todo: add docstring
     struct [[nodiscard]] tool_batch_runner {
         tool_batch_runner(
           view const&             chain,

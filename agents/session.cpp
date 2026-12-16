@@ -7,25 +7,25 @@
 namespace dana::agents {
 
     void chain_session_ops::append(tool_result const& result) {
-        if (!context_.empty() && !context_.ends_with('\n')) {
-            context_ += '\n';
+        if (!m_context.empty() && !m_context.ends_with('\n')) {
+            m_context += '\n';
         }
-        context_ += result.content;
+        m_context += result.content;
     }
 
     void chain_session_ops::replace(tool_result const& result) {
-        context_ = result.content;
+        m_context = result.content;
     }
 
     void chain_session_ops::append_text(std::string_view text) {
-        if (!context_.empty() && !context_.ends_with('\n')) {
-            context_ += '\n';
+        if (!m_context.empty() && !m_context.ends_with('\n')) {
+            m_context += '\n';
         }
-        context_ += text;
+        m_context += text;
     }
 
     void chain_session_ops::replace_text(std::string_view text) {
-        context_ = text;
+        m_context = text;
     }
 
     void chain_session_ops::rollback(std::size_t /*turns*/) {

@@ -113,7 +113,7 @@ namespace dana::agents {
         ai::compaction::options compact_options;
         compact_options.focus     = options.focus;
         compact_options.summarize = options.summarize;
-        auto finish               = [&](loop_result out) {
+        auto const finish         = [&](loop_result out) {
             // The final transcript is display-only; never spend an LLM call
             // summarizing it. Only the per-turn model context uses the
             // summarizer.
@@ -146,7 +146,8 @@ namespace dana::agents {
 
             auto answered = io.turn(step_prompt);
             text::append_block(result.transcript, answered.answer);
-            if (answered.status != 0) {
+            if (answered.status != 0) [[unlikely]] {
+                // todo: make the error better
                 result.status = answered.status;
                 result.answer = std::move(answered.answer);
                 result.error  = "the turn failed";

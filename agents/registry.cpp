@@ -16,6 +16,7 @@ namespace dana::agents {
 
         constexpr std::size_t kCapacity = 64;
 
+        // todo: is this the best idea to put them globally?
         std::array<entry, kCapacity> registry{};
         std::size_t                  count = 0;
 
@@ -48,16 +49,20 @@ namespace dana::agents {
         return false;
     }
 
-    std::unique_ptr<agent> create_agent(std::string_view name) {
-        for (std::size_t index = 0; index < count; ++index) {
-            if (registry.at(index).info.name == name) {
-                return registry.at(index).factory();
+    std::unique_ptr<agent> create_agent(std::string_view const name) noexcept try {
+        for (auto const& [info, factory] : registry) {
+            if (info.name == name) {
+                assert(factory != nullptr);
+                return factory();
             }
         }
+        return nullptr;
+    } catch (...) {
         return nullptr;
     }
 
     std::vector<agent_info> list_agents() {
+        // todo: can/should we use ranges/span/... instead of returning a vector?
         std::vector<agent_info> out;
         out.reserve(count);
         for (std::size_t index = 0; index < count; ++index) {
@@ -66,12 +71,14 @@ namespace dana::agents {
         return out;
     }
 
-    agent_info const* find_agent_info(std::string_view name) {
-        for (std::size_t index = 0; index < count; ++index) {
-            if (registry.at(index).info.name == name) {
-                return &registry.at(index).info;
+    agent_info const* find_agent_info(std::string_view const name) noexcept try {
+        for (auto const& [info, _] : registry) {
+            if (info.name == name) {
+                return &info;
             }
         }
+        return nullptr;
+    } catch (...) {
         return nullptr;
     }
 

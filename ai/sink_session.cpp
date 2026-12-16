@@ -247,20 +247,19 @@ namespace dana::ai {
           session.options.reserved_completion);
     }
 
-    void save_sink_state(sink_session const& session) {
-        try {
-            state::conversation_record record;
-            record.conversation_id = session.chat->conversation_id();
-            record.model           = session.chat->model();
-            record.history         = session.chat->history();
-            record.messages        = session.chat->messages();
-            record.resume          = session.chat->resume();
-            record.catalog         = session.chat->catalog_fingerprint();
-            std::ignore            = state::save(session.canonical, record, session.scope);
-        } catch (std::exception const&) {
-            // A state write can never fail the turn.
-            (void) 0;
-        }
+    void save_sink_state(sink_session const& session) try {
+        state::conversation_record record;
+        record.conversation_id = session.chat->conversation_id();
+        record.model           = session.chat->model();
+        record.history         = session.chat->history();
+        record.messages        = session.chat->messages();
+        record.resume          = session.chat->resume();
+        record.catalog         = session.chat->catalog_fingerprint();
+        std::ignore            = state::save(session.canonical, record, session.scope);
+    } catch (std::exception const&) {
+        // A state write can never fail the turn.
+        (void) 0;
     }
+
 
 } // namespace dana::ai

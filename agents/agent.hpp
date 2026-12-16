@@ -28,11 +28,13 @@ namespace dana::agents {
 
     struct agent_request;
 
+    // todo: add docstring
     struct [[nodiscard]] agent_info {
         std::string_view name;
         std::string_view description;
     };
 
+    // todo: add docstring
     struct [[nodiscard]] agent_result {
         std::string answer;
         std::string transcript;
@@ -50,6 +52,7 @@ namespace dana::agents {
     // exit code. User cancellation is a normal `agent_result` with
     // `cancelled`, not an exception.
     struct [[nodiscard]] agent_failure : std::runtime_error {
+        // todo: make this member field, private
         tool_status status;
 
         agent_failure(tool_status const value, std::string const& message)
@@ -126,9 +129,9 @@ namespace dana::agents {
     // exactly like the prompt registry fails on capacity.
     bool register_agent(agent_info info, agent_factory factory) noexcept;
 
-    [[nodiscard]] std::unique_ptr<agent>  create_agent(std::string_view name);
+    [[nodiscard]] std::unique_ptr<agent>  create_agent(std::string_view name) noexcept;
     [[nodiscard]] std::vector<agent_info> list_agents();
-    [[nodiscard]] agent_info const*       find_agent_info(std::string_view name);
+    [[nodiscard]] agent_info const*       find_agent_info(std::string_view name) noexcept;
 
 } // namespace dana::agents
 

@@ -29,19 +29,23 @@ namespace dana::agents {
 
     struct bridge;
 
-    // The pieces the agent prepares before opening a transport: native tool
-    // definitions, the system prompt (native only) and the catalog fingerprint
-    // the session records.
+    /**
+     * The pieces the agent prepares before opening a transport: native tool
+     * definitions, the system prompt (native only) and the catalog fingerprint
+     * the session records.
+     */
     struct [[nodiscard]] transport_spec {
         std::vector<nlohmann::json> tools;
         std::string                 system_prompt;
         std::string                 catalog_fingerprint;
     };
 
-    // The operations view over a session. Agents never open dana.db directly;
-    // they call these helpers. The concrete implementation lives in
-    // `agents/session.cpp`.
-    struct session_ops {
+    /**
+     * The operations view over a session. Agents never open dana.db directly;
+     * they call these helpers. The concrete implementation lives in
+     * `agents/session.cpp`.
+     */
+    struct [[nodiscard]] session_ops {
         session_ops()          = default;
         virtual ~session_ops() = default;
 
@@ -64,7 +68,9 @@ namespace dana::agents {
         [[nodiscard]] virtual agent_result run_subagent(std::string_view name, std::string input) = 0;
     };
 
+    // todo: add docstring
     struct [[nodiscard]] agent_request {
+        // todo: don't use references as member fields
         view const&         chain;
         std::string_view    input;
         agent_config        config;

@@ -102,8 +102,9 @@ namespace dana::agents {
         std::string_view last_answer;
     };
 
+    // todo: do we need this?
     struct [[nodiscard]] no_tool_call_decision {
-        enum struct kind : unsigned char {
+        enum struct [[nodiscard]] kind : std::uint8_t {
             finish,
             nudge,
             keep_previous,
@@ -113,9 +114,9 @@ namespace dana::agents {
         std::string prompt;
     };
 
+    // todo: do we need this?
     struct [[nodiscard]] turn_policy {
-        // Decide what happens when a turn has no tool calls. Empty finishes
-        // with the answer.
+        // Decide what happens when a turn has no tool calls. Empty finishes with the answer.
         std::function<no_tool_call_decision(no_tool_call_context const&)> on_no_tool_call;
     };
 

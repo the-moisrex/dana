@@ -14,12 +14,11 @@
 
 namespace dana::agents {
 
+    // todo: add docstring
     struct [[nodiscard]] loop_spec {
-        // The agent's advertised tools before the session's `--read-only` /
-        // `--tools` flags are applied.
+        // The agent's advertised tools before the session's `--read-only` / `--tools` flags are applied.
         toolset tools;
-        // The agent's instruction block (the agent may pick a native vs chat
-        // variant from `request.provider`).
+        // The agent's instruction block (the agent may pick a native vs chat variant from `request.provider`).
         std::string instructions;
         // The agent's own execution boundary and rules.
         permission_gate permission;
@@ -35,11 +34,13 @@ namespace dana::agents {
         turn_policy policy;
     };
 
+    // todo: add docstring
     [[nodiscard]] agent_result run_agent_loop(agent_request& request, loop_spec spec);
 
-    // The standard chat policy: refusal retries, no-action nudging and the DONE
-    // completion marker. `nudge_on_no_action` is true when the effective
-    // toolset can edit files.
+    /**
+     * The standard chat policy: refusal retries, no-action nudging and the DONE completion marker.
+     * `nudge_on_no_action` is true when the effective toolset can edit files.
+     */
     [[nodiscard]] turn_policy standard_turn_policy(bool nudge_on_no_action, int refusal_retries = 3);
 
 } // namespace dana::agents

@@ -34,8 +34,8 @@ namespace dana::ai {
 
     struct [[nodiscard]] sink_session {
         std::string                   label;
-        std::string                   canonical;
-        std::string                   scope;
+        std::string                   canonical; // todo: not a descriptive variable name
+        std::string                   scope; // todo: not sure what this is! either add docstring, or optimize
         provider*                     instance = nullptr;
         std::unique_ptr<conversation> chat;
         cli_options                   options;

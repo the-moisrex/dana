@@ -122,22 +122,20 @@ namespace dana::agents {
             return out;
         }
 
+        struct build_agent final : agent {
+            agent_info info() const override {
+                return {.name = "build", .description = "Full coding agent with read/write tools"};
+            }
+
+            // NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters)
+            task<agent_result> run(agent_request& request) override {
+                loop_spec spec;
+                spec.instructions = build_instructions(is_native(request));
+                co_return run_agent_loop(request, std::move(spec));
+            }
+        };
     } // namespace
 
-    // NOLINTNEXTLINE(misc-use-internal-linkage)
-    class build_agent final : public agent {
-      public:
-        agent_info info() const override {
-            return {.name = "build", .description = "Full coding agent with read/write tools"};
-        }
-
-        // NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters)
-        task<agent_result> run(agent_request& request) override {
-            loop_spec spec;
-            spec.instructions = build_instructions(is_native(request));
-            co_return run_agent_loop(request, std::move(spec));
-        }
-    };
 
 } // namespace dana::agents
 

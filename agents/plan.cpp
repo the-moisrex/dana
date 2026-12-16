@@ -10,7 +10,7 @@ namespace dana::agents {
 
     namespace {
 
-        std::string plan_instructions() {
+        std::string_view plan_instructions() noexcept {
             return R"HELP(You are in PLAN MODE. Your goal is to produce a detailed, decision-complete
 implementation plan before writing any code.
 

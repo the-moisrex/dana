@@ -9,15 +9,15 @@
 namespace dana::agents {
 
     std::string_view tool_ref::name() const noexcept {
-        return descriptor_ == nullptr ? std::string_view{} : descriptor_->name;
+        return m_descriptor == nullptr ? std::string_view{} : m_descriptor->name;
     }
 
     bool tool_ref::edits_files() const noexcept {
-        return descriptor_ != nullptr && descriptor_->edits_files;
+        return m_descriptor != nullptr && m_descriptor->edits_files;
     }
 
     access tool_ref::required() const noexcept {
-        return descriptor_ == nullptr ? access::all : descriptor_->required;
+        return m_descriptor == nullptr ? access::all : m_descriptor->required;
     }
 
     tool_ref find_tool(std::string_view name) {
@@ -28,9 +28,9 @@ namespace dana::agents {
         if (!tool) {
             return;
         }
-        only_active_ = true;
-        if (std::ranges::find(only_, tool) == only_.end()) {
-            only_.push_back(tool);
+        m_only_active = true;
+        if (std::ranges::find(m_only, tool) == m_only.end()) {
+            m_only.push_back(tool);
         }
     }
 
@@ -38,28 +38,28 @@ namespace dana::agents {
         if (!tool) {
             return;
         }
-        if (std::ranges::find(exclude_, tool) == exclude_.end()) {
-            exclude_.push_back(tool);
+        if (std::ranges::find(m_exclude, tool) == m_exclude.end()) {
+            m_exclude.push_back(tool);
         }
     }
 
     void toolset::set_only(std::vector<tool_ref> tools) {
-        only_        = std::move(tools);
-        only_active_ = true;
+        m_only        = std::move(tools);
+        m_only_active = true;
     }
 
     void toolset::clear_exclude() {
-        exclude_.clear();
+        m_exclude.clear();
     }
 
     bool toolset::visible(tool_ref tool) const noexcept {
-        if (!tool || !covers(access_, tool.required())) {
+        if (!tool || !covers(m_access, tool.required())) {
             return false;
         }
-        if (only_active_ && std::ranges::find(only_, tool) == only_.end()) {
+        if (m_only_active && std::ranges::find(m_only, tool) == m_only.end()) {
             return false;
         }
-        return std::ranges::find(exclude_, tool) == exclude_.end();
+        return std::ranges::find(m_exclude, tool) == m_exclude.end();
     }
 
     bool toolset::can_edit() const {
@@ -70,8 +70,8 @@ namespace dana::agents {
             return tool_ref{&descriptor};
         };
 
-        if (only_active_) {
-            return std::ranges::any_of(only_, editable);
+        if (m_only_active) {
+            return std::ranges::any_of(m_only, editable);
         }
         if (std::ranges::any_of(all_tools(), editable, as_ref)) {
             return true;

@@ -13,20 +13,20 @@
 
 namespace dana::agents {
 
-    class [[nodiscard]] chain_session_ops final : public session_ops {
-      public:
-        explicit chain_session_ops(view const& chain) : chain_(&chain) {}
+    // todo: add docstring
+    struct [[nodiscard]] chain_session_ops final : session_ops {
+        explicit chain_session_ops(view const& chain) : m_chain(&chain) {}
 
-        void publish(std::string_view key, std::string_view value) override {
-            published_.set(key, value);
+        void publish(std::string_view const key, std::string_view const value) override {
+            m_published.set(key, value);
         }
 
-        void unpublish(std::string_view key) override {
-            published_.erase(key);
+        void unpublish(std::string_view const key) override {
+            m_published.erase(key);
         }
 
         [[nodiscard]] std::string const& context() const override {
-            return context_;
+            return m_context;
         }
 
         void append(tool_result const& result) override;
@@ -39,17 +39,17 @@ namespace dana::agents {
         [[nodiscard]] agent_result run_subagent(std::string_view name, std::string input) override;
 
         [[nodiscard]] facts const& prior() const noexcept {
-            return prior_of(*chain_);
+            return prior_of(*m_chain);
         }
 
         [[nodiscard]] facts& published() noexcept {
-            return published_;
+            return m_published;
         }
 
       private:
-        view const* chain_ = nullptr;
-        std::string context_;
-        facts       published_;
+        view const* m_chain = nullptr;
+        std::string m_context;
+        facts       m_published;
     };
 
 } // namespace dana::agents
