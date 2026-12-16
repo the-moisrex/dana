@@ -1,5 +1,6 @@
 #include "permission.hpp"
 
+#include "access.hpp"
 #include "ask_bridge.hpp"
 
 #include <algorithm>
@@ -31,8 +32,25 @@ namespace dana::permission {
         }
 
         bool is_path_action(std::string_view const action) {
-            return action == "read" || action == "write" || action == "edit" || action == "external_directory" ||
-                   action == "grep" || action == "glob";
+            if (action == "read" || action == "write" || action == "edit" || action == "external_directory" ||
+                action == "grep" || action == "glob")
+            {
+                return true;
+            }
+            return has(access_for_action(action), access::read | access::write | access::external);
+        }
+
+        // A rule action matches either the semantic action name (wildcard) or
+        // an overlapping capability mask: `write` covers `edit`, `read` covers
+        // `grep`, `executable` covers `shell`, and a capability atom such as
+        // `network_read` matches the actions that include it.
+        bool action_matches(std::string_view const pattern, std::string_view const action) {
+            if (wildcard_match(pattern, action)) {
+                return true;
+            }
+            auto const rule_access   = access_for_action(pattern);
+            auto const action_access = access_for_action(action);
+            return rule_access != access::none && action_access != access::none && covers(rule_access, action_access);
         }
 
         // A pattern made only of `*` and spaces matches every resource. The
@@ -269,7 +287,7 @@ namespace dana::permission {
                     out.action   = std::string(action);
                     out.resource = std::string(resource);
                     for (auto it = node.rules.rbegin(); it != node.rules.rend(); ++it) {
-                        if (wildcard_match(it->action, action) &&
+                        if (action_matches(it->action, action) &&
                             wildcard_match(it->resource, resource, path || is_path_action(action)))
                         {
                             out.verdict  = it->verdict;
@@ -442,7 +460,9 @@ namespace dana::permission {
           {.action = "external_directory",             .resource = "*",   .verdict = effect::ask},
         };
         if (read_only) {
-            for (char const* action : {"edit", "write", "patch", "shell", "external_directory"}) {
+            for (
+              char const* action : {"edit", "write", "patch", "shell", "executable", "external_directory", "external"})
+            {
                 rules.push_back({.action = std::string(action), .resource = "*", .verdict = effect::deny});
             }
         }
@@ -617,7 +637,7 @@ namespace dana::permission {
             if (action_name == "write" || action_name == "patch") {
                 action_name = "edit";
             }
-            if (action_name == "read" || action_name == "edit" || action_name == "external_directory") {
+            if (has(access_for_action(action_name), access::read | access::write | access::external)) {
                 resource_name = expand_home(resource_name);
             }
             rules.push_back(

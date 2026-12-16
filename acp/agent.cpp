@@ -246,11 +246,6 @@ namespace dana::acp {
             std::string current_turn;
 
             void bind() {
-                ctx = catalog_context{
-                  .session_id = record.id,
-                  .workspace  = record.cwd.string(),
-                  .prior      = &prior,
-                };
                 current.emplace(view{
                   .name   = {},
                   .args   = {},
@@ -260,6 +255,12 @@ namespace dana::acp {
                   .env_   = &env,
                   .in_    = &in,
                 });
+                ctx = catalog_context{
+                  .session_id = record.id,
+                  .workspace  = record.cwd.string(),
+                  .prior      = &prior,
+                  .granted    = access_of(*current),
+                };
             }
         };
 

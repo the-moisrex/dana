@@ -16,6 +16,10 @@ namespace dana::agents {
         return descriptor_ != nullptr && descriptor_->edits_files;
     }
 
+    access tool_ref::required() const noexcept {
+        return descriptor_ == nullptr ? access::all : descriptor_->required;
+    }
+
     tool_ref find_tool(std::string_view name) {
         return tool_ref{dana::find_tool(name)};
     }
@@ -49,7 +53,7 @@ namespace dana::agents {
     }
 
     bool toolset::visible(tool_ref tool) const noexcept {
-        if (!tool) {
+        if (!tool || !covers(access_, tool.required())) {
             return false;
         }
         if (only_active_ && std::ranges::find(only_, tool) == only_.end()) {

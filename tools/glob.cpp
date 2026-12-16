@@ -190,6 +190,7 @@ Examples:
       .permission_action = "glob",
       .input             = glob_schema(),
       .category          = dana::tool_category::core,
+      .required          = access::read,
     });
 
 } // namespace dana

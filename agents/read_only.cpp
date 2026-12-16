@@ -6,16 +6,23 @@
 
 namespace dana::agents {
 
+    access read_only_access(bool const search_only) {
+        access value = access::read | access::executable;
+        if (!search_only) {
+            value |= access::question | access::lsp;
+        } else {
+            value |= access::lsp;
+        }
+        return value;
+    }
+
     toolset read_only_toolset(bool const search_only) {
         toolset value;
-        value.exclude(find_tool("edit"));
-        value.exclude(find_tool("write"));
-        value.exclude(find_tool("patch"));
-        value.exclude(find_tool("nolint"));
+        value.set_access(read_only_access(search_only));
+        // `run` invokes the project's build/run script; keep it out of the
+        // read-only catalog while leaving read-only `cli` commands available.
         value.exclude(find_tool("run"));
         if (search_only) {
-            value.exclude(find_tool("question"));
-            value.exclude(find_tool("subagent"));
             value.exclude(find_tool("todowrite"));
         }
         return value;

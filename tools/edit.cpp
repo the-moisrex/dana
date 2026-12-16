@@ -1548,6 +1548,7 @@ Options:
       .guidance_fn = &edit_guidance,
       .guard_fn    = &edit_guard,
       .category    = dana::tool_category::code,
+      .required    = access::write,
     });
 
 } // namespace dana

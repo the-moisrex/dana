@@ -4,12 +4,19 @@
 // toolset they advertise and the hard permission gate they enforce. Catalog
 // omission is token economy; the gate is the actual boundary.
 
+#include "../runtime/access.hpp"
 #include "permission.hpp"
 #include "toolset.hpp"
 
 #include <string_view>
 
 namespace dana::agents {
+
+    // The capability mask for a read-only agent: read access plus execution,
+    // with the plan variant also allowing questions and LSP and the explore
+    // variant omitting both questions and subagents. No write, network,
+    // clipboard, MCP or subagent bits are granted.
+    [[nodiscard]] access read_only_access(bool search_only);
 
     // `search_only` is the explore variant: it also hides `question`, `subagent`
     // and `todowrite`.

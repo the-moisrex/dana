@@ -296,6 +296,7 @@ namespace dana {
         {schema::argument("file", "The file to annotate.", true)}),
       .tool_available_fn = &nolint_tool_available,
       .category          = dana::tool_category::code,
+      .required          = access::write,
     });
 
 } // namespace dana

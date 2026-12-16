@@ -55,6 +55,9 @@ namespace dana::mcp {
                 if (!desc.input && desc.remote_input_schema_json.empty()) {
                     return;
                 }
+                if (!covers(ctx.granted, desc.required)) {
+                    return;
+                }
                 if (desc.tool_available_fn != nullptr && !desc.tool_available_fn(ctx)) {
                     return;
                 }

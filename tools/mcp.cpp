@@ -140,6 +140,7 @@ namespace dana {
               .session_id = {},
               .workspace  = env_of(v).working_dir.string(),
               .prior      = &prior_of(v),
+              .granted    = access_of(v),
             };
             tool_execute_options run_opts;
             run_opts.yes             = opts.yes;

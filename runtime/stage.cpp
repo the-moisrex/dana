@@ -1,6 +1,7 @@
 #include "stage.hpp"
 
 #include "tool_registry.hpp"
+#include "tool_result.hpp"
 
 #include <utility>
 
@@ -50,6 +51,12 @@ namespace dana {
         if (desc == nullptr) {
             throw tool_error{3, "prompt: prompt '" + std::string(name) + "' not found\n"};
         }
+        if (!covers(parent.granted, desc->required)) {
+            access const missing = desc->required & ~parent.granted;
+            throw tool_error{to_exit_code(tool_status::permission_denied),
+                             "prompt: '" + std::string(name) + "' requires capability '" + to_string(desc->required) +
+                               "' (missing capability: " + to_string(missing) + ")\n"};
+        }
 
         facts prior = prior_of(parent);
         if (extra_facts != nullptr) {
@@ -69,12 +76,13 @@ namespace dana {
         result out;
         try {
             view const child{
-              .name   = desc->name,
-              .args   = args,
-              .text   = text,
-              .prior_ = &prior,
-              .env_   = &env_of(parent),
-              .in_    = &in,
+              .name    = desc->name,
+              .args    = args,
+              .text    = text,
+              .prior_  = &prior,
+              .env_    = &env_of(parent),
+              .in_     = &in,
+              .granted = parent.granted,
             };
             desc->execute_fn(child, out);
         } catch (tool_error const& err) {

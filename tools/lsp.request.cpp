@@ -97,6 +97,7 @@ Options:
       .execute_fn     = &execute_lsp_request,
       .render_help_fn = &render_help_lsp_request,
       .category       = dana::tool_category::code,
+      .required       = access::lsp,
     });
 
 } // namespace dana

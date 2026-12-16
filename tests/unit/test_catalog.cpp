@@ -52,15 +52,24 @@ namespace {
             env.resolve_input_file = &resolve_existing;
         }
 
-        [[nodiscard]] view make() {
-            return view{.name = "test", .args = {}, .text = {}, .prior_ = &prior, .env_ = &env, .in_ = &in};
+        [[nodiscard]] view make(dana::access granted = dana::access::all) {
+            return view{
+              .name    = "test",
+              .args    = {},
+              .text    = {},
+              .prior_  = &prior,
+              .env_    = &env,
+              .in_     = &in,
+              .granted = granted,
+            };
         }
 
-        [[nodiscard]] catalog_context context() {
+        [[nodiscard]] catalog_context context(dana::access granted = dana::access::all) {
             return catalog_context{
               .session_id = {},
               .workspace  = env.working_dir.string(),
               .prior      = &prior,
+              .granted    = granted,
             };
         }
     };
@@ -120,6 +129,38 @@ namespace {
         auto const names = tool_names(ctx);
         check(!names_contain(names, "read"), "exclude: read dropped");
         check(names_contain(names, "write"), "exclude: other tools remain");
+    }
+
+    void test_capability_filters_catalog() {
+        fixture ctx;
+
+        auto read_names =
+          [&](dana::access granted, std::vector<std::string> args = {"--for", "chat", "--format", "names"}) {
+              text::string_views const views(args);
+              return run_sub_tool(ctx.make(granted), "tools", views, std::nullopt, nullptr, false).out;
+          };
+
+        auto const read_only = read_names(dana::access::read);
+        check(names_contain(read_only, "read"), "capability: read advertised with read");
+        check(names_contain(read_only, "grep"), "capability: grep advertised with read");
+        check(names_contain(read_only, "todowrite"), "capability: none-required tool advertised");
+        check(!names_contain(read_only, "edit"), "capability: edit hidden without write");
+        check(!names_contain(read_only, "write"), "capability: write hidden without write");
+        check(!names_contain(read_only, "cli"), "capability: cli hidden without executable");
+        check(!names_contain(read_only, "run"), "capability: run hidden without executable");
+        check(!names_contain(read_only, "question"), "capability: question hidden without question");
+        check(!names_contain(read_only, "subagent"), "capability: subagent hidden without subagent");
+
+        auto const exec_only = read_names(dana::access::read | access::executable);
+        check(names_contain(exec_only, "cli"), "capability: cli advertised with executable");
+        check(!names_contain(exec_only, "edit"), "capability: executable does not grant write");
+
+        auto const forced = read_names(dana::access::read, {"--for", "chat", "--format", "names", "--only", "edit"});
+        check(!names_contain(forced, "edit"), "capability: --only cannot widen the grant");
+
+        auto const write_only = read_names(dana::access::write);
+        check(names_contain(write_only, "edit"), "capability: edit advertised with write");
+        check(!names_contain(write_only, "read"), "capability: read hidden without read");
     }
 
     void test_snapshot_validation() {
@@ -245,6 +286,7 @@ int main() {
     test_plain_session_hides_tidy_tools();
     test_tool_extra_adds_tidy_tools();
     test_tool_exclude_drops_tool();
+    test_capability_filters_catalog();
     test_snapshot_validation();
     test_snapshot_from_native_catalog();
 

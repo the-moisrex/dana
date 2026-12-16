@@ -41,6 +41,7 @@ namespace dana::agents {
             bool const native = request.provider != nullptr && request.provider->native_tools;
             loop_spec  spec;
             spec.tools        = read_only_toolset(true);
+            spec.granted      = read_only_access(true);
             spec.instructions = explore_instructions(native);
             spec.permission   = read_only_gate("explore");
             spec.read_only    = true;

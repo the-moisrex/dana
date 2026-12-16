@@ -73,12 +73,24 @@ int main() {
     check(create_agent("does-not-exist") == nullptr, "creating an unknown agent returns null");
 
     {
+        auto const plan_access = read_only_access(false);
+        check(dana::covers(plan_access,
+                           dana::access::read | dana::access::executable | dana::access::question | dana::access::lsp),
+              "plan access grants read, execution, question and lsp");
+        check(!dana::has(plan_access, dana::access::write), "plan access has no write bits");
+        check(!dana::has(plan_access, dana::access::subagent), "plan access has no subagent bit");
+        check(!dana::has(plan_access, dana::access::network), "plan access has no network bits");
+        check(!dana::has(plan_access, dana::access::clipboard), "plan access has no clipboard bits");
+        check(!dana::has(plan_access, dana::access::mcp), "plan access has no mcp bit");
+
         auto const tools = read_only_toolset(false);
         check(!tools.visible(find_tool("edit")), "plan hides edit");
         check(!tools.visible(find_tool("write")), "plan hides write");
         check(!tools.visible(find_tool("run")), "plan hides run");
+        check(!tools.visible(find_tool("subagent")), "plan hides subagent");
         check(tools.visible(find_tool("read")), "plan sees read");
         check(tools.visible(find_tool("grep")), "plan sees grep");
+        check(tools.visible(find_tool("question")), "plan sees question");
         check(!tools.can_edit(), "plan is not editable");
 
         auto const  gate = read_only_gate("plan");
@@ -108,6 +120,13 @@ int main() {
     }
 
     {
+        auto const explore_access = read_only_access(true);
+        check(dana::covers(explore_access, dana::access::read | dana::access::executable | dana::access::lsp),
+              "explore access grants read, execution and lsp");
+        check(!dana::has(explore_access, dana::access::question), "explore access has no question bit");
+        check(!dana::has(explore_access, dana::access::subagent), "explore access has no subagent bit");
+        check(!dana::has(explore_access, dana::access::write), "explore access has no write bits");
+
         auto const tools = read_only_toolset(true);
         check(!tools.visible(find_tool("edit")), "explore hides edit");
         check(!tools.visible(find_tool("question")), "explore hides question");
@@ -130,6 +149,16 @@ int main() {
         empty_whitelist.set_only({});
         check(!empty_whitelist.visible(find_tool("read")), "an empty whitelist hides every tool");
         check(!empty_whitelist.can_edit(), "an empty whitelist cannot edit");
+
+        dana::agents::toolset restricted;
+        restricted.set_access(dana::access::read);
+        check(restricted.visible(find_tool("read")), "access: read visible with read grant");
+        check(!restricted.visible(find_tool("edit")), "access: edit hidden with read grant");
+        check(!restricted.visible(find_tool("cli")), "access: cli hidden with read grant");
+        restricted.set_access(dana::access::read | dana::access::executable);
+        check(restricted.visible(find_tool("cli")), "access: cli visible with executable grant");
+        check(!restricted.visible(find_tool("edit")), "access: executable does not grant write");
+        check(find_tool("read").required() == dana::access::read, "access: tool ref exposes required mask");
         std::string     reason;
         permission_gate gate;
         check(dana::agents::allow(gate, make_call("edit"), reason), "an empty gate allows edit");

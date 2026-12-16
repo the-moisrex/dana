@@ -153,6 +153,7 @@ namespace dana {
         R"({"type":"object","properties":{"agent":{"type":"string","description":"A registered agent name, e.g. build or explore."},"description":{"type":"string","description":"A short label for the task."},"prompt":{"type":"string","description":"The self-contained task for the child."},"model":{"type":"string","description":"Optional model override."}},"required":["agent","description","prompt"],"additionalProperties":false})",
       .remote_exec_fn = &execute_subagent,
       .category       = dana::tool_category::core,
+      .required       = access::subagent,
     });
 
 } // namespace dana

@@ -4,6 +4,8 @@
 // the set it wants (plan omits edit/write/run) and hands it to the catalog and
 // the tool runner. Catalog omission is token economy, never authorization.
 
+#include "../runtime/access.hpp"
+
 #include <algorithm>
 #include <span>
 #include <string>
@@ -32,6 +34,9 @@ namespace dana::agents {
         // True when the tool can mutate the workspace.
         [[nodiscard]] bool edits_files() const noexcept;
 
+        // The capability mask the tool requires.
+        [[nodiscard]] access required() const noexcept;
+
         friend bool operator==(tool_ref const&, tool_ref const&) = default;
 
       private:
@@ -50,6 +55,16 @@ namespace dana::agents {
         void exclude(tool_ref tool);
         void set_only(std::vector<tool_ref> tools);
         void clear_exclude();
+
+        // The capability mask this set is evaluated under. A tool whose
+        // descriptor requires more than this mask is not visible.
+        void set_access(access value) noexcept {
+            access_ = value;
+        }
+
+        [[nodiscard]] access access_of() const noexcept {
+            return access_;
+        }
 
         [[nodiscard]] bool visible(tool_ref tool) const noexcept;
         [[nodiscard]] bool can_edit() const;
@@ -70,6 +85,7 @@ namespace dana::agents {
         std::vector<tool_ref> only_;
         std::vector<tool_ref> exclude_;
         bool                  only_active_ = false;
+        access                access_      = access::all;
     };
 
 } // namespace dana::agents

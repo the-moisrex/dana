@@ -1,5 +1,6 @@
 #pragma once
 
+#include "access.hpp"
 #include "chain_state.hpp"
 #include "facts.hpp"
 
@@ -104,6 +105,10 @@ namespace dana {
         // dispatcher has already applied it to `text`; a sink that reads `chain`
         // applies it itself.
         std::optional<std::size_t> head = std::nullopt;
+        // The capability mask this run grants. Direct chains get everything;
+        // an agent narrows it through `loop_spec::granted` and nested tools
+        // inherit the parent's mask.
+        access granted                  = access::all;
     };
 
     // Everything a segment may produce. The dispatcher sanitizes `out`, merges
@@ -139,6 +144,7 @@ namespace dana {
         environment const* env_      = nullptr;
         facts const*       prior_    = nullptr;
         facts*             declared_ = nullptr;
+        access             granted   = access::all;
     };
 
     // The post-chain hook: run once after every segment has finished, in argv
@@ -152,6 +158,7 @@ namespace dana {
         facts const*       known_ = nullptr;
         std::string_view   text;
         bool               incomplete = false;
+        access             granted    = access::all;
     };
 
     // Read the borrowed fields of the aggregate views. Free functions keep the
@@ -186,6 +193,18 @@ namespace dana {
 
     [[nodiscard]] inline facts const& known_of(finalize_view const& f) noexcept {
         return *f.known_;
+    }
+
+    [[nodiscard]] inline access access_of(view const& v) noexcept {
+        return v.granted;
+    }
+
+    [[nodiscard]] inline access access_of(declaration const& d) noexcept {
+        return d.granted;
+    }
+
+    [[nodiscard]] inline access access_of(finalize_view const& f) noexcept {
+        return f.granted;
     }
 
     // The dispatcher-injected services, as free functions taking the environment.

@@ -235,6 +235,7 @@ namespace dana::agents {
               .workspace  = env_of(v).working_dir.string(),
               .prior      = &prior_of(v),
               .chain      = &v,
+              .granted    = access_of(v),
             };
             append_tool_guidance(out, tools, tool_ctx);
             if (config.agents && !env_of(v).git_root.empty()) {

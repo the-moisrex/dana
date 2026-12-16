@@ -391,6 +391,7 @@ namespace dana {
         R"({"type":"object","properties":{"patchText":{"type":"string","description":"A unified diff with ---/+++ file headers and @@ hunks."}},"required":["patchText"],"additionalProperties":false})",
       .remote_exec_fn = &execute_patch,
       .category       = dana::tool_category::code,
+      .required       = access::write,
     });
 
 } // namespace dana

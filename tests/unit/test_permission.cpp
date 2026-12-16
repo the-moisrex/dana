@@ -251,6 +251,33 @@ namespace {
         check(plain.size() == 1 && plain.front() == "not a url", "site: non-http unchanged");
     }
 
+    void test_capability_rules() {
+        using namespace dana;
+        auto const subject = policy::from_rules({
+          {       .action = "write", .resource = "*",  .verdict = effect::deny},
+          {        .action = "read", .resource = "*", .verdict = effect::allow},
+          {  .action = "executable", .resource = "*", .verdict = effect::allow},
+          {.action = "network_read", .resource = "*", .verdict = effect::allow},
+        });
+        check(subject.evaluate("edit", "a.cpp").verdict == effect::deny, "capability rule: write matches edit");
+        check(subject.evaluate("read", "a.cpp").verdict == effect::allow, "capability rule: read matches read");
+        check(subject.evaluate("grep", "a.cpp").verdict == effect::allow, "capability rule: read matches grep");
+        check(subject.evaluate("shell", "ls").verdict == effect::allow, "capability rule: executable matches shell");
+        check(subject.evaluate("webfetch", "https://example.com").verdict == effect::allow,
+              "capability rule: network_read matches webfetch");
+        check(subject.evaluate("question", "*").verdict == effect::ask, "capability rule: unmatched asks");
+
+        auto const external = policy::from_rules({
+          {.action = "external_directory", .resource = "*", .verdict = effect::deny}
+        });
+        check(external.evaluate("edit", "a.cpp").verdict == effect::ask,
+              "capability rule: external does not match edit");
+        check(external.evaluate("read", "a.cpp").verdict == effect::ask,
+              "capability rule: external does not match read");
+        check(external.evaluate("external_directory", "/tmp/*").verdict == effect::deny,
+              "capability rule: external matches external_directory");
+    }
+
     void test_default_policy() {
         auto const subject = dana::permission::default_agent_policy();
         check(subject.evaluate("edit", "src/a.cpp").verdict == effect::allow, "default: edit allowed");
@@ -367,6 +394,7 @@ int main() {
     test_resources_for_tools();
     test_save_for();
     test_site();
+    test_capability_rules();
     test_default_policy();
     test_load_rules();
     test_external_boundary();

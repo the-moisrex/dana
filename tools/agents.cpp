@@ -179,6 +179,7 @@ Options:
       .render_help_fn = &render_help_agents,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::core,
+      .required       = access::read,
     });
 
 } // namespace dana

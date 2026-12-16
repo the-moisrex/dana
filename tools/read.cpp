@@ -295,6 +295,10 @@ namespace dana {
             std::string const&                   path_str = original_path;
             std::optional<std::filesystem::path> resolved;
             if (path_str.starts_with("http://") || path_str.starts_with("https://")) {
+                if (!has(v.granted, access::network_read)) {
+                    error += "read: network access is not granted\n";
+                    continue;
+                }
                 resolved = download_url(path_str, error);
             } else {
                 resolved = filter.resolve(env_of(v), path_str);
@@ -649,6 +653,7 @@ Options:
       .after_call_fn = &read_after_call,
       .repeat_key_fn = &read_repeat_key,
       .category      = dana::tool_category::core,
+      .required      = access::read,
     });
 
 } // namespace dana

@@ -128,6 +128,7 @@ Options:
       .execute_fn     = &execute_lsp_symbols,
       .render_help_fn = &render_help_lsp_symbols,
       .category       = dana::tool_category::code,
+      .required       = access::lsp,
     });
 
 } // namespace dana

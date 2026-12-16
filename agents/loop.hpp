@@ -26,6 +26,10 @@ namespace dana::agents {
         // True when the agent itself is read-only (the user policy defaults to
         // the read-only ruleset).
         bool read_only   = false;
+        // The capability mask this agent grants to its tools. The effective
+        // mask is intersected with the parent run's grant, so a child agent
+        // cannot widen what the caller allowed.
+        access granted   = access::all;
         // One provider turn, no tools, no prompt (the plain sink).
         bool single_turn = false;
         // The chat fallback model; empty falls back to `request.config`.

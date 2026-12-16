@@ -207,6 +207,11 @@ namespace dana {
         // Chosen by the tool itself. `none` means the tool forgot to declare it,
         // and `register_tool` aborts rather than silently filing it under `other`.
         tool_category category = tool_category::none;
+
+        // The minimum capability mask a run must grant for this tool to be
+        // visible and executable. `none` means the tool needs no filesystem,
+        // execution or network capability.
+        access required = access::none;
     };
 
     std::span<tool_descriptor const> all_tools();

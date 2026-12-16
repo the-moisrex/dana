@@ -152,6 +152,7 @@ Examples:
       .execute_fn     = &execute_clipboard,
       .render_help_fn = &render_help_clipboard,
       .category       = dana::tool_category::core,
+      .required       = access::clipboard_read,
     });
 
     // `.c.p` is the short paste alias; it reuses the same executor.
@@ -161,6 +162,7 @@ Examples:
       .execute_fn     = &execute_cp,
       .render_help_fn = &render_help_cp,
       .category       = dana::tool_category::core,
+      .required       = access::clipboard_read,
     });
 
     // `.c.c` is the copy sink: the chain context goes to the clipboard unchanged.
@@ -172,6 +174,7 @@ Examples:
       .role           = chain_role::sink,
       .stream_output  = false,
       .category       = dana::tool_category::core,
+      .required       = access::clipboard_write,
     });
 
 } // namespace dana

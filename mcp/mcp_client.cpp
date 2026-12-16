@@ -327,6 +327,8 @@ namespace dana::mcp {
                 descriptor.tool_summary             = tool.description;
                 descriptor.remote_input_schema_json = tool.input_schema.dump();
                 descriptor.remote_exec_fn           = &execute_remote;
+                descriptor.permission_action        = "mcp";
+                descriptor.required                 = access::mcp;
                 descriptor.category                 = tool_category::mcp;
                 (void) register_dynamic_tool(descriptor);
                 ++report.tools;

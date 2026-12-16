@@ -237,6 +237,21 @@ namespace dana {
             return out;
         }
 
+        // 2a. Capability enforcement. The run's grant must cover every bit the
+        // descriptor requires; catalog omission is not authorization, so this
+        // runs before agent policy and user approval.
+        {
+            access const granted = current.granted & ctx.granted;
+            if (!covers(granted, desc->required)) {
+                access const missing = desc->required & ~granted;
+                out.status           = tool_status::permission_denied;
+                out.error_message    = "'" + call.name + "' requires capability '" + to_string(desc->required) +
+                                       "' (missing capability: " + to_string(missing) + ")\n";
+                out.content          = out.error_message;
+                return out;
+            }
+        }
+
         // 2b. Agent authorization. This is the agent's own execution boundary
         // (e.g. a plan agent denying edit/write), checked before policy.
         if (opts.authorize) {
@@ -424,6 +439,7 @@ namespace dana {
           .prior        = &prior_of(current),
           .chain        = &current,
           .ask_question = opts.ask_question ? &opts.ask_question : nullptr,
+          .granted      = current.granted,
         };
 
         // One engine for the whole turn: `[a]lways`/`[d]eny` answers and the

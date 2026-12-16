@@ -96,6 +96,7 @@ Options:
         }),
       .guidance_fn = &cli_guidance,
       .category    = dana::tool_category::core,
+      .required    = access::executable,
     });
 
 } // namespace dana

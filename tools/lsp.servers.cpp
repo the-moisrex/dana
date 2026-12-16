@@ -153,6 +153,7 @@ Options:
       .execute_fn     = &execute_lsp_servers,
       .render_help_fn = &render_help_lsp_servers,
       .category       = dana::tool_category::code,
+      .required       = access::lsp,
     });
 
 } // namespace dana

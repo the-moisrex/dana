@@ -89,6 +89,7 @@ Produce a structured plan with these sections:
         task<agent_result> run(agent_request& request) override {
             loop_spec spec;
             spec.tools        = read_only_toolset(false);
+            spec.granted      = read_only_access(false);
             spec.instructions = plan_instructions();
             spec.permission   = read_only_gate("plan");
             spec.read_only    = true;

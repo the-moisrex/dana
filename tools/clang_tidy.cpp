@@ -244,6 +244,11 @@ namespace dana {
         auto const args      = without_mode_flags(v.args, mode);
         auto const file_args = positional_args(args);
 
+        if (mode.fix && !mode.fix_dry && !covers(v.granted, access::write)) {
+            r.err = "clang-tidy: +fix requires write capability\n";
+            return;
+        }
+
         std::string git_root = git_toplevel();
 
         // clang-tidy.sh runs on "${ARGS[@]}" (parse_arguments strips --head) but
@@ -667,6 +672,7 @@ Options:
       .guidance_fn       = &clang_tidy_guidance,
       .after_batch_fn    = &tidy_after_batch,
       .category          = dana::tool_category::code,
+      .required          = access::executable,
     });
 
 } // namespace dana

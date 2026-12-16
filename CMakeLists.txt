@@ -120,6 +120,7 @@ add_library(dana_lib SHARED
         core/state.cpp
         core/strings.cpp
         core/environment.cpp
+        runtime/access.cpp
         runtime/agent.cpp
         runtime/alias.cpp
         runtime/args.cpp

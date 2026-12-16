@@ -216,6 +216,11 @@ namespace dana {
                       catalog_context const&          ctx,
                       std::optional<std::string_view> extra,
                       std::optional<std::string_view> excluded) {
+            // A capability grant is hard visibility, even with --only or an
+            // explicit extra: catalog omission is not authorization.
+            if (!covers(ctx.granted, desc.required)) {
+                return false;
+            }
             // Explicit exclusion always wins.
             if (names_contain(opts.exclude, desc.name)) {
                 return false;
@@ -364,6 +369,7 @@ without a tool block.
           .session_id = {},
           .workspace  = env_of(v).working_dir.string(),
           .prior      = &prior_of(v),
+          .granted    = access_of(v),
         };
         auto const extra    = prior_of(v).get(keys::tool_extra);
         auto const excluded = prior_of(v).get(keys::tool_exclude);

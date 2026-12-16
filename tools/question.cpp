@@ -184,6 +184,7 @@ namespace dana {
         R"({"type":"object","properties":{"questions":{"type":"array","items":{"type":"object","properties":{"question":{"type":"string"},"header":{"type":"string"},"options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"description":{"type":"string"}},"required":["label","description"],"additionalProperties":false}},"multiple":{"type":"boolean"}},"required":["question","header","options"],"additionalProperties":false}}},"required":["questions"],"additionalProperties":false})",
       .remote_exec_fn = &execute_question,
       .category       = dana::tool_category::core,
+      .required       = access::question,
     });
 
 } // namespace dana

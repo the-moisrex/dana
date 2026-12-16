@@ -7,6 +7,7 @@
 // caller owns (it is always a `view::prior` or a session's own facts); it is a
 // pointer rather than a reference so the struct stays a plain aggregate.
 
+#include "access.hpp"
 #include "facts.hpp"
 #include "question.hpp"
 
@@ -26,6 +27,9 @@ namespace dana {
         // The interactive channel for the `question` tool. Null when the caller
         // has no way to ask (an unattended run), which makes the tool cancel.
         question::ask_fn const* ask_question = nullptr;
+        // The capability mask the catalog is being built for. A tool whose
+        // `required` mask is not covered is omitted from the catalog.
+        access granted                       = access::all;
     };
 
     // True when the session's `tool_extra` fact names `tool`. A tool whose

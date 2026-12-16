@@ -204,6 +204,7 @@ Examples:
         {schema::argument("file", "The file to write.", true)}),
       .after_call_fn = &write_after_call,
       .category      = dana::tool_category::code,
+      .required      = access::write,
     });
 
 } // namespace dana

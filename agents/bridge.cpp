@@ -9,8 +9,7 @@ namespace dana::agents {
         // loop's output callbacks into the `bridge` interface the agent loop
         // drives. The two concrete subclasses only differ in whether the site or
         // Dana owns the transcript and how tool results are appended.
-        struct bridge_base : public bridge {
-          public:
+        struct bridge_base : bridge {
             bridge_base(ai::sink_session session, bridge_config config)
               : session_(std::move(session)),
                 config_(std::move(config)) {}

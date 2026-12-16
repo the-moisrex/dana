@@ -56,12 +56,25 @@ namespace {
             env.resolve_input_file = &resolve_existing;
         }
 
-        [[nodiscard]] view make() {
-            return view{.name = "test", .args = {}, .text = {}, .prior_ = &prior, .env_ = &env, .in_ = &in};
+        [[nodiscard]] view make(dana::access granted = dana::access::all) {
+            return view{
+              .name    = "test",
+              .args    = {},
+              .text    = {},
+              .prior_  = &prior,
+              .env_    = &env,
+              .in_     = &in,
+              .granted = granted,
+            };
         }
 
-        [[nodiscard]] catalog_context context() {
-            return catalog_context{.session_id = {}, .workspace = env.working_dir.string(), .prior = &prior};
+        [[nodiscard]] catalog_context context(dana::access granted = dana::access::all) {
+            return catalog_context{
+              .session_id = {},
+              .workspace  = env.working_dir.string(),
+              .prior      = &prior,
+              .granted    = granted,
+            };
         }
     };
 
@@ -271,6 +284,51 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
         check(unavailable.status == tool_status::unavailable, "subagent: no chain is unavailable");
     }
 
+    void test_capability_enforcement() {
+        auto const      path = std::filesystem::temp_directory_path() / "dana_executor_capability.txt";
+        std::error_code ec;
+        {
+            std::ofstream out(path);
+            out << "alpha\n";
+        }
+
+        fixture              ctx;
+        tool_execute_options opts;
+        opts.yes = true;
+
+        auto const read    = read_call(path);
+        auto const allowed = execute_tool(ctx.make(dana::access::read), read, ctx.context(dana::access::read), opts);
+        check(ok(allowed), "capability: read is allowed with read access");
+        check_contains(allowed.content, "alpha", "capability: allowed read returns content");
+
+        auto const write = tool_call::call{
+          .name  = "write",
+          .input = {{"file", path.string()}, {"content", "beta\n"}},
+          .block = {},
+        };
+        auto const denied = execute_tool(ctx.make(dana::access::read), write, ctx.context(dana::access::read), opts);
+        check(!ok(denied), "capability: write is denied without write access");
+        check(denied.status == tool_status::permission_denied, "capability: denial is permission_denied");
+        check_contains(denied.error_message, "missing capability: write", "capability: denial names missing bits");
+        {
+            std::ifstream in(path);
+            std::string   body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            check(body == "alpha\n", "capability: denied write did not touch the file");
+        }
+
+        // The catalog context grant is intersected with the view grant.
+        auto const intersected =
+          execute_tool(ctx.make(dana::access::all), write, ctx.context(dana::access::read), opts);
+        check(intersected.status == tool_status::permission_denied, "capability: context grant narrows the view grant");
+
+        // Network access is a separate atom: reading a URL still needs it.
+        auto const url_call = read_call("https://example.invalid/never-fetched");
+        auto const no_net = execute_tool(ctx.make(dana::access::read), url_call, ctx.context(dana::access::read), opts);
+        check_contains(no_net.content, "network access is not granted", "capability: URL read needs network_read");
+
+        std::filesystem::remove(path, ec);
+    }
+
     void test_content_is_bounded() {
         auto const path = std::filesystem::temp_directory_path() / "dana_executor_long.txt";
         std::ofstream(path) << "0123456789abcdefghijklmnopqrstuvwxyz\n";
@@ -299,6 +357,7 @@ int main() {
     test_question();
     test_patch();
     test_subagent_validation();
+    test_capability_enforcement();
     test_content_is_bounded();
 
     if (failures != 0) {

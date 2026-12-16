@@ -178,6 +178,7 @@ Options:
           schema::argument("FILE", "File or directory to embed", false, true),
         }),
       .category = dana::tool_category::core,
+      .required = access::read,
     });
 
 } // namespace dana
