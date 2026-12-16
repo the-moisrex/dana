@@ -55,7 +55,7 @@ namespace dana::tui {
         constexpr int         kPalettePanelHeight     = 18;
         constexpr int         kHelpContentWidth       = 40;
         constexpr int         kHelpPanelWidth         = 52;
-        constexpr int         kHelpPanelHeight        = 24;
+        constexpr int         kHelpPanelHeight        = 25;
         constexpr int         kPermissionInputLimit   = 200;
         constexpr int         kPermissionContentWidth = 50;
         constexpr int         kPermissionPanelWidth   = 60;
@@ -1358,7 +1358,11 @@ namespace dana::tui {
                         return true;
                     }
                     if (event.kind == key_kind::backspace) {
-                        (void) question_input_.backspace();
+                        if ((event.mods & (mod_alt | mod_ctrl)) != 0) {
+                            (void) question_input_.backspace_word();
+                        } else {
+                            (void) question_input_.backspace();
+                        }
                         return true;
                     }
                     if (event.kind == key_kind::left) {
@@ -1465,7 +1469,11 @@ namespace dana::tui {
                     return true;
                 }
                 if (event.kind == key_kind::backspace) {
-                    rename_.backspace();
+                    if ((event.mods & (mod_alt | mod_ctrl)) != 0) {
+                        rename_.backspace_word();
+                    } else {
+                        rename_.backspace();
+                    }
                     return true;
                 }
                 if (event.kind == key_kind::del) {
@@ -1772,7 +1780,11 @@ namespace dana::tui {
                 refresh_completions();
                 return true;
             case key_kind::backspace:
-                (void) composer_.backspace();
+                if (alt || ctrl) {
+                    (void) composer_.backspace_word();
+                } else {
+                    (void) composer_.backspace();
+                }
                 refresh_completions();
                 return true;
             case key_kind::del:
@@ -3948,6 +3960,7 @@ namespace dana::tui {
           {              "Esc Esc",             "interrupt turn"},
           {"Enter/Alt/Shift+Enter",             "send / newline"},
           {               "Ctrl+J",           "newline fallback"},
+          {   "Alt/Ctrl+Backspace",           "delete last word"},
           {                  "Tab",          "accept completion"},
           {                "/ @ .", "complete command/file/tool"},
           {            "PgUp/PgDn",          "scroll transcript"},

@@ -238,7 +238,8 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
   `handle_chat_key`.
 - `handle_chat_key`: mouse wheel, drag-select (copies on release), click-to-fold,
   `Ctrl+Home/End`, completion navigation, `Ctrl+P/N/O/M/L/C/D/E`, `Ctrl+R`
-  history search, editing keys, Enter send, Alt+Enter/Shift+Enter/Ctrl+J
+  history search, editing keys (Alt+Backspace and Ctrl+Backspace delete the
+  word before the cursor), Enter send, Alt+Enter/Shift+Enter/Ctrl+J
   newline, Tab accept. Up on the first visual row
   recalls history (saving the draft); Down on the last row walks forward.
   `Ctrl+C` clears a non-empty composer, then cancels a running turn, then quits.
@@ -392,7 +393,12 @@ and `CSI 27;mod;key ~` back to normal key kinds. Modifiers use the protocol's
 on reports Ctrl+P as `CSI 112;133u`, not `CSI 112;5u`). Legacy fallbacks still work:
 ESC CR is Alt+Enter, LF is Ctrl+J, and both insert a newline. Terminals that
 cannot report modifiers send Shift+Enter as plain CR, so Ctrl+J is the portable
-newline key there.
+newline key there. Backspace has three spellings: DEL (`0x7F`) is plain
+Backspace, BS (`0x08`, the legacy Ctrl+Backspace byte) carries `mod_ctrl`, and
+ESC DEL/BS is Alt+Backspace; the extended protocols report them as
+`CSI 127;5u` / `CSI 27;5;127~` and friends, which map through
+`key_kind_from_code`. Both modified forms delete a whole word
+(`input::backspace_word`).
 
 ## Testing
 

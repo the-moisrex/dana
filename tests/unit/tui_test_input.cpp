@@ -25,6 +25,25 @@ namespace {
         check(editor.text() == "hell", "backspace removes one codepoint");
     }
 
+    void test_backspace_word() {
+        input editor;
+        editor.insert("hello world");
+        check(editor.backspace_word(), "backspace_word returns true");
+        check(editor.text() == "hello ", "backspace_word removes the last word");
+        check(editor.backspace_word(), "backspace_word eats trailing spaces");
+        check(editor.text() == "", "backspace_word removes the trailing space run");
+        check(!editor.backspace_word(), "backspace_word at the start is a no-op");
+
+        editor.insert("one two");
+        editor.set_cursor(4);
+        check(editor.backspace_word(), "backspace_word mid-line");
+        check(editor.text() == "two" && editor.cursor() == 0, "backspace_word removes the word before the cursor");
+
+        editor.set_text("one two");
+        check(editor.backspace_word(), "backspace_word at the end");
+        check(editor.text() == "one ", "backspace_word removes the last word only");
+    }
+
     void test_multiline_and_motion() {
         input editor;
         editor.insert("ab");
@@ -99,6 +118,7 @@ namespace {
 
 int main() {
     test_insert_and_backspace();
+    test_backspace_word();
     test_multiline_and_motion();
     test_cursor_row_col();
     test_history();

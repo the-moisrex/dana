@@ -45,6 +45,22 @@ namespace dana::tui {
         return true;
     }
 
+    bool input::backspace_word() {
+        if (cursor_ == 0) {
+            return false;
+        }
+        std::size_t index = cursor_;
+        while (index > 0 && is_space(text_[index - 1])) {
+            index = prev_codepoint(text_, index);
+        }
+        while (index > 0 && !is_space(text_[index - 1])) {
+            index = prev_codepoint(text_, index);
+        }
+        text_.erase(index, cursor_ - index);
+        cursor_ = index;
+        return true;
+    }
+
     bool input::delete_forward() {
         if (cursor_ >= text_.size()) {
             return false;

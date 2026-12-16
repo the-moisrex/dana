@@ -839,6 +839,35 @@ namespace {
         return event;
     }
 
+    key_event modified_special(key_kind kind, std::uint8_t mods) {
+        key_event event;
+        event.kind = kind;
+        event.mods = mods;
+        return event;
+    }
+
+    void test_word_backspace_in_composer() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        type_text(ui, "hello world");
+        ui.handle_key(modified_special(key_kind::backspace, mod_alt));
+        check(render_text(ui).find("hello world") == std::string::npos, "Alt+Backspace deletes the last word");
+        check(render_text(ui).find("hello") != std::string::npos, "Alt+Backspace keeps the earlier word");
+
+        type_text(ui, "again");
+        ui.handle_key(modified_special(key_kind::backspace, mod_ctrl));
+        check(render_text(ui).find("again") == std::string::npos, "Ctrl+Backspace deletes the last word");
+        check(render_text(ui).find("hello") != std::string::npos, "Ctrl+Backspace keeps the earlier word");
+
+        ui.handle_key(special(key_kind::backspace));
+        check(render_text(ui).find("hello") != std::string::npos, "plain Backspace keeps the word");
+    }
+
     void test_up_recalls_history_with_a_draft() {
         terminal_session term;
         term.set_size(80, 24);
@@ -1505,6 +1534,7 @@ int main() {
     test_drag_autoscrolls_at_body_edges();
     test_right_click_opens_selection_menu();
     test_up_recalls_history_with_a_draft();
+    test_word_backspace_in_composer();
     test_ctrl_r_searches_history_fuzzily();
     test_history_search_hides_duplicates();
     test_scrolling_requests_full_redraw();

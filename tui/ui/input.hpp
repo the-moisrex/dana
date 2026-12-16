@@ -32,6 +32,8 @@ namespace dana::tui {
         void insert(std::string_view utf8);
         void newline();
         bool backspace();
+        // Delete the word before the cursor (Ctrl+Backspace / Alt+Backspace).
+        bool backspace_word();
         bool delete_forward();
 
         void move_left(bool word = false);

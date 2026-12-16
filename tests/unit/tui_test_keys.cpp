@@ -73,6 +73,31 @@ namespace {
         check(events.size() == 1 && events[0].kind == key_kind::enter, "CR is plain Enter");
         check(events.size() == 1 && events[0].mods == 0, "plain Enter has no modifiers");
 
+        // Backspace variants: DEL is plain, BS is Ctrl+Backspace, ESC DEL is Alt.
+        events = decoder.feed("\x7f");
+        check(events.size() == 1 && events[0].kind == key_kind::backspace, "DEL is Backspace");
+        check(events.size() == 1 && events[0].mods == 0, "DEL carries no modifiers");
+
+        events = decoder.feed("\x08");
+        check(events.size() == 1 && events[0].kind == key_kind::backspace, "BS is Ctrl+Backspace");
+        check(events.size() == 1 && events[0].mods == mod_ctrl, "BS carries Ctrl");
+
+        events = decoder.feed("\x1b\x7f");
+        check(events.size() == 1 && events[0].kind == key_kind::backspace, "ESC DEL is Alt+Backspace");
+        check(events.size() == 1 && events[0].mods == mod_alt, "ESC DEL carries Alt");
+
+        events = decoder.feed("\x1b[127;5u");
+        check(events.size() == 1 && events[0].kind == key_kind::backspace, "CSI u Ctrl+Backspace");
+        check(events.size() == 1 && events[0].mods == mod_ctrl, "CSI u Ctrl+Backspace keeps Ctrl");
+
+        events = decoder.feed("\x1b[127;3u");
+        check(events.size() == 1 && events[0].kind == key_kind::backspace, "CSI u Alt+Backspace");
+        check(events.size() == 1 && events[0].mods == mod_alt, "CSI u Alt+Backspace keeps Alt");
+
+        events = decoder.feed("\x1b[27;5;127~");
+        check(events.size() == 1 && events[0].kind == key_kind::backspace, "modifyOtherKeys Ctrl+Backspace");
+        check(events.size() == 1 && events[0].mods == mod_ctrl, "modifyOtherKeys Ctrl+Backspace keeps Ctrl");
+
         // Ctrl+letter must survive both extended encodings.
         events = decoder.feed("\x1b[112;5u");
         check(events.size() == 1 && events[0].kind == key_kind::character, "CSI u Ctrl+P is a character");

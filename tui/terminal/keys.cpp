@@ -361,6 +361,15 @@ namespace dana::tui {
                 return true;
             }
 
+            // Alt+Backspace arrives as ESC followed by DEL/BS when the terminal
+            // does not report modifiers itself (the default legacy encoding).
+            if (buffer_[1] == 0x7F || buffer_[1] == 0x08) {
+                consumed   = 2;
+                event.kind = key_kind::backspace;
+                event.mods = mod_alt;
+                return true;
+            }
+
             // Alt+<codepoint>.
             std::size_t    length = 0;
             char32_t const cp     = decode_one(buffer_, 1, length);
@@ -374,9 +383,18 @@ namespace dana::tui {
             return true;
         }
 
-        if (first == 0x7F || first == 0x08) {
+        if (first == 0x7F) {
             consumed   = 1;
             event.kind = key_kind::backspace;
+            return true;
+        }
+        if (first == 0x08) {
+            // Legacy Ctrl+Backspace is BS (0x08), the same byte as Ctrl+H. A
+            // plain Backspace on the common terminals sends DEL (0x7F), so
+            // treating BS as Ctrl+Backspace is the useful reading.
+            consumed   = 1;
+            event.kind = key_kind::backspace;
+            event.mods = mod_ctrl;
             return true;
         }
         if (first == 0x0D) {
