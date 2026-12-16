@@ -192,6 +192,28 @@ namespace dana::tui {
         return events;
     }
 
+    std::vector<key_event> key_decoder::flush_pending() {
+        std::vector<key_event> events;
+        // Only a lone ESC is deferred; an incomplete CSI/SS3 or a paste body
+        // stays buffered until the rest of its bytes arrive.
+        if (pasting_ || buffer_.size() != 1 || static_cast<unsigned char>(buffer_[0]) != 0x1BU) {
+            return events;
+        }
+        buffer_.clear();
+        key_event event;
+        event.kind = key_kind::escape;
+        if (suppress_event_) {
+            suppress_event_ = false;
+            return events;
+        }
+        events.push_back(std::move(event));
+        return events;
+    }
+
+    bool key_decoder::pending_escape() const {
+        return !pasting_ && buffer_.size() == 1 && static_cast<unsigned char>(buffer_[0]) == 0x1BU;
+    }
+
     bool key_decoder::parse_one(std::size_t& consumed, key_event& event) {
         consumed = 0;
         if (buffer_.empty()) {
@@ -218,6 +240,16 @@ namespace dana::tui {
 
         if (first == 0x1B) {
             if (buffer_.size() == 1) {
+                // Hold a lone ESC back: the terminal may be sending an
+                // Alt+<key> sequence whose second byte lands in a later read.
+                // flush_pending() turns it into a plain Escape once the input
+                // timeout has elapsed with no further bytes.
+                return false;
+            }
+
+            // ESC ESC is two Escape presses (the double-Esc interrupt), not an
+            // Alt-modified Escape.
+            if (buffer_[1] == 0x1B) {
                 consumed   = 1;
                 event.kind = key_kind::escape;
                 return true;

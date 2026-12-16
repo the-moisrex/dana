@@ -110,4 +110,9 @@ namespace dana::tool_call {
     // of adding a separate status line.
     [[nodiscard]] std::string format_result(call const& value, std::string_view output, int exit_code, bool ok);
 
+    // Replace the tool-call block(s) in an assistant answer with `results`,
+    // keeping the surrounding prose. Used for chat transcripts and `.tools.run`
+    // so the model's JSON call is not echoed beside its result.
+    [[nodiscard]] std::string replace_calls(std::string_view text, std::string_view results);
+
 } // namespace dana::tool_call

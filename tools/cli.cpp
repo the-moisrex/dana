@@ -42,15 +42,15 @@ namespace dana {
         auto                                  result = process::run_command(argv, in_of(v).text());
 
         std::string output;
-        output += std::format("Output of command `{}`:\n\n", command);
-        if (result.exit_code != 0) {
-            output += std::format("(Exited with status: {})\n\n", std::to_string(result.exit_code));
-        }
-        output += "\n```text\n";
         if (!result.stdout_data.empty()) {
-            output += trim_context_nl(result.stdout_data, head_lines);
+            output = trim_context_nl(result.stdout_data, head_lines);
         }
-        output += "\n```\n";
+        if (result.exit_code != 0) {
+            if (!output.empty() && !output.ends_with('\n')) {
+                output += '\n';
+            }
+            output += std::format("(Exited with status: {})\n", result.exit_code);
+        }
 
         r.out = std::move(output);
     }
@@ -59,7 +59,7 @@ namespace dana {
         os << R"EOF(Usage: prompt cli [--head N] <command> [args...]
        some-input | prompt cli [--head N] <command> [args...]
 
-Executes the given CLI command and appends its output as a Markdown code block.
+Executes the given CLI command and appends its output.
 Useful for appending the output of arbitrary commands to your prompt chain.
 
 Options:
@@ -86,7 +86,7 @@ Options:
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_TOOL({
       .name              = "cli",
-      .summary           = "Executes the given CLI command and appends its output as a Markdown code block. Useful for "
+      .summary           = "Executes the given CLI command and appends its output. Useful for "
                            "appending the output of arbitrary commands to your prompt chain.",
       .execute_fn        = &execute_cli,
       .render_help_fn    = &render_help_cli,

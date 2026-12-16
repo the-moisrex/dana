@@ -1876,10 +1876,13 @@ namespace dana::acp {
                     turn_options.summarize = loop.summarize;
                     auto out               = [](std::string_view) {};
                     auto err               = [](std::string_view) {};
-                    auto result = ai::run_turn(*session.chat, *session.instance, prompt, turn_options, out, err);
-                    if (!result.answer.empty()) {
-                        m_connection.write(
-                          session_update(session.record.id, agent_message_update(result.answer, message_id)));
+                    auto result      = ai::run_turn(*session.chat, *session.instance, prompt, turn_options, out, err);
+                    // Text-mode answers embed the tool call as JSON; show only
+                    // the prose here. The structured tool entry carries the call
+                    // and its result, matching the API/opencode presentation.
+                    auto const prose = tool_call::replace_calls(result.answer, {});
+                    if (!prose.empty()) {
+                        m_connection.write(session_update(session.record.id, agent_message_update(prose, message_id)));
                     }
                     return result;
                 };

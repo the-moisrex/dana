@@ -95,6 +95,63 @@ namespace {
                     "the transcript folds every turn");
     }
 
+    void test_native_tool_results_are_messages() {
+        std::vector<std::string>   prompts;
+        dana::agents::loop_options options;
+        dana::agents::loop_io      io;
+        io.turn = [&](std::string_view prompt) {
+            prompts.emplace_back(prompt);
+            auto result = answered(prompts.size() == 1 ? "calling" : "finished");
+            if (prompts.size() == 1) {
+                result.calls.push_back(dana::ai::native_call{
+                  .id        = "call_1",
+                  .name      = "read",
+                  .arguments = nlohmann::json::object(),
+                });
+            }
+            return result;
+        };
+        io.run_native_tools = [](std::vector<dana::ai::native_call> const&) -> std::optional<std::string> {
+            return "### Tool: read\nbody";
+        };
+        io.run_tools = [](std::string_view) -> std::optional<std::string> {
+            return std::nullopt;
+        };
+
+        auto const result = dana::agents::run_turn_driver("task", options, io);
+        check_equal(result.turns, std::size_t{2}, "native: two turns");
+        check_equal(prompts.size(), std::size_t{2}, "native: two prompts");
+        check_equal(prompts[1], "", "native: tool results are not sent as a user prompt");
+        check(result.transcript.find("### Tool: read") != std::string::npos,
+              "native: transcript still records tool blocks");
+    }
+
+    void test_chat_transcript_replaces_call_json() {
+        std::vector<std::string>   prompts;
+        dana::agents::loop_options options;
+        dana::agents::loop_io      io;
+        io.turn = [&](std::string_view prompt) {
+            prompts.emplace_back(prompt);
+            if (prompts.size() == 1) {
+                return answered(
+                  "Let me check.\n```json\n{\"tool\": \"cli\", \"input\": {\"command\": \"echo hi\"}}\n```");
+            }
+            return answered("finished");
+        };
+        io.run_tools = [](std::string_view answer) -> std::optional<std::string> {
+            if (answer.find("```json") != std::string_view::npos) {
+                return "### Tool: cli\nhi";
+            }
+            return std::nullopt;
+        };
+
+        auto const result = dana::agents::run_turn_driver("task", options, io);
+        check_equal(result.transcript,
+                    "Let me check.\n\n### Tool: cli\nhi\n\nfinished\n",
+                    "chat: the transcript replaces the call JSON with its result");
+        check_equal(prompts[1], "### Tool: cli\nhi", "chat: next prompt still carries the result block");
+    }
+
     void test_exhaustion() {
         int                        turns = 0;
         dana::agents::loop_options options;
@@ -570,6 +627,8 @@ namespace {
 int main() {
     test_stops_without_calls();
     test_feeds_tool_results_back();
+    test_native_tool_results_are_messages();
+    test_chat_transcript_replaces_call_json();
     test_exhaustion();
     test_final_step_disables_tools();
     test_background_results_are_injected();

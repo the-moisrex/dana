@@ -2,6 +2,7 @@
 
 #include "../ai/compaction.hpp"
 #include "../core/strings.hpp"
+#include "../runtime/tool_call.hpp"
 
 #include <algorithm>
 #include <string>
@@ -145,8 +146,8 @@ namespace dana::agents {
             }
 
             auto answered = io.turn(step_prompt);
-            text::append_block(result.transcript, answered.answer);
             if (answered.status != 0) [[unlikely]] {
+                text::append_block(result.transcript, answered.answer);
                 result.status = answered.status;
                 result.answer = std::move(answered.answer);
                 result.error  = answered.failure == ai::turn_failure::context_limit
@@ -163,6 +164,7 @@ namespace dana::agents {
             // Never execute calls on the wrap-up step: the model was told to
             // summarize, and the step budget is spent.
             if (final_step) {
+                text::append_block(result.transcript, answered.answer);
                 result.answer    = std::move(answered.answer);
                 result.exhausted = true;
                 return finish(std::move(result));
@@ -174,6 +176,7 @@ namespace dana::agents {
             if (!answered.calls.empty() && io.run_native_tools) {
                 auto native_blocks = io.run_native_tools(answered.calls);
                 if (!native_blocks) {
+                    text::append_block(result.transcript, answered.answer);
                     result.answer = std::move(answered.answer);
                     return finish(std::move(result));
                 }
@@ -182,6 +185,7 @@ namespace dana::agents {
                 if (options.show_tools && io.status) {
                     io.status(*native_blocks);
                 }
+                text::append_block(result.transcript, answered.answer);
                 text::append_block(result.transcript, *native_blocks);
                 if (io.tools_cancelled && io.tools_cancelled()) {
                     result.cancelled = true;
@@ -193,6 +197,7 @@ namespace dana::agents {
 
             auto blocks = io.run_tools(answered.answer);
             if (!blocks) {
+                text::append_block(result.transcript, answered.answer);
                 no_tool_call_context const context{
                   .answer          = answered.answer,
                   .used_site_tools = answered.used_site_tools,
@@ -228,7 +233,7 @@ namespace dana::agents {
                 io.status(*blocks);
             }
 
-            text::append_block(result.transcript, *blocks);
+            text::append_block(result.transcript, tool_call::replace_calls(answered.answer, *blocks));
             if (io.tools_cancelled && io.tools_cancelled()) {
                 result.cancelled = true;
                 return finish(std::move(result));

@@ -561,12 +561,11 @@ namespace {
         app         ui(term, client, options);
         acp::update update;
         update.kind = "chain_output";
-        update.text = "Output of command `echo hi`:\n\n```text\nhi\n```\n";
+        update.text = "hi\n";
         ui.on_update(update);
 
         std::string const text = render_text(ui);
-        check(text.find("Output of command") != std::string::npos, "chain output is shown");
-        check(text.find("hi") != std::string::npos, "chain output keeps its body");
+        check(text.find("hi") != std::string::npos, "chain output is shown");
     }
 
     void test_list_output_renders_as_table() {
@@ -866,6 +865,18 @@ namespace {
 
         ui.handle_key(special(key_kind::backspace));
         check(render_text(ui).find("hello") != std::string::npos, "plain Backspace keeps the word");
+
+        // The same shortcut decoded from a split ESC DEL sequence (ESC and DEL
+        // arriving in separate reads) still deletes a whole word.
+        key_decoder decoder;
+        for (auto& event : decoder.feed("\x1b")) {
+            ui.handle_key(event);
+        }
+        for (auto& event : decoder.feed("\x7f")) {
+            ui.handle_key(event);
+        }
+        check(render_text(ui).find("hell") == std::string::npos, "split ESC DEL deletes the last word");
+        check(render_text(ui).find("hello") == std::string::npos, "split ESC DEL is one word deletion");
     }
 
     void test_up_recalls_history_with_a_draft() {

@@ -311,17 +311,11 @@ Keys:
                }
             };
             int const ready = ::poll(descriptors.data(), descriptors.size(), 33);
+            std::vector<dana::tui::key_event> events;
             if (ready > 0) {
                 if ((descriptors[0].revents & POLLIN) != 0) {
-                    std::vector<dana::tui::key_event> events;
                     if (!term.read_input(events)) {
                         running = false;
-                    }
-                    for (auto const& event : events) {
-                        if (!ui.handle_key(event)) {
-                            running = false;
-                            break;
-                        }
                     }
                 }
                 if ((descriptors[1].revents & POLLIN) != 0) {
@@ -330,6 +324,16 @@ Keys:
                 if ((descriptors[2].revents & POLLIN) != 0) {
                     term.consume_resize();
                     ui.on_resize();
+                }
+            }
+            // A lone ESC is deferred briefly so an Alt+<key> sequence split
+            // across two reads (ESC then DEL for Alt+Backspace) still decodes
+            // as one modified key instead of Escape followed by Backspace.
+            term.flush_pending_input(events);
+            for (auto const& event : events) {
+                if (!ui.handle_key(event)) {
+                    running = false;
+                    break;
                 }
             }
 

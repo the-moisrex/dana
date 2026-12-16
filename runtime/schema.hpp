@@ -50,6 +50,9 @@ namespace dana::schema {
         // for a mode toggle such as clang-tidy's `+fix`. A `+` flag has no short alias.
         std::string flag_prefix = "--";
         std::string alias; // short flag without dashes ("h"); "" for none
+        // Extra JSON input key accepted as an alias for `name` (for example
+        // `limit` for a `head` cap). Not advertised in the schema.
+        std::string input_alias;
     };
 
     // A documented positional operand (a FILE, a PATTERN, ...). Schemas keep these
@@ -77,6 +80,8 @@ namespace dana::schema {
     parameter
     str_flag(std::string name, std::string description, std::string placeholder = "VALUE", std::string alias = {});
     parameter int_flag(std::string name, std::string description, std::string alias = {});
+    // Attach an alternate JSON input key accepted by `schema::parse`.
+    parameter with_input_alias(parameter value, std::string alias);
     parameter
     enum_flag(std::string name, std::string description, std::vector<std::string> values, std::string alias = {});
     // A value flag that may be repeated (`--include a --include b`).

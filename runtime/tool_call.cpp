@@ -46,10 +46,11 @@ namespace dana::schema {
         }
 
         bool is_known_key(input const& value, std::string_view key) {
-            return std::ranges::any_of(value.parameters,
-                                       [&](parameter const& par) {
-                                           return par.name == key;
-                                       }) ||
+            return std::ranges::any_of(
+                     value.parameters,
+                     [&](parameter const& par) {
+                         return par.name == key || (!par.input_alias.empty() && par.input_alias == key);
+                     }) ||
                    std::ranges::any_of(value.operands, [&](operand const& op) {
                        return operand_key(op) == key;
                    });
@@ -158,7 +159,10 @@ namespace dana::schema {
         std::vector<std::string> argv;
 
         for (auto const& par : value.parameters) {
-            auto const it = input.find(par.name);
+            auto it = input.find(par.name);
+            if (it == input.end() && !par.input_alias.empty()) {
+                it = input.find(par.input_alias);
+            }
             if (it == input.end()) {
                 if (par.required) {
                     throw usage_error{std::format("tool input: missing required '{}'\n", par.name)};
@@ -856,15 +860,21 @@ namespace dana::tool_call {
         // Only read/edit take a line range; `head` on grep/glob/cli is a match or
         // output limit, not a line span.
         if (name == "read") {
+            auto const head = [&input]() {
+                if (auto const value = integer_at(input, "head")) {
+                    return value;
+                }
+                return integer_at(input, "limit");
+            };
             if (auto const offset = integer_at(input, "offset")) {
-                auto const head  = integer_at(input, "head");
-                out             += " (" + std::to_string(*offset);
-                if (head && *head > 0) {
-                    out += "-" + std::to_string(*offset + *head - 1);
+                auto const count  = head();
+                out              += " (" + std::to_string(*offset);
+                if (count && *count > 0) {
+                    out += "-" + std::to_string(*offset + *count - 1);
                 }
                 out += ')';
-            } else if (auto const head = integer_at(input, "head"); head && *head > 0) {
-                out += " (1-" + std::to_string(*head) + ")";
+            } else if (auto const count = head(); count && *count > 0) {
+                out += " (1-" + std::to_string(*count) + ")";
             }
         } else if (name == "edit") {
             if (auto const line = integer_at(input, "line")) {
@@ -916,6 +926,122 @@ namespace dana::tool_call {
                 out += '\n';
             }
         }
+        return out;
+    }
+
+    std::string replace_calls(std::string_view text, std::string_view results) {
+        auto const calls = extract(text);
+        if (calls.empty()) {
+            if (results.empty()) {
+                return std::string(text);
+            }
+            std::string out;
+            text::append_block(out, text);
+            text::append_block(out, results);
+            return out;
+        }
+
+        struct span {
+            std::size_t begin;
+            std::size_t end;
+        };
+
+        std::vector<span> spans;
+
+        auto const fence_marker = [](std::string_view line) -> char {
+            auto const trimmed = text::lstrip_view(line);
+            if (trimmed.size() < 3) {
+                return '\0';
+            }
+            char const marker = trimmed.front();
+            if (marker != '`' && marker != '~') {
+                return '\0';
+            }
+            if (trimmed[1] != marker || trimmed[2] != marker) {
+                return '\0';
+            }
+            return marker;
+        };
+
+        // Fenced blocks whose body carries at least one call.
+        std::size_t pos = 0;
+        while (pos < text.size()) {
+            auto const newline  = text.find('\n', pos);
+            auto const line_end = newline == std::string_view::npos ? text.size() : newline;
+            char const marker   = fence_marker(text.substr(pos, line_end - pos));
+            if (marker == '\0') {
+                pos = newline == std::string_view::npos ? text.size() : newline + 1;
+                continue;
+            }
+            std::size_t cursor      = newline == std::string_view::npos ? text.size() : newline + 1;
+            std::size_t body_start  = cursor;
+            std::size_t close_start = text.size();
+            std::size_t close_end   = text.size();
+            while (cursor < text.size()) {
+                auto const inner_nl  = text.find('\n', cursor);
+                auto const inner_end = inner_nl == std::string_view::npos ? text.size() : inner_nl;
+                if (fence_marker(text.substr(cursor, inner_end - cursor)) == marker) {
+                    close_start = cursor;
+                    close_end   = inner_nl == std::string_view::npos ? text.size() : inner_nl + 1;
+                    break;
+                }
+                cursor = inner_nl == std::string_view::npos ? text.size() : inner_nl + 1;
+            }
+            if (!extract(text.substr(body_start, close_start - body_start)).empty()) {
+                spans.push_back({pos, close_end});
+            }
+            pos = close_end;
+        }
+
+        // Bare JSON or inline markup: remove each call's own block text.
+        if (spans.empty()) {
+            for (auto const& call : calls) {
+                if (call.block.empty()) {
+                    continue;
+                }
+                if (auto const at = text.find(call.block); at != std::string_view::npos) {
+                    spans.push_back({at, at + call.block.size()});
+                }
+            }
+        }
+
+        if (spans.empty()) {
+            std::string out;
+            auto const  trimmed = text::lstrip_view(text);
+            bool const  whole =
+              !trimmed.empty() && (trimmed.front() == '{' || trimmed.front() == '[' || trimmed.front() == '<');
+            if (!whole) {
+                text::append_block(out, text);
+            }
+            if (!results.empty()) {
+                text::append_block(out, results);
+            }
+            return out;
+        }
+
+        std::sort(spans.begin(), spans.end(), [](span const& left, span const& right) {
+            return left.begin < right.begin;
+        });
+        std::vector<span> merged;
+        for (auto const& current : spans) {
+            if (!merged.empty() && current.begin <= merged.back().end) {
+                merged.back().end = std::max(merged.back().end, current.end);
+            } else {
+                merged.push_back(current);
+            }
+        }
+
+        std::string out;
+        text::append_block(out, text.substr(0, merged.front().begin));
+        if (!results.empty()) {
+            text::append_block(out, results);
+        }
+        std::size_t cursor = merged.front().end;
+        for (std::size_t index = 1; index < merged.size(); ++index) {
+            text::append_block(out, text.substr(cursor, merged[index].begin - cursor));
+            cursor = merged[index].end;
+        }
+        text::append_block(out, text.substr(cursor));
         return out;
     }
 

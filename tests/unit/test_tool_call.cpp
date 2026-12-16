@@ -143,6 +143,16 @@ namespace {
         });
         check(scalar_repeat == std::vector<std::string>{"--include", "*.cpp", "x"},
               "parse accepts a scalar for a repeatable flag");
+
+        // An input alias maps to the parameter's own flag spelling.
+        schema::input const aliased = schema::make_input({
+          schema::with_input_alias(schema::int_flag("head", "Keep N lines"), "limit"),
+        });
+        check(schema::parse(aliased,
+                            nlohmann::json{
+                              {"limit", 5}
+        }) == std::vector<std::string>{"--head", "5"},
+              "parse accepts a declared input alias");
     }
 
     void test_parse_shapes() {
@@ -374,6 +384,22 @@ Here is the file:
               "a different tool does not inherit the previous target");
     }
 
+    void test_replace_calls() {
+        std::string const answer =
+          "Let me check.\n\n```json\n{\"tool\": \"cli\", \"input\": {\"command\": \"echo hi\"}}\n```\n\nDone.";
+        std::string const replaced = tool_call::replace_calls(answer, "### Tool: cli\nhi\n");
+        check_equal(replaced,
+                    "Let me check.\n\n### Tool: cli\nhi\n\nDone.\n",
+                    "replace_calls swaps the JSON call for its result");
+        check(replaced.find("```json") == std::string::npos, "replace_calls removes the call fence");
+        check_equal(tool_call::replace_calls("plain answer", ""),
+                    "plain answer",
+                    "replace_calls leaves a call-free answer alone");
+        check_equal(tool_call::replace_calls("calling", "### Tool: read\nbody"),
+                    "calling\n\n### Tool: read\nbody\n",
+                    "replace_calls appends a block-only result after the answer");
+    }
+
     void test_describe() {
         check_equal(tool_call::describe({
                       "read",
@@ -425,6 +451,7 @@ int main() {
     test_dsml();
     test_batch();
     test_format();
+    test_replace_calls();
     test_ids();
     test_describe();
     if (failures != 0) {

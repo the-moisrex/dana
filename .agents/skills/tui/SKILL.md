@@ -398,7 +398,12 @@ Backspace, BS (`0x08`, the legacy Ctrl+Backspace byte) carries `mod_ctrl`, and
 ESC DEL/BS is Alt+Backspace; the extended protocols report them as
 `CSI 127;5u` / `CSI 27;5;127~` and friends, which map through
 `key_kind_from_code`. Both modified forms delete a whole word
-(`input::backspace_word`).
+(`input::backspace_word`). Because ESC and the byte that follows it can land
+in separate `read(2)` calls, the decoder holds a lone trailing ESC back
+(`key_decoder::pending_escape`); `terminal_session::flush_pending_input`
+emits it as a plain Escape once `kEscapeTimeout` (~20 ms) passes with no
+further input, which is what keeps a split ESC DEL decoding as Alt+Backspace
+instead of Escape followed by Backspace.
 
 ## Testing
 

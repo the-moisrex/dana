@@ -652,7 +652,9 @@ Options:
       .input             = schema::make_input(
         {
           schema::int_flag("offset", "Start reading from line or entry N (1-based, default 1)"),
-          schema::int_flag("head", "Keep only the first N lines or entries"),
+          schema::with_input_alias(
+            schema::int_flag("head", "Keep only the first N lines or entries (input alias: limit)"),
+            "limit"),
           schema::bool_flag("num", "Number the lines"),
           schema::bool_flag("force", "Re-read the full body even if an unchanged note was shown."),
         },

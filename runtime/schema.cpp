@@ -120,6 +120,11 @@ namespace dana::schema {
         return par;
     }
 
+    parameter with_input_alias(parameter value, std::string alias) {
+        value.input_alias = std::move(alias);
+        return value;
+    }
+
     parameter enum_flag(std::string name, std::string description, std::vector<std::string> values, std::string alias) {
         parameter par;
         par.name              = std::move(name);

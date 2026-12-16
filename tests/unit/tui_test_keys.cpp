@@ -130,6 +130,42 @@ namespace {
         check(events.size() == 1 && events[0].kind == key_kind::up, "completion yields Up");
     }
 
+    void test_split_alt_sequences() {
+        // Terminal input is asynchronous: ESC and the following byte can land
+        // in separate reads. A lone ESC must wait for the next byte rather than
+        // being emitted immediately as Escape.
+        key_decoder decoder;
+        auto        events = decoder.feed("\x1b");
+        check(events.empty(), "a lone ESC waits for the next byte");
+        check(decoder.pending_escape(), "the decoder reports the deferred ESC");
+
+        events = decoder.feed("\x7f");
+        check(events.size() == 1 && events[0].kind == key_kind::backspace, "split ESC DEL is Alt+Backspace");
+        check(events.size() == 1 && events[0].mods == mod_alt, "split ESC DEL carries Alt");
+        check(!decoder.pending_escape(), "the deferred ESC is consumed");
+
+        events = decoder.feed("\x1b");
+        check(events.empty(), "a second lone ESC waits too");
+        events = decoder.feed("\x08");
+        check(events.size() == 1 && events[0].kind == key_kind::backspace, "split ESC BS is Alt+Backspace");
+        check(events.size() == 1 && events[0].mods == mod_alt, "split ESC BS carries Alt");
+
+        // A standalone Escape is emitted only once the timeout flushes it.
+        events = decoder.feed("\x1b");
+        check(events.empty(), "standalone ESC is deferred");
+        events = decoder.flush_pending();
+        check(events.size() == 1 && events[0].kind == key_kind::escape, "flush emits the deferred Escape");
+        check(!decoder.pending_escape(), "nothing is left pending after a flush");
+        check(decoder.flush_pending().empty(), "a second flush is empty");
+
+        // Double Escape is two Escape presses, not Alt+Escape: the first is
+        // emitted at once and the second is deferred like any lone ESC.
+        events = decoder.feed("\x1b\x1b");
+        check(events.size() == 1 && events[0].kind == key_kind::escape, "ESC ESC emits an Escape immediately");
+        events = decoder.flush_pending();
+        check(events.size() == 1 && events[0].kind == key_kind::escape, "the second ESC of ESC ESC flushes as Escape");
+    }
+
     void test_paste() {
         key_decoder decoder;
         auto        events = decoder.feed("\x1b[200~hello\x1b[201~");
@@ -173,6 +209,7 @@ int main() {
     test_control_and_special();
     test_extended_keys();
     test_incomplete_sequence();
+    test_split_alt_sequences();
     test_paste();
     test_mouse();
     test_utf8();

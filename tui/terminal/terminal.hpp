@@ -7,6 +7,7 @@
 #include "../types.hpp"
 #include "keys.hpp"
 
+#include <chrono>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,10 @@ namespace dana::tui {
       public:
         terminal_session() = default;
         ~terminal_session();
+
+        // How long a lone ESC waits for the second byte of an Alt+<key>
+        // sequence before it is emitted as a plain Escape key.
+        static constexpr auto kEscapeTimeout = std::chrono::milliseconds(20);
 
         terminal_session(terminal_session const&)            = delete;
         terminal_session& operator=(terminal_session const&) = delete;
@@ -33,6 +38,9 @@ namespace dana::tui {
 
         // Non-blocking. Returns false on EOF.
         bool read_input(std::vector<key_event>& events);
+        // Emit a deferred lone ESC once the input timeout has elapsed with no
+        // further bytes (see key_decoder::flush_pending).
+        void flush_pending_input(std::vector<key_event>& events);
         bool consume_resize();
 
         // Re-read the window size. Cheap enough to call every frame, which keeps
@@ -74,6 +82,8 @@ namespace dana::tui {
         int         width_         = 80;
         int         height_        = 24;
         key_decoder decoder_;
+        bool        escape_pending_       = false;
+        std::chrono::steady_clock::time_point escape_pending_since_{};
     };
 
 } // namespace dana::tui

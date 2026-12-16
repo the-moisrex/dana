@@ -160,6 +160,7 @@ namespace dana::tui {
             winch_pipe_[1] = -1;
         }
         active_ = false;
+        escape_pending_ = false;
     }
 
     int terminal_session::input_fd() const {
@@ -186,7 +187,29 @@ namespace dana::tui {
         for (auto& event : decoded) {
             events.push_back(std::move(event));
         }
+        if (decoder_.pending_escape() && !escape_pending_) {
+            escape_pending_       = true;
+            escape_pending_since_ = std::chrono::steady_clock::now();
+        } else if (!decoder_.pending_escape()) {
+            escape_pending_ = false;
+        }
         return true;
+    }
+
+    void terminal_session::flush_pending_input(std::vector<key_event>& events) {
+        if (!escape_pending_) {
+            return;
+        }
+        // Wait a short window for the second byte of an Alt+<key> sequence
+        // (ESC DEL for Alt+Backspace) before treating the ESC as a plain key.
+        auto const elapsed = std::chrono::steady_clock::now() - escape_pending_since_;
+        if (elapsed < kEscapeTimeout) {
+            return;
+        }
+        escape_pending_ = false;
+        for (auto& event : decoder_.flush_pending()) {
+            events.push_back(std::move(event));
+        }
     }
 
     bool terminal_session::consume_resize() {

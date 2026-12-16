@@ -93,7 +93,7 @@ namespace dana {
         exec_options.abort_on_error = opts.abort_on_error;
         exec_options.json           = opts.json;
         auto const outcome          = run_tools_in_text(v, v.text, exec_options);
-        r.out                       = opts.json ? outcome.json_report : outcome.blocks;
+        r.out = opts.json ? outcome.json_report : tool_call::replace_calls(v.text, outcome.blocks);
     }
 
     static void render_help_tools_run(std::ostream& os) {

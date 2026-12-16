@@ -15,6 +15,16 @@ namespace dana::tui {
       public:
         std::vector<key_event> feed(std::string_view bytes);
 
+        // A lone trailing ESC is held back in the buffer: the terminal may be
+        // in the middle of an Alt+<key> sequence (ESC then DEL/BS arrives in a
+        // second read). Call this once the input timeout has elapsed with no
+        // further bytes to emit the buffered ESC as a plain Escape key.
+        std::vector<key_event> flush_pending();
+
+        // True when a lone ESC is buffered, waiting to see whether the next
+        // byte turns it into an Alt+<key> sequence.
+        [[nodiscard]] bool pending_escape() const;
+
       private:
         // Returns true when a complete event was produced. `consumed` is the
         // number of bytes it used; 0 means "need more bytes".

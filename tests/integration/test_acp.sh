@@ -188,7 +188,7 @@ assert contexts and contexts[-1] == "second\n", contexts
 
 message, updates = prompt(5, '.cli "printf hello-cli"')
 outputs = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_output"]
-assert outputs and "hello-cli" in outputs[-1], outputs
+assert outputs and outputs[-1] == "hello-cli\n", outputs
 
 # A modifier-only `.spp` continues the symbols from an earlier submission, and
 # the carried facts survive a session reload.
