@@ -235,18 +235,6 @@ namespace dana::ai {
           };
     }
 
-    std::function<std::string(std::string_view)> make_summarizer(sink_session const& session) {
-        if (session.instance == nullptr || !session.chat || !session.chat->native_tools()) {
-            return {};
-        }
-        return make_summarizer(
-          *session.instance,
-          session.match,
-          session.chat->model(),
-          session.options.context_tokens,
-          session.options.reserved_completion);
-    }
-
     void save_sink_state(sink_session const& session) try {
         state::conversation_record record;
         record.conversation_id = session.chat->conversation_id();

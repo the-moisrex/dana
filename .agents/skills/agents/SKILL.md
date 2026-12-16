@@ -35,11 +35,8 @@ agents/
   registry.cpp             # DANA_AGENT, lookup, name uniqueness
   context.cpp              # agent_context: facts, fold, permission, session ops
   naming.cpp               # generated .ai.* / .chat.* tool names
-  bridge/
-    bridge.hpp             # bridge_mode + bridge interface
-    chat_bridge.cpp        # browser chat: text protocol, owns history
-    api_bridge.cpp         # HTTP API: native tool_calls, compaction
-    make_bridge.cpp        # provider::info().api -> api_bridge | chat_bridge
+  bridge.hpp/.cpp          # bridge ops seam + opened_transport metadata
+  context_policy.hpp/.cpp  # API summarizer wiring + bounded chat fresh-chat handoff
   tools/
     toolset.hpp            # value type: names/categories/exclusions
     catalog.cpp            # build text catalog + native tool definitions
@@ -155,41 +152,54 @@ coroutine frame.
 
 ## Bridges — chat vs API
 
-The two transports are classes, not a `bool native` scattered through the loop.
-Constructed once from the resolved provider (`provider::info().api`).
+The bridge is a thin execution seam, not a metadata or policy object.
+`opened_transport` owns `ai::sink_session` (through a `unique_ptr`, so the
+reference borrowed by the bridge stays stable) and exposes non-virtual metadata
+derived from the provider/session: `mode()`, `native_tools()`, `owns_history()`,
+`provider_info()`, `conversation()`, `context_tokens()`, `model()`.
 
 ```cpp
 enum struct bridge_mode { chat, api };
 
+struct bridge_io { std::function<void(std::string_view)> out, err; };
+
 struct bridge {
-  public:
     virtual ~bridge() = default;
-    [[nodiscard]] virtual bridge_mode mode() const = 0;
-    [[nodiscard]] virtual bool native_tools() const = 0;
-    [[nodiscard]] virtual bool owns_history() const = 0;
-    [[nodiscard]] virtual ai::turn_result send(std::string_view prompt) = 0;
-    virtual void append_tool_results(std::vector<ai::tool_result_message> const&) {}
-    [[nodiscard]] virtual std::size_t context_tokens() const = 0;
-    [[nodiscard]] virtual std::function<std::string(std::string_view)> summarizer() const { return {}; }
-    [[nodiscard]] virtual std::string const& provider() const = 0;
-    [[nodiscard]] virtual std::string const& model() const = 0;
+    [[nodiscard]] virtual ai::turn_result
+    send(std::string_view prompt, std::function<std::string(std::string_view)> summarize) = 0;
+    virtual void append_tool_results(std::vector<ai::tool_result_message> const&) = 0;
+    [[nodiscard]] virtual bool is_answered(std::string_view call_id) const = 0;
     virtual void save() = 0;
 };
 
-class chat_bridge final : public bridge { /* text protocol, owns history, turn-capped */ };
-class api_bridge  final : public bridge { /* native tool_calls, compaction, append_tool_results */ };
+struct opened_transport {
+    std::unique_ptr<ai::sink_session> session;
+    std::unique_ptr<bridge>           ops;
+    // non-virtual metadata helpers over session/provider_info
+};
 
-std::unique_ptr<bridge> make_bridge(ai::sink_session session, /* renderers, aliases, flags */);
+std::unique_ptr<opened_transport> make_transport(ai::sink_session session, bridge_io io);
 ```
 
-- **`chat_bridge`** — browser chat: the text `### Tool:` protocol, the site owns
-  its history, conservative turn cap, no compaction, no `append_tool_results`.
-- **`api_bridge`** — HTTP API: native `tool_calls`, structured transcript,
-  `role: tool` messages, compaction/summarizer, unlimited turns.
+- **`chat_bridge`** — browser chat: `append_tool_results` is an explicit no-op
+  because the site owns history and tool results travel as text.
+- **`api_bridge`** — HTTP API: `append_tool_results` forwards `role: tool`
+  messages to the conversation.
 
-The agent asks the bridge; it never branches on `native` itself. A bridge is
-created only after provider resolution, so `.ai.gap` and `.chat.gap` differ by
-which bridge the dispatcher builds.
+Compaction policy lives in `agents/context_policy.{hpp,cpp}`, owned by the
+agent loop:
+
+- Native/API sessions build the compaction summarizer from the opened session
+  (`make_api_summarizer`) and pass it to `send()` and `loop_options::summarize`.
+- Chat sessions do not use an in-place summarizer. When their context budget is
+  reached (proactively or via a typed `ai::turn_failure::context_limit`), the
+  agent opens a fresh chat (`open_transport(..., fresh_chat=true)`) and sends an
+  explicit bounded continuation handoff (`build_chat_handoff`) that repeats the
+  setup/catalog, original task, latest answer, recent evidence and next step.
+  Fresh-chat restarts are capped and never reset the overall turn budget; a
+  failed turn with a partial answer or accepted turn is never auto-resent.
+- Provider adapters tag context-limit errors as `turn_failure::context_limit`;
+  other failures remain `turn_failure::other`.
 
 ## Reusable orchestration
 
@@ -389,10 +399,11 @@ placeholders, the header, the codec, the environment mapping).
 - **The first message** carries the agent instructions, the working directory
   and git root, the catalog for the agent's `toolset`, the project's `AGENTS.md`
   (opt-in with `--agents`) and the chain context under `# Task`. The chat
-  catalog is sent **once per session**; a resumed session gets only the task
+  catalog is sent **once per chat session**; a resumed session gets only the task
   plus a compact `## Tools (updated)` block when the catalog fingerprint
-  changed. The native transport advertises tools structurally and never
-  re-sends the prose catalog. Later turns carry only the tool results.
+  changed, and a fresh-chat handoff repeats the setup/catalog because the new
+  chat has not seen it. The native transport advertises tools structurally and
+  never re-sends the prose catalog. Later turns carry only the tool results.
 - **Approval.** Read-only tools (`read`, `grep`, `glob`, `files`) run freely.
   `edit` and `write` are allowed when their target path resolves inside the git
   root and ask outside it. `cli` is checked as the command it will run (a plain
@@ -467,8 +478,10 @@ Tests:
 - `test_agents` — registry lookup/factory lifetime, `task<T>` composition,
   naming resolution (provider/agent/default), `plain` == old sink behavior,
   plan `toolset`/permission, build full `toolset`.
-- `test_bridge` — chat vs api selection, `owns_history`, `append_tool_results`
-  no-op on chat.
+- `test_bridge` — chat vs api selection, metadata derived from the session,
+  `append_tool_results` no-op on chat / forward on api.
+- `test_context_policy` — chat handoff framing/bounds, proactive budget check,
+  handoff cap.
 - `test_agent_loop` — exercises `agents::run_loop` (the moved driver) and the
   truncation helpers.
 - `test_state` — turn `agent` round-trip + migration.

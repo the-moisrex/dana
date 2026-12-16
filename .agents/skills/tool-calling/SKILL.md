@@ -418,8 +418,10 @@ callers keep a margin. `max_content_bytes`/`max_history` are not token budgets.
   callback. When the transcript is over budget, the units that would be dropped
   are handed to it and replaced by one summary message/block. An empty result
   (or an exception) falls back to the deterministic drop-with-marker path.
-  `.ai.<provider>.<agent>` and ACP wire it for native sessions via `ai::make_summarizer`,
-  which opens a throwaway conversation on the same provider/model (no tools).
+  `agents/context_policy` (`make_api_summarizer`) wires it for native agent
+  sessions via `ai::make_summarizer`, which opens a throwaway conversation on
+  the same provider/model (no tools); ACP wires the same primitive directly.
+  Chat sessions use a fresh-chat continuation handoff instead.
 - Focal paths (`keys::focus`, `path` or `path:line`) pin a result and are never
   compressed. `compress/` runs over fenced code in kept tool results.
 - Never truncate a structured value and then validate it as if complete.

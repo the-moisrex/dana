@@ -537,7 +537,13 @@ namespace dana::ai {
                     view.finish();
                 }
 
-                return {.status = 1, .answer = {}, .used_site_tools = false, .calls = {}};
+                return {
+                  .status          = 1,
+                  .answer          = {},
+                  .used_site_tools = false,
+                  .calls           = {},
+                  .failure         = turn_failure::other,
+                };
             }
 
             message = prompt_file_reference(temporary, count);
@@ -577,7 +583,13 @@ namespace dana::ai {
                 }
 
                 remove_prompt_file(temporary);
-                return {.status = 1, .answer = {}, .used_site_tools = false, .calls = {}};
+                return {
+                  .status          = 1,
+                  .answer          = {},
+                  .used_site_tools = false,
+                  .calls           = {},
+                  .failure         = turn_failure::other,
+                };
             }
         }
 
@@ -593,12 +605,13 @@ namespace dana::ai {
 
         renderer view = make_renderer(render_options, out, err);
 
-        bool        terminal        = false;
-        bool        failed          = false;
-        bool        used_site_tools = false;
-        bool        truncated       = false;
-        std::string answer;
-        std::string last_error;
+        bool         terminal        = false;
+        bool         failed          = false;
+        bool         used_site_tools = false;
+        bool         truncated       = false;
+        std::string  answer;
+        std::string  last_error;
+        turn_failure last_failure = turn_failure::other;
         // Text a previous attempt already emitted. A continuation may repeat it;
         // drop the repeated prefix so the sink never sees duplicate output.
         std::string suppress;
@@ -624,8 +637,8 @@ namespace dana::ai {
 
         // Report an error only after the retry loop gives up, so a transient
         // failure that recovers does not look like a failed sink.
-        auto const emit_error = [&](std::string_view raw) {
-            stream_event current = dana::ai::error(raw);
+        auto const emit_error = [&](std::string_view raw, turn_failure const failure = turn_failure::other) {
+            stream_event current = dana::ai::error(raw, failure);
 
             bool const used_file            = attach;
             bool const prompt_file_disabled = mode && !*mode;
@@ -666,9 +679,10 @@ namespace dana::ai {
                 call.name      = current.name;
                 call.arguments = nlohmann::json::parse(current.args, nullptr, false);
                 if (call.arguments.is_discarded() || !call.arguments.is_object()) {
-                    last_error = "malformed native tool arguments";
-                    failed     = true;
-                    terminal   = true;
+                    last_error   = "malformed native tool arguments";
+                    last_failure = turn_failure::other;
+                    failed       = true;
+                    terminal     = true;
                     return;
                 }
                 result.calls.push_back(std::move(call));
@@ -676,9 +690,10 @@ namespace dana::ai {
             }
 
             if (current.kind == event_kind::error) {
-                last_error = current.text;
-                failed     = true;
-                terminal   = true;
+                last_error   = current.text;
+                last_failure = current.failure == turn_failure::none ? turn_failure::other : current.failure;
+                failed       = true;
+                terminal     = true;
                 return;
             }
 
@@ -818,7 +833,7 @@ namespace dana::ai {
         }
 
         if (failed) {
-            emit_error(last_error);
+            emit_error(last_error, last_failure);
         }
 
         if (context) {
@@ -838,6 +853,7 @@ namespace dana::ai {
         result.status          = failed ? 1 : 0;
         result.answer          = std::move(answer);
         result.used_site_tools = used_site_tools;
+        result.failure         = failed ? last_failure : turn_failure::none;
         return result;
     }
 

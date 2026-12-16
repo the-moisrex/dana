@@ -108,6 +108,8 @@ namespace dana::ai {
         // Native Dana tool calls the model emitted. Empty in text mode; the
         // agent loop executes these through the same orchestration as text calls.
         std::vector<native_call> calls;
+        // Coarse failure classification; `none` on success.
+        turn_failure failure = turn_failure::none;
     };
 
     turn_result run_turn(

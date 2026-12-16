@@ -65,9 +65,13 @@ namespace dana::ai {
             return text.empty() ? "New chat" : text;
         }
 
+        bool is_limit_message(std::string_view const message) noexcept {
+            return message.contains("超过") && (message.contains("万字") || message.contains("对话"));
+        }
+
         // Translate the site's conversation-length error into a remedy.
         std::string_view limit_message(std::string_view const message) noexcept {
-            if (message.contains("超过") && (message.contains("万字") || message.contains("对话"))) {
+            if (is_limit_message(message)) {
                 return {
                   "Kimi: this conversation has reached the site's 200,000-character limit; start a new chat "
                   "(--new) or split the prompt."};
@@ -505,7 +509,9 @@ namespace dana::ai {
                                         }
                                     }
                                     stopped = true;
-                                    sink(error(limit_message(message)));
+                                    sink(error(
+                                      limit_message(message),
+                                      is_limit_message(message) ? turn_failure::context_limit : turn_failure::other));
                                 }
                             });
                             break;

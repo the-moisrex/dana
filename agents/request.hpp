@@ -27,7 +27,7 @@ namespace dana::ai {
 
 namespace dana::agents {
 
-    struct bridge;
+    struct opened_transport;
 
     /**
      * The pieces the agent prepares before opening a transport: native tool
@@ -84,9 +84,12 @@ namespace dana::agents {
         transport_policy transport;
         // Open the provider transport. An empty `model_override` is the initial
         // session; a non-empty one reopens the provider with that model (the
-        // chat fallback). The agent owns the returned bridge. The callable is
-        // borrowed: the request lives for the duration of `agent::run`.
-        std::function_ref<std::unique_ptr<bridge>(std::string_view model_override, transport_spec const&)>
+        // chat fallback). `fresh_chat` opens a new provider conversation instead
+        // of resuming the saved one. The agent owns the returned transport. The
+        // callable is borrowed: the request lives for the duration of
+        // `agent::run`.
+        std::function_ref<
+          std::unique_ptr<opened_transport>(std::string_view model_override, transport_spec const&, bool fresh_chat)>
           open_transport;
         // Set by the agent when `config.print_prompt` is true: the rendered
         // first prompt, without opening a provider session.

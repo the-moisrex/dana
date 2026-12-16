@@ -5,48 +5,30 @@
 namespace dana::agents {
     namespace {
 
-        // The shared transport adapter: it turns an `ai::sink_session` plus the
-        // loop's output callbacks into the `bridge` interface the agent loop
-        // drives. The two concrete subclasses only differ in whether the site or
-        // Dana owns the transcript and how tool results are appended.
-        struct [[nodiscard]] bridge_base : bridge {
-            bridge_base(ai::sink_session session, bridge_config config)
-              : m_session(std::move(session)),
-                m_config(std::move(config)) {}
+        // Shared transport adapter: turns a borrowed session plus the loop's
+        // output callbacks into the bridge operations. The chat/API subclasses
+        // differ only in how tool results are appended.
+        struct [[nodiscard]] session_bridge : bridge {
+            session_bridge(ai::sink_session& session, bridge_io wiring) : m_session(session), m_io(std::move(wiring)) {}
 
-            [[nodiscard]] bridge_capabilities capabilities() const noexcept override {
-                return {
-                  .mode           = mode(),
-                  .native_tools   = native_tools(),
-                  .owns_history   = owns_history(),
-                  .context_tokens = context_tokens(),
-                };
-            }
-
-            [[nodiscard]] bool native_tools() const noexcept override {
-                return m_session.instance != nullptr && m_session.instance->info().native_tools;
-            }
-
-            [[nodiscard]] bool owns_history() const noexcept override {
-                return mode() == bridge_mode::chat;
-            }
-
-            [[nodiscard]] ai::turn_result send(std::string_view prompt) override {
+            [[nodiscard]] ai::turn_result send(std::string_view                             prompt,
+                                               std::function<std::string(std::string_view)> summarize) override {
                 if (m_session.chat == nullptr || m_session.instance == nullptr) {
                     ai::turn_result failed;
-                    failed.status = 1;
+                    failed.status  = 1;
+                    failed.failure = ai::turn_failure::other;
                     return failed;
                 }
-                ai::turn_options options = ai::make_turn_options(m_config.cli, *m_session.chat);
-                options.summarize        = m_config.summarize;
+                ai::turn_options options = ai::make_turn_options(m_session.options, *m_session.chat);
+                options.summarize        = std::move(summarize);
                 auto const out           = [this](std::string_view const chunk) {
-                    if (m_config.out) {
-                        m_config.out(chunk);
+                    if (m_io.out) {
+                        m_io.out(chunk);
                     }
                 };
                 auto const err = [this](std::string_view const chunk) {
-                    if (m_config.err) {
-                        m_config.err(chunk);
+                    if (m_io.err) {
+                        m_io.err(chunk);
                     }
                 };
                 return ai::run_turn(*m_session.chat, *m_session.instance, prompt, options, out, err);
@@ -60,53 +42,26 @@ namespace dana::agents {
                 ai::save_sink_state(m_session);
             }
 
-            [[nodiscard]] ai::conversation& conversation() override {
-                return *m_session.chat;
-            }
-
-            [[nodiscard]] ai::sink_session& session() override {
+          protected:
+            [[nodiscard]] ai::sink_session& session() noexcept {
                 return m_session;
             }
 
-            [[nodiscard]] std::string const& provider() const noexcept override {
-                return m_session.canonical;
-            }
-
-            [[nodiscard]] std::string const& model() const noexcept override {
-                return m_session.options.model;
-            }
-
-            [[nodiscard]] std::size_t context_tokens() const noexcept override {
-                return m_session.options.context_tokens;
-            }
-
-            [[nodiscard]] std::function<std::string(std::string_view)> summarizer() const override {
-                return m_config.summarize;
-            }
-
           private:
-            ai::sink_session m_session;
-            bridge_config    m_config;
+            ai::sink_session& m_session;
+            bridge_io         m_io;
         };
 
-        struct [[nodiscard]] chat_bridge final : bridge_base {
-            using bridge_base::bridge_base;
-
-            [[nodiscard]] bridge_mode mode() const noexcept override {
-                return bridge_mode::chat;
-            }
+        struct [[nodiscard]] chat_bridge final : session_bridge {
+            using session_bridge::session_bridge;
 
             void append_tool_results(std::vector<ai::tool_result_message> const&) override {
                 // The site owns the chat history; tool results travel as text.
             }
         };
 
-        struct [[nodiscard]] api_bridge final : bridge_base {
-            using bridge_base::bridge_base;
-
-            [[nodiscard]] bridge_mode mode() const noexcept override {
-                return bridge_mode::api;
-            }
+        struct [[nodiscard]] api_bridge final : session_bridge {
+            using session_bridge::session_bridge;
 
             void append_tool_results(std::vector<ai::tool_result_message> const& results) override {
                 if (session().chat != nullptr) {
@@ -117,11 +72,48 @@ namespace dana::agents {
 
     } // namespace
 
-    std::unique_ptr<bridge> make_bridge(ai::sink_session session, bridge_config config) {
+    bridge_mode opened_transport::mode() const noexcept {
+        return session != nullptr && session->instance != nullptr && session->instance->info().api
+                 ? bridge_mode::api
+                 : bridge_mode::chat;
+    }
+
+    bool opened_transport::native_tools() const noexcept {
+        return session != nullptr && session->instance != nullptr && session->instance->info().native_tools;
+    }
+
+    bool opened_transport::owns_history() const noexcept {
+        return mode() == bridge_mode::chat;
+    }
+
+    ai::provider_info const& opened_transport::provider_info() const {
+        return session->instance->info();
+    }
+
+    ai::conversation& opened_transport::conversation() const {
+        return *session->chat;
+    }
+
+    std::size_t opened_transport::context_tokens() const noexcept {
+        return session != nullptr ? session->options.context_tokens : 0;
+    }
+
+    std::string const& opened_transport::model() const noexcept {
+        return session->options.model;
+    }
+
+    std::unique_ptr<bridge> make_bridge(ai::sink_session& session, bridge_io wiring) {
         if (session.instance != nullptr && session.instance->info().api) {
-            return std::make_unique<api_bridge>(std::move(session), std::move(config));
+            return std::make_unique<api_bridge>(session, std::move(wiring));
         }
-        return std::make_unique<chat_bridge>(std::move(session), std::move(config));
+        return std::make_unique<chat_bridge>(session, std::move(wiring));
+    }
+
+    std::unique_ptr<opened_transport> make_transport(ai::sink_session session, bridge_io wiring) {
+        auto transport     = std::make_unique<opened_transport>();
+        transport->session = std::make_unique<ai::sink_session>(std::move(session));
+        transport->ops     = make_bridge(*transport->session, std::move(wiring));
+        return transport;
     }
 
 } // namespace dana::agents

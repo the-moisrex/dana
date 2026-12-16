@@ -1050,7 +1050,8 @@ namespace {
 
         auto open_transport = [&v, &r, &pending_usage, &cli, provider, json](
                                 std::string_view              model_override,
-                                agents::transport_spec const& spec) -> std::unique_ptr<agents::bridge> {
+                                agents::transport_spec const& spec,
+                                bool                          fresh_chat) -> std::unique_ptr<agents::opened_transport> {
             try {
                 std::vector<std::string> args;
                 if (model_override.empty()) {
@@ -1075,6 +1076,13 @@ namespace {
                 }
                 text::string_views const views(args);
                 auto                     prepared = ai::prepare_sink(provider, views);
+                if (fresh_chat) {
+                    // A fresh chat must not resume the saved conversation even
+                    // when the forwarded arguments asked to continue/reply.
+                    prepared.options.new_      = true;
+                    prepared.options.continue_ = false;
+                    prepared.options.reply     = false;
+                }
                 if (!spec.tools.empty()) {
                     prepared.tools = spec.tools;
                 }
@@ -1088,23 +1096,21 @@ namespace {
                 prepared.options.context_tokens      = cli.config.loop.context_tokens;
                 prepared.options.reserved_completion = cli.config.loop.reserved_completion;
                 prepared.options.focus               = cli.config.loop.focus;
-                auto                  session        = ai::open_sink_session(std::move(prepared));
-                agents::bridge_config config;
-                config.cli       = session.options;
-                config.summarize = ai::make_summarizer(session);
-                config.out       = [&v, &r, json](std::string_view chunk) {
+                auto              session            = ai::open_sink_session(std::move(prepared));
+                agents::bridge_io wiring;
+                wiring.out = [&v, &r, json](std::string_view chunk) {
                     if (json) {
                         write_stdout(v, r, chunk);
                     }
                 };
-                config.err = [&v, &r, &pending_usage](std::string_view chunk) {
-                    if (chunk.find("[usage]") != std::string_view::npos) {
+                wiring.err = [&v, &r, &pending_usage](std::string_view chunk) {
+                    if (chunk.contains("[usage]")) {
                         pending_usage.append(chunk);
                         return;
                     }
                     write_stderr(v, r, chunk);
                 };
-                return agents::make_bridge(std::move(session), std::move(config));
+                return agents::make_transport(std::move(session), std::move(wiring));
             } catch (std::exception const&) {
                 if (!model_override.empty()) {
                     return nullptr;

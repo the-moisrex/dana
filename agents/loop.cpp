@@ -7,6 +7,7 @@
 #include "../runtime/facts.hpp"
 #include "../runtime/tool_call.hpp"
 #include "bridge.hpp"
+#include "context_policy.hpp"
 #include "prompt_builder.hpp"
 #include "tool_batch_runner.hpp"
 
@@ -128,6 +129,17 @@ namespace dana::agents {
             return out;
         }
 
+        void append_recent_tool_blocks(std::string& recent, std::string_view blocks) {
+            constexpr std::size_t kMaxRecentBytes = std::size_t{128} * 1024;
+            if (!recent.empty() && !recent.ends_with('\n')) {
+                recent += '\n';
+            }
+            recent.append(blocks);
+            if (recent.size() > kMaxRecentBytes) {
+                recent.erase(0, recent.size() - kMaxRecentBytes);
+            }
+        }
+
     } // namespace
 
     turn_policy standard_turn_policy(bool const nudge_on_no_action, int const refusal_retries) {
@@ -204,12 +216,12 @@ namespace dana::agents {
         }
 
         if (spec.single_turn) {
-            auto transport = request.open_transport({}, {});
+            auto transport = request.open_transport({}, {}, false);
             if (transport == nullptr) {
                 throw agent_failure{tool_status::internal_error, "agent: no provider bridge is open\n"};
             }
-            auto const result = transport->send(request.input);
-            transport->save();
+            auto const result = transport->ops->send(request.input, {});
+            transport->ops->save();
             if (result.status != 0) {
                 throw agent_failure{tool_status::internal_error, "the turn failed"};
             }
@@ -244,7 +256,7 @@ namespace dana::agents {
             tspec.system_prompt = system;
         }
 
-        auto transport = request.open_transport({}, tspec);
+        auto transport = request.open_transport({}, tspec, false);
         if (transport == nullptr) {
             throw agent_failure{tool_status::internal_error, "agent: no provider bridge is open\n"};
         }
@@ -263,8 +275,7 @@ namespace dana::agents {
         tool_batch_runner
           runner(agent_view, request.aliases, config, request.display, std::move(resolved), &snapshot, tools);
 
-        auto const        caps            = transport->capabilities();
-        bool const        resumed         = caps.owns_history && !transport->conversation().history().empty();
+        bool const        resumed         = transport->owns_history() && !transport->conversation().history().empty();
         bool const        catalog_changed = transport->conversation().catalog_fingerprint() != fingerprint;
         std::string const initial =
           resumed
@@ -282,15 +293,58 @@ namespace dana::agents {
 
         loop_options loop = config.loop;
         if (!config.max_turns_set) {
-            loop.max_turns = caps.mode == bridge_mode::chat ? kChatMaxTurns : 0;
+            loop.max_turns = transport->mode() == bridge_mode::chat ? kChatMaxTurns : 0;
         }
-        loop.summarize = transport->summarizer();
+        loop.summarize =
+          native ? make_api_summarizer(*transport->session) : std::function<std::string(std::string_view)>{};
         if (loop.context_tokens == 0) {
-            loop.context_tokens = caps.context_tokens;
+            loop.context_tokens = transport->context_tokens();
         }
         loop.tool_result_prefix =
           "Continue the task: emit the next tool call, or answer without one when done.\n"
           "Do not repeat a call whose result is already shown.\n\n";
+
+        bool const          chat_mode = transport->mode() == bridge_mode::chat;
+        chat_context_policy chat_policy;
+        chat_policy.context_tokens      = loop.context_tokens;
+        chat_policy.reserved_completion = loop.reserved_completion;
+        chat_policy.safety_margin       = loop.safety_margin;
+
+        std::string const chat_setup =
+          chat_mode
+            ? build_agent_system(agent_view, tools, config, request.aliases, native, instructions) + "\n" + catalog
+            : std::string{};
+        std::string original_task = std::string(request.input);
+        std::string last_answer;
+        std::string recent_tool_blocks;
+        std::string pending_handoff_prompt;
+        std::string active_model;
+
+        auto open_fresh_chat = [&](std::string_view next_step) -> bool {
+            if (!chat_policy.can_handoff()) {
+                return false;
+            }
+            auto replacement = request.open_transport(active_model, tspec, true);
+            if (replacement == nullptr) {
+                return false;
+            }
+            chat_policy.note_handoff();
+            transport = std::move(replacement);
+            transport->conversation().set_catalog_fingerprint(fingerprint);
+            loop.summarize =
+              native ? make_api_summarizer(*transport->session) : std::function<std::string(std::string_view)>{};
+            pending_handoff_prompt = build_chat_handoff({
+              .setup              = chat_setup,
+              .original_task      = original_task,
+              .last_answer        = last_answer,
+              .recent_tool_blocks = recent_tool_blocks,
+              .next_step          = next_step,
+              .max_bytes          = chat_policy.handoff_max_bytes(),
+            });
+            last_answer.clear();
+            recent_tool_blocks.clear();
+            return true;
+        };
 
         std::string const fallback = spec.fallback_model.empty() ? config.fallback_model : spec.fallback_model;
 
@@ -305,20 +359,58 @@ namespace dana::agents {
             if (request.display.turn_start) {
                 request.display.turn_start(turn_number, loop.max_turns);
             }
-            std::string_view const actual = send_initial_next ? std::string_view{initial} : prompt;
-            send_initial_next             = false;
-            auto result                   = transport->send(actual);
+            std::string      actual_storage;
+            std::string_view actual = send_initial_next ? std::string_view{initial} : prompt;
+            send_initial_next       = false;
+
+            if (chat_mode && !pending_handoff_prompt.empty()) {
+                actual_storage = std::move(pending_handoff_prompt);
+                pending_handoff_prompt.clear();
+                actual = actual_storage;
+            } else if (
+              chat_mode && chat_policy.proactive_needed(transport->conversation(), actual) && open_fresh_chat(actual))
+            {
+                if (request.display.status) {
+                    request.display.status("! chat context full; continuing in a fresh chat\n");
+                }
+                actual_storage = std::move(pending_handoff_prompt);
+                pending_handoff_prompt.clear();
+                actual = actual_storage;
+            }
+
+            int const         turns_before   = transport->conversation().turns();
+            std::size_t const history_before = transport->conversation().history().size();
+            auto              result         = transport->ops->send(actual, loop.summarize);
+            if (chat_mode && result.status != 0 && result.failure == ai::turn_failure::context_limit &&
+                result.answer.empty() && result.calls.empty() && transport->conversation().turns() == turns_before &&
+                transport->conversation().history().size() == history_before && open_fresh_chat(actual))
+            {
+                if (request.display.status) {
+                    request.display.status("! chat context limit reached; continuing in a fresh chat\n");
+                }
+                actual_storage = std::move(pending_handoff_prompt);
+                pending_handoff_prompt.clear();
+                actual = actual_storage;
+                result = transport->ops->send(actual, loop.summarize);
+            }
             if (request.display.prose) {
                 request.display.prose(request.aliases.reveal(result.answer));
+            }
+            if (result.status == 0) {
+                last_answer = result.answer;
             }
 
             bool const no_action = !result.used_site_tools && !has_tool_calls(result.answer);
             if (!switched_model && !fallback.empty() &&
                 (result.used_site_tools || (saw_no_action && no_action && tools.can_edit())))
             {
-                if (auto replacement = request.open_transport(fallback, tspec)) {
-                    switched_model    = true;
-                    transport         = std::move(replacement);
+                if (auto replacement = request.open_transport(fallback, tspec, false)) {
+                    switched_model = true;
+                    active_model   = fallback;
+                    transport      = std::move(replacement);
+                    transport->conversation().set_catalog_fingerprint(fingerprint);
+                    loop.summarize    = native ? make_api_summarizer(*transport->session)
+                                               : std::function<std::string(std::string_view)>{};
                     send_initial_next = true;
                     if (request.display.status) {
                         request.display.status("! the model did not use the tools; retrying with " + fallback + "\n");
@@ -329,7 +421,7 @@ namespace dana::agents {
             return result;
         };
         io.after_turn = [&] {
-            transport->save();
+            transport->ops->save();
         };
         io.tools_failed = [&] {
             return runner.last_failed();
@@ -342,16 +434,18 @@ namespace dana::agents {
             if (!batch) {
                 return std::nullopt;
             }
+            append_recent_tool_blocks(recent_tool_blocks, batch->blocks);
             if (request.session != nullptr) {
                 request.session->append_text(batch->blocks);
             }
             return std::move(batch->blocks);
         };
         io.run_native_tools = [&](std::vector<ai::native_call> const& calls) -> std::optional<std::string> {
-            auto batch = runner.run_native(calls, *transport);
+            auto batch = runner.run_native(calls, *transport->ops);
             if (!batch) {
                 return std::nullopt;
             }
+            append_recent_tool_blocks(recent_tool_blocks, batch->blocks);
             if (request.session != nullptr) {
                 request.session->append_text(batch->blocks);
             }
@@ -376,7 +470,7 @@ namespace dana::agents {
             policy = standard_turn_policy(tools.can_edit());
         }
         auto const loop_result = run_turn_driver(initial, loop, io, policy);
-        transport->save();
+        transport->ops->save();
         if (loop_result.status != 0) {
             throw agent_failure{tool_status::internal_error, loop_result.error};
         }

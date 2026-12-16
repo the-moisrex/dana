@@ -471,7 +471,8 @@ namespace dana::ai {
                         sink(error(
                           "GapGPT could not fit the prompt in the model context window (inline and uploaded-file "
                           "attempts both hit token_limit). Try a different --model with a larger context, or split "
-                          "the prompt."));
+                          "the prompt.",
+                          turn_failure::context_limit));
                     } else {
                         attempts.push_back("upload: " + (result.reason.empty() ? std::string("error") : result.reason));
                         sink(error("GapGPT rejected the prompt after inline + upload (" +
@@ -746,7 +747,9 @@ namespace dana::ai {
                                 if (status == "token_limit") {
                                     return {false, "token_limit"};
                                 }
-                                sink(error(gap_provider::status_error(status)));
+                                sink(
+                                  error(gap_provider::status_error(status),
+                                        status == "token_limit" ? turn_failure::context_limit : turn_failure::other));
                                 return {false, "error"};
                             }
                             std::string chat = text_of(data, "chat_token");

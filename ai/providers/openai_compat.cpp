@@ -143,6 +143,14 @@ namespace dana::ai {
             return error.is_string() ? error.get<std::string>() : error.dump();
         }
 
+        bool is_context_limit_message(std::string_view const message) {
+            std::string const lowered = lower(message);
+            return lowered.contains("context_length_exceeded") || lowered.contains("maximum context length") ||
+                   lowered.contains("context length") || lowered.contains("too many tokens") ||
+                   lowered.contains("token limit") || lowered.contains("prompt is too long") ||
+                   lowered.contains("reduce the length");
+        }
+
         /**
          * @brief Normalizes an OpenAI-compatible API base URL to ensure proper scheme and `/v1` suffix.
          *
@@ -368,7 +376,10 @@ namespace dana::ai {
                             return;
                         }
                         if (data.contains("error") && !data["error"].is_null()) {
-                            sink(error(owner_->error_hint(error_text(data["error"]), base_url_)));
+                            std::string const detail = owner_->error_hint(error_text(data["error"]), base_url_);
+                            sink(error(
+                              detail,
+                              is_context_limit_message(detail) ? turn_failure::context_limit : turn_failure::other));
                             return;
                         }
                         if (data.contains("choices") && data["choices"].is_array()) {
@@ -439,7 +450,9 @@ namespace dana::ai {
                         }
                     });
                 } catch (std::exception const& failure) {
-                    sink(error(owner_->error_hint(failure.what(), base_url_)));
+                    std::string const detail = owner_->error_hint(failure.what(), base_url_);
+                    sink(error(detail,
+                               is_context_limit_message(detail) ? turn_failure::context_limit : turn_failure::other));
                     return;
                 }
 

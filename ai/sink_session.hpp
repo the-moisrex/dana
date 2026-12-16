@@ -35,7 +35,7 @@ namespace dana::ai {
     struct [[nodiscard]] sink_session {
         std::string                   label;
         std::string                   canonical; // todo: not a descriptive variable name
-        std::string                   scope; // todo: not sure what this is! either add docstring, or optimize
+        std::string                   scope;     // todo: not sure what this is! either add docstring, or optimize
         provider*                     instance = nullptr;
         std::unique_ptr<conversation> chat;
         cli_options                   options;
@@ -64,9 +64,5 @@ namespace dana::ai {
       std::string_view      model,
       std::size_t           context_tokens,
       std::size_t           reserved_completion);
-
-    // The sink-session form. Empty for web/chat sessions, which keep their own
-    // history and are turn-capped instead.
-    [[nodiscard]] std::function<std::string(std::string_view)> make_summarizer(sink_session const& session);
 
 } // namespace dana::ai

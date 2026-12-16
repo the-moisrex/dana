@@ -23,8 +23,18 @@ namespace dana::ai {
         raw,             // an unrecognised line (kept for --debug)
     };
 
+    // A coarse failure class carried from provider adapters to the agent loop.
+    // Agent policies react only to `context_limit` (for a fresh-chat retry);
+    // everything else is surfaced as a normal failure.
+    enum struct [[nodiscard]] turn_failure : unsigned char {
+        none,
+        context_limit,
+        other,
+    };
+
     struct [[nodiscard]] stream_event {
-        event_kind     kind = event_kind::text;
+        event_kind     kind    = event_kind::text;
+        turn_failure   failure = turn_failure::none;
         std::string    text;
         std::string    name;   // tool name
         std::string    status; // tool phase: start | delta | done
@@ -90,10 +100,11 @@ namespace dana::ai {
         return event;
     }
 
-    inline stream_event error(std::string_view const message) {
+    inline stream_event error(std::string_view const message, turn_failure const failure = turn_failure::other) {
         stream_event event;
-        event.kind = event_kind::error;
-        event.text = std::string(message);
+        event.kind    = event_kind::error;
+        event.failure = failure;
+        event.text    = std::string(message);
         return event;
     }
 
