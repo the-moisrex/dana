@@ -68,13 +68,14 @@ namespace dana::agents {
         [[nodiscard]] virtual agent_result run_subagent(std::string_view name, std::string input) = 0;
     };
 
-    // todo: add docstring
+    /// Everything the dispatcher hands an agent for one run: the chain view,
+    /// input, parsed config, aliases, display hooks, session boundary and
+    /// transport factory. All borrowed pointers outlive the run.
     struct [[nodiscard]] agent_request {
-        // todo: don't use references as member fields
-        view const&         chain;
+        view const*         chain = nullptr;
         std::string_view    input;
         agent_config        config;
-        alias::table const& aliases;
+        alias::table const* aliases = nullptr;
         agent_display       display;
         session_ops*        session       = nullptr;
         // The resolved provider's static description (native tool support, etc.).

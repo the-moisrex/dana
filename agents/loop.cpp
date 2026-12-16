@@ -185,11 +185,13 @@ namespace dana::agents {
     }
 
     agent_result run_agent_loop(agent_request& request, loop_spec spec) {
-        auto const& config = request.config;
-        bool const  native = request.provider != nullptr && request.provider->native_tools;
+        auto const& config  = request.config;
+        bool const  native  = request.provider != nullptr && request.provider->native_tools;
+        view const& chain   = *request.chain;
+        auto const& aliases = *request.aliases;
 
-        view agent_view    = request.chain;
-        agent_view.granted = request.chain.granted & spec.granted;
+        view agent_view    = chain;
+        agent_view.granted = chain.granted & spec.granted;
         if (config.read_only) {
             agent_view.granted &= ~(access::write | access::executable);
         }
@@ -201,16 +203,8 @@ namespace dana::agents {
 
         if (config.print_prompt) {
             if (request.rendered_prompt != nullptr) {
-                *request.rendered_prompt = build_agent_message(
-                  agent_view,
-                  tools,
-                  config,
-                  request.aliases,
-                  native,
-                  catalog,
-                  true,
-                  !native,
-                  instructions);
+                *request.rendered_prompt =
+                  build_agent_message(agent_view, tools, config, aliases, native, catalog, true, !native, instructions);
             }
             return {};
         }
@@ -234,20 +228,10 @@ namespace dana::agents {
 
         std::vector<nlohmann::json> const native_defs = build_native_tools(agent_view, tools, config);
         std::string const                 system =
-          native ? build_agent_system(agent_view, tools, config, request.aliases, native, instructions) : "";
+          native ? build_agent_system(agent_view, tools, config, aliases, native, instructions) : "";
         std::string const full_initial =
-          native
-            ? build_agent_user(agent_view, tools, request.aliases, native, catalog, true, false)
-            : build_agent_message(
-                agent_view,
-                tools,
-                config,
-                request.aliases,
-                native,
-                catalog,
-                true,
-                true,
-                instructions);
+          native ? build_agent_user(agent_view, tools, aliases, native, catalog, true, false)
+                 : build_agent_message(agent_view, tools, config, aliases, native, catalog, true, true, instructions);
 
         transport_spec tspec;
         tspec.catalog_fingerprint = fingerprint;
@@ -272,22 +256,13 @@ namespace dana::agents {
         }
 
         resolved_permission resolved = compose_gate(spec.permission, request.transport, agent_view);
-        tool_batch_runner
-          runner(agent_view, request.aliases, config, request.display, std::move(resolved), &snapshot, tools);
+        tool_batch_runner   runner(agent_view, aliases, config, request.display, std::move(resolved), &snapshot, tools);
 
         bool const        resumed         = transport->owns_history() && !transport->conversation().history().empty();
         bool const        catalog_changed = transport->conversation().catalog_fingerprint() != fingerprint;
         std::string const initial =
           resumed
-            ? build_resume_message(
-                agent_view,
-                tools,
-                config,
-                request.aliases,
-                native,
-                catalog,
-                catalog_changed,
-                instructions)
+            ? build_resume_message(agent_view, tools, config, aliases, native, catalog, catalog_changed, instructions)
             : full_initial;
         transport->conversation().set_catalog_fingerprint(fingerprint);
 
@@ -305,15 +280,11 @@ namespace dana::agents {
           "Do not repeat a call whose result is already shown.\n\n";
 
         bool const          chat_mode = transport->mode() == bridge_mode::chat;
-        chat_context_policy chat_policy;
-        chat_policy.context_tokens      = loop.context_tokens;
-        chat_policy.reserved_completion = loop.reserved_completion;
-        chat_policy.safety_margin       = loop.safety_margin;
+        chat_context_policy chat_policy(loop.context_tokens, loop.reserved_completion, loop.safety_margin);
 
         std::string const chat_setup =
-          chat_mode
-            ? build_agent_system(agent_view, tools, config, request.aliases, native, instructions) + "\n" + catalog
-            : std::string{};
+          chat_mode ? build_agent_system(agent_view, tools, config, aliases, native, instructions) + "\n" + catalog
+                    : std::string{};
         std::string original_task = std::string(request.input);
         std::string last_answer;
         std::string recent_tool_blocks;
@@ -394,7 +365,7 @@ namespace dana::agents {
                 result = transport->operations().send(actual, loop.summarize);
             }
             if (request.display.prose) {
-                request.display.prose(request.aliases.reveal(result.answer));
+                request.display.prose(aliases.reveal(result.answer));
             }
             if (result.status == 0) {
                 last_answer = result.answer;

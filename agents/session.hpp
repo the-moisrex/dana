@@ -13,7 +13,9 @@
 
 namespace dana::agents {
 
-    // todo: add docstring
+    /// `session_ops` implementation backed by the current chain run: it folds
+    /// context in memory and publishes facts, while durable operations report
+    /// that they are unavailable without a session store.
     struct [[nodiscard]] chain_session_ops final : session_ops {
         explicit chain_session_ops(view const& chain) : m_chain(&chain) {}
 

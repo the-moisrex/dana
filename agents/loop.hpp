@@ -14,7 +14,8 @@
 
 namespace dana::agents {
 
-    // todo: add docstring
+    /// Description of an agent's run for the shared loop: its tools,
+    /// instructions, permission gate, capability grant and turn policy.
     struct [[nodiscard]] loop_spec {
         // The agent's advertised tools before the session's `--read-only` / `--tools` flags are applied.
         toolset tools;
@@ -34,7 +35,8 @@ namespace dana::agents {
         turn_policy policy;
     };
 
-    // todo: add docstring
+    /// Run the shared agent loop for `spec`: open the transport, build prompts
+    /// and tools, execute tool batches and return the folded result.
     [[nodiscard]] agent_result run_agent_loop(agent_request& request, loop_spec spec);
 
     /**

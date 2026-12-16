@@ -43,13 +43,12 @@ namespace dana::agents {
     [[nodiscard]] std::function<std::string(std::string_view)> make_api_summarizer(ai::sink_session const& session);
 
     struct [[nodiscard]] chat_context_policy {
-        std::size_t context_tokens      = 0;
-        std::size_t reserved_completion = kDefaultReservedCompletion;
-        std::size_t safety_margin       = kDefaultSafetyMargin;
-        std::size_t max_handoffs        = 2;
-        std::size_t handoffs            = 0;
+        explicit chat_context_policy(
+          std::size_t context_tokens      = 0,
+          std::size_t reserved_completion = kDefaultReservedCompletion,
+          std::size_t safety_margin       = kDefaultSafetyMargin,
+          std::size_t max_handoffs        = 2);
 
-        // todo: either make the member functions, free functions, or make the member fields private.
         [[nodiscard]] std::size_t budget_tokens() const noexcept;
         [[nodiscard]] std::size_t available_tokens() const noexcept;
         [[nodiscard]] std::size_t handoff_max_bytes() const noexcept;
@@ -58,12 +57,19 @@ namespace dana::agents {
         [[nodiscard]] bool proactive_needed(ai::conversation const& chat, std::string_view next_prompt) const;
 
         [[nodiscard]] bool can_handoff() const noexcept {
-            return handoffs < max_handoffs;
+            return m_handoffs < m_max_handoffs;
         }
 
         void note_handoff() noexcept {
-            ++handoffs;
+            ++m_handoffs;
         }
+
+      private:
+        std::size_t m_context_tokens      = 0;
+        std::size_t m_reserved_completion = kDefaultReservedCompletion;
+        std::size_t m_safety_margin       = kDefaultSafetyMargin;
+        std::size_t m_max_handoffs        = 2;
+        std::size_t m_handoffs            = 0;
     };
 
 } // namespace dana::agents

@@ -1120,10 +1120,10 @@ namespace {
         };
 
         agents::agent_request request{
-          .chain           = v,
+          .chain           = &v,
           .input           = v.text,
           .config          = cli.config,
-          .aliases         = aliases,
+          .aliases         = &aliases,
           .display         = std::move(display),
           .session         = &session_ops,
           .provider        = &setup.instance->info(),
@@ -1136,7 +1136,7 @@ namespace {
         try {
             result = agents::sync_wait(agent->run(request));
         } catch (agents::agent_failure const& failure) {
-            throw tool_error{to_exit_code(failure.status),
+            throw tool_error{to_exit_code(failure.status()),
                              "ai.agent: " + std::string(failure.what()) + "\n",
                              r.out,
                              r.no_clipboard,

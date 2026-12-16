@@ -147,10 +147,11 @@ namespace dana::agents {
             auto answered = io.turn(step_prompt);
             text::append_block(result.transcript, answered.answer);
             if (answered.status != 0) [[unlikely]] {
-                // todo: make the error better
                 result.status = answered.status;
                 result.answer = std::move(answered.answer);
-                result.error  = "the turn failed";
+                result.error  = answered.failure == ai::turn_failure::context_limit
+                                  ? "the turn failed: context limit reached"
+                                  : "the turn failed";
                 return finish(std::move(result));
             }
             // Persist the assistant message before any tool runs. If the process

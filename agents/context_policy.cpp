@@ -126,13 +126,23 @@ namespace dana::agents {
           session.options.reserved_completion);
     }
 
+    chat_context_policy::chat_context_policy(
+      std::size_t context_tokens,
+      std::size_t reserved_completion,
+      std::size_t safety_margin,
+      std::size_t max_handoffs)
+      : m_context_tokens(context_tokens),
+        m_reserved_completion(reserved_completion),
+        m_safety_margin(safety_margin),
+        m_max_handoffs(max_handoffs) {}
+
     std::size_t chat_context_policy::budget_tokens() const noexcept {
-        return context_tokens != 0 ? context_tokens : ai::compaction::default_context_tokens(false);
+        return m_context_tokens != 0 ? m_context_tokens : ai::compaction::default_context_tokens(false);
     }
 
     std::size_t chat_context_policy::available_tokens() const noexcept {
         std::size_t const budget = budget_tokens();
-        std::size_t const fixed  = reserved_completion + safety_margin;
+        std::size_t const fixed  = m_reserved_completion + m_safety_margin;
         return budget > fixed ? budget - fixed : 0;
     }
 

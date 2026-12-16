@@ -28,13 +28,14 @@ namespace dana::agents {
 
     struct agent_request;
 
-    // todo: add docstring
+    /// Static identity of a registered agent: its command name and one-line description.
     struct [[nodiscard]] agent_info {
         std::string_view name;
         std::string_view description;
     };
 
-    // todo: add docstring
+    /// Outcome of one agent run: the final answer, the folded transcript and
+    /// context, and the turn/termination flags the dispatcher maps to an exit code.
     struct [[nodiscard]] agent_result {
         std::string answer;
         std::string transcript;
@@ -52,12 +53,16 @@ namespace dana::agents {
     // exit code. User cancellation is a normal `agent_result` with
     // `cancelled`, not an exception.
     struct [[nodiscard]] agent_failure : std::runtime_error {
-        // todo: make this member field, private
-        tool_status status;
-
         agent_failure(tool_status const value, std::string const& message)
           : std::runtime_error(message),
-            status(value) {}
+            m_status(value) {}
+
+        [[nodiscard]] tool_status status() const noexcept {
+            return m_status;
+        }
+
+      private:
+        tool_status m_status;
     };
 
     // The CLI/session knobs an agent reads. Parsed by the dispatcher; the agent

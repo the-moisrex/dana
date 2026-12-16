@@ -28,7 +28,8 @@ namespace dana::agents {
 
     struct bridge;
 
-    // todo: add docstring
+    /// Results of one executed batch of tool calls: per-call outcomes, the
+    /// folded text blocks, any extra text and whether the batch was cancelled.
     struct [[nodiscard]] tool_batch {
         std::vector<tool_batch_result::call_result> results;
         std::string                                 blocks;
@@ -38,7 +39,8 @@ namespace dana::agents {
         bool cancelled = false;
     };
 
-    // todo: add docstring
+    /// Executes tool calls extracted from a text answer or supplied natively,
+    /// applies the shared guards/hooks and folds the results back into text.
     struct [[nodiscard]] tool_batch_runner {
         tool_batch_runner(
           view const&             chain,

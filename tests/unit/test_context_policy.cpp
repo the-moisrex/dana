@@ -85,10 +85,7 @@ namespace {
     }
 
     void test_proactive_budget() {
-        dana::agents::chat_context_policy policy;
-        policy.context_tokens      = kBudgetContext;
-        policy.reserved_completion = kBudgetReserved;
-        policy.safety_margin       = kBudgetMargin;
+        dana::agents::chat_context_policy const policy(kBudgetContext, kBudgetReserved, kBudgetMargin);
 
         fake_conversation const empty("");
         check(!policy.proactive_needed(empty, "hello"), "proactive: empty history never triggers");
@@ -99,15 +96,16 @@ namespace {
         fake_conversation const large(std::string(kLargeHistory, 'a'));
         check(policy.proactive_needed(large, "next"), "proactive: oversized history triggers");
 
-        policy.context_tokens      = kTinyContext;
-        policy.reserved_completion = kBudgetReserved;
-        policy.safety_margin       = kBudgetMargin;
-        check(!policy.proactive_needed(large, "next"), "proactive: zero available budget disables");
+        dana::agents::chat_context_policy const tiny(kTinyContext, kBudgetReserved, kBudgetMargin);
+        check(!tiny.proactive_needed(large, "next"), "proactive: zero available budget disables");
     }
 
     void test_handoff_cap() {
-        dana::agents::chat_context_policy policy;
-        policy.max_handoffs = 2;
+        dana::agents::chat_context_policy policy(
+          0,
+          dana::agents::kDefaultReservedCompletion,
+          dana::agents::kDefaultSafetyMargin,
+          2);
         check(policy.can_handoff(), "cap: initially can hand off");
         policy.note_handoff();
         check(policy.can_handoff(), "cap: second handoff allowed");
