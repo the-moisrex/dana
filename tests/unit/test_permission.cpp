@@ -288,11 +288,6 @@ namespace {
         check(subject.evaluate("read", "/abs/path/.env").verdict == effect::ask, "default: absolute .env asks");
         check(subject.evaluate("read", ".env.example").verdict == effect::allow, "default: .env.example allows");
         check(subject.evaluate("external_directory", "/tmp/*").verdict == effect::ask, "default: external asks");
-
-        auto const read_only = dana::permission::default_agent_policy(true);
-        check(read_only.evaluate("edit", "src/a.cpp").verdict == effect::deny, "read-only: edit denied");
-        check(read_only.evaluate("shell", "ls").verdict == effect::deny, "read-only: shell denied");
-        check(read_only.evaluate("read", "src/a.cpp").verdict == effect::allow, "read-only: read allowed");
     }
 
     void test_load_rules() {

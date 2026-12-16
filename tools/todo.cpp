@@ -147,7 +147,7 @@ namespace dana {
         R"({"type":"object","properties":{"todos":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["pending","in_progress","completed","cancelled"]}},"required":["content","status"],"additionalProperties":false}}},"required":["todos"],"additionalProperties":false})",
       .remote_exec_fn = &execute_todos,
       .category       = dana::tool_category::core,
-      .required       = access::none,
+      .required       = access::todo,
     });
 
 } // namespace dana

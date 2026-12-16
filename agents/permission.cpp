@@ -8,8 +8,7 @@
 
 namespace dana::agents {
 
-    permission::policy
-    build_user_policy(view const& v, bool const read_only, std::span<permission::rule const> const agent_rules) {
+    permission::policy build_user_policy(view const& v, std::span<permission::rule const> const agent_rules) {
         std::string                   error;
         auto const&                   env     = env_of(v);
         auto const                    project = env.working_dir.string();
@@ -19,7 +18,7 @@ namespace dana::agents {
         for (auto const& record : saved) {
             grants.push_back({record.action, record.resource, permission::effect::allow});
         }
-        auto base = permission::default_agent_policy(read_only);
+        auto base = permission::default_agent_policy();
 
         std::string config_error;
         auto const  user_rules = permission::load_rules(permission::user_permissions_path(), config_error);
@@ -45,12 +44,11 @@ namespace dana::agents {
         return permission::with_saved_grants(std::move(base), grants);
     }
 
-    resolved_permission
-    compose_gate(permission_gate agent, transport_policy transport, view const& chain, bool const read_only) {
+    resolved_permission compose_gate(permission_gate agent, transport_policy transport, view const& chain) {
         resolved_permission resolved;
-        resolved.policy = std::make_shared<permission::policy const>(build_user_policy(chain, read_only, agent.rules));
-        resolved.gate   = std::move(agent);
-        resolved.ask    = std::move(transport.ask);
+        resolved.policy       = std::make_shared<permission::policy const>(build_user_policy(chain, agent.rules));
+        resolved.gate         = std::move(agent);
+        resolved.ask          = std::move(transport.ask);
         resolved.on_always    = std::move(transport.on_always);
         resolved.ask_question = std::move(transport.ask_question);
         return resolved;

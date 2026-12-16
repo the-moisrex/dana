@@ -5,6 +5,7 @@
 #include "../../runtime/stage.hpp"
 #include "../../runtime/tool_call.hpp"
 #include "../../runtime/tool_exec.hpp"
+#include "../../runtime/tool_registry.hpp"
 #include "../../runtime/tool_result.hpp"
 
 #include <cstdio>
@@ -324,7 +325,59 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
         // Network access is a separate atom: reading a URL still needs it.
         auto const url_call = read_call("https://example.invalid/never-fetched");
         auto const no_net = execute_tool(ctx.make(dana::access::read), url_call, ctx.context(dana::access::read), opts);
-        check_contains(no_net.content, "network access is not granted", "capability: URL read needs network_read");
+        check(no_net.status == tool_status::permission_denied, "capability: URL read is denied without network");
+        check_contains(no_net.error_message,
+                       "missing capability: network_read",
+                       "capability: URL read needs network_read");
+
+        // `run` executes the project build script, so it needs write as well as
+        // execution and is denied under a read-only grant.
+        auto const run_call = tool_call::call{.name = "run", .input = nlohmann::json::object(), .block = {}};
+        auto const run_denied =
+          execute_tool(ctx.make(dana::read_only_access()), run_call, ctx.context(dana::read_only_access()), opts);
+        check(run_denied.status == tool_status::permission_denied, "capability: run denied without write");
+        check_contains(run_denied.error_message, "missing capability: write", "capability: run needs write");
+
+        // A mutating cli command needs write; a read-only command does not.
+        auto const mutating_cli = tool_call::call{
+          .name  = "cli",
+          .input = {{"command", "rm -rf build"}},
+          .block = {},
+        };
+        auto const cli_denied =
+          execute_tool(ctx.make(dana::read_only_access()), mutating_cli, ctx.context(dana::read_only_access()), opts);
+        check(cli_denied.status == tool_status::permission_denied, "capability: mutating cli denied");
+        check_contains(cli_denied.error_message, "missing capability: write", "capability: mutating cli needs write");
+
+        auto const read_cli = tool_call::call{
+          .name  = "cli",
+          .input = {{"command", "git status --short"}},
+          .block = {},
+        };
+        auto const cli_allowed =
+          execute_tool(ctx.make(dana::read_only_access()), read_cli, ctx.context(dana::read_only_access()), opts);
+        check(ok(cli_allowed), "capability: read-only cli allowed");
+
+        // Per-call capability refinement on clang-tidy: +fix needs write, while
+        // +fix-dry only needs execution.
+        auto const* tidy = find_tool("clang-tidy");
+        check(tidy != nullptr, "capability: clang-tidy is registered");
+        if (tidy != nullptr) {
+            auto const fix_call = tool_call::call{
+              .name  = "clang-tidy",
+              .input = {{"fix", true}},
+              .block = {},
+            };
+            auto const dry_call = tool_call::call{
+              .name  = "clang-tidy",
+              .input = {{"fix", true}, {"fix-dry", true}},
+              .block = {},
+            };
+            check(required_for_call(*tidy, fix_call) == (dana::access::executable | dana::access::write),
+                  "capability: clang-tidy fix needs write");
+            check(required_for_call(*tidy, dry_call) == dana::access::executable,
+                  "capability: clang-tidy fix-dry needs only execution");
+        }
 
         std::filesystem::remove(path, ec);
     }

@@ -447,7 +447,7 @@ namespace dana::permission {
         return out;
     }
 
-    policy default_agent_policy(bool read_only) {
+    policy default_agent_policy() {
         // The base policy is allow-all: routine work (edit, write, patch, shell,
         // subagent, question) must not prompt. Only sensitive resources are
         // narrowed, and the workspace boundary is enforced by the separate
@@ -459,13 +459,6 @@ namespace dana::permission {
           {              .action = "read", .resource = "*.env.example", .verdict = effect::allow},
           {.action = "external_directory",             .resource = "*",   .verdict = effect::ask},
         };
-        if (read_only) {
-            for (
-              char const* action : {"edit", "write", "patch", "shell", "executable", "external_directory", "external"})
-            {
-                rules.push_back({.action = std::string(action), .resource = "*", .verdict = effect::deny});
-            }
-        }
         return policy::from_rules(std::move(rules));
     }
 

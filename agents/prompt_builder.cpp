@@ -74,9 +74,7 @@ namespace dana::agents {
 
     toolset effective_toolset(toolset value, agent_config const& config) {
         if (config.read_only) {
-            for (std::string_view const name : {"edit", "write", "cli", "run"}) {
-                value.exclude(find_tool(name));
-            }
+            value.set_access(value.access_of() & ~(access::write | access::executable));
         }
         if (!config.tools.empty()) {
             std::vector<tool_ref> only;

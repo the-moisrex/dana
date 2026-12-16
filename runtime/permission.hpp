@@ -132,9 +132,9 @@ namespace dana::permission {
     // The default agent policy: everything is allowed inside the workspace, so
     // edits, writes, patches, shell and subagents do not prompt. Sensitive
     // resources are the exceptions: `.env` reads ask, and access outside the
-    // workspace asks `external_directory`. `read_only` turns mutation and shell
-    // into hard denies (a plan agent still has its own predicate as well).
-    [[nodiscard]] policy default_agent_policy(bool read_only = false);
+    // workspace asks `external_directory`. Hard capability boundaries are
+    // enforced by the run's access grant, not by duplicating action lists here.
+    [[nodiscard]] policy default_agent_policy();
 
     // Load `(action, resource, effect)` rules from a JSON permissions file. The
     // file is either an array of rules or `{ "permissions": [ ... ] }`. A leading

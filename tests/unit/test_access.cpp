@@ -115,11 +115,11 @@ namespace {
         check(required("patch") == access::write, "patch requires write");
         check(required("nolint") == access::write, "nolint requires write");
         check(required("cli") == access::executable, "cli requires executable");
-        check(required("run") == access::executable, "run requires executable");
+        check(required("run") == (access::executable | access::write), "run requires executable and write");
         check(required("clang-tidy") == access::executable, "clang-tidy requires executable");
         check(required("question") == access::question, "question requires question");
         check(required("subagent") == access::subagent, "subagent requires subagent");
-        check(required("todowrite") == access::none, "todowrite requires none");
+        check(required("todowrite") == access::todo, "todowrite requires todo");
         check(required("clipboard") == access::clipboard_read, "clipboard requires clipboard_read");
         check(required("c.c") == access::clipboard_write, "c.c requires clipboard_write");
         check(required("lsp.hover") == access::lsp, "lsp.hover requires lsp");

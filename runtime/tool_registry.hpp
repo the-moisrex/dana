@@ -98,6 +98,9 @@ namespace dana {
       void (*)(tool_call::call const&, tool_result const&, tool_hook_context const&, tool_hook_output&);
     using tool_after_batch_fn = void (*)(tool_batch_result const&, tool_hook_context const&, tool_hook_output&);
     using tool_repeat_key_fn  = std::string (*)(tool_call::call const&, tool_hook_context const&);
+    // Additional capability a specific call needs beyond the descriptor's static
+    // `required` mask (e.g. a mutating `cli` command needs `write`).
+    using tool_required_fn    = access (*)(tool_call::call const&);
 
     // What a tool does to the chain-wide file selection. `embeds` is a tool
     // that embeds file content; `filters` is one that publishes a new selection
@@ -208,11 +211,23 @@ namespace dana {
         // and `register_tool` aborts rather than silently filing it under `other`.
         tool_category category = tool_category::none;
 
+        // Per-call capability refinement. The effective requirement is
+        // `required | required_for_call_fn(call)`.
+        tool_required_fn required_for_call_fn = nullptr;
+
         // The minimum capability mask a run must grant for this tool to be
         // visible and executable. `none` means the tool needs no filesystem,
         // execution or network capability.
         access required = access::none;
     };
+
+    // The capability mask a specific call needs: the descriptor's static
+    // requirement plus any call-dependent bits.
+    [[nodiscard]] inline access required_for_call(tool_descriptor const& descriptor,
+                                                  tool_call::call const& call) noexcept {
+        return descriptor.required |
+               (descriptor.required_for_call_fn != nullptr ? descriptor.required_for_call_fn(call) : access::none);
+    }
 
     std::span<tool_descriptor const> all_tools();
 

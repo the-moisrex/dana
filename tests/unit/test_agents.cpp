@@ -4,8 +4,9 @@
 // linking the library is enough to populate the registry.
 
 #include "../../agents/agent.hpp"
-#include "../../agents/read_only.hpp"
+#include "../../agents/permission.hpp"
 #include "../../agents/task.hpp"
+#include "../../agents/toolset.hpp"
 
 #include <iostream>
 #include <memory>
@@ -73,17 +74,19 @@ int main() {
     check(create_agent("does-not-exist") == nullptr, "creating an unknown agent returns null");
 
     {
-        auto const plan_access = read_only_access(false);
+        auto const plan_access = dana::read_only_access(dana::access::question | dana::access::todo);
         check(dana::covers(plan_access,
-                           dana::access::read | dana::access::executable | dana::access::question | dana::access::lsp),
-              "plan access grants read, execution, question and lsp");
+                           dana::access::read | dana::access::executable | dana::access::question | dana::access::lsp |
+                             dana::access::todo),
+              "plan access grants read, execution, question, lsp and todo");
         check(!dana::has(plan_access, dana::access::write), "plan access has no write bits");
         check(!dana::has(plan_access, dana::access::subagent), "plan access has no subagent bit");
         check(!dana::has(plan_access, dana::access::network), "plan access has no network bits");
         check(!dana::has(plan_access, dana::access::clipboard), "plan access has no clipboard bits");
         check(!dana::has(plan_access, dana::access::mcp), "plan access has no mcp bit");
 
-        auto const tools = read_only_toolset(false);
+        toolset tools;
+        tools.set_access(plan_access);
         check(!tools.visible(find_tool("edit")), "plan hides edit");
         check(!tools.visible(find_tool("write")), "plan hides write");
         check(!tools.visible(find_tool("run")), "plan hides run");
@@ -91,43 +94,21 @@ int main() {
         check(tools.visible(find_tool("read")), "plan sees read");
         check(tools.visible(find_tool("grep")), "plan sees grep");
         check(tools.visible(find_tool("question")), "plan sees question");
+        check(tools.visible(find_tool("todowrite")), "plan sees todowrite");
         check(!tools.can_edit(), "plan is not editable");
-
-        auto const  gate = read_only_gate("plan");
-        std::string reason;
-        check(!dana::agents::allow(gate, make_call("edit"), reason), "plan denies edit");
-        check(!dana::agents::allow(gate,
-                                   make_call("cli",
-                                             {
-                                               {"command", "rm -rf build"}
-        }),
-                                   reason),
-              "plan denies a write command");
-        check(dana::agents::allow(gate,
-                                  make_call("cli",
-                                            {
-                                              {"command", "git status"}
-        }),
-                                  reason),
-              "plan allows a read command");
-        check(!dana::agents::allow(gate,
-                                   make_call("cli",
-                                             {
-                                               {"command", "sed -i s/a/b/ f"}
-        }),
-                                   reason),
-              "plan denies sed -i");
     }
 
     {
-        auto const explore_access = read_only_access(true);
+        auto const explore_access = dana::read_only_access();
         check(dana::covers(explore_access, dana::access::read | dana::access::executable | dana::access::lsp),
               "explore access grants read, execution and lsp");
         check(!dana::has(explore_access, dana::access::question), "explore access has no question bit");
+        check(!dana::has(explore_access, dana::access::todo), "explore access has no todo bit");
         check(!dana::has(explore_access, dana::access::subagent), "explore access has no subagent bit");
         check(!dana::has(explore_access, dana::access::write), "explore access has no write bits");
 
-        auto const tools = read_only_toolset(true);
+        toolset tools;
+        tools.set_access(explore_access);
         check(!tools.visible(find_tool("edit")), "explore hides edit");
         check(!tools.visible(find_tool("question")), "explore hides question");
         check(!tools.visible(find_tool("subagent")), "explore hides subagent");

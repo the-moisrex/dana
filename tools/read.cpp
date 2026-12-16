@@ -600,6 +600,15 @@ namespace dana {
             }
         }
 
+        access read_required_for_call(tool_call::call const& call) {
+            for (auto const& file : tool_call::input_strings(call.input, "file")) {
+                if (file.starts_with("http://") || file.starts_with("https://")) {
+                    return access::network_read;
+                }
+            }
+            return access::none;
+        }
+
         std::string read_repeat_key(tool_call::call const& call, tool_hook_context const& /*ctx*/) {
             std::string key;
             for (auto const& path : tool_call::input_strings(call.input, "file")) {
@@ -650,10 +659,11 @@ Options:
         {
           schema::argument("FILE", "File or directory to read", true, true),
         }),
-      .after_call_fn = &read_after_call,
-      .repeat_key_fn = &read_repeat_key,
-      .category      = dana::tool_category::core,
-      .required      = access::read,
+      .after_call_fn        = &read_after_call,
+      .repeat_key_fn        = &read_repeat_key,
+      .category             = dana::tool_category::core,
+      .required_for_call_fn = &read_required_for_call,
+      .required             = access::read,
     });
 
 } // namespace dana

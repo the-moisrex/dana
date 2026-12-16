@@ -236,6 +236,19 @@ namespace dana {
 
     } // namespace
 
+    namespace {
+        bool tidy_input_flag(nlohmann::json const& input, std::string_view key) {
+            auto const entry = input.find(std::string(key));
+            return entry != input.end() && entry->is_boolean() && entry->get<bool>();
+        }
+
+        access clang_tidy_required_for_call(tool_call::call const& call) {
+            bool const fix     = tidy_input_flag(call.input, "fix") || tidy_input_flag(call.input, "fix-errors");
+            bool const fix_dry = tidy_input_flag(call.input, "fix-dry");
+            return fix && !fix_dry ? access::write : access::none;
+        }
+    } // namespace
+
     static void execute_clang_tidy(view const& v, result& r) {
         namespace fs    = std::filesystem;
         auto head_lines = head_lines_or_throw(v);
@@ -668,11 +681,12 @@ Options:
           schema::int_flag("head", "Keep only the first N lines of the reported output."),
         },
         {schema::argument("FILE", "The source file(s) to check.", true, true)}),
-      .tool_available_fn = &tidy_tool_available,
-      .guidance_fn       = &clang_tidy_guidance,
-      .after_batch_fn    = &tidy_after_batch,
-      .category          = dana::tool_category::code,
-      .required          = access::executable,
+      .tool_available_fn    = &tidy_tool_available,
+      .guidance_fn          = &clang_tidy_guidance,
+      .after_batch_fn       = &tidy_after_batch,
+      .category             = dana::tool_category::code,
+      .required_for_call_fn = &clang_tidy_required_for_call,
+      .required             = access::executable,
     });
 
 } // namespace dana

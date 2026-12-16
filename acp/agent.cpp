@@ -174,10 +174,10 @@ namespace dana::acp {
         }
 
         // The ACP session policy: defaults, then user and project permission
-        // files, then the project-scoped saved approvals as a fallback. A plan
-        // session is read-only, so it composes the read-only default even though
-        // the editor also hides the mutating tools.
-        [[nodiscard]] permission::policy build_session_policy(environment const& env, bool read_only) {
+        // files, then the project-scoped saved approvals as a fallback. Hard
+        // read-only boundaries come from the agent's capability grant, not from
+        // a separate policy ruleset.
+        [[nodiscard]] permission::policy build_session_policy(environment const& env) {
             std::string                   error;
             auto const                    saved = state::permission_list(env.working_dir.string(), error);
             std::vector<permission::rule> grants;
@@ -185,7 +185,7 @@ namespace dana::acp {
             for (auto const& entry : saved) {
                 grants.push_back({entry.action, entry.resource, permission::effect::allow});
             }
-            auto        base         = permission::default_agent_policy(read_only);
+            auto        base         = permission::default_agent_policy();
             std::string config_error = {};
             auto const  user_rules   = permission::load_rules(permission::user_permissions_path(), config_error);
             if (!config_error.empty()) {
@@ -212,7 +212,7 @@ namespace dana::acp {
                 engine(env),
                 options(&settings) {
                 record.cwd        = std::move(cwd);
-                permission_policy = build_session_policy(env, false);
+                permission_policy = build_session_policy(env);
             }
 
             session_record                    record;
@@ -1083,7 +1083,7 @@ namespace dana::acp {
                         return error_for(request, kInvalidParams, "session/set_agent: agent is required");
                     }
                     session.record.agent      = agent;
-                    session.permission_policy = build_session_policy(session.env, agent == "plan");
+                    session.permission_policy = build_session_policy(session.env);
                     // Rebuild the conversation so the new agent's tool set takes
                     // effect. Sync the live transcript into the record first,
                     // then reopen; `open_conversation` replays it, so the
@@ -1135,7 +1135,7 @@ namespace dana::acp {
                 auto session               = std::make_unique<session_state>(base, cwd, m_options);
                 session->record.id         = "sess_" + ai::uuid4();
                 session->record.agent      = params.value("agent", m_options.agent);
-                session->permission_policy = build_session_policy(session->env, session->record.agent == "plan");
+                session->permission_policy = build_session_policy(session->env);
                 session->record.created =
                   std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
                 session->record.updated = session->record.created;
@@ -1180,7 +1180,7 @@ namespace dana::acp {
 
                 auto session               = std::make_unique<session_state>(base, cwd, m_options);
                 session->record            = std::move(*record);
-                session->permission_policy = build_session_policy(session->env, session->record.agent == "plan");
+                session->permission_policy = build_session_policy(session->env);
                 session->bind();
                 if (m_options.chain) {
                     restore_chain(*session);

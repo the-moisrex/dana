@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+// todo: runtime/agent is completely different than the idea of agents; this should be moved into something else.
 namespace dana::agent {
 
     // The selector token grammar shared by `.extract`, `.each` and `.exec`:
@@ -55,6 +56,7 @@ namespace dana::agent {
     void validate_exec_template(text::string_views chain_tokens);
 
     // Basename of a program token (`/usr/bin/git` -> `git`).
+    // todo: this function can be generalized and put into `core` directory
     [[nodiscard]] std::string program_name(std::string_view program);
 
 } // namespace dana::agent

@@ -1,6 +1,6 @@
+#include "../runtime/access.hpp"
 #include "agent.hpp"
 #include "loop.hpp"
-#include "read_only.hpp"
 #include "request.hpp"
 
 #include <string>
@@ -40,11 +40,8 @@ namespace dana::agents {
         task<agent_result> run(agent_request& request) override {
             bool const native = request.provider != nullptr && request.provider->native_tools;
             loop_spec  spec;
-            spec.tools        = read_only_toolset(true);
-            spec.granted      = read_only_access(true);
+            spec.granted      = read_only_access();
             spec.instructions = explore_instructions(native);
-            spec.permission   = read_only_gate("explore");
-            spec.read_only    = true;
             co_return run_agent_loop(request, std::move(spec));
         }
     };

@@ -1,6 +1,8 @@
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
+#include "../runtime/permission.hpp"
+#include "../runtime/tool_call.hpp"
 #include "../runtime/tool_registry.hpp"
 
 #include <array>
@@ -70,6 +72,10 @@ Options:
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
 
     namespace {
+        access cli_required_for_call(tool_call::call const& call) {
+            return permission::shell_input_is_read_only(call.input) ? access::none : access::write;
+        }
+
         std::string cli_guidance(catalog_context const& /*ctx*/) {
             return "- Prefer dedicated tools over shell commands; fall back to the shell when a tool\n"
                    "  cannot do what you need. Do not chain commands with separators like\n"
@@ -94,9 +100,10 @@ Options:
         {
           schema::argument("COMMAND", "Command and arguments to run", true, true),
         }),
-      .guidance_fn = &cli_guidance,
-      .category    = dana::tool_category::core,
-      .required    = access::executable,
+      .guidance_fn          = &cli_guidance,
+      .category             = dana::tool_category::core,
+      .required_for_call_fn = &cli_required_for_call,
+      .required             = access::executable,
     });
 
 } // namespace dana

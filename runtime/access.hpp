@@ -43,6 +43,7 @@ namespace dana::capability {
         clipboard_write = 1U << 16U,
         mcp             = 1U << 17U,
         lsp             = 1U << 18U,
+        todo            = 1U << 19U,
 
         // Composites.
         cwd        = read_dir | write_dir,
@@ -55,7 +56,7 @@ namespace dana::capability {
         read_write = read | write,
         network    = network_read | network_write,
         clipboard  = clipboard_read | clipboard_write,
-        all        = read_write | network | executable | subagent | question | clipboard | mcp | lsp,
+        all        = read_write | network | executable | subagent | question | clipboard | mcp | lsp | todo,
     };
 
     [[nodiscard]] constexpr auto operator+(access const value) noexcept {
@@ -114,6 +115,12 @@ namespace dana {
     // composite (`read`, `write`, `worktree`, `all`, ...). Returns nullopt for
     // an unknown name.
     [[nodiscard]] std::optional<access> parse_access(std::string_view text);
+
+    // The capability mask a read-only/inspection agent starts from: read access,
+    // execution for read-only commands, and LSP. `extras` adds non-mutating
+    // capabilities such as `question` or `todo`; no write, network, clipboard,
+    // MCP or subagent bits are included.
+    [[nodiscard]] access read_only_access(access extras = access::none) noexcept;
 
     // The capability mask a semantic permission action refers to. Existing
     // action names map onto the bits they require (`edit` -> write, `shell` ->

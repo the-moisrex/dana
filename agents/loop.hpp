@@ -23,9 +23,6 @@ namespace dana::agents {
         std::string instructions;
         // The agent's own execution boundary and rules.
         permission_gate permission;
-        // True when the agent itself is read-only (the user policy defaults to
-        // the read-only ruleset).
-        bool read_only   = false;
         // The capability mask this agent grants to its tools. The effective
         // mask is intersected with the parent run's grant, so a child agent
         // cannot widen what the caller allowed.

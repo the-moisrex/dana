@@ -143,7 +143,7 @@ namespace {
         auto const read_only = read_names(dana::access::read);
         check(names_contain(read_only, "read"), "capability: read advertised with read");
         check(names_contain(read_only, "grep"), "capability: grep advertised with read");
-        check(names_contain(read_only, "todowrite"), "capability: none-required tool advertised");
+        check(!names_contain(read_only, "todowrite"), "capability: todowrite hidden without todo");
         check(!names_contain(read_only, "edit"), "capability: edit hidden without write");
         check(!names_contain(read_only, "write"), "capability: write hidden without write");
         check(!names_contain(read_only, "cli"), "capability: cli hidden without executable");
@@ -151,8 +151,22 @@ namespace {
         check(!names_contain(read_only, "question"), "capability: question hidden without question");
         check(!names_contain(read_only, "subagent"), "capability: subagent hidden without subagent");
 
+        auto const inspect = read_names(dana::read_only_access());
+        check(names_contain(inspect, "read"), "capability: inspect advertises read");
+        check(names_contain(inspect, "cli"), "capability: inspect advertises cli");
+        check(!names_contain(inspect, "run"), "capability: inspect hides run without write");
+        check(!names_contain(inspect, "edit"), "capability: inspect hides edit");
+        check(!names_contain(inspect, "question"), "capability: inspect hides question");
+        check(!names_contain(inspect, "todowrite"), "capability: inspect hides todowrite");
+        check(!names_contain(inspect, "subagent"), "capability: inspect hides subagent");
+
+        auto const plan = read_names(dana::read_only_access(access::question | access::todo));
+        check(names_contain(plan, "todowrite"), "capability: plan advertises todowrite");
+        check(!names_contain(plan, "run"), "capability: plan still hides run");
+
         auto const exec_only = read_names(dana::access::read | access::executable);
         check(names_contain(exec_only, "cli"), "capability: cli advertised with executable");
+        check(!names_contain(exec_only, "run"), "capability: run needs executable and write");
         check(!names_contain(exec_only, "edit"), "capability: executable does not grant write");
 
         auto const forced = read_names(dana::access::read, {"--for", "chat", "--format", "names", "--only", "edit"});

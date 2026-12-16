@@ -238,14 +238,16 @@ namespace dana {
         }
 
         // 2a. Capability enforcement. The run's grant must cover every bit the
-        // descriptor requires; catalog omission is not authorization, so this
-        // runs before agent policy and user approval.
+        // descriptor requires, including call-dependent bits; catalog omission
+        // is not authorization, so this runs before agent policy and user
+        // approval.
         {
-            access const granted = current.granted & ctx.granted;
-            if (!covers(granted, desc->required)) {
-                access const missing = desc->required & ~granted;
+            access const granted  = current.granted & ctx.granted;
+            access const required = required_for_call(*desc, call);
+            if (!covers(granted, required)) {
+                access const missing = required & ~granted;
                 out.status           = tool_status::permission_denied;
-                out.error_message    = "'" + call.name + "' requires capability '" + to_string(desc->required) +
+                out.error_message    = "'" + call.name + "' requires capability '" + to_string(required) +
                                        "' (missing capability: " + to_string(missing) + ")\n";
                 out.content          = out.error_message;
                 return out;

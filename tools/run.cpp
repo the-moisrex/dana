@@ -223,7 +223,7 @@ Options:
           schema::argument("TARGET", "Build target or run arguments", false, true),
         }),
       .category = dana::tool_category::code,
-      .required = access::executable,
+      .required = access::executable | access::write,
     });
 
 } // namespace dana

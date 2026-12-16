@@ -178,7 +178,10 @@ namespace dana::agents {
 
         view agent_view    = request.chain;
         agent_view.granted = request.chain.granted & spec.granted;
-        toolset tools      = effective_toolset(spec.tools, config);
+        if (config.read_only) {
+            agent_view.granted &= ~(access::write | access::executable);
+        }
+        toolset tools = effective_toolset(spec.tools, config);
         tools.set_access(tools.access_of() & agent_view.granted);
         std::string const  catalog      = native ? std::string{} : build_chat_catalog(agent_view, tools, config);
         std::string const  fingerprint  = catalog_fingerprint(catalog);
@@ -256,8 +259,7 @@ namespace dana::agents {
             });
         }
 
-        resolved_permission resolved =
-          compose_gate(spec.permission, request.transport, agent_view, config.read_only || spec.read_only);
+        resolved_permission resolved = compose_gate(spec.permission, request.transport, agent_view);
         tool_batch_runner
           runner(agent_view, request.aliases, config, request.display, std::move(resolved), &snapshot, tools);
 

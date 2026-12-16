@@ -16,7 +16,7 @@ namespace dana {
             access           value;
         };
 
-        constexpr std::array<named_access, 31> kAccessNames = {
+        constexpr std::array<named_access, 32> kAccessNames = {
           {
            {.name = "none", .value = access::none},
            {.name = "all", .value = access::all},
@@ -49,6 +49,7 @@ namespace dana {
            {.name = "clipboard_write", .value = access::clipboard_write},
            {.name = "mcp", .value = access::mcp},
            {.name = "lsp", .value = access::lsp},
+           {.name = "todo", .value = access::todo},
            }
         };
 
@@ -59,7 +60,7 @@ namespace dana {
                    value == access::write_env || value == access::network_read || value == access::network_write ||
                    value == access::executable || value == access::subagent || value == access::question ||
                    value == access::clipboard_read || value == access::clipboard_write || value == access::mcp ||
-                   value == access::lsp;
+                   value == access::lsp || value == access::todo;
         }
 
         std::string_view trim(std::string_view text) {
@@ -125,6 +126,10 @@ namespace dana {
             begin = end + 1;
         }
         return any ? std::optional<access>{value} : std::nullopt;
+    }
+
+    access read_only_access(access const extras) noexcept {
+        return access::read | access::executable | access::lsp | extras;
     }
 
     access access_for_action(std::string_view const action) noexcept {
