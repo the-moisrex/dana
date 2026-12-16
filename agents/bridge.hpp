@@ -61,10 +61,16 @@ namespace dana::agents {
     // `session` is held through a unique_ptr so moving this value never
     // invalidates the reference borrowed by `ops`.
     struct [[nodiscard]] opened_transport {
-        std::unique_ptr<ai::sink_session> session;
-        std::unique_ptr<bridge>           ops;
+        opened_transport(std::unique_ptr<ai::sink_session> session, std::unique_ptr<bridge> operations);
 
-        // todo: either make the member functions, free functions, or make the member fields, private.
+        opened_transport(opened_transport const&)            = delete;
+        opened_transport& operator=(opened_transport const&) = delete;
+        opened_transport(opened_transport&&)                 = default;
+        opened_transport& operator=(opened_transport&&)      = default;
+        ~opened_transport()                                  = default;
+
+        [[nodiscard]] ai::sink_session&        session() const noexcept;
+        [[nodiscard]] bridge&                  operations() const noexcept;
         [[nodiscard]] bridge_mode              mode() const noexcept;
         [[nodiscard]] bool                     native_tools() const noexcept;
         [[nodiscard]] bool                     owns_history() const noexcept;
@@ -72,6 +78,10 @@ namespace dana::agents {
         [[nodiscard]] ai::conversation&        conversation() const;
         [[nodiscard]] std::size_t              context_tokens() const noexcept;
         [[nodiscard]] std::string const&       model() const noexcept;
+
+      private:
+        std::unique_ptr<ai::sink_session> m_session;
+        std::unique_ptr<bridge>           m_ops;
     };
 
     /// Build the concrete bridge for an already-opened session.

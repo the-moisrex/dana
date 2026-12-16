@@ -496,6 +496,7 @@ namespace dana::ai {
                         break;
                     }
                 }
+                bool context_limit = false;
                 if (!upload_failed && !file_tokens.empty()) {
                     auto result = attempt(base_text, file_tokens, sink);
                     if (result.ok) {
@@ -509,6 +510,7 @@ namespace dana::ai {
                                    "); not retrying to avoid duplicating output"));
                         return;
                     }
+                    context_limit = result.reason == "token_limit";
                     attempts.push_back("upload: " + (result.reason.empty() ? std::string("error") : result.reason));
                 } else {
                     attempts.push_back("upload: " + (upload_failed ? upload_error : std::string("no file tokens")));
@@ -517,8 +519,9 @@ namespace dana::ai {
                 // The Python adapter falls back to a public termbin URL here; the native
                 // port stops at the site's own upload endpoint (see the TODO in the
                 // provider's header comment).
-                sink(error(
-                  "GapGPT could not accept the prompt after inline + upload: " + dana::text::join(attempts, "; ")));
+                sink(
+                  error("GapGPT could not accept the prompt after inline + upload: " + dana::text::join(attempts, "; "),
+                        context_limit ? turn_failure::context_limit : turn_failure::other));
             }
 
             void close() override {

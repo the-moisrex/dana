@@ -220,8 +220,8 @@ namespace dana::agents {
             if (transport == nullptr) {
                 throw agent_failure{tool_status::internal_error, "agent: no provider bridge is open\n"};
             }
-            auto const result = transport->ops->send(request.input, {});
-            transport->ops->save();
+            auto const result = transport->operations().send(request.input, {});
+            transport->operations().save();
             if (result.status != 0) {
                 throw agent_failure{tool_status::internal_error, "the turn failed"};
             }
@@ -296,7 +296,7 @@ namespace dana::agents {
             loop.max_turns = transport->mode() == bridge_mode::chat ? kChatMaxTurns : 0;
         }
         loop.summarize =
-          native ? make_api_summarizer(*transport->session) : std::function<std::string(std::string_view)>{};
+          native ? make_api_summarizer(transport->session()) : std::function<std::string(std::string_view)>{};
         if (loop.context_tokens == 0) {
             loop.context_tokens = transport->context_tokens();
         }
@@ -332,7 +332,7 @@ namespace dana::agents {
             transport = std::move(replacement);
             transport->conversation().set_catalog_fingerprint(fingerprint);
             loop.summarize =
-              native ? make_api_summarizer(*transport->session) : std::function<std::string(std::string_view)>{};
+              native ? make_api_summarizer(transport->session()) : std::function<std::string(std::string_view)>{};
             pending_handoff_prompt = build_chat_handoff({
               .setup              = chat_setup,
               .original_task      = original_task,
@@ -380,7 +380,7 @@ namespace dana::agents {
 
             int const         turns_before   = transport->conversation().turns();
             std::size_t const history_before = transport->conversation().history().size();
-            auto              result         = transport->ops->send(actual, loop.summarize);
+            auto              result         = transport->operations().send(actual, loop.summarize);
             if (chat_mode && result.status != 0 && result.failure == ai::turn_failure::context_limit &&
                 result.answer.empty() && result.calls.empty() && transport->conversation().turns() == turns_before &&
                 transport->conversation().history().size() == history_before && open_fresh_chat(actual))
@@ -391,7 +391,7 @@ namespace dana::agents {
                 actual_storage = std::move(pending_handoff_prompt);
                 pending_handoff_prompt.clear();
                 actual = actual_storage;
-                result = transport->ops->send(actual, loop.summarize);
+                result = transport->operations().send(actual, loop.summarize);
             }
             if (request.display.prose) {
                 request.display.prose(request.aliases.reveal(result.answer));
@@ -409,7 +409,7 @@ namespace dana::agents {
                     active_model   = fallback;
                     transport      = std::move(replacement);
                     transport->conversation().set_catalog_fingerprint(fingerprint);
-                    loop.summarize    = native ? make_api_summarizer(*transport->session)
+                    loop.summarize    = native ? make_api_summarizer(transport->session())
                                                : std::function<std::string(std::string_view)>{};
                     send_initial_next = true;
                     if (request.display.status) {
@@ -421,7 +421,7 @@ namespace dana::agents {
             return result;
         };
         io.after_turn = [&] {
-            transport->ops->save();
+            transport->operations().save();
         };
         io.tools_failed = [&] {
             return runner.last_failed();
@@ -441,7 +441,7 @@ namespace dana::agents {
             return std::move(batch->blocks);
         };
         io.run_native_tools = [&](std::vector<ai::native_call> const& calls) -> std::optional<std::string> {
-            auto batch = runner.run_native(calls, *transport->ops);
+            auto batch = runner.run_native(calls, transport->operations());
             if (!batch) {
                 return std::nullopt;
             }
@@ -470,7 +470,7 @@ namespace dana::agents {
             policy = standard_turn_policy(tools.can_edit());
         }
         auto const loop_result = run_turn_driver(initial, loop, io, policy);
-        transport->ops->save();
+        transport->operations().save();
         if (loop_result.status != 0) {
             throw agent_failure{tool_status::internal_error, loop_result.error};
         }

@@ -96,11 +96,11 @@ namespace {
         check(transport->model() == "test-model", "chat: model from session options");
         check(transport->context_tokens() == kTestContextTokens, "chat: context budget from session options");
 
-        auto const result = transport->ops->send("hello", {});
+        auto const result = transport->operations().send("hello", {});
         check(result.status == 0, "chat: send succeeds");
         check(result.answer == "ok", "chat: answer returned");
         check(env.chat_ptr->last_prompt == "hello", "chat: prompt forwarded to conversation");
-        transport->ops->append_tool_results({
+        transport->operations().append_tool_results({
           {.call_id = "id", .content = "content"},
         });
         check(env.chat_ptr->appended == 0, "chat: append_tool_results is a no-op");
@@ -116,7 +116,7 @@ namespace {
         check(transport->mode() == dana::agents::bridge_mode::api, "api: mode");
         check(transport->native_tools(), "api: native tools");
         check(!transport->owns_history(), "api: Dana owns history");
-        transport->ops->append_tool_results({
+        transport->operations().append_tool_results({
           {.call_id = "id", .content = "content"},
         });
         check(env.chat_ptr->appended == 1, "api: append_tool_results forwards");
