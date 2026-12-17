@@ -1817,6 +1817,14 @@ namespace dana::acp {
                 if (!has_reply) {
                     reply_answer.clear();
                 }
+                std::string first_name;
+                if (!tokens.empty()) {
+                    first_name = tokens.front();
+                    if (first_name.size() > 1 && first_name.front() == '.') {
+                        first_name.erase(0, 1);
+                    }
+                }
+                bool const        plain_output = first_name == "cli";
                 std::string const command_line = display_chain_line(user_text);
                 timeline_push(session,
                               json{
@@ -1935,14 +1943,10 @@ namespace dana::acp {
                     // A note's delta is just the text the user typed, so it stays
                     // silent. Any other non-actor prompt (`.cli`, `.list`, ...)
                     // produced real output the client should show.
-                    std::string_view first = tokens.front();
-                    if (first.size() > 1 && first.front() == '.') {
-                        first.remove_prefix(1);
-                    }
-                    if (first == "note") {
+                    if (first_name == "note") {
                         m_connection.write(session_update(session.record.id, chain_context_update(delta)));
                     } else {
-                        m_connection.write(session_update(session.record.id, chain_output_update(delta)));
+                        m_connection.write(session_update(session.record.id, chain_output_update(delta, plain_output)));
                     }
                 }
 
@@ -1956,14 +1960,8 @@ namespace dana::acp {
                 std::string kind = "output";
                 if (acted) {
                     kind = "assistant";
-                } else {
-                    std::string_view first = tokens.front();
-                    if (!first.empty() && first.front() == '.') {
-                        first.remove_prefix(1);
-                    }
-                    if (first == "note") {
-                        kind = "context";
-                    }
+                } else if (first_name == "note") {
+                    kind = "context";
                 }
                 session.record.history.push_back(json{
                   {   "role", "assistant"},
@@ -1974,11 +1972,14 @@ namespace dana::acp {
                 if (kind == "context") {
                     // Notes are already shown as the user's message.
                 } else if (kind == "output") {
-                    timeline_push(session,
-                                  json{
-                                    {"kind", "output"},
-                                    {"text",    delta},
-                    });
+                    json entry{
+                      {"kind", "output"},
+                      {"text",    delta},
+                    };
+                    if (plain_output) {
+                        entry["plain"] = true;
+                    }
+                    timeline_push(session, std::move(entry));
                 } else if (!delta.empty()) {
                     timeline_push(session,
                                   json{

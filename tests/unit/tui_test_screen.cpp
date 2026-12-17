@@ -148,7 +148,7 @@ namespace {
             }
         }
         check(saw_bold, "markdown keeps bold styling");
-        check(saw_code, "markdown colours inline code");
+        check(saw_code, "markdown colors inline code");
     }
 
     std::string plain_text(std::vector<styled_line> const& lines) {
@@ -257,7 +257,7 @@ namespace {
         auto const inline_text = plain_text(inline_only);
         check(inline_text.find("- ") != std::string::npos, "inline renderer leaves block markers literal");
         check(inline_text.find("**") == std::string::npos, "inline renderer consumes emphasis markers");
-        check(any_span(inline_only, th.code_fg), "inline renderer colours code");
+        check(any_span(inline_only, th.code_fg), "inline renderer colors code");
 
         auto const bold_mid = render_markdown("**test**ing", 40, md);
         check(plain_text(bold_mid).find("**") == std::string::npos, "bold markers inside a word are consumed");
@@ -279,7 +279,7 @@ namespace {
         auto const error_badge = render_inline("<badge color='error'>failed</badge>", 40, md, th.base());
         check(any_span_bg(error_badge, th.error), "inline renderer supports badges");
         auto const unknown_badge = render_markdown("<badge color=\"nope\">plain</badge>", 40, md);
-        check(any_span_bg(unknown_badge, th.muted), "unknown badge colours fall back to neutral");
+        check(any_span_bg(unknown_badge, th.muted), "unknown badge colors fall back to neutral");
         auto const literal_badge = render_markdown("<badge color=\"success\">unclosed", 40, md);
         check(plain_text(literal_badge).find("<badge") != std::string::npos, "malformed badge stays literal");
     }

@@ -25,7 +25,8 @@ namespace dana::tui::acp {
         std::string    title;
         std::string    name;
         std::string    status;
-        nlohmann::json raw = nlohmann::json::object();
+        bool           plain = false;
+        nlohmann::json raw   = nlohmann::json::object();
     };
 
     // One selectable agent, as advertised by the ACP `initialize` response.

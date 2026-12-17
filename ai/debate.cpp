@@ -629,7 +629,7 @@ namespace dana::ai {
                 << "  --raw                      print only the answer text\n"
                 << "  --tty                      render as if stdout/stderr were terminals, even through a pipe\n"
                 << "  --copy                     copy the chosen context to the clipboard\n"
-                << "  --no-color                 disable colours\n"
+                << "  --no-color                 disable colors\n"
                 << "  --debug                    print raw stream lines to stderr\n"
                 << "  --timeout SECONDS          per-request timeout in seconds (default: 600)\n"
                 << "  --base-url URL             API root for the API providers (lms/openai); overrides\n"

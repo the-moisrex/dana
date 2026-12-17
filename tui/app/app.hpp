@@ -114,6 +114,7 @@ namespace dana::tui {
             std::string detail;
             std::string id;
             bool        expanded = false;
+            bool        plain    = false;
         };
 
         // One open conversation tab. Only the active tab is live in the agent;
@@ -213,11 +214,13 @@ namespace dana::tui {
         // older records without a `kind` are normalized here.
         static void load_session_entries(std::vector<entry>& out, std::string_view identifier, bool chain_mode);
 
-        void   add_entry(entry_kind  kind,
-                         std::string text,
-                         std::string title      = {},
-                         std::string status     = {},
-                         std::string identifier = {});
+        void add_entry(
+          entry_kind  kind,
+          std::string text,
+          std::string title      = {},
+          std::string status     = {},
+          std::string identifier = {},
+          bool        plain      = false);
         entry* find_entry(std::string_view identifier);
         void   clear_transcript();
         void   clear_active_session();

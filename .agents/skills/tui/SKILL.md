@@ -40,7 +40,7 @@ binary. Both end up in `bin/` via the `prompt` install component.
 ## Source layout (dependency order)
 
 ```
-tui/types.hpp            colours, styles, cells, rects, key/mouse events
+tui/types.hpp            colors, styles, cells, rects, key/mouse events
 tui/utf8.cpp             encode/decode/width helpers
 tui/text.{hpp,cpp}       styled spans/lines, wrap_lines
 tui/markdown/            Markdown block/inline renderer + themed palette
@@ -188,7 +188,7 @@ entry.
   Inline `<badge color="success">label</badge>` tags render as padded,
   bold-on-colour badges (`success`, `error`, `warning`, `info`/`accent`,
   `neutral`/`muted`, `tool`; aliases like `danger`/`warn`/`red`/`green` work
-  too, unknown colours fall back to `neutral`). Malformed tags stay literal.
+  too, unknown colors fall back to `neutral`). Malformed tags stay literal.
   Table cells parse inline Markdown/badges, keep escaped pipes (`\|`) and pipes
   inside code spans in one cell, and wrap long cells to fit the width instead
   of truncating them. `render_inline` formats only inline spans
@@ -232,7 +232,10 @@ entry.
   wide table row or long word can never spill past the block edge.
 - Chain output with tab-separated rows (`.list`) is rendered by `render_output`
   as a two-column Prompt/Description table with wrapped descriptions; other
-  output falls back to Markdown.
+  output falls back to Markdown. `.cli` output carries `plain` on the update
+  (and in the timeline entry) and renders preformatted so each command-output
+  line keeps its own row; the model-facing redaction legend is stripped from
+  the local display.
 - Foldable entries: `entry.expanded` is the fold state. Thinking starts folded
   (`▸ thinking · N lines`); tool details fold to a 6-line preview; a `.read`
   numbered listing folds its body to 8 lines while its `Read file …` header
@@ -426,7 +429,9 @@ newline key there. Backspace has three spellings: DEL (`0x7F`) is plain
 Backspace, BS (`0x08`, the legacy Ctrl+Backspace byte) carries `mod_ctrl`, and
 ESC DEL/BS is Alt+Backspace; the extended protocols report them as
 `CSI 127;5u` / `CSI 27;5;127~` and friends, which map through
-`key_kind_from_code`. Both modified forms delete a whole word
+`key_kind_from_code`. A leading `!` in an empty composer expands to `.cli `
+immediately (and pasted/submitted `!cmd` is normalized the same way), so the
+input box shows the real chain command before it runs. Both modified forms delete a whole word
 (`input::backspace_word`). Because ESC and the byte that follows it can land
 in separate `read(2)` calls, the decoder holds a lone trailing ESC back
 (`key_decoder::pending_escape`); `terminal_session::flush_pending_input`

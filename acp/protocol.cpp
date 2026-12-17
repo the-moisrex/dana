@@ -194,8 +194,12 @@ namespace dana::acp {
         return message_chunk("chain_context", text, {});
     }
 
-    json chain_output_update(std::string_view text) {
-        return message_chunk("chain_output", text, {});
+    json chain_output_update(std::string_view text, bool plain) {
+        json update = message_chunk("chain_output", text, {});
+        if (plain) {
+            update["plain"] = true;
+        }
+        return update;
     }
 
     json tool_call_update(

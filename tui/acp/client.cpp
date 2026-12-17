@@ -403,6 +403,7 @@ namespace dana::tui::acp {
         event.title        = raw.value("title", std::string{});
         event.name         = raw.value("name", std::string{});
         event.status       = raw.value("status", std::string{});
+        event.plain        = raw.value("plain", false);
         event.raw          = raw;
         if (auto const content = raw.find("content"); content != raw.end()) {
             event.text = extract_text(*content);

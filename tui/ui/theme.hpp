@@ -28,6 +28,7 @@ namespace dana::tui {
         color selection;
         color thinking;
 
+        // todo: either make these free functions, or make them the colors above private.
         [[nodiscard]] style base() const noexcept {
             return style{.fg = fg, .bg = bg, .attrs = 0};
         }

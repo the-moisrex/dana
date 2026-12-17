@@ -2,6 +2,7 @@
 
 #include "../../core/fs.hpp"
 #include "../../core/git.hpp"
+#include "../../core/sanitize.hpp"
 #include "../../core/state.hpp"
 #include "../../core/strings.hpp"
 #include "../markdown/markdown.hpp"
@@ -433,6 +434,32 @@ namespace dana::tui {
         // A bare message is stored as `.note "..."`; the TUI shows the note text
         // itself rather than the wrapper. Return the content for a pure `.note`
         // invocation, or nullopt for a real chain line (or an empty note).
+        // `!cmd` is a composer shortcut for `.cli cmd`. The expanded form is
+        // what the input box shows and what the chain receives.
+        std::string bang_to_cli(std::string_view text) {
+            if (text.empty() || text.front() != '!') {
+                return std::string(text);
+            }
+            std::string_view const rest = text.substr(1);
+            if (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) {
+                return ".cli" + std::string(rest);
+            }
+            return ".cli " + std::string(rest);
+        }
+
+        // The redaction legend is for the model; the local TUI shows the output
+        // itself without the long note prepended.
+        std::string_view strip_redaction_legend(std::string_view text) {
+            if (!text.starts_with(sanitize::kRedactionLegend)) {
+                return text;
+            }
+            text.remove_prefix(sanitize::kRedactionLegend.size());
+            while (!text.empty() && (text.front() == '\n' || text.front() == '\r')) {
+                text.remove_prefix(1);
+            }
+            return text;
+        }
+
         std::optional<std::string> note_content(std::string_view text) {
             auto const tokens = chain_tokens_quoted(text);
             if (tokens.empty() || tokens.front().text != ".note") {
@@ -728,8 +755,13 @@ namespace dana::tui {
           int                   width,
           markdown_theme const& markdown,
           theme const&          ui_theme,
-          bool                  expanded) {
-            auto const raw = split_newlines(text);
+          bool                  expanded,
+          bool                  plain) {
+            std::string_view const body = strip_redaction_legend(text);
+            if (plain) {
+                return output_render{.lines = render_preformatted(body, width, markdown)};
+            }
+            auto const raw = split_newlines(body);
 
             if (is_numbered_listing(raw)) {
                 return render_numbered_listing(raw, width, markdown, expanded);
@@ -759,7 +791,7 @@ namespace dana::tui {
                 }
             }
             if (!first_has_tab || rows.size() < 2) {
-                return output_render{.lines = render_markdown(text, width, markdown)};
+                return output_render{.lines = render_markdown(body, width, markdown)};
             }
 
             int name_w = 0;
@@ -1042,14 +1074,20 @@ namespace dana::tui {
         status_ = "ready";
     }
 
-    void
-    app::add_entry(entry_kind kind, std::string text, std::string title, std::string status, std::string identifier) {
+    void app::add_entry(
+      entry_kind  kind,
+      std::string text,
+      std::string title,
+      std::string status,
+      std::string identifier,
+      bool        plain) {
         entry value;
         value.kind   = kind;
         value.text   = std::move(text);
         value.title  = std::move(title);
         value.status = std::move(status);
         value.id     = std::move(identifier);
+        value.plain  = plain;
         transcript_.push_back(std::move(value));
     }
 
@@ -1996,12 +2034,20 @@ namespace dana::tui {
             case key_kind::page_up: scroll_ = std::min(max_scroll_, scroll_ + kPageScrollRows); return true;
             case key_kind::page_down: scroll_ = std::max(0, scroll_ - kPageScrollRows); return true;
             case key_kind::paste:
-                composer_.insert(event.paste);
+                if (composer_.empty() && !event.paste.empty() && event.paste.front() == '!') {
+                    composer_.insert(bang_to_cli(event.paste));
+                } else {
+                    composer_.insert(event.paste);
+                }
                 refresh_completions();
                 return true;
             case key_kind::character:
                 if (!ctrl) {
-                    composer_.insert(encode_utf8(event.ch));
+                    if (event.ch == U'!' && composer_.empty()) {
+                        composer_.insert(".cli ");
+                    } else {
+                        composer_.insert(encode_utf8(event.ch));
+                    }
                     refresh_completions();
                 }
                 return true;
@@ -2029,7 +2075,7 @@ namespace dana::tui {
         if (busy_) {
             return;
         }
-        std::string text = composer_.text();
+        std::string text = bang_to_cli(composer_.text());
         if (trim_view(text).empty()) {
             return;
         }
@@ -2204,7 +2250,7 @@ namespace dana::tui {
         if (update.kind == "chain_output") {
             // `.cli`, `.list` and friends produce real output, not just context.
             if (!update.text.empty()) {
-                add_entry(entry_kind::output, update.text);
+                add_entry(entry_kind::output, update.text, {}, {}, {}, update.plain);
             }
             return;
         }
@@ -2556,6 +2602,7 @@ namespace dana::tui {
             if (metadata.is_object()) {
                 auto const timeline = metadata.find("timeline");
                 if (timeline != metadata.end() && timeline->is_array() && !timeline->empty()) {
+                    bool last_user_cli = false;
                     for (auto const& item : *timeline) {
                         if (!item.is_object()) {
                             continue;
@@ -2570,39 +2617,49 @@ namespace dana::tui {
                             if (text.empty()) {
                                 continue;
                             }
-                            value.kind = entry_kind::user;
-                            value.text = std::move(text);
+                            std::string_view const command = trim_view(text);
+                            last_user_cli                  = command == ".cli" || command.starts_with(".cli ") ||
+                                                             command.starts_with(".cli\t") || command.starts_with("!");
+                            value.kind                     = entry_kind::user;
+                            value.text                     = std::move(text);
                         } else if (kind == "assistant") {
+                            last_user_cli = false;
                             if (text.empty()) {
                                 continue;
                             }
                             value.kind = entry_kind::assistant;
                             value.text = std::move(text);
                         } else if (kind == "thought") {
+                            last_user_cli = false;
                             if (text.empty()) {
                                 continue;
                             }
                             value.kind = entry_kind::thought;
                             value.text = std::move(text);
                         } else if (kind == "tool") {
-                            value.kind   = entry_kind::tool;
-                            value.title  = item.value("title", std::string{});
-                            value.status = item.value("status", std::string{});
-                            value.detail = item.value("detail", std::string{});
-                            value.id     = item.value("id", std::string{});
+                            last_user_cli = false;
+                            value.kind    = entry_kind::tool;
+                            value.title   = item.value("title", std::string{});
+                            value.status  = item.value("status", std::string{});
+                            value.detail  = item.value("detail", std::string{});
+                            value.id      = item.value("id", std::string{});
                         } else if (kind == "output") {
                             if (text.empty()) {
                                 continue;
                             }
-                            value.kind = entry_kind::output;
-                            value.text = std::move(text);
+                            value.kind    = entry_kind::output;
+                            value.text    = std::move(text);
+                            value.plain   = item.value("plain", false) || last_user_cli;
+                            last_user_cli = false;
                         } else if (kind == "error") {
+                            last_user_cli = false;
                             if (text.empty()) {
                                 continue;
                             }
                             value.kind = entry_kind::error;
                             value.text = std::move(text);
                         } else {
+                            last_user_cli = false;
                             if (text.empty()) {
                                 continue;
                             }
@@ -2620,6 +2677,7 @@ namespace dana::tui {
 
         std::string last_user;
         std::string chain_context;
+        bool        last_user_cli = false;
         for (auto const& message : messages) {
             auto const  data = nlohmann::json::parse(message.data, nullptr, false);
             std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
@@ -2627,7 +2685,10 @@ namespace dana::tui {
                 if (auto const note = note_content(text); note.has_value()) {
                     text = *note;
                 }
-                last_user = text;
+                last_user                  = text;
+                std::string_view const cmd = trim_view(last_user);
+                last_user_cli =
+                  cmd == ".cli" || cmd.starts_with(".cli ") || cmd.starts_with(".cli\t") || cmd.starts_with("!");
                 if (!text.empty()) {
                     entry item;
                     item.kind = entry_kind::user;
@@ -2680,8 +2741,10 @@ namespace dana::tui {
                 continue;
             }
             entry item;
-            item.kind = kind == "output" ? entry_kind::output : entry_kind::assistant;
-            item.text = std::move(text);
+            item.kind     = kind == "output" ? entry_kind::output : entry_kind::assistant;
+            item.text     = std::move(text);
+            item.plain    = kind == "output" && last_user_cli;
+            last_user_cli = false;
             out.push_back(std::move(item));
         }
     }
@@ -3514,9 +3577,9 @@ namespace dana::tui {
                 case entry_kind::output: {
                     int const            inner    = std::max(1, block_width - inset - 1);
                     markdown_theme const markdown = make_markdown_theme(theme_, theme_.base());
-                    auto                 rendered = render_output(text, inner, markdown, theme_, item.expanded);
-                    foldable                      = rendered.foldable;
-                    fold_header_lines             = static_cast<std::size_t>(rendered.header_lines);
+                    auto rendered     = render_output(text, inner, markdown, theme_, item.expanded, item.plain);
+                    foldable          = rendered.foldable;
+                    fold_header_lines = static_cast<std::size_t>(rendered.header_lines);
                     push_inset(out,
                                std::move(rendered.lines),
                                block_width,

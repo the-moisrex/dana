@@ -1,3 +1,4 @@
+#include "../../core/sanitize.hpp"
 #include "../../core/state.hpp"
 #include "../../tui/acp/client.hpp"
 #include "../../tui/app/app.hpp"
@@ -598,6 +599,46 @@ namespace {
 
         std::string const text = render_text(ui);
         check(text.find("hi") != std::string::npos, "chain output is shown");
+    }
+
+    void test_plain_chain_output_keeps_lines_and_drops_legend() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind  = "chain_output";
+        update.plain = true;
+        update.text  = std::string(dana::sanitize::kRedactionLegend) + "\nline one\nline two\n";
+        ui.on_update(update);
+
+        std::string const text = render_text(ui);
+        check(text.find("redacted by the prompt pipeline") == std::string::npos,
+              "plain output hides the model redaction legend");
+        check(text.find("line one") != std::string::npos, "plain output keeps its first line");
+        check(text.find("line two") != std::string::npos, "plain output keeps its later lines");
+        int const first  = row_of(text, "line one");
+        int const second = row_of(text, "line two");
+        check(first >= 0 && second > first, "plain output preserves line breaks instead of joining a paragraph");
+    }
+
+    void test_bang_shortcut_expands_in_composer() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        ui.handle_key(character(U'!'));
+        ui.handle_key(character(U'l'));
+        ui.handle_key(character(U's'));
+        std::string const text = render_text(ui);
+        check(text.find(".cli ls") != std::string::npos, "typing ! expands to .cli in the input box");
+        check(text.find("!ls") == std::string::npos, "the raw ! shortcut is not left in the composer");
     }
 
     void test_list_output_renders_as_table() {
@@ -1767,6 +1808,8 @@ int main() {
     test_markdown_code_keeps_its_background();
     test_badge_renders_in_transcript();
     test_chain_output_is_visible();
+    test_plain_chain_output_keeps_lines_and_drops_legend();
+    test_bang_shortcut_expands_in_composer();
     test_list_output_renders_as_table();
     test_numbered_listing_keeps_line_breaks();
     test_thought_folds_and_ctrl_e_toggles();

@@ -1,6 +1,6 @@
 #pragma once
 
-// The TUI's value types: colours, cell styles, the screen cell, rectangles and
+// The TUI's value types: colors, cell styles, the screen cell, rectangles and
 // decoded input events. Nothing here knows about the engine; this header is the
 // bottom of the `tui/` dependency graph.
 
@@ -11,7 +11,7 @@
 
 namespace dana::tui {
 
-    // A terminal colour. `def` means "the terminal's own default" (SGR 39/49),
+    // A terminal color. `def` means "the terminal's own default" (SGR 39/49),
     // so a theme can leave the background alone when it wants to.
     struct [[nodiscard]] color {
         enum struct kind : std::uint8_t {
@@ -24,18 +24,19 @@ namespace dana::tui {
         std::uint8_t g     = 0;
         std::uint8_t b     = 0;
 
-        [[nodiscard]] static color def() {
+        [[nodiscard]] static color def() noexcept {
             return {};
         }
 
-        [[nodiscard]] static color idx(std::uint8_t value) {
+        [[nodiscard]] static color idx(std::uint8_t const value) noexcept {
             color out;
             out.type  = kind::indexed;
             out.index = value;
             return out;
         }
 
-        [[nodiscard]] static color rgb(std::uint8_t red, std::uint8_t green, std::uint8_t blue) {
+        [[nodiscard]] static color
+        rgb(std::uint8_t const red, std::uint8_t const green, std::uint8_t const blue) noexcept {
             color out;
             out.type = kind::rgb;
             out.r    = red;
@@ -44,7 +45,7 @@ namespace dana::tui {
             return out;
         }
 
-        friend bool operator==(color const&, color const&) = default;
+        friend bool operator==(color const&, color const&) noexcept = default;
     };
 
     enum : std::uint8_t {
@@ -61,19 +62,20 @@ namespace dana::tui {
         color        bg{};
         std::uint8_t attrs = 0;
 
-        [[nodiscard]] style with_fg(color const& value) const {
+        // todo: either make these free functions, or make them the member fields above private.
+        [[nodiscard]] style with_fg(color const& value) const noexcept {
             style out = *this;
             out.fg    = value;
             return out;
         }
 
-        [[nodiscard]] style with_bg(color const& value) const {
+        [[nodiscard]] style with_bg(color const& value) const noexcept {
             style out = *this;
             out.bg    = value;
             return out;
         }
 
-        [[nodiscard]] style with_attrs(std::uint8_t value) const {
+        [[nodiscard]] style with_attrs(std::uint8_t const value) const noexcept {
             style out  = *this;
             out.attrs |= value;
             return out;
@@ -98,7 +100,8 @@ namespace dana::tui {
         int w = 0;
         int h = 0;
 
-        [[nodiscard]] bool contains(int px, int py) const {
+        // todo: either make these free functions, or make them the member fields above private.
+        [[nodiscard]] bool contains(int px, int py) const noexcept {
             return px >= x && py >= y && px < x + w && py < y + h;
         }
     };
