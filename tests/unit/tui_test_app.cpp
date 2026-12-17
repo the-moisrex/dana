@@ -1089,6 +1089,27 @@ namespace {
               "a real chain line stays verbatim in the script panel");
     }
 
+    void test_script_panel_keeps_multiline_note_quotes_together() {
+        terminal_session term;
+        term.set_size(100, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind = "chain_script";
+        update.text = ".note \"first line\nsecond line\n\"\n.commit +apply-all .chat.gap\n";
+        ui.on_update(update);
+
+        std::string const text = render_text_sized(ui, 100, 24);
+        check(text.find("first line") != std::string::npos, "the multiline note is rendered from its start");
+        check(text.find("second line") != std::string::npos, "the multiline note keeps its later lines");
+        check(text.find(".commit +apply-all .chat.gap") != std::string::npos,
+              "the chain command after the note is shown");
+        check(text.find("\n  \"") == std::string::npos, "the closing quote does not leak onto its own line");
+    }
+
     void test_explicit_note_message_strips_wrapper() {
         terminal_session term;
         term.set_size(80, 24);
@@ -1761,6 +1782,7 @@ int main() {
     test_user_message_renders_inline_markdown();
     test_user_message_table_renders();
     test_script_panel_strips_note_and_renders_markdown();
+    test_script_panel_keeps_multiline_note_quotes_together();
     test_explicit_note_message_strips_wrapper();
     test_session_preview_uses_stored_title_and_mode();
     test_session_rename_persists();

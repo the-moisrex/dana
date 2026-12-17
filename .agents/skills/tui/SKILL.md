@@ -240,9 +240,13 @@ entry.
 - The script panel is only added when non-empty (a zero-height box would
   become flex and eat body space). Its lines use a 2-cell pad, no marker.
   A pure `.note …` line is shown without the `.note` wrapper and rendered as
-  inline Markdown; real chain lines stay verbatim. User-message entries (live,
-  reloaded, and previewed) strip a `.note` wrapper the same way, so a plain
-  message stored as `.note "…"` renders as prose/Markdown instead of script.
+  inline Markdown; real chain lines stay verbatim. Logical script lines are
+  split on newlines only outside quotes, so a multiline quoted note stays one
+  command (its whitespace is collapsed to one clipped preview row rather than
+  leaking the closing quote or trailing off into the note tail). User-message
+  entries (live, reloaded, and previewed) strip a `.note` wrapper the same way,
+  so a plain message stored as `.note "…"` renders as prose/Markdown instead of
+  script.
 
 ## App layer (`tui/app/app.*`)
 

@@ -386,6 +386,50 @@ namespace dana::tui {
             return tokens;
         }
 
+        // Split the accumulated script into logical lines, keeping newlines that
+        // occur inside quoted operands. A multiline note is stored as one
+        // `.note "..."` command even though its text contains newlines; splitting
+        // naively would leave the closing quote as a separate bogus line.
+        std::vector<std::string> split_script_lines(std::string_view script) {
+            std::vector<std::string> lines;
+            std::string              current;
+            bool                     in_single = false;
+            bool                     in_double = false;
+            bool                     escaped   = false;
+            for (char const character : script) {
+                if (escaped) {
+                    current += character;
+                    escaped  = false;
+                    continue;
+                }
+                if (in_double && character == '\\') {
+                    current += character;
+                    escaped  = true;
+                    continue;
+                }
+                if (!in_double && character == '\'') {
+                    in_single  = !in_single;
+                    current   += character;
+                    continue;
+                }
+                if (!in_single && character == '"') {
+                    in_double  = !in_double;
+                    current   += character;
+                    continue;
+                }
+                if (!in_single && !in_double && character == '\n') {
+                    lines.push_back(std::move(current));
+                    current.clear();
+                    continue;
+                }
+                current += character;
+            }
+            if (!current.empty()) {
+                lines.push_back(std::move(current));
+            }
+            return lines;
+        }
+
         // A bare message is stored as `.note "..."`; the TUI shows the note text
         // itself rather than the wrapper. Return the content for a pure `.note`
         // invocation, or nullopt for a real chain line (or an empty note).
@@ -3328,7 +3372,7 @@ namespace dana::tui {
         if (script_.empty()) {
             return out;
         }
-        auto lines = split_newlines(script_);
+        auto lines = split_script_lines(script_);
         while (!lines.empty() && lines.back().empty()) {
             lines.pop_back();
         }
@@ -3337,8 +3381,29 @@ namespace dana::tui {
         std::vector<styled_line> rendered;
         for (auto const& raw : lines) {
             if (auto const note = note_content(raw); note.has_value()) {
-                auto note_lines = render_inline(*note, std::max(1, width), markdown, panel_base);
-                for (auto& line : note_lines) {
+                // A note is one script line, even when its text spans multiple
+                // lines. Collapse its whitespace and keep a single clipped row so
+                // the panel previews the script instead of trailing off into the
+                // tail of a long note.
+                std::string preview;
+                bool        pending_space = false;
+                for (char const character : *note) {
+                    if (std::isspace(static_cast<unsigned char>(character)) != 0) {
+                        pending_space = true;
+                        continue;
+                    }
+                    if (pending_space && !preview.empty()) {
+                        preview += ' ';
+                    }
+                    pending_space  = false;
+                    preview       += character;
+                }
+                auto note_lines = render_inline(preview, std::max(1, width - 1), markdown, panel_base);
+                if (!note_lines.empty()) {
+                    styled_line line = std::move(note_lines.front());
+                    if (note_lines.size() > 1) {
+                        line.append("…", panel_base);
+                    }
                     rendered.push_back(std::move(line));
                 }
             } else {
