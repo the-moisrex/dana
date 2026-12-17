@@ -39,6 +39,10 @@ cd "$repo"
 
 out=$("$prompt" .skill project-skill </dev/null)
 [[ $out == *"PROJECT BODY"* ]] || fail "project .agents/skills skill was not loaded"
+[[ $out == *'<skill_content name="project-skill">'* ]] || fail "skill output is not wrapped in <skill_content>"
+[[ $out == *"</skill_content>"* ]] || fail "skill output is missing the closing </skill_content>"
+[[ $out == *"Base directory for this skill:"* ]] || fail "skill output is missing its base directory"
+[[ $out != *"description: project-skill skill"* ]] || fail "skill frontmatter should not be sent to the model"
 
 out=$("$prompt" .skill claude-skill </dev/null)
 [[ $out == *"CLAUDE BODY"* ]] || fail "project .claude/skills skill was not loaded"

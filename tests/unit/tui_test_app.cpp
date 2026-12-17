@@ -1842,6 +1842,16 @@ namespace {
         }
         check(render_text(ui).find("Cycle tab 1") != std::string::npos, "Ctrl+Shift+Tab moves to the previous tab");
 
+        ui.handle_key(ctrl(U'p'));
+        check(render_text(ui).find("Commands") != std::string::npos, "Ctrl+P opens the palette");
+        for (auto& event : decoder.feed("\x1b[27;5;9~")) {
+            ui.handle_key(event);
+        }
+        std::string const after = render_text(ui);
+        check(after.find("Cycle tab 0") != std::string::npos,
+              "modifyOtherKeys Ctrl+Tab switches tabs even with the palette open");
+        check(after.find("Commands") == std::string::npos, "switching tabs closes the palette");
+
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
     }

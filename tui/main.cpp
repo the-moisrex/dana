@@ -52,7 +52,8 @@ Options:
 
 Keys:
   Ctrl+P palette   Ctrl+N new      Ctrl+O sessions  Ctrl+M model
-  Shift+Tab agent  Enter send      Alt/Shift+Enter/Ctrl+J newline
+  Ctrl+Tab next tab  Ctrl+Shift+Tab previous tab  Shift+Tab agent
+  Enter send       Alt/Shift+Enter/Ctrl+J newline
   Ctrl+C clear/cancel  Ctrl+D quit  Esc Esc interrupt  PgUp/PgDn scroll
 )";
     }

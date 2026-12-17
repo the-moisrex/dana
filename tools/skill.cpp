@@ -224,6 +224,102 @@ namespace dana {
             return data;
         }
 
+        // The body of a SKILL.md after its YAML frontmatter. A file without
+        // frontmatter is returned unchanged. Opencode's skill loader strips the
+        // frontmatter the same way before handing the skill to the model.
+        std::string read_skill_body(std::filesystem::path const& file) {
+            std::ifstream in(file, std::ios::binary);
+            if (!in) {
+                return {};
+            }
+            std::string out;
+            std::string line;
+            bool        started = false;
+            bool        closed  = false;
+            while (std::getline(in, line)) {
+                std::string clean = line;
+                if (!clean.empty() && clean.back() == '\r') {
+                    clean.pop_back();
+                }
+                if (!started) {
+                    started = true;
+                    if (clean == "---") {
+                        continue;
+                    }
+                    closed = true;
+                }
+                if (!closed) {
+                    if (clean == "---") {
+                        closed = true;
+                    }
+                    continue;
+                }
+                out += line;
+                out += '\n';
+            }
+            return out;
+        }
+
+        // The files shipped beside a skill's SKILL.md, sorted and sampled to ten
+        // paths, matching opencode's <skill_files> block. Paths are absolute so
+        // the model can read them directly (the dispatcher's path alias layer
+        // hides the workspace prefix when needed).
+        std::vector<std::string> skill_files(std::filesystem::path const& directory) {
+            std::vector<std::string> files;
+            std::error_code          ec;
+            if (!std::filesystem::is_directory(directory, ec)) {
+                return files;
+            }
+            std::filesystem::recursive_directory_iterator it(
+              directory,
+              std::filesystem::directory_options::skip_permission_denied,
+              ec);
+            std::filesystem::recursive_directory_iterator const end;
+            for (; !ec && it != end; it.increment(ec)) {
+                std::error_code fec;
+                if (!it->is_regular_file(fec) || fec) {
+                    continue;
+                }
+                if (it->path().filename() == "SKILL.md") {
+                    continue;
+                }
+                files.push_back(it->path().string());
+            }
+            std::sort(files.begin(), files.end());
+            if (files.size() > 10) {
+                files.resize(10);
+            }
+            return files;
+        }
+
+        // Wrap a loaded skill in an explicit <skill_content> block, the same
+        // shape opencode uses for the skill tool and user-invoked skills. Without
+        // the delimiters the chain context would just concatenate raw Markdown
+        // with the next segment (a .note, another skill, ...), leaving the model
+        // unable to tell where the skill instructions end.
+        std::string format_skill(std::filesystem::path const& skill_file, std::string_view fallback_name) {
+            auto const        meta      = parse_frontmatter(skill_file);
+            std::string const name      = meta.value("name", std::string(fallback_name));
+            auto const        directory = skill_file.parent_path();
+            auto const        files     = skill_files(directory);
+
+            std::string out;
+            out += std::format("<skill_content name=\"{}\">\n", name);
+            out += std::format("# Skill: {}\n\n", name);
+            out += text::trim(read_skill_body(skill_file));
+            out += "\n\n";
+            out += std::format("Base directory for this skill: {}\n", directory.string());
+            out += "Relative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.\n";
+            out += "Note: file list is sampled.\n\n";
+            out += "<skill_files>\n";
+            for (auto const& file : files) {
+                out += std::format("<file>{}</file>\n", file);
+            }
+            out += "</skill_files>\n";
+            out += "</skill_content>";
+            return out;
+        }
+
         std::string find_skill_file(std::string_view name, std::vector<std::string> const& dirs) {
             for (auto const& dir : dirs) {
                 std::error_code ec;
@@ -528,7 +624,7 @@ namespace dana {
             if (!out.empty() && out.back() != '\n') {
                 out += '\n';
             }
-            out += read_file(std::filesystem::path(skill_file));
+            out += format_skill(std::filesystem::path(skill_file), skill_name);
             if (!out.empty() && out.back() != '\n') {
                 out += '\n';
             }

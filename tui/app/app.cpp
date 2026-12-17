@@ -1010,6 +1010,22 @@ namespace dana::tui {
             },
         });
         commands_.push_back(command{
+          .label = "Next tab",
+          .hint  = "Ctrl+Tab",
+          .action =
+            [this] {
+                next_tab();
+            },
+        });
+        commands_.push_back(command{
+          .label = "Previous tab",
+          .hint  = "Ctrl+Shift+Tab",
+          .action =
+            [this] {
+                previous_tab();
+            },
+        });
+        commands_.push_back(command{
           .label = "Sessions",
           .hint  = "Ctrl+O",
           .action =
@@ -1603,6 +1619,24 @@ namespace dana::tui {
         if (event.kind != key_kind::escape) {
             escape_pending_ = false;
         }
+        // Ctrl+Tab / Ctrl+Shift+Tab switch tabs globally. Permission and
+        // question overlays belong to the current session, and rename edits
+        // the current title, so those keep their own key handling.
+        bool const ctrl = (event.mods & mod_ctrl) != 0;
+        if (ctrl && (event.kind == key_kind::tab || event.kind == key_kind::backtab) &&
+            overlay_ != overlay::permission && overlay_ != overlay::question && overlay_ != overlay::rename)
+        {
+            if (overlay_ == overlay::sessions) {
+                clear_preview();
+            }
+            overlay_ = overlay::none;
+            if (event.kind == key_kind::tab) {
+                next_tab();
+            } else {
+                previous_tab();
+            }
+            return true;
+        }
         if (overlay_ != overlay::none) {
             return handle_overlay_key(event);
         }
@@ -1942,14 +1976,6 @@ namespace dana::tui {
         bool const alt   = (event.mods & mod_alt) != 0;
         bool const shift = (event.mods & mod_shift) != 0;
 
-        if (ctrl && event.kind == key_kind::tab) {
-            next_tab();
-            return true;
-        }
-        if (ctrl && event.kind == key_kind::backtab) {
-            previous_tab();
-            return true;
-        }
         // Plain Shift+Tab (the terminal sends `CSI Z`, decoded as `backtab`
         // with no modifier) cycles the active agent.
         if (!ctrl && event.kind == key_kind::backtab) {
@@ -4650,6 +4676,8 @@ namespace dana::tui {
           {               "Ctrl+P",            "command palette"},
           {               "Ctrl+R",             "search history"},
           {               "Ctrl+N",                "new session"},
+          {             "Ctrl+Tab",                   "next tab"},
+          {       "Ctrl+Shift+Tab",               "previous tab"},
           {               "Ctrl+O",                   "sessions"},
           {               "Ctrl+M",               "model picker"},
           {            "Shift+Tab",               "switch agent"},
