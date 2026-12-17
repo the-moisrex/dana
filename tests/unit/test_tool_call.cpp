@@ -398,6 +398,33 @@ Here is the file:
         check_equal(tool_call::replace_calls("calling", "### Tool: read\nbody"),
                     "calling\n\n### Tool: read\nbody\n",
                     "replace_calls appends a block-only result after the answer");
+
+        // DSML markup is normalized before parsing; replacement must still find
+        // the original full-width byte ranges in the answer.
+        std::string const dsml_invoke =
+          "<｜126｜ invoke name=\"cli\">\n"
+          "<｜126｜ parameter name=\"command\" string=\"true\">echo hi</｜126｜ parameter>\n"
+          "</｜126｜ invoke>";
+        std::string const dsml_wrapped = "<｜126｜ calls>\n" + dsml_invoke + "\n</｜126｜ calls>";
+
+        check_equal(tool_call::replace_calls("Let me check.\n\n" + dsml_wrapped + "\n\nDone.", "### Tool: cli\nhi\n"),
+                    "Let me check.\n\n### Tool: cli\nhi\n\nDone.\n",
+                    "replace_calls removes wrapped full-width DSML preceded by prose");
+        check_equal(tool_call::replace_calls("Let me check.\n\n" + dsml_invoke + "\n\nDone.", "### Tool: cli\nhi\n"),
+                    "Let me check.\n\n### Tool: cli\nhi\n\nDone.\n",
+                    "replace_calls removes full-width DSML followed by prose");
+        check_equal(tool_call::replace_calls("Before\n\n" + dsml_invoke + "\n\nAfter", ""),
+                    "Before\n\nAfter\n",
+                    "replace_calls preserves prose around DSML when results are empty");
+
+        std::string const second_invoke =
+          "<｜126｜ invoke name=\"glob\">\n"
+          "<｜126｜ parameter name=\"pattern\" string=\"true\">*.cpp</｜126｜ parameter>\n"
+          "</｜126｜ invoke>";
+        check_equal(tool_call::replace_calls("First.\n" + dsml_invoke + "\n" + second_invoke + "\nLast.",
+                                             "### Tool: cli\nhi\n### Tool: glob\na.cpp\n"),
+                    "First.\n\n### Tool: cli\nhi\n### Tool: glob\na.cpp\n\nLast.\n",
+                    "replace_calls removes multiple DSML calls in one answer");
     }
 
     void test_describe() {

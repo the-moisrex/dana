@@ -41,7 +41,10 @@ namespace dana::tui {
         // Emit a deferred lone ESC once the input timeout has elapsed with no
         // further bytes (see key_decoder::flush_pending).
         void flush_pending_input(std::vector<key_event>& events);
-        bool consume_resize();
+        // Milliseconds until a deferred ESC must be flushed, capped at
+        // `fallback_ms` (0 when the timeout has already elapsed).
+        [[nodiscard]] int poll_timeout_ms(int fallback_ms) const;
+        bool              consume_resize();
 
         // Re-read the window size. Cheap enough to call every frame, which keeps
         // the view correct even if a SIGWINCH notification is missed.
@@ -77,12 +80,12 @@ namespace dana::tui {
       private:
         void update_size();
 
-        bool        active_        = false;
-        int         winch_pipe_[2] = {-1, -1};
-        int         width_         = 80;
-        int         height_        = 24;
-        key_decoder decoder_;
-        bool        escape_pending_       = false;
+        bool                                  active_        = false;
+        int                                   winch_pipe_[2] = {-1, -1};
+        int                                   width_         = 80;
+        int                                   height_        = 24;
+        key_decoder                           decoder_;
+        bool                                  escape_pending_ = false;
         std::chrono::steady_clock::time_point escape_pending_since_{};
     };
 

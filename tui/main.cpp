@@ -310,10 +310,14 @@ Keys:
                {term.resize_fd(), POLLIN, 0},
                }
             };
-            int const ready = ::poll(descriptors.data(), descriptors.size(), 33);
+            int const ready = ::poll(descriptors.data(), descriptors.size(), term.poll_timeout_ms(33));
             std::vector<dana::tui::key_event> events;
             if (ready > 0) {
                 if ((descriptors[0].revents & POLLIN) != 0) {
+                    // Flush an already-expired lone ESC before feeding the new
+                    // bytes: otherwise a late byte would be glued to the old
+                    // Escape as an Alt+<key> sequence.
+                    term.flush_pending_input(events);
                     if (!term.read_input(events)) {
                         running = false;
                     }

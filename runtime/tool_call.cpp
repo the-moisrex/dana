@@ -7,6 +7,7 @@
 #include "tool_registry.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <format>
@@ -478,19 +479,30 @@ namespace dana::tool_call {
             return text.substr(pos, 3) == "\xEF\xBD\x9C";
         }
 
-        std::string normalize_dsml(std::string_view text) {
-            std::string out;
-            out.reserve(text.size());
+        struct mapped_dsml {
+            std::string              text;
+            std::vector<std::size_t> origin; // origin[k] is the original byte of text[k]
+        };
+
+        mapped_dsml normalize_dsml_mapped(std::string_view text) {
+            mapped_dsml out;
+            out.text.reserve(text.size());
+            out.origin.reserve(text.size());
+            auto const push = [&](char value, std::size_t at) {
+                out.text += value;
+                out.origin.push_back(at);
+            };
             std::size_t i = 0;
             while (i < text.size()) {
                 if (text[i] != '<') {
-                    out += text[i++];
+                    push(text[i], i);
+                    ++i;
                     continue;
                 }
-                out += '<';
+                push('<', i);
                 ++i;
                 if (i < text.size() && text[i] == '/') {
-                    out += '/';
+                    push('/', i);
                     ++i;
                 }
                 // Drop whitespace and the dialect token before the tag name.
@@ -666,7 +678,8 @@ namespace dana::tool_call {
         }
 
         std::vector<call> parse_dsml(std::string_view text) {
-            std::string const normalized = normalize_dsml(text);
+            mapped_dsml const  mapped     = normalize_dsml_mapped(text);
+            std::string const& normalized = mapped.text;
             // Require a wrapper or at least one parameter, so prose that merely shows
             // an `<invoke>` example is not mistaken for a call.
             if (!normalized.contains("<tool_calls>") && !normalized.contains("<function_calls>") &&
@@ -733,13 +746,114 @@ namespace dana::tool_call {
                 }
 
                 call found;
-                found.name   = name;
-                found.input  = std::move(input);
-                found.block  = normalized.substr(invoke, close + 9 - invoke);
+                found.name                       = name;
+                found.input                      = std::move(input);
+                // Keep the original markup (including dialect tokens) so callers
+                // can locate and replace the exact bytes in the answer.
+                std::size_t const original_begin = mapped.origin[invoke];
+                std::size_t const original_end   = mapped.origin[close + 8] + 1;
+                found.block  = std::string(text.substr(original_begin, original_end - original_begin));
                 found.source = call_source::text_dsml;
                 calls.push_back(std::move(found));
             }
             return calls;
+        }
+
+        // Original byte ranges occupied by DSML calls (and any wrapper that
+        // contains only calls), so replace_calls can remove the markup from the
+        // unnormalized answer.
+        std::vector<std::pair<std::size_t, std::size_t>> dsml_call_spans(std::string_view text) {
+            mapped_dsml const  mapped     = normalize_dsml_mapped(text);
+            std::string const& normalized = mapped.text;
+            auto const&        origin     = mapped.origin;
+
+            struct normalized_range {
+                std::size_t begin;
+                std::size_t end;
+            };
+
+            std::vector<normalized_range> invokes;
+            std::size_t                   pos = 0;
+            while (true) {
+                auto const invoke = normalized.find("<invoke", pos);
+                if (invoke == std::string::npos) {
+                    break;
+                }
+                auto const open_end = normalized.find('>', invoke);
+                if (open_end == std::string::npos) {
+                    break;
+                }
+                auto const close = normalized.find("</invoke>", open_end + 1);
+                if (close == std::string::npos) {
+                    break;
+                }
+                invokes.push_back({invoke, close + 9});
+                pos = close + 9;
+            }
+            if (invokes.empty()) {
+                return {};
+            }
+
+            std::vector<std::pair<std::size_t, std::size_t>> spans;
+            spans.reserve(invokes.size());
+            for (auto const& range : invokes) {
+                spans.emplace_back(origin[range.begin], origin[range.end - 1] + 1);
+            }
+
+            // A wrapper (`<calls>`, `<tool_calls>`, `<function_calls>`) that
+            // contains only invoke markup is part of the call, not prose.
+            constexpr std::array<std::string_view, 3> wrapper_names{"calls", "tool_calls", "function_calls"};
+            for (auto const name : wrapper_names) {
+                std::string const open      = "<" + std::string(name) + ">";
+                std::string const close_tag = "</" + std::string(name) + ">";
+                std::size_t       p         = 0;
+                while (true) {
+                    auto const open_at = normalized.find(open, p);
+                    if (open_at == std::string::npos) {
+                        break;
+                    }
+                    auto const close_at = normalized.find(close_tag, open_at + open.size());
+                    if (close_at == std::string::npos) {
+                        break;
+                    }
+                    std::size_t cursor     = open_at + open.size();
+                    bool        only_calls = true;
+                    bool        has_invoke = false;
+                    for (auto const& range : invokes) {
+                        if (range.end <= cursor || range.begin >= close_at) {
+                            continue;
+                        }
+                        if (range.begin < cursor || range.end > close_at) {
+                            only_calls = false;
+                            break;
+                        }
+                        for (std::size_t k = cursor; k < range.begin; ++k) {
+                            if (std::isspace(static_cast<unsigned char>(normalized[k])) == 0) {
+                                only_calls = false;
+                                break;
+                            }
+                        }
+                        if (!only_calls) {
+                            break;
+                        }
+                        has_invoke = true;
+                        cursor     = range.end;
+                    }
+                    if (only_calls && has_invoke) {
+                        for (std::size_t k = cursor; k < close_at; ++k) {
+                            if (std::isspace(static_cast<unsigned char>(normalized[k])) == 0) {
+                                only_calls = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (only_calls && has_invoke) {
+                        spans.emplace_back(origin[open_at], origin[close_at + close_tag.size() - 1] + 1);
+                    }
+                    p = close_at + close_tag.size();
+                }
+            }
+            return spans;
         }
 
         // Text calls have no provider id, so give each a deterministic one. The
@@ -991,6 +1105,12 @@ namespace dana::tool_call {
                 spans.push_back({pos, close_end});
             }
             pos = close_end;
+        }
+
+        // DSML markup is normalized before parsing, so locate its spans against
+        // the original answer explicitly (including full-width dialect tokens).
+        for (auto const& range : dsml_call_spans(text)) {
+            spans.push_back({range.first, range.second});
         }
 
         // Bare JSON or inline markup: remove each call's own block text.

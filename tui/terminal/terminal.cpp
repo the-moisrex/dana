@@ -159,7 +159,7 @@ namespace dana::tui {
             ::close(winch_pipe_[1]);
             winch_pipe_[1] = -1;
         }
-        active_ = false;
+        active_         = false;
         escape_pending_ = false;
     }
 
@@ -187,10 +187,12 @@ namespace dana::tui {
         for (auto& event : decoded) {
             events.push_back(std::move(event));
         }
-        if (decoder_.pending_escape() && !escape_pending_) {
+        // A read that leaves a lone ESC buffered starts a fresh timeout, even
+        // when the previous ESC was just consumed (split ESC ESC).
+        if (decoder_.pending_escape()) {
             escape_pending_       = true;
             escape_pending_since_ = std::chrono::steady_clock::now();
-        } else if (!decoder_.pending_escape()) {
+        } else {
             escape_pending_ = false;
         }
         return true;
@@ -210,6 +212,19 @@ namespace dana::tui {
         for (auto& event : decoder_.flush_pending()) {
             events.push_back(std::move(event));
         }
+    }
+
+    int terminal_session::poll_timeout_ms(int fallback_ms) const {
+        if (!escape_pending_) {
+            return fallback_ms;
+        }
+        auto const elapsed = std::chrono::steady_clock::now() - escape_pending_since_;
+        if (elapsed >= kEscapeTimeout) {
+            return 0;
+        }
+        auto const remaining = std::chrono::duration_cast<std::chrono::milliseconds>(kEscapeTimeout - elapsed);
+        int const  ms        = remaining.count() <= 0 ? 1 : static_cast<int>(remaining.count());
+        return ms < fallback_ms ? ms : fallback_ms;
     }
 
     bool terminal_session::consume_resize() {
