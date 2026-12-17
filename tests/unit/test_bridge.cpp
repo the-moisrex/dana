@@ -29,6 +29,7 @@ namespace {
 
         void send(std::string_view prompt, dana::text::string_views, dana::ai::event_sink const& sink) override {
             last_prompt = std::string(prompt);
+            sink(dana::ai::thinking("pondering"));
             sink(dana::ai::text("ok"));
             sink(dana::ai::done());
         }
@@ -88,8 +89,15 @@ namespace {
         info.name         = "chat";
         info.api          = false;
         info.native_tools = false;
-        fixture env(std::move(info));
-        auto    transport = dana::agents::make_transport(env.make_session(), {});
+        fixture                 env(std::move(info));
+        std::string             thoughts;
+        dana::agents::bridge_io wiring;
+        wiring.on_event = [&thoughts](dana::ai::stream_event const& event) {
+            if (event.kind == dana::ai::event_kind::thinking) {
+                thoughts += event.text;
+            }
+        };
+        auto transport = dana::agents::make_transport(env.make_session(), std::move(wiring));
         check(transport->mode() == dana::agents::bridge_mode::chat, "chat: mode");
         check(!transport->native_tools(), "chat: no native tools");
         check(transport->owns_history(), "chat: owns site history");
@@ -99,6 +107,7 @@ namespace {
         auto const result = transport->operations().send("hello", {});
         check(result.status == 0, "chat: send succeeds");
         check(result.answer == "ok", "chat: answer returned");
+        check(thoughts == "pondering", "chat: thinking events forwarded to the bridge observer");
         check(env.chat_ptr->last_prompt == "hello", "chat: prompt forwarded to conversation");
         transport->operations().append_tool_results({
           {.call_id = "id", .content = "content"},

@@ -302,6 +302,15 @@ Here is the file:
         check(fused[0].input["command"].is_array() && fused[0].input["command"][0] == "git",
               "dsml repairs the fused value");
 
+        // A no-argument call inside a `<calls>` wrapper is still a call even
+        // though it carries no `<parameter>` tag.
+        auto const no_args = tool_call::extract(R"DSML(<｜126｜ calls>
+<｜126｜ invoke name="some_tool">
+</｜126｜ invoke>
+</｜126｜ calls>)DSML");
+        check(no_args.size() == 1 && no_args[0].name == "some_tool",
+              "dsml accepts a no-argument invoke inside a calls wrapper");
+
         // An Anthropic-style invoke with no wrapper token.
         auto const plain = tool_call::extract(
           R"DSML(<invoke name="read"><parameter name="file" string="true">a.cpp</parameter></invoke>)DSML");

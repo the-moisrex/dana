@@ -14,6 +14,7 @@ namespace dana::tui {
         value.assistant = color::rgb(0xC7, 0xCC, 0xD6);
         value.tool      = color::rgb(0xE0, 0xAF, 0x68);
         value.success   = color::rgb(0x9E, 0xCE, 0x6A);
+        value.warning   = color::rgb(0xE5, 0xC0, 0x7B);
         value.error     = color::rgb(0xF7, 0x76, 0x8E);
         value.border    = color::rgb(0x2A, 0x2F, 0x3A);
         value.code_bg   = color::rgb(0x16, 0x1B, 0x22);

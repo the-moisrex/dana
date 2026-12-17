@@ -33,6 +33,12 @@ namespace dana::tui {
         style rule{};
         style table_border{};
         style table_header{};
+        style badge_success{};
+        style badge_error{};
+        style badge_warning{};
+        style badge_info{};
+        style badge_neutral{};
+        style badge_tool{};
     };
 
     // Build the Markdown palette from the app theme. `base` is the style the

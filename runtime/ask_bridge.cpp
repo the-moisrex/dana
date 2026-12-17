@@ -216,4 +216,15 @@ namespace dana::ask_bridge {
         });
     }
 
+    void thinking(std::string_view text) {
+        if (text.empty()) {
+            return;
+        }
+        notify(nlohmann::json{
+          { "kind",        "progress"},
+          {"event",        "thinking"},
+          { "text", std::string(text)},
+        });
+    }
+
 } // namespace dana::ask_bridge

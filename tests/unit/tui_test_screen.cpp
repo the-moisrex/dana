@@ -173,6 +173,17 @@ namespace {
         return false;
     }
 
+    bool any_span_bg(std::vector<styled_line> const& lines, color const& bg) {
+        for (auto const& line : lines) {
+            for (auto const& span : line.spans) {
+                if (span.st.bg == bg) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     void test_markdown_blocks() {
         auto const th = make_theme();
         auto const md = make_markdown_theme(th, th.base());
@@ -218,6 +229,27 @@ namespace {
 
         auto const bold_mid = render_markdown("**test**ing", 40, md);
         check(plain_text(bold_mid).find("**") == std::string::npos, "bold markers inside a word are consumed");
+
+        auto const badge = render_markdown("status: <badge color=\"success\">No changes requested</badge>", 60, md);
+        auto const badge_text = plain_text(badge);
+        check(badge_text.find("No changes requested") != std::string::npos, "badge shows its label");
+        check(badge_text.find("<badge") == std::string::npos, "badge markup is consumed");
+        bool saw_success_badge = false;
+        for (auto const& line : badge) {
+            for (auto const& span : line.spans) {
+                if (span.st.bg == th.success && span.text.find("No changes requested") != std::string::npos) {
+                    saw_success_badge = true;
+                }
+            }
+        }
+        check(saw_success_badge, "badge uses its requested colour");
+
+        auto const error_badge = render_inline("<badge color='error'>failed</badge>", 40, md, th.base());
+        check(any_span_bg(error_badge, th.error), "inline renderer supports badges");
+        auto const unknown_badge = render_markdown("<badge color=\"nope\">plain</badge>", 40, md);
+        check(any_span_bg(unknown_badge, th.muted), "unknown badge colours fall back to neutral");
+        auto const literal_badge = render_markdown("<badge color=\"success\">unclosed", 40, md);
+        check(plain_text(literal_badge).find("<badge") != std::string::npos, "malformed badge stays literal");
     }
 
 } // namespace

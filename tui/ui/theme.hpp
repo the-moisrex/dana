@@ -18,6 +18,7 @@ namespace dana::tui {
         color assistant;
         color tool;
         color success;
+        color warning;
         color error;
         color border;
         color code_bg;

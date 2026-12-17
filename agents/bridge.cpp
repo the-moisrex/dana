@@ -21,7 +21,12 @@ namespace dana::agents {
                 }
                 ai::turn_options options = ai::make_turn_options(m_session.options, *m_session.chat);
                 options.summarize        = std::move(summarize);
-                auto const out           = [this](std::string_view const chunk) {
+                if (m_io.on_event) {
+                    options.on_event = [this](ai::stream_event const& event) {
+                        m_io.on_event(event);
+                    };
+                }
+                auto const out = [this](std::string_view const chunk) {
                     if (m_io.out) {
                         m_io.out(chunk);
                     }

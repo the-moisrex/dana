@@ -551,6 +551,38 @@ namespace {
         check(found, "markdown code block keeps its background colour");
     }
 
+    void test_badge_renders_in_transcript() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        ui.on_update(chunk("<badge color=\"success\">No changes requested</badge>", "m1"));
+
+        std::string const text = render_text(ui);
+        check(text.find("No changes requested") != std::string::npos, "badge label is shown in the transcript");
+        check(text.find("<badge") == std::string::npos, "badge markup is not shown literally");
+
+        screen frame(80, 24);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        ui.render(frame, cursor_x, cursor_y, cursor_visible);
+        auto const success_bg = make_theme().success;
+        bool       found      = false;
+        for (int y = 0; y < frame.height() && !found; ++y) {
+            for (int x = 0; x < frame.width(); ++x) {
+                if (frame.at(x, y).st.bg == success_bg) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        check(found, "badge paints its background colour in the transcript");
+    }
+
     void test_chain_output_is_visible() {
         terminal_session term;
         term.set_size(80, 24);
@@ -1534,6 +1566,7 @@ int main() {
     test_argument_autocomplete_uses_line_engine();
     test_flag_autocomplete_for_a_prompt();
     test_markdown_code_keeps_its_background();
+    test_badge_renders_in_transcript();
     test_chain_output_is_visible();
     test_list_output_renders_as_table();
     test_numbered_listing_keeps_line_breaks();

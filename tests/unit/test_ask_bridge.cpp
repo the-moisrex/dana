@@ -181,9 +181,11 @@ namespace {
         };
         dana::ask_bridge::tool_started(call);
         dana::ask_bridge::tool_finished("call_0", "edit", "patched\n", 0, true);
+        dana::ask_bridge::thinking("pondering");
 
         auto const started = nlohmann::json::parse(read_line(fds[1]), nullptr, false);
         auto const ended   = nlohmann::json::parse(read_line(fds[1]), nullptr, false);
+        auto const thought = nlohmann::json::parse(read_line(fds[1]), nullptr, false);
         check(started.value("kind", "") == "progress", "progress: kind tag");
         check(started.value("event", "") == "tool_start", "progress: start event");
         check(started.value("id", "") == "call_0", "progress: start id");
@@ -194,6 +196,9 @@ namespace {
         check(ended.value("event", "") == "tool_end", "progress: end event");
         check(ended.value("status", "") == "completed", "progress: end status");
         check(ended.value("content", "") == "patched\n", "progress: end content");
+        check(thought.value("kind", "") == "progress", "progress: thought kind tag");
+        check(thought.value("event", "") == "thinking", "progress: thought event");
+        check(thought.value("text", "") == "pondering", "progress: thought text");
 
         ::unsetenv("DANA_ASK_FD");
         ::close(fds[0]);
@@ -209,6 +214,7 @@ namespace {
         // Progress is a no-op without a channel and must not throw.
         dana::ask_bridge::tool_started({});
         dana::ask_bridge::tool_finished("", "", "", 0, false);
+        dana::ask_bridge::thinking("nothing");
     }
 
 } // namespace

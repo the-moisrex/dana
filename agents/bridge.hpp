@@ -31,8 +31,9 @@ namespace dana::agents {
     // The per-bridge wiring: only the loop's output callbacks. Provider CLI
     // options live on the session and are never copied here.
     struct [[nodiscard]] bridge_io {
-        std::function<void(std::string_view)> out;
-        std::function<void(std::string_view)> err;
+        std::function<void(std::string_view)>        out;
+        std::function<void(std::string_view)>        err;
+        std::function<void(ai::stream_event const&)> on_event;
     };
 
     // The transport operations seam the agent loop drives. Implementations

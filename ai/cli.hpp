@@ -94,6 +94,9 @@ namespace dana::ai {
         int                         height = 0;
         // Optional LLM summarizer for compaction (see compaction::options).
         std::function<std::string(std::string_view)> summarize;
+        // Optional observer for the normalized stream events (thinking, text,
+        // tool calls, …). Called before rendering; it never replaces out/err.
+        std::function<void(stream_event const&)> on_event;
         // Extra fields merged into every --json event (the debate tags provider/round).
         nlohmann::json json_fields = nlohmann::json::object();
     };

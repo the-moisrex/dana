@@ -540,6 +540,11 @@ namespace {
 
         auto             session = ai::open_sink_session(std::move(setup));
         ai::turn_options turn    = ai::make_turn_options(session.options, *session.chat);
+        turn.on_event            = [](ai::stream_event const& event) {
+            if (event.kind == ai::event_kind::thinking) {
+                ask_bridge::thinking(event.text);
+            }
+        };
 
         auto out = [&v, &r](std::string_view chunk) {
             write_stdout(v, r, chunk);
@@ -1109,6 +1114,11 @@ namespace {
                         return;
                     }
                     write_stderr(v, r, chunk);
+                };
+                wiring.on_event = [](ai::stream_event const& event) {
+                    if (event.kind == ai::event_kind::thinking) {
+                        ask_bridge::thinking(event.text);
+                    }
                 };
                 return agents::make_transport(std::move(session), std::move(wiring));
             } catch (std::exception const&) {

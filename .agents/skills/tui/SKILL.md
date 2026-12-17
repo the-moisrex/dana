@@ -177,6 +177,10 @@ entry.
   callers must paint without re-wrapping so list/quote/code indentation survives.
   `make_markdown_theme(theme, base)` maps the palette (headings use `accent`,
   links use `link`, quotes use `quote`, code uses `code_fg`/`code_bg`).
+  Inline `<badge color="success">label</badge>` tags render as padded,
+  bold-on-colour badges (`success`, `error`, `warning`, `info`/`accent`,
+  `neutral`/`muted`, `tool`; aliases like `danger`/`warn`/`red`/`green` work
+  too, unknown colours fall back to `neutral`). Malformed tags stay literal.
   `render_inline` formats only inline spans (code/emphasis/links) and leaves
   block markers literal; user messages use it (chain commands starting with `.`
   stay verbatim).

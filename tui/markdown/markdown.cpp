@@ -275,6 +275,76 @@ namespace dana::tui {
 
         // ---- inline ----------------------------------------------------------
 
+        std::string lowercase(std::string_view text) {
+            std::string out;
+            out.reserve(text.size());
+            for (char const c : text) {
+                out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            return out;
+        }
+
+        // Parse `<badge color="success">label</badge>`. Returns the badge style
+        // and advances `index` past the closing tag; leaves `index` untouched
+        // when the markup is malformed so it is rendered literally.
+        std::optional<style>
+        parse_badge(std::string_view text, std::size_t& index, markdown_theme const& md, std::string_view& label) {
+            if (!text.substr(index).starts_with("<badge")) {
+                return std::nullopt;
+            }
+            std::size_t const name_end = index + 6;
+            if (name_end >= text.size() || (text[name_end] != '>' && !is_hspace(text[name_end]))) {
+                return std::nullopt;
+            }
+            auto const open_close = text.find('>', name_end);
+            if (open_close == std::string_view::npos) {
+                return std::nullopt;
+            }
+            auto const close = text.find("</badge>", open_close + 1);
+            if (close == std::string_view::npos) {
+                return std::nullopt;
+            }
+
+            std::string_view color_name;
+            std::string_view attrs = trim_view(text.substr(name_end, open_close - name_end));
+            while (!attrs.empty()) {
+                auto const space = attrs.find_first_of(" \t\r\n");
+                auto const token = attrs.substr(0, space);
+                attrs = space == std::string_view::npos ? std::string_view{} : trim_view(attrs.substr(space));
+                if (token.starts_with("color=")) {
+                    auto value = token.substr(6);
+                    if (value.size() >= 2 && ((value.front() == '"' && value.back() == '"') ||
+                                              (value.front() == '\'' && value.back() == '\'')))
+                    {
+                        value.remove_prefix(1);
+                        value.remove_suffix(1);
+                    }
+                    color_name = value;
+                }
+            }
+
+            label = trim_view(text.substr(open_close + 1, close - open_close - 1));
+            index = close + 8;
+
+            auto const name = lowercase(color_name);
+            if (name.empty() || name == "info" || name == "blue" || name == "accent" || name == "primary") {
+                return md.badge_info;
+            }
+            if (name == "success" || name == "ok" || name == "green") {
+                return md.badge_success;
+            }
+            if (name == "error" || name == "danger" || name == "red" || name == "fail" || name == "failure") {
+                return md.badge_error;
+            }
+            if (name == "warning" || name == "warn" || name == "yellow") {
+                return md.badge_warning;
+            }
+            if (name == "tool" || name == "orange") {
+                return md.badge_tool;
+            }
+            return md.badge_neutral;
+        }
+
         void append_inline(std::string_view text, markdown_theme const& md, style const& base, styled_line& out) {
             std::string buffer;
             auto        flush = [&] {
@@ -344,6 +414,14 @@ namespace dana::tui {
                     }
                 }
                 if (current == '<') {
+                    std::string_view label;
+                    if (auto const badge = parse_badge(text, index, md, label); badge.has_value()) {
+                        flush();
+                        out.append(" ", *badge);
+                        out.append(label, *badge);
+                        out.append(" ", *badge);
+                        continue;
+                    }
                     auto const close = text.find('>', index + 1);
                     if (close != std::string_view::npos) {
                         auto const inner = text.substr(index + 1, close - index - 1);
@@ -586,17 +664,26 @@ namespace dana::tui {
         for (std::size_t level = 2; level < 6; ++level) {
             md.heading[level] = base.with_attrs(attr_bold);
         }
-        md.code         = t.code_style();
-        md.code_block   = t.code_style();
-        md.code_fence   = base.with_fg(t.muted).with_attrs(attr_dim);
-        md.link         = base.with_fg(t.link).with_attrs(attr_underline);
-        md.link_url     = base.with_fg(t.muted).with_attrs(attr_underline);
-        md.quote        = base.with_fg(t.quote).with_attrs(attr_italic);
-        md.quote_bar    = base.with_fg(t.accent);
-        md.bullet       = base.with_fg(t.accent).with_attrs(attr_bold);
-        md.rule         = base.with_fg(t.border);
-        md.table_border = base.with_fg(t.border);
-        md.table_header = base.with_fg(t.accent).with_attrs(attr_bold);
+        md.code          = t.code_style();
+        md.code_block    = t.code_style();
+        md.code_fence    = base.with_fg(t.muted).with_attrs(attr_dim);
+        md.link          = base.with_fg(t.link).with_attrs(attr_underline);
+        md.link_url      = base.with_fg(t.muted).with_attrs(attr_underline);
+        md.quote         = base.with_fg(t.quote).with_attrs(attr_italic);
+        md.quote_bar     = base.with_fg(t.accent);
+        md.bullet        = base.with_fg(t.accent).with_attrs(attr_bold);
+        md.rule          = base.with_fg(t.border);
+        md.table_border  = base.with_fg(t.border);
+        md.table_header  = base.with_fg(t.accent).with_attrs(attr_bold);
+        auto const badge = [&](color const& fill) {
+            return base.with_fg(t.bg).with_bg(fill).with_attrs(attr_bold);
+        };
+        md.badge_success = badge(t.success);
+        md.badge_error   = badge(t.error);
+        md.badge_warning = badge(t.warning);
+        md.badge_info    = badge(t.accent);
+        md.badge_neutral = badge(t.muted);
+        md.badge_tool    = badge(t.tool);
         return md;
     }
 

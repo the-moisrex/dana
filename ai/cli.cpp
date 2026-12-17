@@ -708,6 +708,10 @@ namespace dana::ai {
                 return;
             }
 
+            if (options.on_event) {
+                options.on_event(current);
+            }
+
             if (options.json) {
                 emit_json(out, current, options.json_fields);
             } else {

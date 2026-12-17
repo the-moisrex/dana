@@ -43,5 +43,7 @@ namespace dana::ask_bridge {
       std::string_view output,
       int              exit_code,
       bool             succeeded);
+    // Stream a reasoning delta so the editor can show it as a foldable thought.
+    void thinking(std::string_view text);
 
 } // namespace dana::ask_bridge

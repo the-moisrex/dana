@@ -682,8 +682,8 @@ namespace dana::tool_call {
             std::string const& normalized = mapped.text;
             // Require a wrapper or at least one parameter, so prose that merely shows
             // an `<invoke>` example is not mistaken for a call.
-            if (!normalized.contains("<tool_calls>") && !normalized.contains("<function_calls>") &&
-                !normalized.contains("<parameter"))
+            if (!normalized.contains("<calls>") && !normalized.contains("<tool_calls>") &&
+                !normalized.contains("<function_calls>") && !normalized.contains("<parameter"))
             {
                 return {};
             }

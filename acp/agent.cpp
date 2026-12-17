@@ -1702,6 +1702,7 @@ namespace dana::acp {
                 std::string       output;
                 std::string       errors;
                 std::string const message_id = "msg_" + ai::uuid4();
+                std::string const thought_id = "thought_" + ai::uuid4();
                 auto const        on_stdout  = [&](std::string_view chunk) {
                     output.append(chunk);
                     if (acted) {
@@ -1717,11 +1718,17 @@ namespace dana::acp {
                 // its per-answer ids to editor-unique ids so a later turn's
                 // `call_0` updates its own entry instead of an older one.
                 std::unordered_map<std::string, std::string> tool_ids;
-                auto const on_progress = [this, &session, &tool_ids](nlohmann::json const& event) {
+                auto const on_progress = [this, &session, &tool_ids, thought_id](nlohmann::json const& event) {
                     std::string const event_kind = event.value("event", std::string{});
                     std::string const child_id   = event.value("id", std::string{});
                     std::string const name       = event.value("name", std::string{});
-                    if (event_kind == "tool_start") {
+                    if (event_kind == "thinking") {
+                        std::string const text = event.value("text", std::string{});
+                        if (!text.empty()) {
+                            m_connection.write(
+                              session_update(session.record.id, agent_thought_update(text, thought_id)));
+                        }
+                    } else if (event_kind == "tool_start") {
                         std::string const tool_id = "chain_" + ai::uuid4();
                         tool_ids[child_id]        = tool_id;
                         m_connection.write(session_update(
@@ -1872,10 +1879,17 @@ namespace dana::acp {
                         cancelled.status = 130;
                         return cancelled;
                     }
-                    auto turn_options      = ai::make_turn_options(session.cli, *session.chat);
-                    turn_options.summarize = loop.summarize;
-                    auto out               = [](std::string_view) {};
-                    auto err               = [](std::string_view) {};
+                    auto turn_options            = ai::make_turn_options(session.cli, *session.chat);
+                    turn_options.summarize       = loop.summarize;
+                    std::string const thought_id = "thought_" + ai::uuid4();
+                    turn_options.on_event        = [this, &session, thought_id](ai::stream_event const& event) {
+                        if (event.kind == ai::event_kind::thinking && !event.text.empty()) {
+                            m_connection.write(
+                              session_update(session.record.id, agent_thought_update(event.text, thought_id)));
+                        }
+                    };
+                    auto out         = [](std::string_view) {};
+                    auto err         = [](std::string_view) {};
                     auto result      = ai::run_turn(*session.chat, *session.instance, prompt, turn_options, out, err);
                     // Text-mode answers embed the tool call as JSON; show only
                     // the prose here. The structured tool entry carries the call
