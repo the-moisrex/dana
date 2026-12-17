@@ -144,8 +144,11 @@ entry.
 - `restore_chain` rebuilds context, script, `last_actor`, `last_answer` and the
   carried chain facts from the durable session record on `session/load`.
 - `session/reset` (custom ACP method) clears chain state and, in chain mode, the
-  recorded history. The TUI calls it on `Ctrl+L` so a cleared transcript does
-  not replay the old script on the next submission.
+  recorded history; persisting an empty record removes the stored session row.
+  The TUI calls it on `Ctrl+L` and when closing the last tab so a cleared
+  transcript neither replays the old script nor returns on restart. If the
+  agent does not hold the session yet (a restored, never-resumed tab), the TUI
+  removes the stored row directly and opens a fresh session.
 
 `tools/reply.cpp` is the sink that maps `DANA_REPLY_ACTOR` to
 `ai.reply`/`chat.reply`; see the `sinks` skill.

@@ -891,16 +891,9 @@ namespace dana::tui {
           .hint  = "Ctrl+L",
           .action =
             [this] {
-                // Clearing is durable: reset the agent's
-                // chain state too, or the next turn would
-                // replay the old script.
-                if (!busy_ && !session_id_.empty()) {
-                    std::string error;
-                    (void) client_->reset_session(session_id_, error);
-                }
-                clear_transcript();
-                scroll_ = 0;
-                status_ = "cleared";
+                // Clearing is durable: reset the agent's chain state and
+                // drop the stored session so reopening the TUI starts clean.
+                clear_active_session();
             },
         });
         commands_.push_back(command{
@@ -1080,7 +1073,21 @@ namespace dana::tui {
     void app::clear_active_session() {
         if (!busy_ && !session_id_.empty()) {
             std::string error;
-            (void) client_->reset_session(session_id_, error);
+            if (!client_->reset_session(session_id_, error)) {
+                // The agent may not hold this session yet (a restored tab that
+                // was never resumed). Drop the stored row directly and start a
+                // fresh session so the next prompt does not replay old history.
+                (void) state::remove_session(session_id_, error);
+                if (client_->alive()) {
+                    if (auto const fresh = client_->new_session(options_.cwd, error, agent_)) {
+                        session_id_   = *fresh;
+                        needs_resume_ = false;
+                        if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
+                            tabs_.at(static_cast<std::size_t>(active_tab_)).session_id = session_id_;
+                        }
+                    }
+                }
+            }
         }
         clear_transcript();
         session_title_.clear();
@@ -2744,18 +2751,19 @@ namespace dana::tui {
         if (busy_ || index < 0 || std::cmp_greater_equal(index, tabs_.size())) {
             return;
         }
-        if ((index == active_tab_) && (!session_id_.empty())) {
-            std::string error;
-            (void) client_->close_session(session_id_, error);
-        }
-
         if (tabs_.size() == 1) {
             // Closing the last tab resets the conversation instead of quitting:
-            // the TUI stays open with a clean session.
+            // the TUI stays open with a clean session. Do not close the session
+            // first: `session/reset` needs it to still exist so the stored
+            // history/timeline is dropped instead of resurrected on restart.
             clear_active_session();
             composer_.clear();
             dismiss_completions();
             return;
+        }
+        if ((index == active_tab_) && (!session_id_.empty())) {
+            std::string error;
+            (void) client_->close_session(session_id_, error);
         }
         tabs_.erase(tabs_.begin() + index);
         if (active_tab_ > index) {

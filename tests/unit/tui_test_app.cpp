@@ -1668,6 +1668,8 @@ namespace {
         std::string const cleared = render_text(ui);
         check(cleared.find("old work") == std::string::npos, "closing the last tab clears the transcript");
         check(cleared.find("Only tab") == std::string::npos, "closing the last tab clears the title");
+        check(!dana::state::load_session("sess_last_tab", error),
+              "closing the last tab removes the stored session so a restart stays clean");
 
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
