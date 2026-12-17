@@ -14,6 +14,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <print>
+#include <ranges>
 #include <string>
 #include <tuple>
 #include <unistd.h>
@@ -1630,6 +1631,55 @@ namespace {
         check(render_text(ui).find("Build") != std::string::npos, "the agent cycle wraps around");
     }
 
+    void test_agent_colors_are_unique_and_survive_overflow() {
+        terminal_session term;
+        term.set_size(120, 24);
+        acp::client client;
+        app_options options;
+        options.cwd      = "/tmp";
+        options.agent    = "build";
+        options.provider = ""; // chain mode: badge lives in the status bar only
+
+        app ui(term, client, options);
+
+        auto badge_color = [&]() {
+            screen frame(120, 24);
+            int    cursor_x       = 0;
+            int    cursor_y       = 0;
+            bool   cursor_visible = false;
+            ui.render(frame, cursor_x, cursor_y, cursor_visible);
+            return frame.at(3, 22).st.fg;
+        };
+
+        std::vector<color> seen;
+        for (int i = 0; i < 3; ++i) {
+            color const value = badge_color();
+            check(std::ranges::find(seen, value) == seen.end(), "each agent has a unique badge colour");
+            seen.push_back(value);
+            ui.handle_key(special(key_kind::backtab));
+        }
+
+        // A long cwd overflows the status row; clipping must keep the badge
+        // colour instead of flattening the whole line to dim text.
+        terminal_session narrow_term;
+        narrow_term.set_size(60, 24);
+        app_options narrow_options;
+        narrow_options.cwd      = "/tmp/very-long-directory-name-for-overflow-testing/another-long-component";
+        narrow_options.agent    = "build";
+        narrow_options.provider = "";
+        app    narrow_ui(narrow_term, client, narrow_options);
+        screen narrow_frame(60, 24);
+        int    cursor_x       = 0;
+        int    cursor_y       = 0;
+        bool   cursor_visible = false;
+        narrow_ui.render(narrow_frame, cursor_x, cursor_y, cursor_visible);
+        check(narrow_frame.at(3, 22).ch == U'B', "the badge stays visible when the status row overflows");
+        check(narrow_frame.at(3, 22).st.fg == seen.front(),
+              "the badge keeps its agent colour when the status row overflows");
+        check(narrow_frame.at(3, 22).st.fg == badge_color(),
+              "the overflowing status row uses the same badge colour as the wide one");
+    }
+
     void test_status_bar_is_a_block_without_duplicates() {
         terminal_session term;
         term.set_size(80, 24);
@@ -1838,6 +1888,7 @@ int main() {
     test_chain_history_shows_turn_deltas();
     test_timeline_restores_tool_calls_and_edits();
     test_shift_tab_cycles_agents();
+    test_agent_colors_are_unique_and_survive_overflow();
     test_status_bar_is_a_block_without_duplicates();
     test_closing_last_tab_clears_instead_of_quitting();
     test_ctrl_tab_cycles_tabs();

@@ -199,6 +199,7 @@ namespace dana::tui {
         // Agents: the ACP advertises them in `initialize`; Shift+Tab cycles the
         // active one and the header paints its badge in the agent's colour.
         void                                  refresh_agents();
+        void                                  assign_agent_colors();
         void                                  cycle_agent();
         void                                  select_agent(std::string const& name);
         void                                  update_agent_index();
@@ -318,7 +319,8 @@ namespace dana::tui {
         std::vector<std::vector<std::string>> question_selected_;
         std::vector<std::string>              question_custom_;
 
-        std::vector<acp::agent_entry> agents_;
+        std::vector<acp::agent_entry>          agents_;
+        std::unordered_map<std::string, color> agent_colors_;
 
         std::vector<styled_line> last_transcript_;
         std::vector<line_hit>    last_line_hits_;

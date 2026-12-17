@@ -187,6 +187,44 @@ namespace dana::tui {
             row.append(out, text_style);
         }
 
+        // Clip a styled line to `columns` display columns while keeping each
+        // span's style, appending an ellipsis when anything was dropped. Unlike
+        // flattening to one plain span this preserves the agent badge colour.
+        styled_line clip_styled_line(styled_line const& line, int columns) {
+            styled_line out;
+            if (columns <= 0) {
+                return out;
+            }
+            int used = 0;
+            for (auto const& span : line.spans) {
+                if (used >= columns) {
+                    break;
+                }
+                int const span_width = visible_width(span.text);
+                int const room       = columns - used;
+                if (span_width <= room) {
+                    out.append(span.text, span.st);
+                    used += span_width;
+                    continue;
+                }
+                int const   budget = std::max(0, room - 1);
+                std::string clipped;
+                int         clipped_width = 0;
+                for (char32_t const codepoint : decode_utf8(span.text)) {
+                    int const width = codepoint_width(codepoint);
+                    if (clipped_width + width > budget) {
+                        break;
+                    }
+                    clipped       += encode_utf8(codepoint);
+                    clipped_width += width;
+                }
+                out.append(clipped, span.st);
+                out.append("…", span.st);
+                return out;
+            }
+            return out;
+        }
+
         // Append one line of a chat block: a colored bar in the first column, a
         // left inset, the content, and a fill to the right edge.
         void push_block_line(
@@ -579,32 +617,24 @@ namespace dana::tui {
             return out;
         }
 
-        // The badge colour for an agent. Presentation lives in the client, so the
-        // registry carries no style token: the built-ins get a hand-picked colour
-        // and anything else gets a stable mid-tone derived from its name. A fixed
-        // FNV-1a hash (not `std::hash`) keeps the colour identical across builds
-        // and standard libraries.
-        [[nodiscard]] color agent_color_for(std::string_view name) {
-            struct known {
-                std::string_view name;
-                std::uint8_t     red;
-                std::uint8_t     green;
-                std::uint8_t     blue;
-            };
+        struct agent_palette_entry {
+            std::string_view name;
+            std::uint8_t     red;
+            std::uint8_t     green;
+            std::uint8_t     blue;
+        };
 
-            static constexpr std::array<known, 3> palette{
-              {
-               {.name = "plain", .red = 0xa9, .green = 0xb1, .blue = 0xd6},
-               {.name = "plan", .red = 0xe0, .green = 0xaf, .blue = 0x68},
-               {.name = "build", .red = 0x7a, .green = 0xa2, .blue = 0xf7},
-               },
-            };
-            for (auto const& item : palette) {
-                if (item.name == name) {
-                    return color::rgb(item.red, item.green, item.blue);
-                }
-            }
+        constexpr std::array<agent_palette_entry, 3> kAgentPalette{
+          {
+           {.name = "plain", .red = 0xa9, .green = 0xb1, .blue = 0xd6},
+           {.name = "plan", .red = 0xe0, .green = 0xaf, .blue = 0x68},
+           {.name = "build", .red = 0x7a, .green = 0xa2, .blue = 0xf7},
+           },
+        };
 
+        // A stable mid-tone derived from the agent name. `salt` lets the caller
+        // probe for an unused colour when two names collide.
+        [[nodiscard]] color hashed_agent_color(std::string_view name, std::uint32_t salt) {
             // FNV-1a, fixed here rather than `std::hash` so a name maps to the
             // same colour across builds and standard libraries.
             constexpr std::uint32_t kFnvOffsetBasis = 2'166'136'261U;
@@ -618,11 +648,36 @@ namespace dana::tui {
                 hash ^= static_cast<std::uint8_t>(value);
                 hash *= kFnvPrime;
             }
+            hash               += salt * 2'654'435'761U;
             // Keep every channel in a readable mid-tone range.
-            auto const channel = [&hash](unsigned shift) {
+            auto const channel  = [&hash](unsigned shift) {
                 return static_cast<std::uint8_t>(kChannelFloor + ((hash >> shift) & kChannelSpan));
             };
             return color::rgb(channel(0U), channel(kChannelShift), channel(2U * kChannelShift));
+        }
+
+        // The badge colour for an agent. Presentation lives in the client, so the
+        // registry carries no style token: the built-ins get a hand-picked colour
+        // and anything else gets a stable mid-tone derived from its name.
+        [[nodiscard]] color agent_color_for(std::string_view name) {
+            for (auto const& item : kAgentPalette) {
+                if (item.name == name) {
+                    return color::rgb(item.red, item.green, item.blue);
+                }
+            }
+            return hashed_agent_color(name, 0U);
+        }
+
+        // Derive a colour that is not already in `used`, probing with a salt so
+        // every advertised agent gets a distinct badge.
+        [[nodiscard]] color unique_agent_color(std::string_view name, std::vector<color> const& used) {
+            for (std::uint32_t salt = 0; salt < 1024U; ++salt) {
+                color const candidate = hashed_agent_color(name, salt);
+                if (std::ranges::find(used, candidate) == used.end()) {
+                    return candidate;
+                }
+            }
+            return hashed_agent_color(name, static_cast<std::uint32_t>(used.size()));
         }
 
         // Slice a UTF-8 string by display columns: [start, end). A wide glyph is
@@ -862,6 +917,7 @@ namespace dana::tui {
           {.name = "build", .title = "build", .description = "Full coding agent with read/write tools"},
         };
         update_agent_index();
+        assign_agent_colors();
         commands_.push_back(command{
           .label = "New session",
           .hint  = "Ctrl+N",
@@ -2935,6 +2991,35 @@ namespace dana::tui {
             agents_ = advertised;
         }
         update_agent_index();
+        assign_agent_colors();
+    }
+
+    void app::assign_agent_colors() {
+        agent_colors_.clear();
+        std::vector<color> used;
+        used.reserve(kAgentPalette.size() + agents_.size());
+        for (auto const& item : kAgentPalette) {
+            used.push_back(color::rgb(item.red, item.green, item.blue));
+        }
+
+        // Hand-picked colours first, so a custom agent cannot claim one before
+        // the built-in it belongs to is seen.
+        for (auto const& agent : agents_) {
+            for (auto const& item : kAgentPalette) {
+                if (item.name == agent.name) {
+                    agent_colors_.emplace(agent.name, color::rgb(item.red, item.green, item.blue));
+                    break;
+                }
+            }
+        }
+        for (auto const& agent : agents_) {
+            if (agent_colors_.contains(agent.name)) {
+                continue;
+            }
+            color const assigned = unique_agent_color(agent.name, used);
+            used.push_back(assigned);
+            agent_colors_.emplace(agent.name, assigned);
+        }
     }
 
     void app::update_agent_index() {
@@ -2959,10 +3044,12 @@ namespace dana::tui {
     }
 
     color app::agent_color() const {
-        if (auto const* selected = current_agent(); selected != nullptr) {
-            return agent_color_for(selected->name);
+        std::string_view const name =
+          current_agent() != nullptr ? std::string_view(current_agent()->name) : std::string_view(agent_);
+        if (auto const found = agent_colors_.find(std::string(name)); found != agent_colors_.end()) {
+            return found->second;
         }
-        return agent_color_for(agent_);
+        return agent_color_for(name);
     }
 
     std::string app::agent_label() const {
@@ -3387,14 +3474,9 @@ namespace dana::tui {
 
         int const available = std::max(0, inner - static_cast<int>(right.size()));
         if (line.width() > available) {
-            // Drop the color rather than overflow the row; the badge is only
-            // lost on a terminal too narrow to show the status at all.
-            std::string plain;
-            for (auto const& span : line.spans) {
-                plain += span.text;
-            }
-            line = styled_line{};
-            line.append(clip_to_width(plain, available), dim);
+            // Clip span-by-span so the agent badge keeps its colour even when
+            // the working directory and git details overflow the row.
+            line = clip_styled_line(line, available);
         }
 
         int const padding = std::max(0, inner - line.width() - static_cast<int>(right.size()));
