@@ -3494,7 +3494,7 @@ namespace dana::tui {
 
     std::vector<styled_line> app::composer_lines(int width) const {
         style const surface = theme_.surface_style();
-        style const bar     = theme_.accent_style().with_bg(theme_.surface);
+        style const bar     = theme_.accent_style().with_fg(agent_color()).with_bg(theme_.surface);
         int const   inset   = 2;
         int const   inner   = std::max(1, width - 1 - inset);
 

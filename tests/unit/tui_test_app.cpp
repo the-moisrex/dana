@@ -1650,11 +1650,20 @@ namespace {
             ui.render(frame, cursor_x, cursor_y, cursor_visible);
             return frame.at(3, 22).st.fg;
         };
+        auto composer_bar_color = [&]() {
+            screen frame(120, 24);
+            int    cursor_x       = 0;
+            int    cursor_y       = 0;
+            bool   cursor_visible = false;
+            ui.render(frame, cursor_x, cursor_y, cursor_visible);
+            return frame.at(0, 19).st.fg;
+        };
 
         std::vector<color> seen;
         for (int i = 0; i < 3; ++i) {
             color const value = badge_color();
             check(std::ranges::find(seen, value) == seen.end(), "each agent has a unique badge colour");
+            check(composer_bar_color() == value, "the composer accent bar uses the active agent colour");
             seen.push_back(value);
             ui.handle_key(special(key_kind::backtab));
         }
