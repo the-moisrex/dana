@@ -17,16 +17,36 @@
 
 namespace dana::tui::acp {
 
+    // Token counts attached to one response (assistant message or tool call).
+    struct [[nodiscard]] token_usage {
+        std::int64_t prompt_tokens     = 0;
+        std::int64_t completion_tokens = 0;
+        std::int64_t total_tokens      = 0;
+
+        [[nodiscard]] bool empty() const {
+            return prompt_tokens == 0 && completion_tokens == 0 && total_tokens == 0;
+        }
+    };
+
     struct [[nodiscard]] update {
-        std::string    kind;
-        std::string    text;
-        std::string    message_id;
-        std::string    tool_call_id;
-        std::string    title;
-        std::string    name;
-        std::string    status;
-        bool           plain = false;
-        nlohmann::json raw   = nlohmann::json::object();
+        std::string  kind;
+        std::string  text;
+        std::string  message_id;
+        std::string  tool_call_id;
+        std::string  title;
+        std::string  name;
+        std::string  status;
+        std::string  agent;
+        std::int64_t duration_ms = -1;
+        token_usage  usage;
+        // Cumulative session usage carried by `session_usage` updates.
+        std::int64_t   input_tokens   = 0;
+        std::int64_t   output_tokens  = 0;
+        std::int64_t   total_tokens   = 0;
+        std::int64_t   context_tokens = 0;
+        std::int64_t   context_limit  = 0;
+        bool           plain          = false;
+        nlohmann::json raw            = nlohmann::json::object();
     };
 
     // One selectable agent, as advertised by the ACP `initialize` response.

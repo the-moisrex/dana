@@ -46,4 +46,8 @@ namespace dana::ask_bridge {
     // Stream a reasoning delta so the editor can show it as a foldable thought.
     void thinking(std::string_view text);
 
+    // Forward a provider usage report so the editor can update its token
+    // counters and attach usage to the response being produced.
+    void usage(nlohmann::json const& data);
+
 } // namespace dana::ask_bridge

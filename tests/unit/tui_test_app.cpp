@@ -1563,24 +1563,36 @@ namespace {
 
         std::string                 error;
         dana::state::session_record session;
-        session.id        = "sess_timeline";
-        session.kind      = "tui";
-        session.directory = dir.string();
-        session.title     = "Timeline session";
-        session.provider  = "openai";
-        session.metadata  = nlohmann::json{
-          {"timeline",
+        session.id            = "sess_timeline";
+        session.kind          = "tui";
+        session.directory     = dir.string();
+        session.title         = "Timeline session";
+        session.provider      = "openai";
+        session.tokens_input  = 1100;
+        session.tokens_output = 100;
+        session.metadata      = nlohmann::json{
+          {  "tokens_total",1200                            },
+          {"context_tokens", 12'000},
+          { "context_limit", 32'000},
+          {      "timeline",
            nlohmann::json::array({
-             {{"kind", "user"}, {"text", "fix the bug"}},
-             {{"kind", "thought"}, {"id", "t1"}, {"text", "hidden reasoning"}},
-             {{"kind", "tool"},
-              {"id", "c1"},
-              {"title", "edit src/main.cpp"},
-              {"name", "edit"},
-              {"status", "completed"},
-              {"detail", "--- a/src/main.cpp\n+++ b/src/main.cpp\n"}},
-             {{"kind", "assistant"}, {"text", "done"}},
-           })}
+           {{"kind", "user"}, {"text", "fix the bug"}},
+           {{"kind", "thought"}, {"id", "t1"}, {"text", "hidden reasoning"}},
+           {{"kind", "tool"},
+           {"id", "c1"},
+           {"title", "edit src/main.cpp"},
+           {"name", "edit"},
+           {"status", "completed"},
+           {"agent", "build"},
+           {"durationMs", 300},
+           {"detail", "--- a/src/main.cpp\n+++ b/src/main.cpp\n"}},
+           {{"kind", "assistant"},
+           {"id", "m1"},
+           {"text", "done"},
+           {"agent", "build"},
+           {"durationMs", 2400},
+           {"usage", {{"promptTokens", 1100}, {"completionTokens", 100}, {"totalTokens", 1200}}}},
+           })                      }
         }.dump();
         check(dana::state::create_session(session, error), "the timeline session is created");
 
@@ -1601,6 +1613,11 @@ namespace {
         check(text.find("--- a/src/main.cpp") != std::string::npos, "the stored edit detail is restored");
         check(text.find("done") != std::string::npos, "the stored assistant reply is restored");
         check(text.find("hidden reasoning") == std::string::npos, "stored thoughts start folded");
+        check(text.find("Build · 2.4s · 1.2k tok (1.1k in · 100 out)") != std::string::npos,
+              "the restored assistant reply keeps its footer metadata");
+        check(text.find("Build · 0.3s") != std::string::npos, "the restored tool call keeps its footer metadata");
+        check(text.find("1.2k tok · 38% ctx") != std::string::npos,
+              "the restored session token usage is shown in the status bar");
 
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
@@ -1658,12 +1675,21 @@ namespace {
             ui.render(frame, cursor_x, cursor_y, cursor_visible);
             return frame.at(0, 19).st.fg;
         };
+        auto status_bar_color = [&]() {
+            screen frame(120, 24);
+            int    cursor_x       = 0;
+            int    cursor_y       = 0;
+            bool   cursor_visible = false;
+            ui.render(frame, cursor_x, cursor_y, cursor_visible);
+            return frame.at(0, 22).st.fg;
+        };
 
         std::vector<color> seen;
         for (int i = 0; i < 3; ++i) {
             color const value = badge_color();
             check(std::ranges::find(seen, value) == seen.end(), "each agent has a unique badge colour");
             check(composer_bar_color() == value, "the composer accent bar uses the active agent colour");
+            check(status_bar_color() == value, "the status bar accent bar uses the active agent colour");
             seen.push_back(value);
             ui.handle_key(special(key_kind::backtab));
         }
@@ -1849,6 +1875,107 @@ namespace {
         check(!ui.should_quit(), "double Esc interrupts rather than quitting");
     }
 
+    void test_empty_conversation_hint_and_status_bar() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd      = "/tmp";
+        options.provider = "";
+        app ui(term, client, options);
+
+        std::string const empty = render_text(ui);
+        check(empty.find("Ctrl+P commands · Ctrl+C clear/cancel") != std::string::npos,
+              "the hint is shown when the conversation is empty");
+
+        // The hint lives above the composer, not inside the status block.
+        std::vector<std::string> lines;
+        std::size_t              start = 0;
+        while (start <= empty.size()) {
+            auto const        end  = empty.find('\n', start);
+            std::string const line = empty.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            lines.push_back(line);
+            start = end == std::string::npos ? std::string::npos : end + 1;
+        }
+        if (!lines.empty() && lines.back().empty()) {
+            lines.pop_back();
+        }
+        bool status_has_hint = false;
+        for (std::size_t i = lines.size() > 3 ? lines.size() - 3 : 0; i < lines.size(); ++i) {
+            if (lines.at(i).find("Ctrl+P commands") != std::string::npos) {
+                status_has_hint = true;
+            }
+        }
+        check(!status_has_hint, "the status bar no longer carries permanent key hints");
+
+        ui.on_update(chunk("hello", "m1"));
+        check(render_text(ui).find("Ctrl+P commands") == std::string::npos,
+              "the hint disappears once the conversation has content");
+    }
+
+    void test_response_footer_renders_metadata() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd      = "/tmp";
+        options.provider = "openai";
+        app ui(term, client, options);
+
+        ui.on_update(chunk("answer", "m1"));
+        acp::update meta;
+        meta.kind        = "message_meta";
+        meta.message_id  = "m1";
+        meta.agent       = "build";
+        meta.duration_ms = 2400;
+        meta.usage       = acp::token_usage{.prompt_tokens = 1100, .completion_tokens = 100, .total_tokens = 1200};
+        ui.on_update(meta);
+
+        std::string text = render_text(ui);
+        check(text.find("Build · 2.4s · 1.2k tok (1.1k in · 100 out)") != std::string::npos,
+              "an assistant response shows agent, duration and tokens");
+
+        acp::update tool;
+        tool.kind         = "tool_call_update";
+        tool.tool_call_id = "t1";
+        tool.title        = "read file";
+        tool.status       = "completed";
+        tool.agent        = "build";
+        tool.duration_ms  = 300;
+        ui.on_update(tool);
+
+        text = render_text(ui);
+        check(text.find("Build · 0.3s") != std::string::npos, "a tool response shows agent and duration");
+    }
+
+    void test_session_usage_updates_status_bar() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd      = "/tmp";
+        options.provider = "";
+        app ui(term, client, options);
+
+        acp::update usage;
+        usage.kind           = "session_usage";
+        usage.input_tokens   = 1100;
+        usage.output_tokens  = 100;
+        usage.total_tokens   = 1200;
+        usage.context_tokens = 12'000;
+        usage.context_limit  = 32'000;
+        ui.on_update(usage);
+        std::string text = render_text(ui);
+        check(text.find("1.2k tok · 38% ctx") != std::string::npos,
+              "the status bar shows cumulative tokens and context percentage");
+
+        usage.context_limit = 0;
+        ui.on_update(usage);
+        text = render_text(ui);
+        check(text.find("1.2k tok") != std::string::npos, "the status bar keeps cumulative tokens");
+        check(text.find("% ctx") == std::string::npos, "the percentage is omitted when the context window is unknown");
+    }
+
 } // namespace
 
 int main() {
@@ -1903,5 +2030,8 @@ int main() {
     test_ctrl_tab_cycles_tabs();
     test_ctrl_c_clears_input_then_quits();
     test_double_escape_does_not_quit();
+    test_empty_conversation_hint_and_status_bar();
+    test_response_footer_renders_metadata();
+    test_session_usage_updates_status_bar();
     return failures == 0 ? 0 : 1;
 }

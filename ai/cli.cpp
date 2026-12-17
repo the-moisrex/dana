@@ -483,6 +483,36 @@ namespace dana::ai {
         return options;
     }
 
+    token_usage parse_token_usage(nlohmann::json const& data) {
+        token_usage usage;
+        if (!data.is_object()) {
+            return usage;
+        }
+        auto const number = [&data](char const* key) -> std::int64_t {
+            auto const entry = data.find(key);
+            if (entry == data.end() || !entry->is_number()) {
+                return 0;
+            }
+            return entry->get<std::int64_t>();
+        };
+        usage.prompt_tokens = number("prompt_tokens");
+        if (usage.prompt_tokens == 0) {
+            usage.prompt_tokens = number("input_tokens");
+        }
+        usage.completion_tokens = number("completion_tokens");
+        if (usage.completion_tokens == 0) {
+            usage.completion_tokens = number("output_tokens");
+        }
+        usage.total_tokens = number("total_tokens");
+        if (usage.total_tokens == 0) {
+            usage.total_tokens = number("total");
+        }
+        if (usage.total_tokens == 0) {
+            usage.total_tokens = usage.prompt_tokens + usage.completion_tokens;
+        }
+        return usage;
+    }
+
     turn_result run_turn(
       conversation&           chat,
       provider const&         instance,
@@ -543,6 +573,7 @@ namespace dana::ai {
                   .used_site_tools = false,
                   .calls           = {},
                   .failure         = turn_failure::other,
+                  .usage           = {},
                 };
             }
 
@@ -589,6 +620,7 @@ namespace dana::ai {
                   .used_site_tools = false,
                   .calls           = {},
                   .failure         = turn_failure::other,
+                  .usage           = {},
                 };
             }
         }
@@ -695,6 +727,10 @@ namespace dana::ai {
                 failed       = true;
                 terminal     = true;
                 return;
+            }
+
+            if (current.kind == event_kind::usage) {
+                result.usage.add(parse_token_usage(current.data));
             }
 
             if (current.kind == event_kind::text) {

@@ -403,8 +403,54 @@ namespace dana::tui::acp {
         event.title        = raw.value("title", std::string{});
         event.name         = raw.value("name", std::string{});
         event.status       = raw.value("status", std::string{});
+        event.agent        = raw.value("agent", std::string{});
         event.plain        = raw.value("plain", false);
         event.raw          = raw;
+        if (auto const duration = raw.find("durationMs"); duration != raw.end() && duration->is_number_integer()) {
+            event.duration_ms = duration->get<std::int64_t>();
+        }
+        if (auto const usage = raw.find("usage"); usage != raw.end() && usage->is_object()) {
+            auto const number = [&usage](char const* key) -> std::int64_t {
+                auto const entry = usage->find(key);
+                if (entry == usage->end() || !entry->is_number()) {
+                    return 0;
+                }
+                return entry->get<std::int64_t>();
+            };
+            event.usage.prompt_tokens = number("promptTokens");
+            if (event.usage.prompt_tokens == 0) {
+                event.usage.prompt_tokens = number("prompt_tokens");
+            }
+            if (event.usage.prompt_tokens == 0) {
+                event.usage.prompt_tokens = number("inputTokens");
+            }
+            event.usage.completion_tokens = number("completionTokens");
+            if (event.usage.completion_tokens == 0) {
+                event.usage.completion_tokens = number("completion_tokens");
+            }
+            if (event.usage.completion_tokens == 0) {
+                event.usage.completion_tokens = number("outputTokens");
+            }
+            event.usage.total_tokens = number("totalTokens");
+            if (event.usage.total_tokens == 0) {
+                event.usage.total_tokens = number("total_tokens");
+            }
+            if (event.usage.total_tokens == 0) {
+                event.usage.total_tokens = event.usage.prompt_tokens + event.usage.completion_tokens;
+            }
+        }
+        auto const number_field = [&raw](char const* key) -> std::int64_t {
+            auto const entry = raw.find(key);
+            if (entry == raw.end() || !entry->is_number()) {
+                return 0;
+            }
+            return entry->get<std::int64_t>();
+        };
+        event.input_tokens   = number_field("inputTokens");
+        event.output_tokens  = number_field("outputTokens");
+        event.total_tokens   = number_field("totalTokens");
+        event.context_tokens = number_field("contextTokens");
+        event.context_limit  = number_field("contextLimit");
         if (auto const content = raw.find("content"); content != raw.end()) {
             event.text = extract_text(*content);
         }

@@ -137,6 +137,44 @@ namespace {
         auto const done = tool_call_status_update("t1", "completed", nlohmann::json::array());
         check(done.value("sessionUpdate", "") == "tool_call_update", "a status update is typed");
         check(done.value("status", "") == "completed", "a status update carries its status");
+
+        auto const timed = tool_call_status_update(
+          "t1",
+          "completed",
+          nlohmann::json::array(),
+          "build",
+          300,
+          nlohmann::json{
+            {    "promptTokens", 10},
+            {"completionTokens",  2},
+            {     "totalTokens", 12}
+        });
+        check(timed.value("agent", "") == "build", "a tool status update can carry its agent");
+        check(timed.value("durationMs", 0) == 300, "a tool status update can carry its duration");
+        check(timed.at("usage").value("totalTokens", 0) == 12, "a tool status update can carry usage");
+
+        auto const meta = message_meta_update(
+          "m1",
+          "build",
+          2400,
+          nlohmann::json{
+            {    "promptTokens", 1100},
+            {"completionTokens",  100},
+            {     "totalTokens", 1200}
+        });
+        check(meta.value("sessionUpdate", "") == "message_meta", "message metadata is typed");
+        check(meta.value("messageId", "") == "m1", "message metadata names its message");
+        check(meta.value("agent", "") == "build", "message metadata carries its agent");
+        check(meta.value("durationMs", 0) == 2400, "message metadata carries its duration");
+        check(meta.at("usage").value("totalTokens", 0) == 1200, "message metadata carries usage");
+
+        auto const usage = session_usage_update(1100, 100, 1200, 12'000, 32'000);
+        check(usage.value("sessionUpdate", "") == "session_usage", "session usage is typed");
+        check(usage.value("inputTokens", 0) == 1100, "session usage carries input tokens");
+        check(usage.value("outputTokens", 0) == 100, "session usage carries output tokens");
+        check(usage.value("totalTokens", 0) == 1200, "session usage carries total tokens");
+        check(usage.value("contextTokens", 0) == 12'000, "session usage carries context tokens");
+        check(usage.value("contextLimit", 0) == 32'000, "session usage carries the context limit");
     }
 
 } // namespace

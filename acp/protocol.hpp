@@ -74,7 +74,7 @@ namespace dana::acp {
     // Chain mode: output from a non-actor prompt (`.cli`, `.list`, ...) that the
     // client should show to the user rather than treat as silent context. `plain`
     // marks raw command output (`.cli`) that should keep its line breaks verbatim.
-    [[nodiscard]] json chain_output_update(std::string_view text, bool plain = false);
+    [[nodiscard]] json chain_output_update(std::string_view text, bool plain = false, std::string_view message_id = {});
     [[nodiscard]] json tool_call_update(
       std::string_view tool_call_id,
       std::string_view title,
@@ -82,7 +82,28 @@ namespace dana::acp {
       std::string_view kind,
       std::string_view status,
       json const&      raw_input = json());
-    [[nodiscard]] json
-    tool_call_status_update(std::string_view tool_call_id, std::string_view status, json const& content = json());
+    // Optional metadata (`agent`, `durationMs`, `usage`) is attached when the
+    // caller knows it; omitted fields keep older clients compatible.
+    [[nodiscard]] json tool_call_status_update(
+      std::string_view tool_call_id,
+      std::string_view status,
+      json const&      content     = json(),
+      std::string_view agent       = {},
+      std::int64_t     duration_ms = -1,
+      json const&      usage       = json());
+    // Per-message metadata emitted after an assistant response completes.
+    [[nodiscard]] json message_meta_update(
+      std::string_view message_id,
+      std::string_view agent,
+      std::int64_t     duration_ms,
+      json const&      usage = json());
+    // Cumulative session token usage plus the latest context-window reading.
+    // `context_limit == 0` means the window size is unknown.
+    [[nodiscard]] json session_usage_update(
+      std::int64_t input_tokens,
+      std::int64_t output_tokens,
+      std::int64_t total_tokens,
+      std::int64_t context_tokens,
+      std::int64_t context_limit);
 
 } // namespace dana::acp

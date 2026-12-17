@@ -100,7 +100,9 @@ while True:
         assert "result" in message, message
         break
     if message.get("method") == "session/update":
-        replayed.append(message["params"]["update"]["content"]["text"])
+        update = message["params"]["update"]
+        if "content" in update:
+            replayed.append(update["content"]["text"])
 assert "hello acp" in replayed, replayed
 
 # Switching the agent on a live session is accepted and persisted.

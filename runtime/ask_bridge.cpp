@@ -227,4 +227,15 @@ namespace dana::ask_bridge {
         });
     }
 
+    void usage(nlohmann::json const& data) {
+        if (!data.is_object() || data.empty()) {
+            return;
+        }
+        notify(nlohmann::json{
+          { "kind", "progress"},
+          {"event",    "usage"},
+          { "data",       data},
+        });
+    }
+
 } // namespace dana::ask_bridge

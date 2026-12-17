@@ -104,6 +104,29 @@ namespace dana::ai {
         nlohmann::json json_fields = nlohmann::json::object();
     };
 
+    // Token accounting reported by a provider for one or more model calls.
+    // Counts are zero when the provider does not report usage.
+    struct [[nodiscard]] token_usage {
+        std::int64_t prompt_tokens     = 0;
+        std::int64_t completion_tokens = 0;
+        std::int64_t total_tokens      = 0;
+
+        [[nodiscard]] bool empty() const {
+            return prompt_tokens == 0 && completion_tokens == 0 && total_tokens == 0;
+        }
+
+        void add(token_usage const& other) {
+            prompt_tokens     += other.prompt_tokens;
+            completion_tokens += other.completion_tokens;
+            total_tokens      += other.total_tokens;
+        }
+    };
+
+    // Normalize a provider usage object. Accepts both OpenAI-style names
+    // (`prompt_tokens`, `completion_tokens`, `total_tokens`) and the
+    // input/output aliases some endpoints use.
+    [[nodiscard]] token_usage parse_token_usage(nlohmann::json const& data);
+
     struct [[nodiscard]] turn_result {
         int         status = 0;
         std::string answer;
@@ -116,6 +139,8 @@ namespace dana::ai {
         std::vector<native_call> calls;
         // Coarse failure classification; `none` on success.
         turn_failure failure = turn_failure::none;
+        // Token usage reported by the provider for this turn, when available.
+        token_usage usage;
     };
 
     turn_result run_turn(

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -98,6 +99,80 @@ namespace dana::tui {
             std::string out(text);
             if (!out.empty()) {
                 out.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(out.front())));
+            }
+            return out;
+        }
+
+        acp::token_usage usage_from_json(nlohmann::json const& data) {
+            acp::token_usage usage;
+            if (!data.is_object()) {
+                return usage;
+            }
+            auto const number = [&data](char const* key) -> std::int64_t {
+                auto const entry = data.find(key);
+                if (entry == data.end() || !entry->is_number()) {
+                    return 0;
+                }
+                return entry->get<std::int64_t>();
+            };
+            usage.prompt_tokens = number("promptTokens");
+            if (usage.prompt_tokens == 0) {
+                usage.prompt_tokens = number("prompt_tokens");
+            }
+            if (usage.prompt_tokens == 0) {
+                usage.prompt_tokens = number("inputTokens");
+            }
+            usage.completion_tokens = number("completionTokens");
+            if (usage.completion_tokens == 0) {
+                usage.completion_tokens = number("completion_tokens");
+            }
+            if (usage.completion_tokens == 0) {
+                usage.completion_tokens = number("outputTokens");
+            }
+            usage.total_tokens = number("totalTokens");
+            if (usage.total_tokens == 0) {
+                usage.total_tokens = number("total_tokens");
+            }
+            if (usage.total_tokens == 0) {
+                usage.total_tokens = usage.prompt_tokens + usage.completion_tokens;
+            }
+            return usage;
+        }
+
+        std::string format_usage(acp::token_usage const& usage) {
+            auto const total =
+              usage.total_tokens != 0 ? usage.total_tokens : usage.prompt_tokens + usage.completion_tokens;
+            if (total <= 0 && usage.prompt_tokens <= 0 && usage.completion_tokens <= 0) {
+                return {};
+            }
+            std::string out = format_tokens(total) + " tok";
+            if (usage.prompt_tokens > 0 || usage.completion_tokens > 0) {
+                out += " (" + format_tokens(usage.prompt_tokens) + " in · " + format_tokens(usage.completion_tokens) +
+                       " out)";
+            }
+            return out;
+        }
+
+        std::string response_footer(std::string_view agent, std::int64_t duration_ms, acp::token_usage const& usage) {
+            std::vector<std::string> parts;
+            if (!agent.empty()) {
+                parts.push_back(capitalize_first(agent));
+            }
+            if (duration_ms >= 0) {
+                auto const text = format_duration(duration_ms);
+                if (!text.empty()) {
+                    parts.push_back(text);
+                }
+            }
+            if (auto const text = format_usage(usage); !text.empty()) {
+                parts.push_back(text);
+            }
+            std::string out;
+            for (std::size_t index = 0; index < parts.size(); ++index) {
+                if (index != 0) {
+                    out += " · ";
+                }
+                out += parts.at(index);
             }
             return out;
         }
@@ -1185,11 +1260,21 @@ namespace dana::tui {
         }
         clear_transcript();
         session_title_.clear();
+        input_tokens_   = 0;
+        output_tokens_  = 0;
+        total_tokens_   = 0;
+        context_tokens_ = 0;
+        context_limit_  = 0;
         if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
             tab& value = tabs_.at(static_cast<std::size_t>(active_tab_));
             value.title.clear();
             value.transcript.clear();
-            value.scroll = 0;
+            value.scroll         = 0;
+            value.input_tokens   = 0;
+            value.output_tokens  = 0;
+            value.total_tokens   = 0;
+            value.context_tokens = 0;
+            value.context_limit  = 0;
         }
         persist_workspace();
         status_ = "cleared";
@@ -2306,7 +2391,45 @@ namespace dana::tui {
         if (update.kind == "chain_output") {
             // `.cli`, `.list` and friends produce real output, not just context.
             if (!update.text.empty()) {
-                add_entry(entry_kind::output, update.text, {}, {}, {}, update.plain);
+                if (!update.message_id.empty()) {
+                    if (auto* existing = find_entry(update.message_id); existing != nullptr) {
+                        existing->text += update.text;
+                    } else {
+                        add_entry(entry_kind::output, update.text, {}, {}, update.message_id, update.plain);
+                    }
+                } else {
+                    add_entry(entry_kind::output, update.text, {}, {}, {}, update.plain);
+                }
+            }
+            return;
+        }
+        if (update.kind == "session_usage") {
+            input_tokens_   = update.input_tokens;
+            output_tokens_  = update.output_tokens;
+            total_tokens_   = update.total_tokens;
+            context_tokens_ = update.context_tokens;
+            context_limit_  = update.context_limit;
+            if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
+                tab& value           = tabs_.at(static_cast<std::size_t>(active_tab_));
+                value.input_tokens   = input_tokens_;
+                value.output_tokens  = output_tokens_;
+                value.total_tokens   = total_tokens_;
+                value.context_tokens = context_tokens_;
+                value.context_limit  = context_limit_;
+            }
+            return;
+        }
+        if (update.kind == "message_meta") {
+            if (auto* target = find_entry(update.message_id); target != nullptr) {
+                if (!update.agent.empty()) {
+                    target->agent = update.agent;
+                }
+                if (update.duration_ms >= 0) {
+                    target->duration_ms = update.duration_ms;
+                }
+                if (!update.usage.empty()) {
+                    target->usage = update.usage;
+                }
             }
             return;
         }
@@ -2317,11 +2440,31 @@ namespace dana::tui {
             if (!update.message_id.empty()) {
                 auto const iter = message_index_.find(update.message_id);
                 if (iter != message_index_.end() && iter->second < transcript_.size()) {
-                    transcript_.at(iter->second).text += update.text;
+                    auto& target  = transcript_.at(iter->second);
+                    target.text  += update.text;
+                    if (!update.agent.empty()) {
+                        target.agent = update.agent;
+                    }
+                    if (update.duration_ms >= 0) {
+                        target.duration_ms = update.duration_ms;
+                    }
+                    if (!update.usage.empty()) {
+                        target.usage = update.usage;
+                    }
                     return;
                 }
                 std::size_t const index = transcript_.size();
                 add_entry(entry_kind::assistant, update.text, {}, {}, update.message_id);
+                auto& target = transcript_.back();
+                if (!update.agent.empty()) {
+                    target.agent = update.agent;
+                }
+                if (update.duration_ms >= 0) {
+                    target.duration_ms = update.duration_ms;
+                }
+                if (!update.usage.empty()) {
+                    target.usage = update.usage;
+                }
                 message_index_[update.message_id] = index;
                 return;
             }
@@ -2378,6 +2521,15 @@ namespace dana::tui {
             }
             if (!update.text.empty()) {
                 target->detail = update.text;
+            }
+            if (!update.agent.empty()) {
+                target->agent = update.agent;
+            }
+            if (update.duration_ms >= 0) {
+                target->duration_ms = update.duration_ms;
+            }
+            if (!update.usage.empty()) {
+                target->usage = update.usage;
             }
             return;
         }
@@ -2666,6 +2818,15 @@ namespace dana::tui {
                         std::string const kind = item.value("kind", std::string{});
                         std::string       text = item.value("text", std::string{});
                         entry             value;
+                        value.agent = item.value("agent", std::string{});
+                        if (auto const duration = item.find("durationMs");
+                            duration != item.end() && duration->is_number_integer())
+                        {
+                            value.duration_ms = duration->get<std::int64_t>();
+                        }
+                        if (auto const usage = item.find("usage"); usage != item.end() && usage->is_object()) {
+                            value.usage = usage_from_json(*usage);
+                        }
                         if (kind == "user") {
                             if (auto const note = note_content(text); note.has_value()) {
                                 text = *note;
@@ -2805,16 +2966,52 @@ namespace dana::tui {
         }
     }
 
+    void app::restore_tab_usage(
+      tab&             value,
+      std::string_view metadata,
+      std::int64_t     tokens_input,
+      std::int64_t     tokens_output) {
+        value.input_tokens  = tokens_input;
+        value.output_tokens = tokens_output;
+        value.total_tokens  = tokens_input + tokens_output;
+        auto const data     = nlohmann::json::parse(metadata, nullptr, false);
+        if (data.is_object()) {
+            if (auto const total = data.find("tokens_total"); total != data.end() && total->is_number()) {
+                value.total_tokens = total->get<std::int64_t>();
+            }
+            if (auto const context = data.find("context_tokens"); context != data.end() && context->is_number()) {
+                value.context_tokens = context->get<std::int64_t>();
+            }
+            if (auto const limit = data.find("context_limit"); limit != data.end() && limit->is_number()) {
+                value.context_limit = limit->get<std::int64_t>();
+            }
+        }
+    }
+
+    bool app::conversation_empty() const {
+        if (preview_active_) {
+            return false;
+        }
+        return std::ranges::all_of(transcript_, [](entry const& item) {
+            return item.kind == entry_kind::info;
+        });
+    }
+
     void app::save_active_tab() {
         if (active_tab_ < 0 || std::cmp_greater_equal(active_tab_, tabs_.size())) {
             return;
         }
-        tab& value       = tabs_.at(static_cast<std::size_t>(active_tab_));
-        value.session_id = session_id_;
-        value.title      = session_title_;
-        value.agent      = agent_;
-        value.transcript = transcript_;
-        value.scroll     = scroll_;
+        tab& value           = tabs_.at(static_cast<std::size_t>(active_tab_));
+        value.session_id     = session_id_;
+        value.title          = session_title_;
+        value.agent          = agent_;
+        value.transcript     = transcript_;
+        value.scroll         = scroll_;
+        value.input_tokens   = input_tokens_;
+        value.output_tokens  = output_tokens_;
+        value.total_tokens   = total_tokens_;
+        value.context_tokens = context_tokens_;
+        value.context_limit  = context_limit_;
     }
 
     void app::activate_tab(int const index) {
@@ -2827,8 +3024,13 @@ namespace dana::tui {
         session_title_ = tabs_.at(static_cast<std::size_t>(index)).title;
         agent_         = tabs_.at(static_cast<std::size_t>(index)).agent;
         update_agent_index();
-        transcript_ = tabs_.at(static_cast<std::size_t>(index)).transcript;
-        scroll_     = tabs_.at(static_cast<std::size_t>(index)).scroll;
+        transcript_     = tabs_.at(static_cast<std::size_t>(index)).transcript;
+        scroll_         = tabs_.at(static_cast<std::size_t>(index)).scroll;
+        input_tokens_   = tabs_.at(static_cast<std::size_t>(index)).input_tokens;
+        output_tokens_  = tabs_.at(static_cast<std::size_t>(index)).output_tokens;
+        total_tokens_   = tabs_.at(static_cast<std::size_t>(index)).total_tokens;
+        context_tokens_ = tabs_.at(static_cast<std::size_t>(index)).context_tokens;
+        context_limit_  = tabs_.at(static_cast<std::size_t>(index)).context_limit;
         message_index_.clear();
         thought_index_.clear();
         needs_resume_ = true;
@@ -2849,6 +3051,7 @@ namespace dana::tui {
             if (!stored->agent.empty()) {
                 value.agent = stored->agent;
             }
+            restore_tab_usage(value, stored->metadata, stored->tokens_input, stored->tokens_output);
         }
         load_session_entries(value.transcript, identifier, chain_mode);
 
@@ -2858,8 +3061,13 @@ namespace dana::tui {
         session_title_ = tabs_.back().title;
         agent_         = tabs_.back().agent;
         update_agent_index();
-        transcript_ = tabs_.back().transcript;
-        scroll_     = 0;
+        transcript_     = tabs_.back().transcript;
+        scroll_         = 0;
+        input_tokens_   = tabs_.back().input_tokens;
+        output_tokens_  = tabs_.back().output_tokens;
+        total_tokens_   = tabs_.back().total_tokens;
+        context_tokens_ = tabs_.back().context_tokens;
+        context_limit_  = tabs_.back().context_limit;
         message_index_.clear();
         thought_index_.clear();
         needs_resume_ = true;
@@ -2892,8 +3100,13 @@ namespace dana::tui {
             session_id_ = tabs_.at(static_cast<std::size_t>(active_tab_)).session_id;
             agent_      = tabs_.at(static_cast<std::size_t>(active_tab_)).agent;
             update_agent_index();
-            transcript_ = tabs_.at(static_cast<std::size_t>(active_tab_)).transcript;
-            scroll_     = tabs_.at(static_cast<std::size_t>(active_tab_)).scroll;
+            transcript_     = tabs_.at(static_cast<std::size_t>(active_tab_)).transcript;
+            scroll_         = tabs_.at(static_cast<std::size_t>(active_tab_)).scroll;
+            input_tokens_   = tabs_.at(static_cast<std::size_t>(active_tab_)).input_tokens;
+            output_tokens_  = tabs_.at(static_cast<std::size_t>(active_tab_)).output_tokens;
+            total_tokens_   = tabs_.at(static_cast<std::size_t>(active_tab_)).total_tokens;
+            context_tokens_ = tabs_.at(static_cast<std::size_t>(active_tab_)).context_tokens;
+            context_limit_  = tabs_.at(static_cast<std::size_t>(active_tab_)).context_limit;
             message_index_.clear();
             thought_index_.clear();
             needs_resume_ = true;
@@ -2963,6 +3176,7 @@ namespace dana::tui {
             if (!stored->agent.empty()) {
                 value.agent = stored->agent;
             }
+            restore_tab_usage(value, stored->metadata, stored->tokens_input, stored->tokens_output);
             load_session_entries(value.transcript, identifier, chain_mode);
             tabs_.push_back(std::move(value));
         }
@@ -2980,9 +3194,14 @@ namespace dana::tui {
         session_title_ = tabs_.at(static_cast<std::size_t>(active)).title;
         agent_         = tabs_.at(static_cast<std::size_t>(active)).agent;
         update_agent_index();
-        transcript_   = tabs_.at(static_cast<std::size_t>(active)).transcript;
-        scroll_       = tabs_.at(static_cast<std::size_t>(active)).scroll;
-        needs_resume_ = true;
+        transcript_     = tabs_.at(static_cast<std::size_t>(active)).transcript;
+        scroll_         = tabs_.at(static_cast<std::size_t>(active)).scroll;
+        input_tokens_   = tabs_.at(static_cast<std::size_t>(active)).input_tokens;
+        output_tokens_  = tabs_.at(static_cast<std::size_t>(active)).output_tokens;
+        total_tokens_   = tabs_.at(static_cast<std::size_t>(active)).total_tokens;
+        context_tokens_ = tabs_.at(static_cast<std::size_t>(active)).context_tokens;
+        context_limit_  = tabs_.at(static_cast<std::size_t>(active)).context_limit;
+        needs_resume_   = true;
     }
 
     void app::refresh_agents() {
@@ -3210,7 +3429,12 @@ namespace dana::tui {
         active_tab_ = static_cast<int>(tabs_.size()) - 1;
         session_id_ = *identifier;
         session_title_.clear();
-        needs_resume_ = false;
+        needs_resume_   = false;
+        input_tokens_   = 0;
+        output_tokens_  = 0;
+        total_tokens_   = 0;
+        context_tokens_ = 0;
+        context_limit_  = 0;
         clear_transcript();
         scroll_ = 0;
         add_entry(entry_kind::info, "New session.");
@@ -3256,8 +3480,13 @@ namespace dana::tui {
         value.session_id = *identifier;
         value.agent      = agent_;
         tabs_.push_back(std::move(value));
-        active_tab_   = 0;
-        needs_resume_ = false;
+        active_tab_     = 0;
+        needs_resume_   = false;
+        input_tokens_   = 0;
+        output_tokens_  = 0;
+        total_tokens_   = 0;
+        context_tokens_ = 0;
+        context_limit_  = 0;
         clear_transcript();
         scroll_ = 0;
         add_entry(entry_kind::info, "Model set to " + model + ".");
@@ -3422,18 +3651,14 @@ namespace dana::tui {
     std::vector<styled_line> app::status_lines() const {
         style const dim     = theme_.dim().with_bg(theme_.panel);
         style const surface = theme_.panel_style();
-        style const bar     = theme_.accent_style().with_bg(theme_.panel);
+        style const bar     = theme_.accent_style().with_fg(agent_color()).with_bg(theme_.panel);
         int const   inset   = 2;
         int const   width   = term_->width();
         int const   inner   = std::max(1, width - 1 - inset);
 
         std::string right;
-        if (!busy_) {
-            if (!status_.empty()) {
-                right = status_ + "  ";
-            } else {
-                right = "Ctrl+P commands · Ctrl+C clear/cancel  ";
-            }
+        if (!busy_ && !status_.empty()) {
+            right = status_ + "  ";
         }
 
         // The working animation lives on the left, ahead of the agent badge, so
@@ -3452,25 +3677,41 @@ namespace dana::tui {
             line.append(agent_label(), style{.fg = agent_color(), .bg = theme_.panel, .attrs = attr_bold});
             line.append("  ·  ", dim);
         }
-        std::string rest;
         if (!provider_.empty()) {
-            rest = provider_;
+            std::string provider_model = provider_;
             if (!model_.empty()) {
-                rest += "/" + model_;
+                provider_model += "/" + model_;
             }
-            rest += "  ·  ";
+            line.append(provider_model, dim);
+            line.append("  ·  ", dim);
         }
-        rest += fs::short_path(options_.cwd, kStatusPathWidth);
+        line.append(fs::short_path(options_.cwd, kStatusPathWidth), dim);
         if (git_.repo) {
-            rest += "  ·  " + git_.branch;
-            if (!git_.changes.empty()) {
-                rest += " " + git_.changes;
-            }
-            if (!git_.subject.empty()) {
-                rest += "  ·  " + git_.subject;
+            line.append(":", dim);
+            line.append(git_.branch, style{.fg = theme_.accent, .bg = theme_.panel});
+            if (!git_.changes.empty() && git_.changes != "clean") {
+                line.append(git_.changes, style{.fg = theme_.warning, .bg = theme_.panel});
             }
         }
-        line.append(rest, dim);
+        auto const total_tokens = total_tokens_ > 0 ? total_tokens_ : input_tokens_ + output_tokens_;
+        bool const has_percent  = context_limit_ > 0 && context_tokens_ > 0;
+        if (total_tokens > 0 || has_percent) {
+            line.append("  ·  ", dim);
+            if (total_tokens > 0) {
+                line.append(format_tokens(total_tokens) + " tok", dim);
+            }
+            if (has_percent) {
+                if (total_tokens > 0) {
+                    line.append(" · ", dim);
+                }
+                auto const percent = std::clamp(
+                  static_cast<long long>(
+                    std::llround(static_cast<double>(context_tokens_) * 100.0 / static_cast<double>(context_limit_))),
+                  0LL,
+                  100LL);
+                line.append(std::to_string(percent) + "% ctx", dim);
+            }
+        }
 
         int const available = std::max(0, inner - static_cast<int>(right.size()));
         if (line.width() > available) {
@@ -3490,6 +3731,19 @@ namespace dana::tui {
         push_block_line(out, line, width, surface, bar, inset);
         push_block_line(out, styled_line{}, width, surface, bar, inset);
         return out;
+    }
+
+    std::vector<styled_line> app::hint_lines(int width) const {
+        if (!conversation_empty()) {
+            return {};
+        }
+        constexpr std::string_view kHint  = "Ctrl+P commands · Ctrl+C clear/cancel";
+        int const                  hint_w = visible_width(kHint);
+        int const                  pad    = std::max(0, (width - hint_w) / 2);
+        styled_line                line;
+        line.append(std::string(static_cast<std::size_t>(pad), ' '), theme_.base());
+        line.append(std::string(kHint), theme_.dim());
+        return {std::move(line)};
     }
 
     std::vector<styled_line> app::composer_lines(int width) const {
@@ -3654,6 +3908,10 @@ namespace dana::tui {
                     auto                 lines    = render_markdown(text, inner, markdown);
                     // Only user input is boxed; a reply is plain indented text.
                     push_inset(out, std::move(lines), block_width, theme_.base(), inset, /*wrap_content=*/false);
+                    if (auto const footer = response_footer(item.agent, item.duration_ms, item.usage); !footer.empty())
+                    {
+                        push_inset(out, {make_line(footer, theme_.dim())}, block_width, theme_.base(), inset);
+                    }
                     break;
                 }
                 case entry_kind::output: {
@@ -3668,6 +3926,10 @@ namespace dana::tui {
                                theme_.base(),
                                inset,
                                /*wrap_content=*/false);
+                    if (auto const footer = response_footer(item.agent, item.duration_ms, item.usage); !footer.empty())
+                    {
+                        push_inset(out, {make_line(footer, theme_.dim())}, block_width, theme_.base(), inset);
+                    }
                     break;
                 }
                 case entry_kind::thought: {
@@ -3726,6 +3988,10 @@ namespace dana::tui {
                         push_inset(out, std::move(detail), block_width, theme_.base(), inset + 2);
                         foldable          = true;
                         fold_header_lines = 1;
+                    }
+                    if (auto const footer = response_footer(item.agent, item.duration_ms, item.usage); !footer.empty())
+                    {
+                        push_inset(out, {make_line(footer, theme_.dim())}, block_width, theme_.base(), inset);
                     }
                     break;
                 }
@@ -4111,7 +4377,9 @@ namespace dana::tui {
         int const composer_h     = std::clamp(composer_total, 3, 10);
         auto      script_view    = script_lines(std::max(1, width - 4));
         int const script_h       = static_cast<int>(script_view.size());
-        int const body_h         = std::max(0, height - header_h - status_h - script_h - composer_h);
+        auto      hint_view      = hint_lines(width);
+        int const hint_h         = static_cast<int>(hint_view.size());
+        int const body_h         = std::max(0, height - header_h - status_h - script_h - hint_h - composer_h);
 
         element header = text(std::move(header_view), header_h, 0);
         header.wrap    = false;
@@ -4165,6 +4433,10 @@ namespace dana::tui {
         script_box.pad_x   = 2;
         script_box.st      = theme_.panel_style();
 
+        element hint = text(std::move(hint_view), hint_h, 0);
+        hint.wrap    = false;
+        hint.st      = theme_.base();
+
         // The composer is painted as a chat block: the accent bar is column 0,
         // the inset is two cells, so its text starts at column 3 and is
         // `width - 3` cells wide. The cursor must use the same origin and wrap
@@ -4198,6 +4470,9 @@ namespace dana::tui {
         if (script_h > 0) {
             children.push_back(std::move(script_box));
         }
+        if (hint_h > 0) {
+            children.push_back(std::move(hint));
+        }
         children.push_back(std::move(composer));
         children.push_back(std::move(status));
 
@@ -4211,7 +4486,7 @@ namespace dana::tui {
         // the inset is two cells, so its text starts at column 3 and is
         // `width - 3` cells wide. The cursor must use the same origin and wrap
         // width as the painted text, otherwise it trails the insertion point.
-        int const composer_y = header_h + body_h + script_h;
+        int const composer_y = header_h + body_h + script_h + hint_h;
         cursor_x             = std::clamp(3 + cursor_column, 3, std::max(3, width - 1));
         cursor_y             = std::clamp(composer_y + 1 + cursor_row - composer_start,
                                           composer_y + 1,

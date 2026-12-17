@@ -410,6 +410,44 @@ namespace dana::acp {
             session.record.timeline.push_back(std::move(entry));
         }
 
+        [[nodiscard]] std::int64_t elapsed_ms(std::chrono::steady_clock::time_point start) {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start)
+              .count();
+        }
+
+        [[nodiscard]] json usage_payload(ai::token_usage const& usage) {
+            if (usage.empty()) {
+                return json();
+            }
+            return json{
+              {    "promptTokens",     usage.prompt_tokens},
+              {"completionTokens", usage.completion_tokens},
+              {     "totalTokens",      usage.total_tokens},
+            };
+        }
+
+        void timeline_set_meta(
+          session_state&   session,
+          std::string_view kind,
+          std::string_view id,
+          std::string_view agent,
+          std::int64_t     duration_ms,
+          json const&      usage) {
+            auto* item = timeline_find(session, kind, id);
+            if (item == nullptr) {
+                return;
+            }
+            if (!agent.empty()) {
+                (*item)["agent"] = std::string(agent);
+            }
+            if (duration_ms >= 0) {
+                (*item)["durationMs"] = duration_ms;
+            }
+            if (usage.is_object() && !usage.empty()) {
+                (*item)["usage"] = usage;
+            }
+        }
+
         [[nodiscard]] std::string tool_title(tool_call::call const& call) {
             try {
                 return tool_call::describe(call);
@@ -946,6 +984,9 @@ namespace dana::acp {
                   ai::prepare_sink(session.options->provider, text::string_views(session.options->provider_args));
                 session.instance = setup.instance;
                 session.cli      = setup.options;
+                if (session.cli.context_tokens != 0) {
+                    session.record.context_limit = static_cast<std::int64_t>(session.cli.context_tokens);
+                }
 
                 // Browser-session providers (gap, chat.*) need the signed-in
                 // cookies loaded before the conversation can open. The agent
@@ -1227,9 +1268,14 @@ namespace dana::acp {
                     session.last_actor.clear();
                     session.last_answer.clear();
                     session.chain_facts.clear();
-                    session.record.history  = json::array();
-                    session.record.messages = json::array();
-                    session.record.timeline = json::array();
+                    session.record.history        = json::array();
+                    session.record.messages       = json::array();
+                    session.record.timeline       = json::array();
+                    session.record.tokens_input   = 0;
+                    session.record.tokens_output  = 0;
+                    session.record.tokens_total   = 0;
+                    session.record.context_tokens = 0;
+                    emit_usage(session);
                     if (session.chat != nullptr) {
                         // Reopen the provider conversation from the now-empty
                         // history so the next turn starts clean.
@@ -1316,6 +1362,7 @@ namespace dana::acp {
                 if (replay) {
                     replay_history(*session);
                 }
+                emit_usage(*session);
                 m_sessions.emplace(session->record.id, std::move(session));
                 return make_response(request.at("id"), json::object());
             }
@@ -1595,6 +1642,32 @@ namespace dana::acp {
                 };
             }
 
+            void emit_usage(session_state const& session) {
+                m_connection.write(session_update(
+                  session.record.id,
+                  session_usage_update(session.record.tokens_input,
+                                       session.record.tokens_output,
+                                       session.record.tokens_total,
+                                       session.record.context_tokens,
+                                       session.record.context_limit)));
+            }
+
+            void record_usage(session_state& session, ai::token_usage const& usage) {
+                if (usage.empty()) {
+                    return;
+                }
+                session.record.tokens_input  += usage.prompt_tokens;
+                session.record.tokens_output += usage.completion_tokens;
+                auto const total =
+                  usage.total_tokens != 0 ? usage.total_tokens : usage.prompt_tokens + usage.completion_tokens;
+                session.record.tokens_total   += total;
+                session.record.context_tokens  = usage.prompt_tokens;
+                if (session.record.context_limit == 0 && session.cli.context_tokens != 0) {
+                    session.record.context_limit = static_cast<std::int64_t>(session.cli.context_tokens);
+                }
+                emit_usage(session);
+            }
+
             tool_result execute_call(session_state& session, tool_call::call const& call) {
                 tool_result result;
                 result.call_id = call.id;
@@ -1695,13 +1768,20 @@ namespace dana::acp {
                 run_options.ask_question      = [this, &session](std::vector<question::item> const& items) {
                     return request_question(session, items);
                 };
-                tool_result const executed = execute_tool(*session.current, call, session.ctx, run_options);
+                auto const        tool_start  = std::chrono::steady_clock::now();
+                tool_result const executed    = execute_tool(*session.current, call, session.ctx, run_options);
+                auto const        duration_ms = elapsed_ms(tool_start);
 
                 std::string const status = ok(executed) ? "completed" : "failed";
-                m_connection.write(
-                  session_update(session.record.id,
-                                 tool_call_status_update(call.id, status, tool_content(executed.content))));
+                m_connection.write(session_update(
+                  session.record.id,
+                  tool_call_status_update(call.id,
+                                          status,
+                                          tool_content(executed.content),
+                                          session.record.agent,
+                                          duration_ms)));
                 timeline_tool_finish(session, call.id, status, executed.content);
+                timeline_set_meta(session, "tool", call.id, session.record.agent, duration_ms, json());
                 persist(session);
 
                 // Snapshot the facts the turn has accumulated so far, so the
@@ -1852,47 +1932,68 @@ namespace dana::acp {
                 // The child reports each tool call over the same socketpair. Map
                 // its per-answer ids to editor-unique ids so a later turn's
                 // `call_0` updates its own entry instead of an older one.
-                std::unordered_map<std::string, std::string> tool_ids;
-                auto const on_progress = [this, &session, &tool_ids, thought_id](nlohmann::json const& event) {
-                    std::string const event_kind = event.value("event", std::string{});
-                    std::string const child_id   = event.value("id", std::string{});
-                    std::string const name       = event.value("name", std::string{});
-                    if (event_kind == "thinking") {
-                        std::string const text = event.value("text", std::string{});
-                        if (!text.empty()) {
-                            m_connection.write(
-                              session_update(session.record.id, agent_thought_update(text, thought_id)));
-                            timeline_append_text(session, "thought", thought_id, text);
-                        }
-                    } else if (event_kind == "tool_start") {
-                        std::string const tool_id = "chain_" + ai::uuid4();
-                        tool_ids[child_id]        = tool_id;
-                        std::string const title   = event.value("title", name);
-                        m_connection.write(session_update(
-                          session.record.id,
-                          tool_call_update(tool_id,
-                                           title,
-                                           name,
-                                           kind_for(name),
-                                           "in_progress",
-                                           event.value("input", nlohmann::json::object()))));
-                        timeline_tool_start(session, tool_id, title, name, "in_progress");
-                        persist(session);
-                    } else if (event_kind == "tool_end") {
-                        auto const        found   = tool_ids.find(child_id);
-                        std::string const tool_id = found != tool_ids.end() ? found->second : "chain_" + ai::uuid4();
-                        std::string const status  = event.value("status", std::string{"completed"});
-                        std::string const content = event.value("content", std::string{});
-                        m_connection.write(
-                          session_update(session.record.id,
-                                         tool_call_status_update(tool_id, status, tool_content(content))));
-                        timeline_tool_finish(session, tool_id, status, content);
-                        persist(session);
-                    }
-                };
+                std::unordered_map<std::string, std::string>                           tool_ids;
+                std::unordered_map<std::string, std::chrono::steady_clock::time_point> tool_starts;
+                ai::token_usage                                                        step_usage;
+                auto const                                                             on_progress =
+                  [this, &session, &tool_ids, &tool_starts, &step_usage, thought_id](nlohmann::json const& event) {
+                      std::string const event_kind = event.value("event", std::string{});
+                      std::string const child_id   = event.value("id", std::string{});
+                      std::string const name       = event.value("name", std::string{});
+                      if (event_kind == "thinking") {
+                          std::string const text = event.value("text", std::string{});
+                          if (!text.empty()) {
+                              m_connection.write(
+                                session_update(session.record.id, agent_thought_update(text, thought_id)));
+                              timeline_append_text(session, "thought", thought_id, text);
+                          }
+                      } else if (event_kind == "usage") {
+                          auto const usage = ai::parse_token_usage(event.value("data", nlohmann::json::object()));
+                          if (!usage.empty()) {
+                              step_usage.add(usage);
+                              record_usage(session, usage);
+                          }
+                      } else if (event_kind == "tool_start") {
+                          std::string const tool_id = "chain_" + ai::uuid4();
+                          tool_ids[child_id]        = tool_id;
+                          tool_starts[child_id]     = std::chrono::steady_clock::now();
+                          std::string const title   = event.value("title", name);
+                          m_connection.write(session_update(
+                            session.record.id,
+                            tool_call_update(tool_id,
+                                             title,
+                                             name,
+                                             kind_for(name),
+                                             "in_progress",
+                                             event.value("input", nlohmann::json::object()))));
+                          timeline_tool_start(session, tool_id, title, name, "in_progress");
+                          persist(session);
+                      } else if (event_kind == "tool_end") {
+                          auto const        found   = tool_ids.find(child_id);
+                          std::string const tool_id = found != tool_ids.end() ? found->second : "chain_" + ai::uuid4();
+                          std::string const status  = event.value("status", std::string{"completed"});
+                          std::string const content = event.value("content", std::string{});
+                          std::int64_t      duration_ms = 0;
+                          if (auto const start = tool_starts.find(child_id); start != tool_starts.end()) {
+                              duration_ms = elapsed_ms(start->second);
+                              tool_starts.erase(start);
+                          }
+                          m_connection.write(session_update(
+                            session.record.id,
+                            tool_call_status_update(tool_id,
+                                                    status,
+                                                    tool_content(content),
+                                                    session.record.agent,
+                                                    duration_ms)));
+                          timeline_tool_finish(session, tool_id, status, content);
+                          timeline_set_meta(session, "tool", tool_id, session.record.agent, duration_ms, json());
+                          persist(session);
+                      }
+                  };
 
-                facts     next_facts;
-                int const status = run_chain_process(
+                auto const step_start = std::chrono::steady_clock::now();
+                facts      next_facts;
+                int const  status = run_chain_process(
                   tokens,
                   previous,
                   reply_actor,
@@ -1918,6 +2019,8 @@ namespace dana::acp {
                     }
                     throw soft_error{message};
                 }
+                auto const step_duration_ms = elapsed_ms(step_start);
+                auto const step_usage_json  = usage_payload(step_usage);
                 merge_chain_facts(session.chain_facts, next_facts);
                 session.chain_context = output;
                 session.chain_script.push_back(command_line);
@@ -1939,6 +2042,7 @@ namespace dana::acp {
                 while (!delta.empty() && (delta.front() == '\n' || delta.front() == '\r')) {
                     delta.erase(0, 1);
                 }
+                std::string const output_id = "msg_" + ai::uuid4();
                 if (!acted && !delta.empty()) {
                     // A note's delta is just the text the user typed, so it stays
                     // silent. Any other non-actor prompt (`.cli`, `.list`, ...)
@@ -1946,7 +2050,11 @@ namespace dana::acp {
                     if (first_name == "note") {
                         m_connection.write(session_update(session.record.id, chain_context_update(delta)));
                     } else {
-                        m_connection.write(session_update(session.record.id, chain_output_update(delta, plain_output)));
+                        m_connection.write(
+                          session_update(session.record.id, chain_output_update(delta, plain_output, output_id)));
+                        m_connection.write(session_update(
+                          session.record.id,
+                          message_meta_update(output_id, session.record.agent, step_duration_ms, step_usage_json)));
                     }
                 }
 
@@ -1973,19 +2081,34 @@ namespace dana::acp {
                     // Notes are already shown as the user's message.
                 } else if (kind == "output") {
                     json entry{
-                      {"kind", "output"},
-                      {"text",    delta},
+                      {      "kind",             "output"},
+                      {      "text",                delta},
+                      {        "id",            output_id},
+                      {     "agent", session.record.agent},
+                      {"durationMs",     step_duration_ms},
                     };
                     if (plain_output) {
                         entry["plain"] = true;
                     }
+                    if (step_usage_json.is_object() && !step_usage_json.empty()) {
+                        entry["usage"] = step_usage_json;
+                    }
                     timeline_push(session, std::move(entry));
                 } else if (!delta.empty()) {
-                    timeline_push(session,
-                                  json{
-                                    {"kind", "assistant"},
-                                    {"text",       delta},
-                    });
+                    m_connection.write(session_update(
+                      session.record.id,
+                      message_meta_update(message_id, session.record.agent, step_duration_ms, step_usage_json)));
+                    json entry{
+                      {      "kind",          "assistant"},
+                      {      "text",                delta},
+                      {        "id",           message_id},
+                      {     "agent", session.record.agent},
+                      {"durationMs",     step_duration_ms},
+                    };
+                    if (step_usage_json.is_object() && !step_usage_json.empty()) {
+                        entry["usage"] = step_usage_json;
+                    }
+                    timeline_push(session, std::move(entry));
                 }
                 persist(session);
                 return "end_turn";
@@ -2054,9 +2177,15 @@ namespace dana::acp {
                             timeline_append_text(session, "thought", thought_id, event.text);
                         }
                     };
-                    auto out         = [](std::string_view) {};
-                    auto err         = [](std::string_view) {};
-                    auto result      = ai::run_turn(*session.chat, *session.instance, prompt, turn_options, out, err);
+                    auto const turn_start = std::chrono::steady_clock::now();
+                    auto       out        = [](std::string_view) {};
+                    auto       err        = [](std::string_view) {};
+                    auto       result = ai::run_turn(*session.chat, *session.instance, prompt, turn_options, out, err);
+                    auto const duration_ms = elapsed_ms(turn_start);
+                    auto const usage_json  = usage_payload(result.usage);
+                    if (!result.usage.empty()) {
+                        record_usage(session, result.usage);
+                    }
                     // Text-mode answers embed the tool call as JSON; show only
                     // the prose here. The structured tool entry carries the call
                     // and its result, matching the API/opencode presentation.
@@ -2064,6 +2193,16 @@ namespace dana::acp {
                     if (!prose.empty()) {
                         m_connection.write(session_update(session.record.id, agent_message_update(prose, message_id)));
                         timeline_append_text(session, "assistant", message_id, prose);
+                        m_connection.write(session_update(
+                          session.record.id,
+                          message_meta_update(message_id, session.record.agent, duration_ms, usage_json)));
+                        timeline_set_meta(
+                          session,
+                          "assistant",
+                          message_id,
+                          session.record.agent,
+                          duration_ms,
+                          usage_json);
                     }
                     persist(session);
                     return result;

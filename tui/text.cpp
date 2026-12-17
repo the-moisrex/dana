@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdint>
 #include <cwchar>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -130,6 +133,56 @@ namespace dana::tui {
             start = end + 1;
         }
         return out;
+    }
+
+    std::string format_tokens(std::int64_t value) {
+        constexpr std::int64_t kThousand = 1000;
+        constexpr std::int64_t kMillion  = 1000 * kThousand;
+        constexpr std::int64_t kBillion  = 1000 * kMillion;
+        value                            = std::max<std::int64_t>(value, 0);
+        if (value < kThousand) {
+            return std::to_string(value);
+        }
+        if (value < kMillion) {
+            return std::format("{:.1f}k", static_cast<double>(value) / static_cast<double>(kThousand));
+        }
+        if (value < kBillion) {
+            return std::format("{:.1f}M", static_cast<double>(value) / static_cast<double>(kMillion));
+        }
+        return std::format("{:.1f}B", static_cast<double>(value) / static_cast<double>(kBillion));
+    }
+
+    std::string format_duration(std::int64_t milliseconds) {
+        constexpr std::int64_t kMillisPerSecond  = 1000;
+        constexpr std::int64_t kDecimalLimitMs   = 10 * kMillisPerSecond;
+        constexpr std::int64_t kSecondsPerMinute = 60;
+        constexpr std::int64_t kMinutesPerHour   = 60;
+        if (milliseconds < 0) {
+            return {};
+        }
+        if (milliseconds < kDecimalLimitMs) {
+            return std::format("{:.1f}s", static_cast<double>(milliseconds) / static_cast<double>(kMillisPerSecond));
+        }
+        auto const total_seconds = std::max<std::int64_t>(
+          1,
+          std::llround(static_cast<double>(milliseconds) / static_cast<double>(kMillisPerSecond)));
+        if (total_seconds < kSecondsPerMinute) {
+            return std::format("{}s", total_seconds);
+        }
+        auto const minutes = total_seconds / kSecondsPerMinute;
+        auto const seconds = total_seconds % kSecondsPerMinute;
+        if (minutes < kMinutesPerHour) {
+            if (seconds == 0) {
+                return std::format("{}m", minutes);
+            }
+            return std::format("{}m {}s", minutes, seconds);
+        }
+        auto const hours       = minutes / kMinutesPerHour;
+        auto const rem_minutes = minutes % kMinutesPerHour;
+        if (rem_minutes == 0) {
+            return std::format("{}h", hours);
+        }
+        return std::format("{}h {}m", hours, rem_minutes);
     }
 
 } // namespace dana::tui

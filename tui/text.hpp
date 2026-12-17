@@ -33,4 +33,12 @@ namespace dana::tui {
     // Split a UTF-8 string on '\n'.
     [[nodiscard]] std::vector<std::string> split_newlines(std::string_view text);
 
+    // Compact token counts for status bars and response footers: 999, 1.2k,
+    // 3.4M. Negative values are treated as zero.
+    [[nodiscard]] std::string format_tokens(std::int64_t value);
+
+    // Human duration from milliseconds: 0.3s, 12s, 1m 20s. Negative values
+    // return an empty string so callers can omit unknown timings.
+    [[nodiscard]] std::string format_duration(std::int64_t milliseconds);
+
 } // namespace dana::tui

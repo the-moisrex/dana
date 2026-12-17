@@ -194,8 +194,8 @@ namespace dana::acp {
         return message_chunk("chain_context", text, {});
     }
 
-    json chain_output_update(std::string_view text, bool plain) {
-        json update = message_chunk("chain_output", text, {});
+    json chain_output_update(std::string_view text, bool plain, std::string_view message_id) {
+        json update = message_chunk("chain_output", text, message_id);
         if (plain) {
             update["plain"] = true;
         }
@@ -223,7 +223,13 @@ namespace dana::acp {
         return update;
     }
 
-    json tool_call_status_update(std::string_view tool_call_id, std::string_view status, json const& content) {
+    json tool_call_status_update(
+      std::string_view tool_call_id,
+      std::string_view status,
+      json const&      content,
+      std::string_view agent,
+      std::int64_t     duration_ms,
+      json const&      usage) {
         json update{
           {"sessionUpdate", "tool_call_update"},
           {   "toolCallId",       tool_call_id},
@@ -232,7 +238,53 @@ namespace dana::acp {
         if (!content.is_null()) {
             update["content"] = content;
         }
+        if (!agent.empty()) {
+            update["agent"] = agent;
+        }
+        if (duration_ms >= 0) {
+            update["durationMs"] = duration_ms;
+        }
+        if (usage.is_object() && !usage.empty()) {
+            update["usage"] = usage;
+        }
         return update;
+    }
+
+    json message_meta_update(
+      std::string_view message_id,
+      std::string_view agent,
+      std::int64_t     duration_ms,
+      json const&      usage) {
+        json update{
+          {"sessionUpdate", "message_meta"},
+          {    "messageId",     message_id},
+        };
+        if (!agent.empty()) {
+            update["agent"] = agent;
+        }
+        if (duration_ms >= 0) {
+            update["durationMs"] = duration_ms;
+        }
+        if (usage.is_object() && !usage.empty()) {
+            update["usage"] = usage;
+        }
+        return update;
+    }
+
+    json session_usage_update(
+      std::int64_t input_tokens,
+      std::int64_t output_tokens,
+      std::int64_t total_tokens,
+      std::int64_t context_tokens,
+      std::int64_t context_limit) {
+        return json{
+          {"sessionUpdate", "session_usage"},
+          {  "inputTokens",    input_tokens},
+          { "outputTokens",   output_tokens},
+          {  "totalTokens",    total_tokens},
+          {"contextTokens",  context_tokens},
+          { "contextLimit",   context_limit},
+        };
     }
 
 } // namespace dana::acp

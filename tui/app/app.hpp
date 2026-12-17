@@ -13,6 +13,7 @@
 #include "../ui/theme.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -107,14 +108,17 @@ namespace dana::tui {
         };
 
         struct entry {
-            entry_kind  kind = entry_kind::info;
-            std::string text;
-            std::string title;
-            std::string status;
-            std::string detail;
-            std::string id;
-            bool        expanded = false;
-            bool        plain    = false;
+            entry_kind       kind = entry_kind::info;
+            std::string      text;
+            std::string      title;
+            std::string      status;
+            std::string      detail;
+            std::string      id;
+            std::string      agent;
+            std::int64_t     duration_ms = -1;
+            acp::token_usage usage;
+            bool             expanded = false;
+            bool             plain    = false;
         };
 
         // One open conversation tab. Only the active tab is live in the agent;
@@ -124,7 +128,12 @@ namespace dana::tui {
             std::string        title;
             std::string        agent = "build";
             std::vector<entry> transcript;
-            int                scroll = 0;
+            int                scroll         = 0;
+            std::int64_t       input_tokens   = 0;
+            std::int64_t       output_tokens  = 0;
+            std::int64_t       total_tokens   = 0;
+            std::int64_t       context_tokens = 0;
+            std::int64_t       context_limit  = 0;
         };
 
         // One painted transcript row: which entry it belongs to, and whether it
@@ -214,6 +223,9 @@ namespace dana::tui {
         // their per-turn deltas and distinguish tool output from AI answers;
         // older records without a `kind` are normalized here.
         static void load_session_entries(std::vector<entry>& out, std::string_view identifier, bool chain_mode);
+        static void
+        restore_tab_usage(tab& value, std::string_view metadata, std::int64_t tokens_input, std::int64_t tokens_output);
+        [[nodiscard]] bool conversation_empty() const;
 
         void add_entry(
           entry_kind  kind,
@@ -271,6 +283,7 @@ namespace dana::tui {
         [[nodiscard]] std::vector<styled_line> transcript_lines(int width, std::vector<line_hit>* hits = nullptr) const;
         [[nodiscard]] std::vector<styled_line> header_lines(int width);
         [[nodiscard]] std::vector<styled_line> status_lines() const;
+        [[nodiscard]] std::vector<styled_line> hint_lines(int width) const;
         [[nodiscard]] std::vector<styled_line> composer_lines(int width) const;
         [[nodiscard]] std::vector<styled_line> script_lines(int width) const;
 
@@ -340,6 +353,13 @@ namespace dana::tui {
         std::string script_;
         std::string agent_ = "build";
         std::string history_query_;
+
+        // Cumulative token usage and latest context reading for the active tab.
+        std::int64_t input_tokens_   = 0;
+        std::int64_t output_tokens_  = 0;
+        std::int64_t total_tokens_   = 0;
+        std::int64_t context_tokens_ = 0;
+        std::int64_t context_limit_  = 0;
 
         // A second Esc within the window interrupts the running turn, like a
         // shell's Ctrl+C. Any other key resets the pending press.

@@ -1118,6 +1118,8 @@ namespace {
                 wiring.on_event = [](ai::stream_event const& event) {
                     if (event.kind == ai::event_kind::thinking) {
                         ask_bridge::thinking(event.text);
+                    } else if (event.kind == ai::event_kind::usage) {
+                        ask_bridge::usage(event.data);
                     }
                 };
                 return agents::make_transport(std::move(session), std::move(wiring));

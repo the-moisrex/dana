@@ -30,8 +30,15 @@ namespace dana::acp {
         // `.spp` symbol list and emitted ranges), as a key/value object.
         nlohmann::json chain_facts     = nlohmann::json::object();
         std::string    catalog_fingerprint;
-        double         created = 0;
-        double         updated = 0;
+        // Cumulative token usage and the latest context-window reading, so the
+        // TUI status bar survives a reload. `context_limit == 0` means unknown.
+        std::int64_t tokens_input   = 0;
+        std::int64_t tokens_output  = 0;
+        std::int64_t tokens_total   = 0;
+        std::int64_t context_tokens = 0;
+        std::int64_t context_limit  = 0;
+        double       created        = 0;
+        double       updated        = 0;
     };
 
     // A session id is an opaque token from the client; reject separators and

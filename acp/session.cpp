@@ -55,19 +55,24 @@ namespace dana::acp {
           {        "chain_facts",         record.chain_facts},
           {           "messages",            record.messages},
           {           "timeline",            record.timeline},
+          {       "tokens_total",        record.tokens_total},
+          {     "context_tokens",      record.context_tokens},
+          {      "context_limit",       record.context_limit},
         };
 
         state::session_record session;
-        session.id           = record.id;
-        session.kind         = "tui";
-        session.directory    = record.cwd.string();
-        session.title        = record.title;
-        session.provider     = record.provider;
-        session.model        = record.model;
-        session.agent        = record.agent;
-        session.metadata     = metadata.dump();
-        session.time_created = static_cast<std::int64_t>(record.created);
-        session.time_updated = static_cast<std::int64_t>(record.updated);
+        session.id            = record.id;
+        session.kind          = "tui";
+        session.directory     = record.cwd.string();
+        session.title         = record.title;
+        session.provider      = record.provider;
+        session.model         = record.model;
+        session.agent         = record.agent;
+        session.metadata      = metadata.dump();
+        session.tokens_input  = record.tokens_input;
+        session.tokens_output = record.tokens_output;
+        session.time_created  = static_cast<std::int64_t>(record.created);
+        session.time_updated  = static_cast<std::int64_t>(record.updated);
         if (!state::create_session(session, error)) {
             return false;
         }
@@ -135,6 +140,11 @@ namespace dana::acp {
           metadata.contains("messages") && metadata["messages"].is_array() ? metadata["messages"] : json::array();
         record.timeline =
           metadata.contains("timeline") && metadata["timeline"].is_array() ? metadata["timeline"] : json::array();
+        record.tokens_input   = session->tokens_input;
+        record.tokens_output  = session->tokens_output;
+        record.tokens_total   = metadata.value("tokens_total", record.tokens_input + record.tokens_output);
+        record.context_tokens = metadata.value("context_tokens", std::int64_t{0});
+        record.context_limit  = metadata.value("context_limit", std::int64_t{0});
 
         auto const messages = state::session_messages(id, error);
         record.history      = json::array();
