@@ -86,6 +86,11 @@ update. Keep that split — don't paint from update code.
   `load_session()` / `resume_session()` (restore state without replaying the
   transcript the TUI already rendered).
 - `send_prompt(session, text, error)` starts a turn; `cancel()` stops it.
+  Cancellation is polled during provider HTTP streaming/retry and while a chain
+  child runs, so `Esc Esc` interrupts promptly instead of waiting for the turn.
+- On exit while a turn is busy, `shutdown()` sends `cancel` instead of a
+  blocking `session/close`, and `stop()` reaps the child with a short grace
+  period before `SIGKILL`, so `Ctrl+D` cannot hang the TUI.
 - `rename_session(id, title, error)` renames a live session through
   `session/rename`; the TUI falls back to `state::set_session_title` when the
   agent does not currently hold the session.
@@ -260,6 +265,11 @@ Model: `transcript_` (vector of `entry`), `composer_` (`input`), `script_`,
 - `on_update`: merges chunks into entries, updates tool entries, stores
   `chain_script`, ignores `chain_context`, and adds `chain_output` as an
   `output` entry (rendered unboxed).
+- Persistence: the agent keeps a durable `timeline` in session metadata with
+  user/assistant/thought/tool/output entries and persists it as tool calls and
+  turns happen; `load_session_entries` prefers that timeline on reload (falling
+  back to projected messages for older sessions), so tool calls, edits and
+  output survive reopening.
 - `render`: computes `max_scroll_`, clamps `scroll_`, lays out
   header/body/script/composer/status, paints, then draws overlays and the
   cursor. `layout` treats a height-0 child as flexible, so the header element is
@@ -306,8 +316,9 @@ session's provider.
 
 Each open conversation is a tab (`app::tab`): the live session id, its stored
 title, its rendered transcript and scroll offset. `Ctrl+T`/`Ctrl+N` opens a new
-session tab, `Ctrl+W` closes the active tab (closing the last one quits the TUI),
-`Ctrl+Tab`/`Ctrl+Shift+Tab` cycle,
+session tab, `Ctrl+W` closes the active tab (on the last tab it resets the
+session and clears the transcript instead of quitting), `Ctrl+Tab`/`Ctrl+Shift+Tab`
+cycle (both kitty `CSI 9;5u`/`CSI 9;6u` and modifyOtherKeys sequences decode),
 and the header draws a tab bar when more than one is open. The strip is a
 sliding window: `tab_first_` tracks the first visible tab, `‹`/`›` mark hidden
 tabs, and the mouse wheel over the strip scrolls it. Each tab carries a `×`

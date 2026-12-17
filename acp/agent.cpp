@@ -45,6 +45,7 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <system_error>
+#include <thread>
 #include <unistd.h>
 #include <unordered_map>
 #include <utility>
@@ -328,6 +329,87 @@ namespace dana::acp {
             });
         }
 
+        // ---- durable display timeline ----------------------------------------
+
+        json* timeline_find(session_state& session, std::string_view kind, std::string_view id) {
+            if (id.empty()) {
+                return nullptr;
+            }
+            for (auto& item : session.record.timeline) {
+                if (item.is_object() && item.value("kind", std::string{}) == kind &&
+                    item.value("id", std::string{}) == id)
+                {
+                    return &item;
+                }
+            }
+            return nullptr;
+        }
+
+        void timeline_append_text(
+          session_state&   session,
+          std::string_view kind,
+          std::string_view id,
+          std::string_view text) {
+            if (text.empty()) {
+                return;
+            }
+            if (auto* item = timeline_find(session, kind, id)) {
+                (*item)["text"] = item->value("text", std::string{}) + std::string(text);
+                return;
+            }
+            json entry{
+              {"kind", std::string(kind)},
+              {"text", std::string(text)},
+            };
+            if (!id.empty()) {
+                entry["id"] = std::string(id);
+            }
+            session.record.timeline.push_back(std::move(entry));
+        }
+
+        void timeline_push(session_state& session, json entry) {
+            session.record.timeline.push_back(std::move(entry));
+        }
+
+        void timeline_tool_start(
+          session_state&   session,
+          std::string_view id,
+          std::string_view title,
+          std::string_view name,
+          std::string_view status) {
+            json entry{
+              {  "kind",              "tool"},
+              {    "id",     std::string(id)},
+              { "title",  std::string(title)},
+              {  "name",   std::string(name)},
+              {"status", std::string(status)},
+            };
+            session.record.timeline.push_back(std::move(entry));
+        }
+
+        void timeline_tool_finish(
+          session_state&   session,
+          std::string_view id,
+          std::string_view status,
+          std::string_view detail) {
+            if (auto* item = timeline_find(session, "tool", id)) {
+                if (!status.empty()) {
+                    (*item)["status"] = std::string(status);
+                }
+                if (!detail.empty()) {
+                    (*item)["detail"] = std::string(detail);
+                }
+                return;
+            }
+            json entry{
+              {  "kind",              "tool"},
+              {    "id",     std::string(id)},
+              {"status", std::string(status)},
+              {"detail", std::string(detail)},
+            };
+            session.record.timeline.push_back(std::move(entry));
+        }
+
         [[nodiscard]] std::string tool_title(tool_call::call const& call) {
             try {
                 return tool_call::describe(call);
@@ -451,6 +533,7 @@ namespace dana::acp {
           std::function<nlohmann::json(nlohmann::json const&)> const& on_ask,
           std::function<void(nlohmann::json const&)> const&           on_progress,
           std::function<void(std::string_view)> const&                on_stdout,
+          std::function<bool()> const&                                should_cancel,
           std::string&                                                stderr_text) {
             // A large context would block a pipe, so stage stdin in an unlinked
             // temp file and hand the child the fd.
@@ -668,13 +751,21 @@ namespace dana::acp {
             // finishing), so stop watching the ask channel then. Its peer may
             // outlive the child in a sanitizer helper, and polling it forever
             // would hang the turn.
+            bool cancelled = false;
             while (open_count > 0) {
-                int const ready = ::poll(fds, 3, -1);
+                if (should_cancel && should_cancel()) {
+                    cancelled = true;
+                    break;
+                }
+                int const ready = ::poll(fds, 3, 50);
                 if (ready < 0) {
                     if (errno == EINTR) {
                         continue;
                     }
                     break;
+                }
+                if (ready == 0) {
+                    continue;
                 }
                 for (int i = 0; i < 3; ++i) {
                     if (fds[i].fd < 0 || (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) == 0) {
@@ -740,13 +831,32 @@ namespace dana::acp {
                 }
             }
 
-            if (fds[2].fd >= 0) {
-                ::close(fds[2].fd);
-                fds[2].fd = -1;
+            for (int i = 0; i < 3; ++i) {
+                if (fds[i].fd >= 0) {
+                    ::close(fds[i].fd);
+                    fds[i].fd = -1;
+                }
             }
 
             int status = 0;
-            while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            if (cancelled) {
+                ::kill(pid, SIGTERM);
+                bool reaped = false;
+                for (int attempt = 0; attempt < 50; ++attempt) {
+                    pid_t const result = ::waitpid(pid, &status, WNOHANG);
+                    if (result == pid || result < 0) {
+                        reaped = true;
+                        break;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                if (!reaped) {
+                    ::kill(pid, SIGKILL);
+                    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+                }
+            } else {
+                while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            }
             if (!answer_path.empty()) {
                 ::unlink(answer_path.c_str());
             }
@@ -1117,9 +1227,17 @@ namespace dana::acp {
                     session.last_actor.clear();
                     session.last_answer.clear();
                     session.chain_facts.clear();
-                    if (session.chat == nullptr) {
-                        session.record.history  = json::array();
-                        session.record.messages = json::array();
+                    session.record.history  = json::array();
+                    session.record.messages = json::array();
+                    session.record.timeline = json::array();
+                    if (session.chat != nullptr) {
+                        // Reopen the provider conversation from the now-empty
+                        // history so the next turn starts clean.
+                        session.chat.reset();
+                        std::string open_error;
+                        if (!open_conversation(session, open_error)) {
+                            return error_for(request, kInternalError, open_error);
+                        }
                     }
                     persist(session);
                     return make_response(request.at("id"), json::object());
@@ -1511,7 +1629,7 @@ namespace dana::acp {
                     }
                     return {permission::reply_kind::reject, "rejected by the user"};
                 };
-                auto const persist = [&session](permission::request const& granted) {
+                auto const persist_grant = [&session](permission::request const& granted) {
                     std::string error;
                     for (auto const& resource : granted.save) {
                         (void)
@@ -1544,8 +1662,12 @@ namespace dana::acp {
                     external.resources = boundaries;
                     external.save      = boundaries;
                     external.message   = "allow access outside the workspace?";
-                    auto const verdict =
-                      permission::assert_request(session.permission_policy, external, ask, m_options.yes, persist);
+                    auto const verdict = permission::assert_request(
+                      session.permission_policy,
+                      external,
+                      ask,
+                      m_options.yes,
+                      persist_grant);
                     if (!verdict.approved) {
                         denied(verdict);
                         return result;
@@ -1553,20 +1675,18 @@ namespace dana::acp {
                 }
 
                 auto const verdict =
-                  permission::assert_request(session.permission_policy, req, ask, m_options.yes, persist);
+                  permission::assert_request(session.permission_policy, req, ask, m_options.yes, persist_grant);
                 if (!verdict.approved) {
                     denied(verdict);
                     return result;
                 }
 
+                std::string const title = tool_title(call);
                 m_connection.write(session_update(
                   session.record.id,
-                  tool_call_update(call.id,
-                                   tool_title(call),
-                                   call.name,
-                                   kind_for(call.name),
-                                   "in_progress",
-                                   call.input)));
+                  tool_call_update(call.id, title, call.name, kind_for(call.name), "in_progress", call.input)));
+                timeline_tool_start(session, call.id, title, call.name, "in_progress");
+                persist(session);
 
                 tool_execute_options run_options;
                 run_options.yes               = false;
@@ -1577,11 +1697,12 @@ namespace dana::acp {
                 };
                 tool_result const executed = execute_tool(*session.current, call, session.ctx, run_options);
 
-                m_connection.write(session_update(
-                  session.record.id,
-                  tool_call_status_update(call.id,
-                                          ok(executed) ? "completed" : "failed",
-                                          tool_content(executed.content))));
+                std::string const status = ok(executed) ? "completed" : "failed";
+                m_connection.write(
+                  session_update(session.record.id,
+                                 tool_call_status_update(call.id, status, tool_content(executed.content))));
+                timeline_tool_finish(session, call.id, status, executed.content);
+                persist(session);
 
                 // Snapshot the facts the turn has accumulated so far, so the
                 // timeline records a point after every tool call.
@@ -1697,6 +1818,12 @@ namespace dana::acp {
                     reply_answer.clear();
                 }
                 std::string const command_line = display_chain_line(user_text);
+                timeline_push(session,
+                              json{
+                                {"kind",       "user"},
+                                {"text", command_line},
+                });
+                persist(session);
 
                 std::string const previous = session.chain_context;
                 std::string       output;
@@ -1727,26 +1854,32 @@ namespace dana::acp {
                         if (!text.empty()) {
                             m_connection.write(
                               session_update(session.record.id, agent_thought_update(text, thought_id)));
+                            timeline_append_text(session, "thought", thought_id, text);
                         }
                     } else if (event_kind == "tool_start") {
                         std::string const tool_id = "chain_" + ai::uuid4();
                         tool_ids[child_id]        = tool_id;
+                        std::string const title   = event.value("title", name);
                         m_connection.write(session_update(
                           session.record.id,
                           tool_call_update(tool_id,
-                                           event.value("title", name),
+                                           title,
                                            name,
                                            kind_for(name),
                                            "in_progress",
                                            event.value("input", nlohmann::json::object()))));
+                        timeline_tool_start(session, tool_id, title, name, "in_progress");
+                        persist(session);
                     } else if (event_kind == "tool_end") {
                         auto const        found   = tool_ids.find(child_id);
                         std::string const tool_id = found != tool_ids.end() ? found->second : "chain_" + ai::uuid4();
-                        m_connection.write(session_update(
-                          session.record.id,
-                          tool_call_status_update(tool_id,
-                                                  event.value("status", std::string{"completed"}),
-                                                  tool_content(event.value("content", std::string{})))));
+                        std::string const status  = event.value("status", std::string{"completed"});
+                        std::string const content = event.value("content", std::string{});
+                        m_connection.write(
+                          session_update(session.record.id,
+                                         tool_call_status_update(tool_id, status, tool_content(content))));
+                        timeline_tool_finish(session, tool_id, status, content);
+                        persist(session);
                     }
                 };
 
@@ -1762,7 +1895,14 @@ namespace dana::acp {
                   on_ask,
                   on_progress,
                   on_stdout,
+                  [this, &session] {
+                      return poll_cancel(session);
+                  },
                   errors);
+                if (session.cancelled) {
+                    persist(session);
+                    return "cancelled";
+                }
                 if (status != 0) {
                     std::string message = errors;
                     if (message.empty()) {
@@ -1831,11 +1971,32 @@ namespace dana::acp {
                   {   "kind",        kind},
                   {"context",      output}
                 });
+                if (kind == "context") {
+                    // Notes are already shown as the user's message.
+                } else if (kind == "output") {
+                    timeline_push(session,
+                                  json{
+                                    {"kind", "output"},
+                                    {"text",    delta},
+                    });
+                } else if (!delta.empty()) {
+                    timeline_push(session,
+                                  json{
+                                    {"kind", "assistant"},
+                                    {"text",       delta},
+                    });
+                }
                 persist(session);
                 return "end_turn";
             }
 
             std::string run_prompt(session_state& session, std::string const& user_text) {
+                timeline_push(session,
+                              json{
+                                {"kind",    "user"},
+                                {"text", user_text},
+                });
+                persist(session);
                 bool const        resumed = !session.record.history.empty() || !session.record.messages.empty();
                 std::string const initial = initial_message(session, user_text, resumed);
                 std::string const turn_id = begin_chat_turn(session.record.id, user_text, session.record.agent);
@@ -1882,10 +2043,14 @@ namespace dana::acp {
                     auto turn_options            = ai::make_turn_options(session.cli, *session.chat);
                     turn_options.summarize       = loop.summarize;
                     std::string const thought_id = "thought_" + ai::uuid4();
-                    turn_options.on_event        = [this, &session, thought_id](ai::stream_event const& event) {
+                    turn_options.cancel          = [this, &session] {
+                        return poll_cancel(session);
+                    };
+                    turn_options.on_event = [this, &session, thought_id](ai::stream_event const& event) {
                         if (event.kind == ai::event_kind::thinking && !event.text.empty()) {
                             m_connection.write(
                               session_update(session.record.id, agent_thought_update(event.text, thought_id)));
+                            timeline_append_text(session, "thought", thought_id, event.text);
                         }
                     };
                     auto out         = [](std::string_view) {};
@@ -1897,7 +2062,9 @@ namespace dana::acp {
                     auto const prose = tool_call::replace_calls(result.answer, {});
                     if (!prose.empty()) {
                         m_connection.write(session_update(session.record.id, agent_message_update(prose, message_id)));
+                        timeline_append_text(session, "assistant", message_id, prose);
                     }
+                    persist(session);
                     return result;
                 };
                 io.after_turn = [&session] {

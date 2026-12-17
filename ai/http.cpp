@@ -31,6 +31,16 @@ namespace dana::ai {
 
         std::once_flag g_curl_init;
 
+        thread_local std::function<bool()> g_cancel_check;
+
+        bool cancel_requested() {
+            return g_cancel_check && g_cancel_check();
+        }
+
+        int progress_callback(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+            return cancel_requested() ? 1 : 0;
+        }
+
         void ensure_global_init() {
             std::call_once(g_curl_init, [] {
                 curl_global_init(CURL_GLOBAL_DEFAULT);
@@ -290,6 +300,9 @@ namespace dana::ai {
         };
 
         std::size_t write_callback(char* data, std::size_t size, std::size_t count, void* user) {
+            if (cancel_requested()) {
+                return 0;
+            }
             auto* state = static_cast<transfer_state*>(user);
             state->chunk(data, size * count);
             return size * count;
@@ -419,6 +432,8 @@ namespace dana::ai {
             curl_easy_setopt(easy, CURLOPT_WRITEDATA, &state);
             curl_easy_setopt(easy, CURLOPT_HEADERFUNCTION, &header_callback);
             curl_easy_setopt(easy, CURLOPT_HEADERDATA, &state);
+            curl_easy_setopt(easy, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, &progress_callback);
 
             std::string method = request.method;
             std::transform(method.begin(), method.end(), method.begin(), [](unsigned char c) {
@@ -467,8 +482,14 @@ namespace dana::ai {
                 curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(payload.size()));
             }
 
+            if (cancel_requested()) {
+                throw http_error(0, {}, "cancelled");
+            }
             CURLcode const code = curl_easy_perform(easy);
 
+            if (cancel_requested()) {
+                throw http_error(0, {}, "cancelled");
+            }
             if (code != CURLE_OK) {
                 // Do not flush the trailing partial line: a failed transfer's last
                 // fragment is not a complete event and replaying it on a retry would
@@ -537,6 +558,9 @@ namespace dana::ai {
                 try {
                     return run_once(request, state);
                 } catch (http_error const& failure) {
+                    if (cancel_requested()) {
+                        throw;
+                    }
                     bool const retryable =
                       state.delivered == 0 &&
                       (retryable_status(failure.status()) || is_network_failure(failure.what()) ||
@@ -549,12 +573,31 @@ namespace dana::ai {
                         throw;
                     }
                     note_retry(failure.what(), attempt, settings, delay);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+                    for (auto waited  = std::chrono::milliseconds(0); waited < std::chrono::milliseconds(delay);
+                         waited      += std::chrono::milliseconds(50))
+                    {
+                        if (cancel_requested()) {
+                            throw http_error(0, {}, "cancelled");
+                        }
+                        std::this_thread::sleep_for(
+                          std::min(std::chrono::milliseconds(50), std::chrono::milliseconds(delay) - waited));
+                    }
+                    if (cancel_requested()) {
+                        throw http_error(0, {}, "cancelled");
+                    }
                 }
             }
         }
 
     } // namespace
+
+    http_cancel_guard::http_cancel_guard(std::function<bool()> check) : previous_(std::move(g_cancel_check)) {
+        g_cancel_check = std::move(check);
+    }
+
+    http_cancel_guard::~http_cancel_guard() {
+        g_cancel_check = std::move(previous_);
+    }
 
     bool have_impersonate() {
 #ifdef PROMPT_HAVE_CURL_IMPERSONATE
@@ -633,6 +676,8 @@ namespace dana::ai {
             curl_easy_setopt(easy, CURLOPT_WRITEDATA, &state);
             curl_easy_setopt(easy, CURLOPT_HEADERFUNCTION, &header_callback);
             curl_easy_setopt(easy, CURLOPT_HEADERDATA, &state);
+            curl_easy_setopt(easy, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, &progress_callback);
             auto list = build_headers(request.headers);
             if (list) {
                 curl_easy_setopt(easy, CURLOPT_HTTPHEADER, list.get());

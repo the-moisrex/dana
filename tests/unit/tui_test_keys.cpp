@@ -56,6 +56,19 @@ namespace {
         events = decoder.feed("\x1b[9;2u");
         check(events.size() == 1 && events[0].kind == key_kind::backtab, "CSI 9;2u is Shift+Tab");
 
+        events = decoder.feed("\x1b[9;5u");
+        check(events.size() == 1 && events[0].kind == key_kind::tab && events[0].mods == mod_ctrl,
+              "CSI 9;5u is Ctrl+Tab");
+        events = decoder.feed("\x1b[9;6u");
+        check(events.size() == 1 && events[0].kind == key_kind::backtab && events[0].mods == (mod_ctrl | mod_shift),
+              "CSI 9;6u is Ctrl+Shift+Tab");
+        events = decoder.feed("\x1b[27;5;9~");
+        check(events.size() == 1 && events[0].kind == key_kind::tab && events[0].mods == mod_ctrl,
+              "modifyOtherKeys Ctrl+Tab");
+        events = decoder.feed("\x1b[27;6;9~");
+        check(events.size() == 1 && events[0].kind == key_kind::backtab && events[0].mods == (mod_ctrl | mod_shift),
+              "modifyOtherKeys Ctrl+Shift+Tab");
+
         events = decoder.feed("\x1b[97u");
         check(events.size() == 1 && events[0].kind == key_kind::character, "CSI 97u is a character");
         check(events.size() == 1 && events[0].ch == U'a', "CSI u keeps the codepoint");

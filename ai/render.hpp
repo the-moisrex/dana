@@ -24,8 +24,7 @@ namespace dana::ai {
         int  height        = 0;
     };
 
-    class renderer {
-      public:
+    struct [[nodiscard]] renderer {
         using writer = std::function<void(std::string_view)>;
 
         explicit renderer(render_options const& options);
@@ -38,21 +37,21 @@ namespace dana::ai {
         // (empty when the turn succeeded).
         std::string finish();
 
-        [[nodiscard]] std::string_view text() const {
-            return text_;
+        [[nodiscard]] std::string_view text() const noexcept {
+            return m_text;
         }
 
-        [[nodiscard]] std::string_view thinking() const {
-            return thinking_;
+        [[nodiscard]] std::string_view thinking() const noexcept {
+            return m_thinking;
         }
 
-        [[nodiscard]] std::string_view error() const {
-            return error_;
+        [[nodiscard]] std::string_view error() const noexcept {
+            return m_error;
         }
 
         // Forget an error from a failed attempt that was retried successfully.
         void clear_error() {
-            error_.clear();
+            m_error.clear();
         }
 
       private:
@@ -64,23 +63,23 @@ namespace dana::ai {
         void        flush_line();
         std::string style_line(std::string_view line);
 
-        render_options options_;
-        writer         out_;
-        writer         err_;
-        std::string    text_;
-        std::string    thinking_;
-        std::string    tool_notes_;
-        std::string    usage_;
-        std::string    error_;
-        std::string    line_buffer_;
-        bool           in_code_fence_      = false;
-        bool           tty_                = false;
-        bool           err_tty_            = false;
-        bool           emitted_thinking_   = false;
-        bool           thinking_line_open_ = false;
-        bool           thinking_dim_open_  = false;
-        bool           emitted_tool_       = false;
-        bool           started_answer_     = false;
+        render_options m_options;
+        writer         m_out;
+        writer         m_err;
+        std::string    m_text;
+        std::string    m_thinking;
+        std::string    m_tool_notes;
+        std::string    m_usage;
+        std::string    m_error;
+        std::string    m_line_buffer;
+        bool           m_in_code_fence      = false;
+        bool           m_tty                = false;
+        bool           m_err_tty            = false;
+        bool           m_emitted_thinking   = false;
+        bool           m_thinking_line_open = false;
+        bool           m_thinking_dim_open  = false;
+        bool           m_emitted_tool       = false;
+        bool           m_started_answer     = false;
     };
 
 } // namespace dana::ai

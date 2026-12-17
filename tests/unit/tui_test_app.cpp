@@ -1494,6 +1494,55 @@ namespace {
         std::filesystem::remove_all(dir, ec);
     }
 
+    void test_timeline_restores_tool_calls_and_edits() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string                 error;
+        dana::state::session_record session;
+        session.id        = "sess_timeline";
+        session.kind      = "tui";
+        session.directory = dir.string();
+        session.title     = "Timeline session";
+        session.provider  = "openai";
+        session.metadata  = nlohmann::json{
+          {"timeline",
+           nlohmann::json::array({
+             {{"kind", "user"}, {"text", "fix the bug"}},
+             {{"kind", "thought"}, {"id", "t1"}, {"text", "hidden reasoning"}},
+             {{"kind", "tool"},
+              {"id", "c1"},
+              {"title", "edit src/main.cpp"},
+              {"name", "edit"},
+              {"status", "completed"},
+              {"detail", "--- a/src/main.cpp\n+++ b/src/main.cpp\n"}},
+             {{"kind", "assistant"}, {"text", "done"}},
+           })}
+        }.dump();
+        check(dana::state::create_session(session, error), "the timeline session is created");
+
+        terminal_session term;
+        term.set_size(100, 30);
+        acp::client client;
+        app_options options;
+        options.cwd      = dir.string();
+        options.provider = "openai";
+        app ui(term, client, options);
+
+        ui.handle_key(ctrl(U'o'));
+        ui.handle_key(special(key_kind::enter));
+        std::string const text = render_text_sized(ui, 100, 30);
+        check(text.find("fix the bug") != std::string::npos, "the stored user message is restored");
+        check(text.find("edit src/main.cpp") != std::string::npos, "the stored tool call is restored");
+        check(text.find("completed") != std::string::npos, "the stored tool status is restored");
+        check(text.find("--- a/src/main.cpp") != std::string::npos, "the stored edit detail is restored");
+        check(text.find("done") != std::string::npos, "the stored assistant reply is restored");
+        check(text.find("hidden reasoning") == std::string::npos, "stored thoughts start folded");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
     void test_shift_tab_cycles_agents() {
         terminal_session term;
         term.set_size(80, 24);
@@ -1560,7 +1609,7 @@ namespace {
         }
     }
 
-    void test_closing_last_tab_quits() {
+    void test_closing_last_tab_clears_instead_of_quitting() {
         auto const dir = scratch();
         ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
 
@@ -1573,6 +1622,14 @@ namespace {
         session.time_updated = 100;
         check(dana::state::create_session(session, error), "the only session is created");
 
+        dana::state::message_record message;
+        message.id         = "sess_last_tab-m0";
+        message.session_id = "sess_last_tab";
+        message.role       = "user";
+        message.seq        = 0;
+        message.data       = R"({"text":"old work"})";
+        check(dana::state::replace_messages("sess_last_tab", {message}, error), "the session has work");
+
         terminal_session term;
         term.set_size(80, 24);
         acp::client client;
@@ -1584,8 +1641,57 @@ namespace {
         ui.handle_key(ctrl(U'o'));
         ui.handle_key(special(key_kind::enter));
         check(!ui.should_quit(), "opening a tab does not quit");
+        check(render_text(ui).find("old work") != std::string::npos, "the stored work is shown");
         ui.handle_key(ctrl(U'w'));
-        check(ui.should_quit(), "closing the last tab quits the TUI");
+        check(!ui.should_quit(), "closing the last tab keeps the TUI open");
+        std::string const cleared = render_text(ui);
+        check(cleared.find("old work") == std::string::npos, "closing the last tab clears the transcript");
+        check(cleared.find("Only tab") == std::string::npos, "closing the last tab clears the title");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_ctrl_tab_cycles_tabs() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string error;
+        for (int i = 0; i < 2; ++i) {
+            dana::state::session_record session;
+            session.id           = "sess_cycle_" + std::to_string(i);
+            session.kind         = "tui";
+            session.directory    = dir.string();
+            session.title        = "Cycle tab " + std::to_string(i);
+            session.time_updated = 100 + i;
+            check(dana::state::create_session(session, error), "a cycle session is created");
+        }
+
+        terminal_session term;
+        term.set_size(100, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+        app ui(term, client, options);
+
+        for (int i = 0; i < 2; ++i) {
+            ui.handle_key(ctrl(U'o'));
+            for (int down = 0; down < i; ++down) {
+                ui.handle_key(special(key_kind::down));
+            }
+            ui.handle_key(special(key_kind::enter));
+        }
+
+        key_decoder decoder;
+        check(render_text(ui).find("Cycle tab 1") != std::string::npos, "the second opened tab is active");
+        for (auto& event : decoder.feed("\x1b[9;5u")) {
+            ui.handle_key(event);
+        }
+        check(render_text(ui).find("Cycle tab 0") != std::string::npos, "Ctrl+Tab moves to the next tab");
+        for (auto& event : decoder.feed("\x1b[9;6u")) {
+            ui.handle_key(event);
+        }
+        check(render_text(ui).find("Cycle tab 1") != std::string::npos, "Ctrl+Shift+Tab moves to the previous tab");
 
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
@@ -1663,9 +1769,11 @@ int main() {
     test_double_press_closes_one_tab();
     test_single_tab_transcript_starts_at_top();
     test_chain_history_shows_turn_deltas();
+    test_timeline_restores_tool_calls_and_edits();
     test_shift_tab_cycles_agents();
     test_status_bar_is_a_block_without_duplicates();
-    test_closing_last_tab_quits();
+    test_closing_last_tab_clears_instead_of_quitting();
+    test_ctrl_tab_cycles_tabs();
     test_ctrl_c_clears_input_then_quits();
     test_double_escape_does_not_quit();
     return failures == 0 ? 0 : 1;

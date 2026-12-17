@@ -69,6 +69,21 @@ namespace dana::ai {
     using line_callback  = std::function<void(std::string_view)>;
     using chunk_callback = std::function<void(std::string_view)>;
 
+    // Installs a cancellation predicate for HTTP transfers on the current
+    // thread. While active, libcurl aborts a running transfer promptly when the
+    // predicate returns true. Nested guards restore the previous predicate.
+    class [[nodiscard]] http_cancel_guard {
+      public:
+        explicit http_cancel_guard(std::function<bool()> check);
+        ~http_cancel_guard();
+
+        http_cancel_guard(http_cancel_guard const&)            = delete;
+        http_cancel_guard& operator=(http_cancel_guard const&) = delete;
+
+      private:
+        std::function<bool()> previous_;
+    };
+
     // Streaming requests.  A status >= 400 is read to completion and thrown as
     // http_error (the body carries the site's own reason).
     http_response stream_lines(http_request const& request, line_callback const& on_line);

@@ -755,15 +755,38 @@ namespace dana::ai {
         // instead of only being dropped.
         chat.compact_context(options.summarize);
 
+        auto const cancelled = [&] {
+            return options.cancel && options.cancel();
+        };
+
         for (int attempt = 0;; ++attempt) {
             failed    = false;
             terminal  = false;
             truncated = false;
 
+            if (cancelled()) {
+                last_error   = "cancelled";
+                last_failure = turn_failure::other;
+                failed       = true;
+                break;
+            }
             try {
+                http_cancel_guard cancel_guard(options.cancel);
                 chat.send(current_message, current_files, handle);
             } catch (std::exception const& failure) {
+                if (cancelled()) {
+                    last_error   = "cancelled";
+                    last_failure = turn_failure::other;
+                    failed       = true;
+                    break;
+                }
                 handle(dana::ai::error(std::string("error: ") + failure.what()));
+            }
+            if (cancelled()) {
+                last_error   = "cancelled";
+                last_failure = turn_failure::other;
+                failed       = true;
+                break;
             }
 
             if (!failed && !terminal) {
@@ -794,6 +817,12 @@ namespace dana::ai {
                 break;
             }
 
+            if (cancelled()) {
+                last_error   = "cancelled";
+                last_failure = turn_failure::other;
+                failed       = true;
+                break;
+            }
             bool const recoverable =
               output_limit || is_network_failure(last_error) || is_transient(last_error) ||
               last_error.contains("stream ended before the model produced a reply") ||
@@ -821,7 +850,19 @@ namespace dana::ai {
             warn(std::string("connection lost (") + last_error + "); retrying in " + std::to_string(delay.count()) +
                    " ms (attempt " + std::to_string(attempt + 2) + ", Ctrl+C to stop)",
                  "ai");
-            std::this_thread::sleep_for(delay);
+            for (auto waited = std::chrono::milliseconds(0); waited < delay; waited += std::chrono::milliseconds(50)) {
+                if (cancelled()) {
+                    last_error = "cancelled";
+                    failed     = true;
+                    break;
+                }
+                std::this_thread::sleep_for(std::min(std::chrono::milliseconds(50), delay - waited));
+            }
+            if (cancelled()) {
+                last_error = "cancelled";
+                failed     = true;
+                break;
+            }
 
             if (answer.empty()) {
                 current_message = message;

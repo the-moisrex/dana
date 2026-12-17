@@ -960,10 +960,18 @@ namespace dana::tui {
     }
 
     void app::shutdown() {
-        if (!session_id_.empty()) {
-            std::string error;
-            (void) client_->close_session(session_id_, error);
+        if (session_id_.empty()) {
+            return;
         }
+        std::string error;
+        if (busy_) {
+            // The agent is inside a prompt request and cannot answer
+            // `session/close` until the turn finishes. Ask it to cancel and let
+            // `client::stop` reap the process instead of blocking the exit.
+            (void) client_->cancel(session_id_, error);
+            return;
+        }
+        (void) client_->close_session(session_id_, error);
     }
 
     void app::seed_demo() {
@@ -1023,6 +1031,23 @@ namespace dana::tui {
         thought_index_.clear();
         script_.clear();
         scroll_ = 0;
+    }
+
+    void app::clear_active_session() {
+        if (!busy_ && !session_id_.empty()) {
+            std::string error;
+            (void) client_->reset_session(session_id_, error);
+        }
+        clear_transcript();
+        session_title_.clear();
+        if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
+            tab& value = tabs_.at(static_cast<std::size_t>(active_tab_));
+            value.title.clear();
+            value.transcript.clear();
+            value.scroll = 0;
+        }
+        persist_workspace();
+        status_ = "cleared";
     }
 
     void app::toggle_entry(std::size_t index) {
@@ -1718,15 +1743,7 @@ namespace dana::tui {
                     composer_.newline();
                     refresh_completions();
                     return true;
-                case U'l':
-                    if (!busy_ && !session_id_.empty()) {
-                        std::string error;
-                        (void) client_->reset_session(session_id_, error);
-                    }
-                    clear_transcript();
-                    scroll_ = 0;
-                    status_ = "cleared";
-                    return true;
+                case U'l': clear_active_session(); return true;
                 case U'c':
                     // Clear the composer first, then cancel a running turn,
                     // and only quit when there is nothing left to clear.
@@ -2480,7 +2497,75 @@ namespace dana::tui {
 
     void app::load_session_entries(std::vector<entry>& out, std::string_view identifier, bool chain_mode) {
         std::string error;
-        auto const  messages = state::session_messages(identifier, error);
+        // Prefer the agent's durable display timeline: it keeps tool calls,
+        // edits, thoughts and output in the exact order they happened. Older
+        // sessions have no timeline, so fall back to the projected messages.
+        if (auto stored = state::load_session(identifier, error)) {
+            auto const metadata = nlohmann::json::parse(stored->metadata, nullptr, false);
+            if (metadata.is_object()) {
+                auto const timeline = metadata.find("timeline");
+                if (timeline != metadata.end() && timeline->is_array() && !timeline->empty()) {
+                    for (auto const& item : *timeline) {
+                        if (!item.is_object()) {
+                            continue;
+                        }
+                        std::string const kind = item.value("kind", std::string{});
+                        std::string       text = item.value("text", std::string{});
+                        entry             value;
+                        if (kind == "user") {
+                            if (auto const note = note_content(text); note.has_value()) {
+                                text = *note;
+                            }
+                            if (text.empty()) {
+                                continue;
+                            }
+                            value.kind = entry_kind::user;
+                            value.text = std::move(text);
+                        } else if (kind == "assistant") {
+                            if (text.empty()) {
+                                continue;
+                            }
+                            value.kind = entry_kind::assistant;
+                            value.text = std::move(text);
+                        } else if (kind == "thought") {
+                            if (text.empty()) {
+                                continue;
+                            }
+                            value.kind = entry_kind::thought;
+                            value.text = std::move(text);
+                        } else if (kind == "tool") {
+                            value.kind   = entry_kind::tool;
+                            value.title  = item.value("title", std::string{});
+                            value.status = item.value("status", std::string{});
+                            value.detail = item.value("detail", std::string{});
+                            value.id     = item.value("id", std::string{});
+                        } else if (kind == "output") {
+                            if (text.empty()) {
+                                continue;
+                            }
+                            value.kind = entry_kind::output;
+                            value.text = std::move(text);
+                        } else if (kind == "error") {
+                            if (text.empty()) {
+                                continue;
+                            }
+                            value.kind = entry_kind::error;
+                            value.text = std::move(text);
+                        } else {
+                            if (text.empty()) {
+                                continue;
+                            }
+                            value.kind = entry_kind::info;
+                            value.text = std::move(text);
+                        }
+                        out.push_back(std::move(value));
+                    }
+                    return;
+                }
+            }
+        }
+
+        auto const messages = state::session_messages(identifier, error);
 
         std::string last_user;
         std::string chain_context;
@@ -2620,16 +2705,15 @@ namespace dana::tui {
             (void) client_->close_session(session_id_, error);
         }
 
-        tabs_.erase(tabs_.begin() + index);
-        if (tabs_.empty()) {
-            // Closing the last tab closes the app rather than silently opening
-            // a replacement session.
-            active_tab_ = -1;
-            session_id_.clear();
-            persist_workspace();
-            quit_ = true;
+        if (tabs_.size() == 1) {
+            // Closing the last tab resets the conversation instead of quitting:
+            // the TUI stays open with a clean session.
+            clear_active_session();
+            composer_.clear();
+            dismiss_completions();
             return;
         }
+        tabs_.erase(tabs_.begin() + index);
         if (active_tab_ > index) {
             --active_tab_;
         } else if (active_tab_ == index) {

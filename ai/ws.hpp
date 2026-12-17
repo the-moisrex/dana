@@ -21,12 +21,14 @@ namespace dana::ai {
         using std::runtime_error::runtime_error;
     };
 
+    // todo: add docstring
     struct [[nodiscard]] ws_message {
         std::string data;
         bool        text  = true;
         bool        close = false;
     };
 
+    // todo: add docstring
     struct [[nodiscard]] websocket {
         websocket() = default;
         ~websocket();
@@ -55,20 +57,21 @@ namespace dana::ai {
         void close();
 
         [[nodiscard]] bool connected() const noexcept {
-            return easy_ != nullptr;
+            return m_easy != nullptr;
         }
 
+        // todo: explain what debug even is in the comments
         void set_debug(bool const value) noexcept {
-            debug_ = value;
+            m_debug = value;
         }
 
       private:
-        void*       easy_   = nullptr; // CURL*
-        void*       multi_  = nullptr; // CURLM*
-        int         socket_ = -1;      // the raw socket behind the websocket
-        std::string partial_;
-        bool        partial_text_ = true;
-        bool        debug_        = false;
+        void*       m_easy   = nullptr; // CURL*
+        void*       m_multi  = nullptr; // CURLM*
+        int         m_socket = -1;      // the raw socket behind the websocket
+        std::string m_partial;
+        bool        m_partial_text = true;
+        bool        m_debug        = false;
     };
 
     // True when the linked libcurl was built with the ws/wss protocols.

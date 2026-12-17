@@ -92,15 +92,15 @@ namespace dana::ai {
     }
 
     websocket::websocket(websocket&& other) noexcept
-      : easy_(other.easy_),
-        multi_(other.multi_),
-        socket_(other.socket_),
-        partial_(std::move(other.partial_)),
-        partial_text_(other.partial_text_),
-        debug_(other.debug_) {
-        other.easy_   = nullptr;
-        other.multi_  = nullptr;
-        other.socket_ = -1;
+      : m_easy(other.m_easy),
+        m_multi(other.m_multi),
+        m_socket(other.m_socket),
+        m_partial(std::move(other.m_partial)),
+        m_partial_text(other.m_partial_text),
+        m_debug(other.m_debug) {
+        other.m_easy   = nullptr;
+        other.m_multi  = nullptr;
+        other.m_socket = -1;
     }
 
     websocket& websocket::operator=(websocket&& other) noexcept {
@@ -108,15 +108,15 @@ namespace dana::ai {
             return *this;
         }
         close();
-        easy_         = other.easy_;
-        multi_        = other.multi_;
-        socket_       = other.socket_;
-        partial_      = std::move(other.partial_);
-        partial_text_ = other.partial_text_;
-        debug_        = other.debug_;
-        other.easy_   = nullptr;
-        other.multi_  = nullptr;
-        other.socket_ = -1;
+        m_easy         = other.m_easy;
+        m_multi        = other.m_multi;
+        m_socket       = other.m_socket;
+        m_partial      = std::move(other.m_partial);
+        m_partial_text = other.m_partial_text;
+        m_debug        = other.m_debug;
+        other.m_easy   = nullptr;
+        other.m_multi  = nullptr;
+        other.m_socket = -1;
         return *this;
     }
 
@@ -232,17 +232,17 @@ namespace dana::ai {
             throw ws_error("websocket handshake failed: HTTP " + std::to_string(status));
         }
 
-        easy_                = easy;
-        multi_               = multi;
+        m_easy                = easy;
+        m_multi               = multi;
         curl_socket_t socket = CURL_SOCKET_BAD;
         curl_easy_getinfo(easy, CURLINFO_ACTIVESOCKET, &socket);
-        socket_ = static_cast<int>(socket);
-        partial_.clear();
-        partial_text_ = true;
+        m_socket = static_cast<int>(socket);
+        m_partial.clear();
+        m_partial_text = true;
     }
 
     void websocket::send_text(std::string_view data) {
-        if (easy_ == nullptr) {
+        if (m_easy == nullptr) {
             throw ws_error("websocket is not connected");
         }
         auto const  deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kSendTimeoutMs);
@@ -250,7 +250,7 @@ namespace dana::ai {
         for (;;) {
             std::size_t    sent = 0;
             CURLcode const code =
-              curl_ws_send(easy_, data.data() + offset, data.size() - offset, &sent, 0, CURLWS_TEXT);
+              curl_ws_send(m_easy, data.data() + offset, data.size() - offset, &sent, 0, CURLWS_TEXT);
             offset += sent;
             if (code == CURLE_OK && offset >= data.size()) {
                 return;
@@ -259,7 +259,7 @@ namespace dana::ai {
                 throw ws_error(std::string("websocket send failed: ") + curl_easy_strerror(code));
             }
             int             numfds = 0;
-            CURLMcode const polled = poll_socket(multi_, socket_, CURL_WAIT_POLLOUT, 1000, numfds);
+            CURLMcode const polled = poll_socket(m_multi, m_socket, CURL_WAIT_POLLOUT, 1000, numfds);
             if (polled != CURLM_OK) {
                 throw ws_error(std::string("websocket poll failed: ") + curl_multi_strerror(polled));
             }
@@ -270,18 +270,18 @@ namespace dana::ai {
     }
 
     void websocket::send_ping() {
-        if (easy_ == nullptr) {
+        if (m_easy == nullptr) {
             throw ws_error("websocket is not connected");
         }
         std::size_t    sent = 0;
-        CURLcode const code = curl_ws_send(easy_, "", 0, &sent, 0, CURLWS_PING);
+        CURLcode const code = curl_ws_send(m_easy, "", 0, &sent, 0, CURLWS_PING);
         if (code != CURLE_OK && code != CURLE_AGAIN) {
             throw ws_error(std::string("websocket ping failed: ") + curl_easy_strerror(code));
         }
     }
 
     std::optional<ws_message> websocket::receive(int wait_ms) {
-        if (easy_ == nullptr) {
+        if (m_easy == nullptr) {
             throw ws_error("websocket is not connected");
         }
         bool const infinite = wait_ms < 0;
@@ -293,7 +293,7 @@ namespace dana::ai {
                 std::array<char, 16'384> buffer{};
                 std::size_t              got  = 0;
                 curl_ws_frame const*     meta = nullptr;
-                CURLcode const           code = curl_ws_recv(easy_, buffer.data(), buffer.size(), &got, &meta);
+                CURLcode const           code = curl_ws_recv(m_easy, buffer.data(), buffer.size(), &got, &meta);
                 if (code == CURLE_AGAIN) {
                     break;
                 }
@@ -306,7 +306,7 @@ namespace dana::ai {
 
                 auto const flags = static_cast<unsigned>(meta->flags);
                 if ((flags & CURLWS_CLOSE) != 0) {
-                    partial_.clear();
+                    m_partial.clear();
                     return ws_message{.data = {}, .text = true, .close = true};
                 }
                 // libcurl answers pings itself; pongs are not part of a message.
@@ -314,8 +314,8 @@ namespace dana::ai {
                     continue;
                 }
 
-                partial_.append(buffer.data(), got);
-                partial_text_ = (flags & CURLWS_BINARY) == 0;
+                m_partial.append(buffer.data(), got);
+                m_partial_text = (flags & CURLWS_BINARY) == 0;
                 if (meta->bytesleft > 0) {
                     continue; // more of this frame
                 }
@@ -324,10 +324,10 @@ namespace dana::ai {
                 }
 
                 ws_message message;
-                message.data = std::move(partial_);
-                message.text = partial_text_;
-                partial_.clear();
-                if (debug_) {
+                message.data = std::move(m_partial);
+                message.text = m_partial_text;
+                m_partial.clear();
+                if (m_debug) {
                     std::println(stderr, "[ws] {}", message.data);
                 }
                 return message;
@@ -344,7 +344,7 @@ namespace dana::ai {
                 remaining = static_cast<int>(std::max<std::int64_t>(0, left));
             }
             int             numfds = 0;
-            CURLMcode const polled = poll_socket(multi_, socket_, CURL_WAIT_POLLIN, remaining, numfds);
+            CURLMcode const polled = poll_socket(m_multi, m_socket, CURL_WAIT_POLLIN, remaining, numfds);
             if (polled != CURLM_OK) {
                 throw ws_error(std::string("websocket poll failed: ") + curl_multi_strerror(polled));
             }
@@ -359,19 +359,19 @@ namespace dana::ai {
     }
 
     void websocket::close() {
-        if (multi_ != nullptr && easy_ != nullptr) {
-            curl_multi_remove_handle(static_cast<CURLM*>(multi_), static_cast<CURL*>(easy_));
+        if (m_multi != nullptr && m_easy != nullptr) {
+            curl_multi_remove_handle(static_cast<CURLM*>(m_multi), static_cast<CURL*>(m_easy));
         }
-        if (multi_ != nullptr) {
-            curl_multi_cleanup(static_cast<CURLM*>(multi_));
+        if (m_multi != nullptr) {
+            curl_multi_cleanup(static_cast<CURLM*>(m_multi));
         }
-        if (easy_ != nullptr) {
-            curl_easy_cleanup(static_cast<CURL*>(easy_));
+        if (m_easy != nullptr) {
+            curl_easy_cleanup(static_cast<CURL*>(m_easy));
         }
-        easy_   = nullptr;
-        multi_  = nullptr;
-        socket_ = -1;
-        partial_.clear();
+        m_easy   = nullptr;
+        m_multi  = nullptr;
+        m_socket = -1;
+        m_partial.clear();
     }
 
 } // namespace dana::ai

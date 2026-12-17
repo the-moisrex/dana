@@ -196,37 +196,37 @@ namespace dana::ai {
           }) {}
 
     renderer::renderer(render_options const& options, writer out, writer err)
-      : options_(options),
-        out_(std::move(out)),
-        err_(std::move(err)) {
-        tty_     = options_.force_tty || stdout_is_tty();
-        err_tty_ = options_.force_tty || stderr_is_tty();
+      : m_options(options),
+        m_out(std::move(out)),
+        m_err(std::move(err)) {
+        m_tty     = m_options.force_tty || stdout_is_tty();
+        m_err_tty = m_options.force_tty || stderr_is_tty();
         if (std::getenv("NO_COLOR") != nullptr) {
-            options_.color = false;
+            m_options.color = false;
         }
-        options_.color = options_.color && tty_;
+        m_options.color = m_options.color && m_tty;
     }
 
     void renderer::write_out(std::string_view chunk) {
-        if (out_) {
-            out_(chunk);
+        if (m_out) {
+            m_out(chunk);
         }
     }
 
     void renderer::write_err(std::string_view chunk) {
-        if (err_) {
-            err_(chunk);
+        if (m_err) {
+            m_err(chunk);
         }
     }
 
     void renderer::handle(stream_event const& event) {
         switch (event.kind) {
             case event_kind::text:
-                text_ += event.text;
+                m_text += event.text;
                 emit_text(event.text);
                 break;
             case event_kind::thinking:
-                thinking_ += event.text;
+                m_thinking += event.text;
                 emit_thinking(event.text);
                 break;
             case event_kind::tool_call: emit_tool(event); break;
@@ -265,18 +265,18 @@ namespace dana::ai {
                     line += ')';
                 }
                 if (!line.empty()) {
-                    usage_ = std::move(line);
+                    m_usage = std::move(line);
                 }
                 break;
             }
             case event_kind::error:
-                error_ = event.text;
-                if (thinking_dim_open_) {
+                m_error = event.text;
+                if (m_thinking_dim_open) {
                     write_err(kReset);
-                    thinking_dim_open_ = false;
+                    m_thinking_dim_open = false;
                 }
-                write_err(std::string(options_.color ? kDim : "") +
-                          "error: " + std::string(options_.color ? kReset : "") + event.text + "\n");
+                write_err(std::string(m_options.color ? kDim : "") +
+                          "error: " + std::string(m_options.color ? kReset : "") + event.text + "\n");
                 break;
             case event_kind::done:
             case event_kind::raw: break;
@@ -284,38 +284,38 @@ namespace dana::ai {
     }
 
     void renderer::emit_text(std::string_view chunk) {
-        if (!tty_ || options_.raw) {
+        if (!m_tty || m_options.raw) {
             write_out(chunk);
             return;
         }
-        if (!started_answer_) {
-            started_answer_ = true;
-            if (emitted_thinking_) {
+        if (!m_started_answer) {
+            m_started_answer = true;
+            if (m_emitted_thinking) {
                 // The reasoning went to stderr; close its dim span, move past it
                 // and leave one blank line before the answer, the way the rich
                 // live region does.
-                if (thinking_dim_open_) {
+                if (m_thinking_dim_open) {
                     write_err(kReset);
-                    thinking_dim_open_ = false;
+                    m_thinking_dim_open = false;
                 }
-                write_err(thinking_line_open_ ? "\n\n" : "\n");
-                thinking_line_open_ = false;
-            } else if (emitted_tool_) {
+                write_err(m_thinking_line_open ? "\n\n" : "\n");
+                m_thinking_line_open = false;
+            } else if (m_emitted_tool) {
                 write_err("\n");
             }
         }
-        line_buffer_.append(chunk);
+        m_line_buffer.append(chunk);
         flush_line();
     }
 
     void renderer::flush_line() {
         for (;;) {
-            auto const newline = line_buffer_.find('\n');
+            auto const newline = m_line_buffer.find('\n');
             if (newline == std::string::npos) {
                 break;
             }
-            std::string line = line_buffer_.substr(0, newline);
-            line_buffer_.erase(0, newline + 1);
+            std::string line = m_line_buffer.substr(0, newline);
+            m_line_buffer.erase(0, newline + 1);
             write_out(style_line(line));
             write_out("\n");
         }
@@ -325,19 +325,19 @@ namespace dana::ai {
         std::string_view trimmed = lstrip_view(line);
         bool const       fence   = starts_with(trimmed, "```") || starts_with(trimmed, "~~~");
         if (fence) {
-            in_code_fence_ = !in_code_fence_;
-            if (options_.color) {
+            m_in_code_fence = !m_in_code_fence;
+            if (m_options.color) {
                 return std::string(kDim) + std::string(line) + kReset;
             }
             return std::string(line);
         }
-        if (in_code_fence_) {
-            if (options_.color) {
+        if (m_in_code_fence) {
+            if (m_options.color) {
                 return std::string(kCyan) + std::string(line) + kReset;
             }
             return std::string(line);
         }
-        if (!options_.color) {
+        if (!m_options.color) {
             return std::string(line);
         }
 
@@ -400,30 +400,30 @@ namespace dana::ai {
     }
 
     void renderer::emit_thinking(std::string_view chunk) {
-        if (!options_.show_thinking || chunk.empty()) {
+        if (!m_options.show_thinking || chunk.empty()) {
             return;
         }
         // Some sites interleave reasoning with the answer. If the answer has
         // already started, flush its pending line and put the reasoning on its
         // own line so the two streams do not run together in the terminal.
-        if (started_answer_ && !thinking_line_open_) {
-            if (!line_buffer_.empty()) {
-                write_out(style_line(line_buffer_));
-                line_buffer_.clear();
+        if (m_started_answer && !m_thinking_line_open) {
+            if (!m_line_buffer.empty()) {
+                write_out(style_line(m_line_buffer));
+                m_line_buffer.clear();
             }
             write_err("\n");
         }
-        bool const styled = options_.color && err_tty_;
-        if (styled && !thinking_dim_open_) {
+        bool const styled = m_options.color && m_err_tty;
+        if (styled && !m_thinking_dim_open) {
             write_err(kDim);
-            thinking_dim_open_ = true;
+            m_thinking_dim_open = true;
         }
-        if (!emitted_thinking_) {
+        if (!m_emitted_thinking) {
             write_err("💭 ");
         }
         write_err(chunk);
-        emitted_thinking_   = true;
-        thinking_line_open_ = chunk.back() != '\n';
+        m_emitted_thinking   = true;
+        m_thinking_line_open = chunk.back() != '\n';
     }
 
     void renderer::emit_tool(stream_event const& event) {
@@ -432,18 +432,18 @@ namespace dana::ai {
         }
         std::string const label  = event.name.empty() ? "tool" : event.name;
         std::string const note   = "⚙ " + label + " (" + (event.status.empty() ? "running" : event.status) + ")";
-        tool_notes_             += note;
-        tool_notes_             += '\n';
-        emitted_tool_            = true;
-        if (thinking_dim_open_) {
+        m_tool_notes             += note;
+        m_tool_notes             += '\n';
+        m_emitted_tool            = true;
+        if (m_thinking_dim_open) {
             write_err(kReset);
-            thinking_dim_open_ = false;
+            m_thinking_dim_open = false;
         }
-        if (thinking_line_open_) {
+        if (m_thinking_line_open) {
             write_err("\n");
-            thinking_line_open_ = false;
+            m_thinking_line_open = false;
         }
-        if (options_.color && err_tty_) {
+        if (m_options.color && m_err_tty) {
             write_err(std::string(kDim) + note + kReset + "\n");
         } else {
             write_err(note + "\n");
@@ -461,7 +461,7 @@ namespace dana::ai {
                 auto const end   = event.args.find('\n', pos);
                 auto const piece = event.args.substr(pos, (end == std::string::npos ? event.args.size() : end) - pos);
                 std::string const shown = "  " + piece;
-                if (options_.color && err_tty_) {
+                if (m_options.color && m_err_tty) {
                     write_err(std::string(kDim) + shown + kReset + "\n");
                 } else {
                     write_err(shown + "\n");
@@ -474,7 +474,7 @@ namespace dana::ai {
             }
             if (line == max_lines && pos < event.args.size()) {
                 std::string const more = "  …";
-                if (options_.color && err_tty_) {
+                if (m_options.color && m_err_tty) {
                     write_err(std::string(kDim) + more + kReset + "\n");
                 } else {
                     write_err(more + "\n");
@@ -484,37 +484,37 @@ namespace dana::ai {
     }
 
     void renderer::write_debug(stream_event const& event) {
-        if (!options_.debug || event.kind != event_kind::raw || event.text.empty()) {
+        if (!m_options.debug || event.kind != event_kind::raw || event.text.empty()) {
             return;
         }
         write_err("[raw] " + event.text + "\n");
     }
 
     std::string renderer::finish() {
-        if (!line_buffer_.empty()) {
-            write_out(style_line(line_buffer_));
-            line_buffer_.clear();
+        if (!m_line_buffer.empty()) {
+            write_out(style_line(m_line_buffer));
+            m_line_buffer.clear();
         }
-        if (!text_.empty() && text_.back() != '\n') {
+        if (!m_text.empty() && m_text.back() != '\n') {
             write_out("\n");
         }
-        if (thinking_dim_open_) {
+        if (m_thinking_dim_open) {
             write_err(kReset);
-            thinking_dim_open_ = false;
+            m_thinking_dim_open = false;
         }
-        if (thinking_line_open_) {
+        if (m_thinking_line_open) {
             write_err("\n");
-            thinking_line_open_ = false;
+            m_thinking_line_open = false;
         }
-        if (!usage_.empty()) {
-            std::string const line = "[usage] " + usage_ + "\n";
-            if (options_.color && err_tty_) {
+        if (!m_usage.empty()) {
+            std::string const line = "[usage] " + m_usage + "\n";
+            if (m_options.color && m_err_tty) {
                 write_err(std::string(kDim) + line + kReset);
             } else {
                 write_err(line);
             }
         }
-        return error_;
+        return m_error;
     }
 
 } // namespace dana::ai

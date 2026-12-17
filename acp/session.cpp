@@ -41,7 +41,7 @@ namespace dana::acp {
         // are created eagerly by the client, so without this guard every opened
         // tab would leave an empty row behind. Dropping any stale row also makes
         // `session/reset` remove the session instead of persisting an empty one.
-        if (record.history.empty() && record.messages.empty()) {
+        if (record.history.empty() && record.messages.empty() && record.timeline.empty()) {
             return state::remove_session(record.id, error);
         }
 
@@ -54,6 +54,7 @@ namespace dana::acp {
           {            "updated",             record.updated},
           {        "chain_facts",         record.chain_facts},
           {           "messages",            record.messages},
+          {           "timeline",            record.timeline},
         };
 
         state::session_record session;
@@ -132,6 +133,8 @@ namespace dana::acp {
                                        : json::object();
         record.messages =
           metadata.contains("messages") && metadata["messages"].is_array() ? metadata["messages"] : json::array();
+        record.timeline =
+          metadata.contains("timeline") && metadata["timeline"].is_array() ? metadata["timeline"] : json::array();
 
         auto const messages = state::session_messages(id, error);
         record.history      = json::array();

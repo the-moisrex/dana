@@ -10,6 +10,7 @@
 
 namespace dana::ai {
 
+    // todo: make clang tidy happy; and put this into `core` directory
     inline std::string uuid4() {
         static thread_local std::mt19937_64 rng{std::random_device{}()};
         std::uint64_t                       hi = rng();

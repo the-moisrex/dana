@@ -220,6 +220,7 @@ namespace dana::tui {
                          std::string identifier = {});
         entry* find_entry(std::string_view identifier);
         void   clear_transcript();
+        void   clear_active_session();
 
         // Foldable transcript entries: thinking, tool details and `.read` file
         // bodies. The header row is the click target; Ctrl+E toggles them all.

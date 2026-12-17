@@ -651,8 +651,24 @@ namespace dana::tui::acp {
             }
             if (pid_ > 0) {
                 ::kill(static_cast<pid_t>(pid_), SIGTERM);
-                int status = 0;
-                (void) ::waitpid(static_cast<pid_t>(pid_), &status, 0);
+                // Give the agent a short grace period to exit, then make sure a
+                // stuck child (for example one blocked in a provider request)
+                // cannot hang the UI on exit.
+                bool reaped = false;
+                for (int attempt = 0; attempt < 50; ++attempt) {
+                    int         status = 0;
+                    pid_t const result = ::waitpid(static_cast<pid_t>(pid_), &status, WNOHANG);
+                    if (result == static_cast<pid_t>(pid_) || result < 0) {
+                        reaped = true;
+                        break;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
+                if (!reaped) {
+                    ::kill(static_cast<pid_t>(pid_), SIGKILL);
+                    int status = 0;
+                    (void) ::waitpid(static_cast<pid_t>(pid_), &status, 0);
+                }
                 pid_ = -1;
             }
         }

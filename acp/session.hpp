@@ -21,6 +21,11 @@ namespace dana::acp {
         std::string           agent    = "build";
         nlohmann::json        history  = nlohmann::json::array();
         nlohmann::json        messages = nlohmann::json::array();
+        // Display timeline for the TUI: user/assistant/output/thought/tool
+        // entries in the order they happened. Kept separate from `history` and
+        // `messages` so provider replay stays clean while reloading shows the
+        // same tool calls and edits the live view did.
+        nlohmann::json timeline        = nlohmann::json::array();
         // Chain-mode facts that must survive a `session/load` (currently the
         // `.spp` symbol list and emitted ranges), as a key/value object.
         nlohmann::json chain_facts     = nlohmann::json::object();

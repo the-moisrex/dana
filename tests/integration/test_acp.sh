@@ -125,6 +125,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 prompt, cwd = sys.argv[1], sys.argv[2]
 proc = subprocess.Popen([prompt, "--acp-agent", "--chain"], cwd=cwd,
@@ -226,6 +227,22 @@ message, updates = prompt(12, ".fdsafdsaf")
 scripts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_script"]
 assert scripts and scripts[-1] == '.note fresh\n.note ".fdsafdsaf"\n', scripts
 
+# Cancelling a running chain child must interrupt it promptly instead of
+# waiting for the command to finish.
+send({"jsonrpc": "2.0", "id": 20, "method": "session/prompt",
+      "params": {"sessionId": session_id,
+                 "prompt": [{"type": "text", "text": '.cli "sleep 30"'}]}})
+time.sleep(0.4)
+started = time.monotonic()
+send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session_id}})
+while True:
+    message = recv()
+    if message.get("id") == 20:
+        break
+elapsed = time.monotonic() - started
+assert message["result"]["stopReason"] == "cancelled", message
+assert elapsed < 5.0, f"cancel took {elapsed:.2f}s"
+
 proc.stdin.close()
 proc.wait(timeout=10)
 print("chain mode ok")
@@ -317,5 +334,168 @@ echo "$out" | grep -q "hello from fake" || fail "client did not resume the sessi
 # `acp list` reads the same config without connecting.
 list=$(cd "$tmp" && "$prompt" acp list)
 echo "$list" | grep -q "fake" || fail "acp list did not show the configured agent"
+
+# ---- provider mode: timeline persistence and streaming cancellation ---------
+cat >"$tmp/provider_peer.py" <<'PYPROVIDER'
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+prompt, cwd, state_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+slow_started = threading.Event()
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(length) if length else b""
+
+    def do_POST(self):
+        body = self._body()
+        try:
+            request = json.loads(body.decode("utf-8", "replace") or "{}")
+        except Exception:
+            request = {}
+        messages = request.get("messages") or []
+        last_user = ""
+        for message in reversed(messages):
+            if isinstance(message, dict) and message.get("role") == "user":
+                last_user = str(message.get("content") or "")
+                break
+        has_tools = bool(request.get("tools"))
+        has_tool_result = any(isinstance(m, dict) and m.get("role") == "tool" for m in messages)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if "SLOW" in last_user:
+            slow_started.set()
+            try:
+                self.wfile.write(b'data: {"choices":[{"delta":{"content":"partial "}}]}\n\n')
+                self.wfile.flush()
+                time.sleep(30)
+            except Exception:
+                pass
+            return
+        if has_tools and not has_tool_result:
+            events = [
+                {"choices": [{"delta": {"tool_calls": [
+                    {"index": 0, "id": "call_1", "type": "function",
+                     "function": {"name": "glob", "arguments": "{\"pattern\":\"*.txt\"}"}}]}}]},
+                {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+            ]
+        elif has_tools and has_tool_result:
+            events = [
+                {"choices": [{"delta": {"content": "tool loop done"}}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            ]
+        else:
+            events = [
+                {"choices": [{"delta": {"content": "plain answer"}}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            ]
+        try:
+            for event in events:
+                self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+                self.wfile.flush()
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+        except Exception:
+            pass
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+server.daemon_threads = True
+threading.Thread(target=server.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{server.server_address[1]}"
+
+proc = subprocess.Popen(
+    [prompt, "--acp-agent", "--provider", "openai", "--yes",
+     "--base-url", base, "--api-key", "test", "-m", "stub-model"],
+    cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+def send(message):
+    proc.stdin.write(json.dumps(message) + "\n")
+    proc.stdin.flush()
+
+def recv():
+    line = proc.stdout.readline()
+    if not line:
+        raise SystemExit("provider agent closed stdout")
+    return json.loads(line)
+
+def response_for(request_id):
+    while True:
+        message = recv()
+        if message.get("id") == request_id:
+            return message
+
+send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+      "params": {"protocolVersion": 1, "clientCapabilities": {}}})
+response_for(1)
+send({"jsonrpc": "2.0", "id": 2, "method": "session/new",
+      "params": {"cwd": cwd}})
+session_id = response_for(2)["result"]["sessionId"]
+
+send({"jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+      "params": {"sessionId": session_id,
+                 "prompt": [{"type": "text", "text": "use a tool"}]}})
+updates = []
+while True:
+    message = recv()
+    if message.get("id") == 3:
+        assert message["result"]["stopReason"] == "end_turn", message
+        break
+    if message.get("method") == "session/update":
+        updates.append(message["params"]["update"])
+tool_calls = [u for u in updates if u.get("sessionUpdate") == "tool_call"]
+assert any(u.get("name") == "glob" for u in tool_calls), updates
+assert any(u.get("sessionUpdate") == "tool_call_update" and u.get("status") == "completed" for u in updates), updates
+
+# The durable timeline must contain the tool call and its result, not just the
+# user/assistant prose, so reopening the TUI restores the work.
+db = sqlite3.connect(os.path.join(state_dir, "dana.db"))
+row = db.execute("SELECT metadata FROM session WHERE id = ?", (session_id,)).fetchone()
+assert row is not None, "session row missing"
+timeline = json.loads(row[0]).get("timeline") or []
+tools = [entry for entry in timeline if entry.get("kind") == "tool"]
+assert tools and tools[0].get("name") == "glob", timeline
+assert tools[0].get("status") == "completed", tools
+assert "a.txt" in (tools[0].get("detail") or ""), tools
+assert any(entry.get("kind") == "assistant" and "tool loop done" in entry.get("text", "") for entry in timeline), timeline
+db.close()
+
+# Cancelling while the provider is streaming must abort the HTTP transfer and
+# return promptly instead of waiting for the model to finish.
+send({"jsonrpc": "2.0", "id": 4, "method": "session/prompt",
+      "params": {"sessionId": session_id,
+                 "prompt": [{"type": "text", "text": "SLOW"}]}})
+assert slow_started.wait(5), "the model request did not start"
+started = time.monotonic()
+send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session_id}})
+while True:
+    message = recv()
+    if message.get("id") == 4:
+        break
+elapsed = time.monotonic() - started
+assert message["result"]["stopReason"] == "cancelled", message
+assert elapsed < 5.0, f"provider cancel took {elapsed:.2f}s"
+
+proc.stdin.close()
+proc.wait(timeout=10)
+print("provider timeline and cancel ok")
+PYPROVIDER
+
+printf 'a.txt\n' >"$tmp/a.txt"
+python3 "$tmp/provider_peer.py" "$prompt" "$tmp" "$PROMPT_STATE_DIR" || fail "provider timeline/cancel failed"
 
 echo "test_acp: all checks passed"
