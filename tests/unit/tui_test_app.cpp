@@ -1041,6 +1041,53 @@ namespace {
         check(text.find("testing") != std::string::npos, "user message keeps the text without markers");
     }
 
+    void test_script_panel_strips_note_and_renders_markdown() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind = "chain_script";
+        update.text = ".note \"**bold** <badge color=\\\"success\\\">ok</badge>\"\n";
+        ui.on_update(update);
+
+        std::string const text = render_text(ui);
+        check(text.find(".note") == std::string::npos, "the script panel strips the .note wrapper");
+        check(text.find("**") == std::string::npos, "the script panel parses note markdown");
+        check(text.find("bold") != std::string::npos, "the script panel keeps the note text");
+        check(text.find("ok") != std::string::npos, "the script panel renders badges inside notes");
+        check(text.find("<badge") == std::string::npos, "the script panel consumes badge markup");
+
+        update.text = ".note \"hello\" .ai.gap\n";
+        ui.on_update(update);
+        std::string const chain_text = render_text(ui);
+        check(chain_text.find(".note \"hello\" .ai.gap") != std::string::npos,
+              "a real chain line stays verbatim in the script panel");
+    }
+
+    void test_explicit_note_message_strips_wrapper() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app                    ui(term, client, options);
+        std::string_view const message = ".note \"**note** text\"";
+        for (char32_t const ch : decode_utf8(message)) {
+            ui.handle_key(character(ch));
+        }
+        ui.handle_key(special(key_kind::enter));
+
+        std::string const text = render_text(ui);
+        check(text.find(".note") == std::string::npos, "a typed .note is not shown in the user box");
+        check(text.find("**") == std::string::npos, "a typed .note is rendered as markdown");
+        check(text.find("note text") != std::string::npos, "a typed .note keeps its text");
+    }
+
     void test_session_preview_uses_stored_title_and_mode() {
         auto const dir = scratch();
         ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
@@ -1080,8 +1127,9 @@ namespace {
         std::string const text = frame.to_text();
         check(text.find("A stored title") != std::string::npos, "the session list shows the stored title");
         check(text.find("Preview") != std::string::npos, "the preview header is shown");
-        check(text.find("**bold**") != std::string::npos,
-              "the preview uses the previewed session's chain mode, not the live provider");
+        check(text.find("**bold**") == std::string::npos, "the preview parses a stored note as markdown");
+        check(text.find(".note") == std::string::npos, "the preview strips the .note wrapper");
+        check(text.find("bold") != std::string::npos, "the note text is still shown");
 
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
@@ -1418,6 +1466,7 @@ namespace {
         check(text.find("Prompt") != std::string::npos, "the .list output is rendered as a table");
         check(count_occurrences(text, "row1") == 1, "the cumulative context is shown only once");
         check(count_occurrences(text, "hello") == 1, "a note is not echoed back as assistant output");
+        check(text.find(".note") == std::string::npos, "stored notes are shown without the .note wrapper");
         check(text.find("hi") != std::string::npos, "the later .cli output is visible");
 
         std::error_code ec;
@@ -1583,6 +1632,8 @@ int main() {
     test_history_search_hides_duplicates();
     test_scrolling_requests_full_redraw();
     test_user_message_renders_inline_markdown();
+    test_script_panel_strips_note_and_renders_markdown();
+    test_explicit_note_message_strips_wrapper();
     test_session_preview_uses_stored_title_and_mode();
     test_session_rename_persists();
     test_tab_bar_scrolls_and_closes();

@@ -28,6 +28,7 @@ namespace dana::cpp_core {
     // such fence exists, untagged fences are used; when there are no fences at
     // all, the whole text is one block. `.spp`'s "File: path:line" header and
     // "  12: code" line prefixes are understood and stripped.
+    // todo: we should make this generalize so it supports all programming languages, then we can guess the language; we can use std::generator or something like that even.
     [[nodiscard]] std::vector<snippet_block> extract_cpp_blocks(std::string_view text);
 
     // Tokenize C++ with libclang when the build found it, falling back to the

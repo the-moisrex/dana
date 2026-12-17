@@ -20,6 +20,7 @@ namespace dana::cpp_core {
         constexpr std::string_view kDefaultUrl =
           "https://raw.githubusercontent.com/isocpp/CppCoreGuidelines/master/CppCoreGuidelines.md";
 
+        // todo: we do have duplicate version of this, and we should generalize this, and put in `core` directory.
         [[nodiscard]] std::optional<std::string> env_value(char const* name) {
             char const* value = std::getenv(name);
             if (value == nullptr || *value == '\0') {

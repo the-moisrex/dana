@@ -85,11 +85,11 @@ Keys:
             }
             if (argument == "-h" || argument == "--help") {
                 usage();
-                std::exit(0);
+                std::exit(EXIT_SUCCESS);
             }
             if (argument == "--version") {
                 std::cout << "dana-tui " << PROMPT_VERSION << '\n';
-                std::exit(0);
+                std::exit(EXIT_SUCCESS);
             }
             if (argument == "--provider") {
                 options.provider = arg_value(index, argc, argv, argument);

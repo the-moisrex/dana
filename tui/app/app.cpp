@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -328,6 +329,101 @@ namespace dana::tui {
             }
             flush();
             return tokens;
+        }
+
+        struct chain_token {
+            std::string text;
+            bool        quoted = false;
+        };
+
+        std::vector<chain_token> chain_tokens_quoted(std::string_view text) {
+            std::vector<chain_token> tokens;
+            std::string              current;
+            bool                     in_single = false;
+            bool                     in_double = false;
+            bool                     escaped   = false;
+            bool                     have      = false;
+            bool                     quoted    = false;
+            auto const               flush     = [&] {
+                if (have) {
+                    tokens.push_back(chain_token{.text = std::move(current), .quoted = quoted});
+                    current.clear();
+                    have   = false;
+                    quoted = false;
+                }
+            };
+            for (char const character : text) {
+                if (escaped) {
+                    current += character;
+                    escaped  = false;
+                    have     = true;
+                    continue;
+                }
+                if (in_double && character == '\\') {
+                    escaped = true;
+                    continue;
+                }
+                if (!in_double && character == '\'') {
+                    in_single = !in_single;
+                    have      = true;
+                    quoted    = true;
+                    continue;
+                }
+                if (!in_single && character == '"') {
+                    in_double = !in_double;
+                    have      = true;
+                    quoted    = true;
+                    continue;
+                }
+                if (!in_single && !in_double && std::isspace(static_cast<unsigned char>(character)) != 0) {
+                    flush();
+                    continue;
+                }
+                current += character;
+                have     = true;
+            }
+            flush();
+            return tokens;
+        }
+
+        // A bare message is stored as `.note "..."`; the TUI shows the note text
+        // itself rather than the wrapper. Return the content for a pure `.note`
+        // invocation, or nullopt for a real chain line (or an empty note).
+        std::optional<std::string> note_content(std::string_view text) {
+            auto const tokens = chain_tokens_quoted(text);
+            if (tokens.empty() || tokens.front().text != ".note") {
+                return std::nullopt;
+            }
+            std::vector<std::string> parts;
+            for (std::size_t index = 1; index < tokens.size(); ++index) {
+                auto const& token = tokens.at(index);
+                if (!token.quoted) {
+                    if (token.text == "--prepend" || token.text == "-p") {
+                        continue;
+                    }
+                    if (token.text == "--head") {
+                        if (index + 1 < tokens.size()) {
+                            ++index;
+                        }
+                        continue;
+                    }
+                    if (!token.text.empty() && token.text.front() == '.') {
+                        return std::nullopt;
+                    }
+                }
+                parts.push_back(token.text);
+            }
+            if (parts.empty()) {
+                return std::nullopt;
+            }
+            std::string out;
+            for (auto const& part : parts) {
+                if (!out.empty()) {
+                    out += ' ';
+                }
+                out += part;
+            }
+            return out;
         }
 
         std::vector<std::string> agent_argv(
@@ -1897,15 +1993,20 @@ namespace dana::tui {
         thought_index_.clear();
 
         // Give an untitled session a deterministic title from its first real
-        // submission, so the tab strip and list are useful immediately.
+        // submission, so the tab strip and list are useful immediately. A
+        // `.note` wrapper is stripped from the displayed user message.
+        std::string display_text = text;
+        if (auto const note = note_content(text); note.has_value()) {
+            display_text = *note;
+        }
         if (session_title_.empty()) {
-            session_title_ = text::title_from_input(text);
+            session_title_ = text::title_from_input(display_text);
             if (!session_title_.empty() && active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
                 tabs_.at(static_cast<std::size_t>(active_tab_)).title = session_title_;
             }
         }
 
-        add_entry(entry_kind::user, text);
+        add_entry(entry_kind::user, display_text);
 
         if (session_id_.empty()) {
             add_entry(entry_kind::error, "No active session.");
@@ -2387,6 +2488,9 @@ namespace dana::tui {
             auto const  data = nlohmann::json::parse(message.data, nullptr, false);
             std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
             if (message.role == "user") {
+                if (auto const note = note_content(text); note.has_value()) {
+                    text = *note;
+                }
                 last_user = text;
                 if (!text.empty()) {
                     entry item;
@@ -3136,7 +3240,6 @@ namespace dana::tui {
     }
 
     std::vector<styled_line> app::script_lines(int width) const {
-        (void) width;
         std::vector<styled_line> out;
         if (script_.empty()) {
             return out;
@@ -3145,12 +3248,25 @@ namespace dana::tui {
         while (!lines.empty() && lines.back().empty()) {
             lines.pop_back();
         }
+        style const              panel_base = theme_.base().with_bg(theme_.panel);
+        markdown_theme const     markdown   = make_markdown_theme(theme_, panel_base);
+        std::vector<styled_line> rendered;
+        for (auto const& raw : lines) {
+            if (auto const note = note_content(raw); note.has_value()) {
+                auto note_lines = render_inline(*note, std::max(1, width), markdown, panel_base);
+                for (auto& line : note_lines) {
+                    rendered.push_back(std::move(line));
+                }
+            } else {
+                styled_line line;
+                line.append(raw, theme_.dim().with_bg(theme_.panel));
+                rendered.push_back(std::move(line));
+            }
+        }
         std::size_t const max_lines = 3;
-        std::size_t const start     = lines.size() > max_lines ? lines.size() - max_lines : 0;
-        for (std::size_t index = start; index < lines.size(); ++index) {
-            styled_line line;
-            line.append(lines.at(index), theme_.dim().with_bg(theme_.panel));
-            out.push_back(std::move(line));
+        std::size_t const start     = rendered.size() > max_lines ? rendered.size() - max_lines : 0;
+        for (std::size_t index = start; index < rendered.size(); ++index) {
+            out.push_back(std::move(rendered.at(index)));
         }
         return out;
     }
@@ -3207,21 +3323,25 @@ namespace dana::tui {
             std::size_t       fold_header_lines = 0;
             switch (item.kind) {
                 case entry_kind::user: {
-                    style const user_style           = theme_.base().with_fg(theme_.user).with_bg(theme_.surface);
+                    style const user_style = theme_.base().with_fg(theme_.user).with_bg(theme_.surface);
+                    std::string user_text  = rstrip_newlines(item.text);
+                    if (auto const note = note_content(user_text); note.has_value()) {
+                        user_text = *note;
+                    }
                     // A chain command is a script and must stay verbatim; a bare
                     // message is prose, so format its inline Markdown.
-                    std::string_view const trimmed   = trim_view(text);
+                    std::string_view const trimmed   = trim_view(user_text);
                     bool const             is_script = chain_mode && !trimmed.empty() && trimmed.front() == '.';
                     if (is_script) {
                         std::vector<styled_line> content;
-                        for (auto const& raw : split_newlines(text)) {
+                        for (auto const& raw : split_newlines(user_text)) {
                             content.push_back(make_line(raw, user_style));
                         }
                         push_block(out, std::move(content), block_width, surface, bar, inset);
                     } else {
                         int const            inner    = std::max(1, block_width - inset - 1);
                         markdown_theme const markdown = make_markdown_theme(theme_, user_style);
-                        auto                 lines    = render_inline(text, inner, markdown, user_style);
+                        auto                 lines    = render_inline(user_text, inner, markdown, user_style);
                         push_block(out, std::move(lines), block_width, surface, bar, inset, /*wrap_content=*/false);
                     }
                     break;
@@ -3687,7 +3807,8 @@ namespace dana::tui {
         auto      composer_view  = composer_lines(width);
         int const composer_total = static_cast<int>(composer_view.size());
         int const composer_h     = std::clamp(composer_total, 3, 10);
-        int const script_h       = static_cast<int>(script_lines(width).size());
+        auto      script_view    = script_lines(std::max(1, width - 4));
+        int const script_h       = static_cast<int>(script_view.size());
         int const body_h         = std::max(0, height - header_h - status_h - script_h - composer_h);
 
         element header = text(std::move(header_view), header_h, 0);
@@ -3737,7 +3858,7 @@ namespace dana::tui {
         body_box.pad_x   = 0;
         body_box.st      = theme_.base();
 
-        element script     = text(script_lines(width - 4), script_h, 0);
+        element script     = text(std::move(script_view), script_h, 0);
         element script_box = box(direction::vertical, {std::move(script)}, script_h, 0);
         script_box.pad_x   = 2;
         script_box.st      = theme_.panel_style();

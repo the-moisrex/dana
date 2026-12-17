@@ -24,21 +24,14 @@
 namespace dana::cpp_core {
 
     namespace {
+        using text::is_space;
+        using text::lower;
+        using text::trim_view;
 
-        [[nodiscard]] bool contains_text(std::string_view text, char needle) {
-            return text.contains(needle);
-        }
-
-        using dana::text::is_space;
-
-        [[nodiscard]] bool is_word(char const c) {
+        [[nodiscard]] bool is_word(char const c) noexcept {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
                    static_cast<unsigned char>(c) >= 128;
         }
-
-        using dana::text::trim_view;
-
-        using dana::text::lower;
 
         [[nodiscard]] std::vector<std::string_view> split_lines(std::string_view text) {
             std::vector<std::string_view> lines;
@@ -65,6 +58,7 @@ namespace dana::cpp_core {
             std::string_view info;
         };
 
+        // todo: add docstring; I don't even know what fence is here
         [[nodiscard]] std::optional<fence_info> parse_fence(std::string_view line) {
             auto const indent = line.find_first_not_of(' ');
             if (indent > 3) {
@@ -84,12 +78,13 @@ namespace dana::cpp_core {
                 return std::nullopt;
             }
             auto const info = trim_view(line.substr(width));
-            if (marker == '`' && contains_text(info, '`')) {
+            if (marker == '`' && info.contains('`')) {
                 return std::nullopt;
             }
             return fence_info{.marker = marker, .width = width, .info = info};
         }
 
+        // todo: add docstring
         [[nodiscard]] bool is_closing_fence(std::string_view line, char marker, std::size_t width) {
             auto const indent = line.find_first_not_of(' ');
             if (indent > 3) {
@@ -103,6 +98,7 @@ namespace dana::cpp_core {
             return count >= width && trim_view(line.substr(count)).empty();
         }
 
+        // todo: add docstring
         [[nodiscard]] std::string info_lang(std::string_view info) {
             auto const first = info.find_first_of(" \t");
             auto       word  = info.substr(0, first == std::string_view::npos ? info.size() : first);
@@ -118,7 +114,8 @@ namespace dana::cpp_core {
             return lower(word);
         }
 
-        [[nodiscard]] bool is_cpp_lang(std::string_view lang) {
+        // todo: make this general function, I even believe this code is duplicated!
+        [[nodiscard]] bool is_cpp_lang(std::string_view const lang) noexcept {
             return lang == "cpp" || lang == "c++" || lang == "cxx" || lang == "cc" || lang == "c" || lang == "h" ||
                    lang == "hpp" || lang == "hh" || lang == "hxx" || lang == "ixx" || lang == "objc++" ||
                    lang == "objective-c++";
@@ -152,16 +149,16 @@ namespace dana::cpp_core {
             return file_header{.label = std::string(rest)};
         }
 
-        [[nodiscard]] bool strip_line_prefix(std::string_view line, std::string_view& rest, std::size_t& number) {
+        [[nodiscard]] bool strip_line_prefix(std::string_view const line, std::string_view& rest, std::size_t& number) {
             std::size_t i = 0;
-            while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) {
+            while (i < line.size() && (line.at(i) == ' ' || line.at(i) == '\t')) {
                 ++i;
             }
             auto const start = i;
-            while (i < line.size() && line[i] >= '0' && line[i] <= '9') {
+            while (i < line.size() && line.at(i) >= '0' && line.at(i) <= '9') {
                 ++i;
             }
-            if (i == start || i >= line.size() || line[i] != ':') {
+            if (i == start || i >= line.size() || line.at(i) != ':') {
                 return false;
             }
 
@@ -170,7 +167,7 @@ namespace dana::cpp_core {
                 number = number * 10 + static_cast<std::size_t>(line[k] - '0');
             }
             ++i;
-            if (i < line.size() && line[i] == ' ') {
+            if (i < line.size() && line.at(i) == ' ') {
                 ++i;
             }
             rest = line.substr(i);
@@ -234,7 +231,8 @@ namespace dana::cpp_core {
             return block;
         }
 
-        [[nodiscard]] bool looks_like_cpp(std::string_view text) {
+        // todo: Make this a general function, I even think we have almost the same thing implemented in `extract/langs`
+        [[nodiscard]] bool looks_like_cpp(std::string_view const text) noexcept {
             // Chain context is often prose (a symbol header, a note, an AI
             // answer). Treating all of it as code produces nonsense hits, so the
             // whole-text fallback only applies when the text has code markers.
@@ -348,6 +346,7 @@ namespace dana::cpp_core {
                     }
                 }
 
+                // todo: make these private
                 CXTranslationUnit unit   = nullptr;
                 CXToken*          tokens = nullptr;
                 unsigned          count  = 0;
@@ -417,7 +416,7 @@ namespace dana::cpp_core {
                         CXString value;
                     };
 
-                    spelling_holder const holder{clang_getTokenSpelling(unit.get(), buffer.tokens[i])};
+                    spelling_holder const holder{clang_getTokenSpelling(unit.get(), buffer.tokens.at(i))};
 
                     if (auto const* text = clang_getCString(holder.value)) {
                         spelling = text;
@@ -561,7 +560,7 @@ namespace dana::cpp_core {
                 auto const start = i;
                 auto const first = line;
                 auto const take  = [&] {
-                    if (snippet[i] == '\n') {
+                    if (snippet.at(i) == '\n') {
                         ++line;
                     }
                     ++i;
@@ -569,7 +568,7 @@ namespace dana::cpp_core {
 
                 auto const rest = snippet.substr(i);
                 if (rest.starts_with("//")) {
-                    while (i < snippet.size() && snippet[i] != '\n') {
+                    while (i < snippet.size() && snippet.at(i) != '\n') {
                         if (snippet.substr(i).starts_with("\\\r\n")) {
                             take();
                             take();
@@ -591,24 +590,24 @@ namespace dana::cpp_core {
                     }
                     continue;
                 }
-                if (is_space(snippet[i])) {
+                if (is_space(snippet.at(i))) {
                     take();
                     continue;
                 }
 
-                if (is_word(snippet[i])) {
-                    bool const numeric = snippet[i] >= '0' && snippet[i] <= '9';
+                if (is_word(snippet.at(i))) {
+                    bool const numeric = snippet.at(i) >= '0' && snippet.at(i) <= '9';
                     take();
                     while (i < snippet.size() &&
-                           (is_word(snippet[i]) ||
-                            (numeric && snippet[i] == '\'' && i + 1 < snippet.size() && is_word(snippet[i + 1]))))
+                           (is_word(snippet.at(i)) ||
+                            (numeric && snippet.at(i) == '\'' && i + 1 < snippet.size() && is_word(snippet[i + 1]))))
                     {
                         take();
                     }
 
                     auto const word = snippet.substr(start, i - start);
                     if ((word == "R" || word == "u8R" || word == "LR" || word == "uR" || word == "UR") &&
-                        i < snippet.size() && snippet[i] == '"')
+                        i < snippet.size() && snippet.at(i) == '"')
                     {
                         auto const open = snippet.find('(', i + 1);
                         if (open != std::string_view::npos && open - i - 1 <= 16) {
@@ -626,11 +625,11 @@ namespace dana::cpp_core {
                     continue;
                 }
 
-                if (snippet[i] == '\'' || snippet[i] == '"') {
-                    auto const quote = snippet[i];
+                if (snippet.at(i) == '\'' || snippet.at(i) == '"') {
+                    auto const quote = snippet.at(i);
                     take();
                     while (i < snippet.size()) {
-                        auto const c = snippet[i];
+                        auto const c = snippet.at(i);
                         take();
                         if (c == quote) {
                             break;
@@ -670,7 +669,7 @@ namespace dana::cpp_core {
 
         std::vector<pending_block> blocks;
         for (std::size_t i = 0; i < lines.size();) {
-            auto const fence = parse_fence(lines[i]);
+            auto const fence = parse_fence(lines.at(i));
             if (!fence) {
                 ++i;
                 continue;
