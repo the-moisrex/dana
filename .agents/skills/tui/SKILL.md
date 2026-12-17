@@ -181,9 +181,12 @@ entry.
   bold-on-colour badges (`success`, `error`, `warning`, `info`/`accent`,
   `neutral`/`muted`, `tool`; aliases like `danger`/`warn`/`red`/`green` work
   too, unknown colours fall back to `neutral`). Malformed tags stay literal.
-  `render_inline` formats only inline spans (code/emphasis/links) and leaves
-  block markers literal; user messages use it (chain commands starting with `.`
-  stay verbatim).
+  Table cells parse inline Markdown/badges, keep escaped pipes (`\|`) and pipes
+  inside code spans in one cell, and wrap long cells to fit the width instead
+  of truncating them. `render_inline` formats only inline spans
+  (code/emphasis/links) and leaves block markers literal; user prose (including
+  unwrapped notes) uses `render_markdown`, while chain commands starting with
+  `.` stay verbatim.
 - `push_block_line` preserves an explicit span background (so code blocks keep
   `code_bg`); it only falls back to the block background when a span has none.
 - Theme (`ui/theme.*`): `bg`, `panel`, `surface`, `fg`, `muted`, `accent`,

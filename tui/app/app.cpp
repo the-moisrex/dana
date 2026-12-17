@@ -3341,7 +3341,7 @@ namespace dana::tui {
                     } else {
                         int const            inner    = std::max(1, block_width - inset - 1);
                         markdown_theme const markdown = make_markdown_theme(theme_, user_style);
-                        auto                 lines    = render_inline(user_text, inner, markdown, user_style);
+                        auto                 lines    = render_markdown(user_text, inner, markdown);
                         push_block(out, std::move(lines), block_width, surface, bar, inset, /*wrap_content=*/false);
                     }
                     break;

@@ -56,20 +56,6 @@ namespace dana::tui {
             return out;
         }
 
-        std::string clip(std::string_view text, int width) {
-            std::string out;
-            int         column = 0;
-            for (char32_t const cp : decode_utf8(text)) {
-                int const w = codepoint_width(cp);
-                if (column + w > width) {
-                    break;
-                }
-                out    += encode_utf8(cp);
-                column += w;
-            }
-            return out;
-        }
-
         // ---- block detection -------------------------------------------------
 
         bool parse_fence(std::string_view line, std::string_view& info) {
@@ -205,42 +191,84 @@ namespace dana::tui {
             return line.find('|') != std::string_view::npos;
         }
 
-        bool is_table_separator(std::string_view line) {
-            auto const trimmed = trim_view(line);
-            if (trimmed.find('|') == std::string_view::npos) {
+        bool ends_with_unescaped_pipe(std::string_view text) {
+            if (text.empty() || text.back() != '|') {
                 return false;
             }
-            bool saw_dash = false;
-            for (char const c : trimmed) {
-                if (c == '-') {
-                    saw_dash = true;
-                } else if (c != '|' && c != ':' && !is_hspace(c)) {
-                    return false;
-                }
+            std::size_t backslashes = 0;
+            for (std::size_t index = text.size() - 1; index > 0 && text[index - 1] == '\\'; --index) {
+                ++backslashes;
             }
-            return saw_dash;
+            return backslashes % 2 == 0;
         }
 
-        std::vector<std::string_view> split_row(std::string_view line) {
+        // Split a table row on unescaped pipes that are not inside a code span.
+        // Escaped pipes (`\|`) become literal pipes in the cell text.
+        std::vector<std::string> split_row(std::string_view line) {
             auto trimmed = trim_view(line);
             if (!trimmed.empty() && trimmed.front() == '|') {
                 trimmed.remove_prefix(1);
             }
-            if (!trimmed.empty() && trimmed.back() == '|') {
+            if (ends_with_unescaped_pipe(trimmed)) {
                 trimmed.remove_suffix(1);
             }
-            std::vector<std::string_view> cells;
-            std::size_t                   start = 0;
-            while (true) {
-                auto const pipe = trimmed.find('|', start);
-                if (pipe == std::string_view::npos) {
-                    cells.push_back(trim_view(trimmed.substr(start)));
-                    break;
+            std::vector<std::string> cells;
+            std::string              current;
+            bool                     in_code = false;
+            for (std::size_t index = 0; index < trimmed.size(); ++index) {
+                char const c = trimmed[index];
+                if (c == '\\' && index + 1 < trimmed.size()) {
+                    if (trimmed[index + 1] == '|') {
+                        current += '|';
+                    } else {
+                        current += c;
+                        current += trimmed[index + 1];
+                    }
+                    ++index;
+                    continue;
                 }
-                cells.push_back(trim_view(trimmed.substr(start, pipe - start)));
-                start = pipe + 1;
+                if (c == '`') {
+                    in_code  = !in_code;
+                    current += c;
+                    continue;
+                }
+                if (c == '|' && !in_code) {
+                    cells.emplace_back(trim_view(current));
+                    current.clear();
+                    continue;
+                }
+                current += c;
             }
+            cells.emplace_back(trim_view(current));
             return cells;
+        }
+
+        bool is_table_separator(std::string_view line) {
+            if (line.find('|') == std::string_view::npos) {
+                return false;
+            }
+            auto const cells = split_row(line);
+            if (cells.empty()) {
+                return false;
+            }
+            for (auto const& cell : cells) {
+                auto const trimmed = trim_view(cell);
+                if (trimmed.empty()) {
+                    return false;
+                }
+                bool saw_dash = false;
+                for (char const c : trimmed) {
+                    if (c == '-') {
+                        saw_dash = true;
+                    } else if (c != ':') {
+                        return false;
+                    }
+                }
+                if (!saw_dash) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         enum struct [[nodiscard]] align : unsigned char {
@@ -563,11 +591,11 @@ namespace dana::tui {
             flush();
         }
 
-        void push_table(std::vector<styled_line>&                         out,
-                        std::vector<std::vector<std::string_view>> const& rows,
-                        std::vector<align> const&                         aligns,
-                        int                                               width,
-                        markdown_theme const&                             md) {
+        void push_table(std::vector<styled_line>&                    out,
+                        std::vector<std::vector<std::string>> const& rows,
+                        std::vector<align> const&                    aligns,
+                        int                                          width,
+                        markdown_theme const&                        md) {
             std::size_t columns = 0;
             for (auto const& row : rows) {
                 columns = std::max(columns, row.size());
@@ -576,10 +604,20 @@ namespace dana::tui {
                 return;
             }
 
-            std::vector<int> widths(columns, 1);
-            for (auto const& row : rows) {
-                for (std::size_t column = 0; column < row.size(); ++column) {
-                    widths[column] = std::max(widths[column], visible_width(row[column]));
+            // Render every cell's inline Markdown first, so column widths are
+            // measured from the visible text (markers and badges consumed).
+            std::vector<std::vector<styled_line>> rendered(rows.size());
+            std::vector<int>                      widths(columns, 1);
+            for (std::size_t row_index = 0; row_index < rows.size(); ++row_index) {
+                rendered[row_index].resize(columns);
+                style const base = row_index == 0 ? md.table_header : md.base;
+                for (std::size_t column = 0; column < columns; ++column) {
+                    styled_line content;
+                    if (column < rows[row_index].size()) {
+                        append_inline(rows[row_index][column], md, base, content);
+                    }
+                    widths[column]              = std::max(widths[column], std::max(1, content.width()));
+                    rendered[row_index][column] = std::move(content);
                 }
             }
 
@@ -613,41 +651,57 @@ namespace dana::tui {
                 out.push_back(std::move(row));
             };
 
-            auto render_row = [&](std::vector<std::string_view> const& row, bool header) {
-                styled_line line;
-                line.append("│", md.table_border);
+            auto render_row = [&](std::size_t row_index, bool header) {
+                std::vector<std::vector<styled_line>> wrapped(columns);
+                std::size_t                           height = 1;
                 for (std::size_t column = 0; column < columns; ++column) {
-                    std::string_view const cell  = column < row.size() ? row[column] : std::string_view{};
-                    int const              room  = widths[column];
-                    int const              used  = visible_width(cell);
-                    int const              slack = std::max(0, room - used);
-                    align const            mode  = column < aligns.size() ? aligns[column] : align::left;
-                    int                    left  = 0;
-                    int                    right = 0;
-                    if (mode == align::right) {
-                        left = slack;
-                    } else if (mode == align::center) {
-                        left  = slack / 2;
-                        right = slack - left;
-                    } else {
-                        right = slack;
+                    auto lines = wrap_lines({rendered[row_index][column]}, widths[column]);
+                    if (lines.empty()) {
+                        lines.emplace_back();
                     }
-                    style const& st = header ? md.table_header : md.base;
-                    line.append(" ", md.table_border);
-                    line.append(spaces(left), st);
-                    line.append(clip(cell, room), st);
-                    line.append(spaces(right), st);
-                    line.append(" ", md.table_border);
-                    line.append("│", md.table_border);
+                    height          = std::max(height, lines.size());
+                    wrapped[column] = std::move(lines);
                 }
-                out.push_back(std::move(line));
+
+                style const row_style = header ? md.table_header : md.base;
+                for (std::size_t line_index = 0; line_index < height; ++line_index) {
+                    styled_line line;
+                    line.append("│", md.table_border);
+                    for (std::size_t column = 0; column < columns; ++column) {
+                        styled_line const empty;
+                        auto const&       cell_line =
+                          line_index < wrapped[column].size() ? wrapped[column][line_index] : empty;
+                        int const   used  = cell_line.width();
+                        int const   slack = std::max(0, widths[column] - used);
+                        align const mode  = column < aligns.size() ? aligns[column] : align::left;
+                        int         left  = 0;
+                        int         right = 0;
+                        if (mode == align::right) {
+                            left = slack;
+                        } else if (mode == align::center) {
+                            left  = slack / 2;
+                            right = slack - left;
+                        } else {
+                            right = slack;
+                        }
+                        line.append(" ", md.table_border);
+                        line.append(spaces(left), row_style);
+                        for (auto const& span : cell_line.spans) {
+                            line.append(span.text, span.st);
+                        }
+                        line.append(spaces(right), row_style);
+                        line.append(" ", md.table_border);
+                        line.append("│", md.table_border);
+                    }
+                    out.push_back(std::move(line));
+                }
             };
 
             border(U'┌', U'┬', U'┐');
-            render_row(rows.front(), true);
+            render_row(0, true);
             border(U'├', U'┼', U'┤');
             for (std::size_t index = 1; index < rows.size(); ++index) {
-                render_row(rows[index], false);
+                render_row(index, false);
             }
             border(U'└', U'┴', U'┘');
         }
@@ -799,10 +853,10 @@ namespace dana::tui {
             }
 
             if (has_pipe(line) && index + 1 < lines.size() && is_table_separator(lines[index + 1])) {
-                std::vector<std::vector<std::string_view>> rows;
+                std::vector<std::vector<std::string>> rows;
                 rows.push_back(split_row(line));
                 std::vector<align> aligns;
-                for (auto const cell : split_row(lines[index + 1])) {
+                for (auto const& cell : split_row(lines[index + 1])) {
                     aligns.push_back(cell_align(cell));
                 }
                 index += 2;

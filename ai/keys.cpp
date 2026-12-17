@@ -22,6 +22,7 @@ namespace dana::ai::keys {
         using nlohmann::json;
         namespace fs = std::filesystem;
 
+        // todo: duplicate code that can be generalized into `core` directory
         std::string env_value(std::string_view name) {
             std::string key(name);
             char const* raw = std::getenv(key.c_str());
@@ -33,11 +34,13 @@ namespace dana::ai::keys {
                    value == "YES" || value == "ON";
         }
 
+        // todo: put this into `core/fs` and generalize
         fs::path home_dir() {
             std::string const home = env_value("HOME");
             return home.empty() ? fs::path("/") : fs::path(home);
         }
 
+        // todo: put this into `core/fs` and generalize
         fs::path xdg(std::string_view name, text::string_views fallback) {
             std::string value = env_value(name);
             if (!value.empty()) {
@@ -59,6 +62,7 @@ namespace dana::ai::keys {
             return xdg("XDG_CONFIG_HOME", {".config"}) / "opencode";
         }
 
+        // todo: put this into `core` and generalize and optimize
         std::map<std::string, std::string> parse_env_file(fs::path const& path) {
             std::map<std::string, std::string> values;
             std::ifstream                      stream(path);

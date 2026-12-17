@@ -221,6 +221,38 @@ namespace {
         check(table_text.find("a") != std::string::npos && table_text.find("2") != std::string::npos,
               "table keeps header and body cells");
 
+        auto const inline_table = render_markdown(
+          "| **bold** | `code` | <badge color=\"success\">ok</badge> |\n"
+          "| --- | --- | --- |\n"
+          "| a \\| b | `x|y` | plain |",
+          60,
+          md);
+        auto const inline_table_text = plain_text(inline_table);
+        check(inline_table_text.find("**") == std::string::npos, "table cells parse inline markdown");
+        check(inline_table_text.find("<badge") == std::string::npos, "table cells parse badges");
+        check(inline_table_text.find("a | b") != std::string::npos, "escaped pipes stay inside a cell");
+        check(inline_table_text.find("x|y") != std::string::npos, "pipes inside code spans stay in the cell");
+        check(any_span(inline_table, th.code_fg), "table cells style inline code");
+        check(any_span_bg(inline_table, th.success), "table cells render badge backgrounds");
+        bool saw_bold_cell = false;
+        for (auto const& line : inline_table) {
+            for (auto const& span : line.spans) {
+                if ((span.st.attrs & attr_bold) != 0 && span.text.find("bold") != std::string::npos) {
+                    saw_bold_cell = true;
+                }
+            }
+        }
+        check(saw_bold_cell, "table cells keep bold styling");
+
+        auto const wrapped_table =
+          render_markdown("| name | description |\n| --- | --- |\n| widget | a long description that wraps |", 24, md);
+        auto const wrapped_text = plain_text(wrapped_table);
+        check(wrapped_text.find("widget") != std::string::npos, "wrapped table keeps the first column");
+        check(wrapped_text.find("description") != std::string::npos && wrapped_text.find("wraps") != std::string::npos,
+              "wrapped table keeps all cell text");
+        check(plain_text(render_markdown("| a | b |\n| --- | --- |\n| 1 | 2 |", 60, md)).find("|") == std::string::npos,
+              "table rows use box borders instead of literal pipes");
+
         auto const inline_only = render_inline("- **x** and `y`", 40, md, th.base());
         auto const inline_text = plain_text(inline_only);
         check(inline_text.find("- ") != std::string::npos, "inline renderer leaves block markers literal");

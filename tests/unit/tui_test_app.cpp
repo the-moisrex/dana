@@ -1041,6 +1041,27 @@ namespace {
         check(text.find("testing") != std::string::npos, "user message keeps the text without markers");
     }
 
+    void test_user_message_table_renders() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app                    ui(term, client, options);
+        std::string_view const message = "| name | value |\n| --- | ---: |\n| **alpha** | 1 |";
+        for (char32_t const ch : decode_utf8(message)) {
+            ui.handle_key(character(ch));
+        }
+        ui.handle_key(special(key_kind::enter));
+
+        std::string const text = render_text(ui);
+        check(text.find("┌") != std::string::npos, "a user-message table gets a box border");
+        check(text.find("**") == std::string::npos, "a user-message table parses inline markdown");
+        check(text.find("alpha") != std::string::npos && text.find("value") != std::string::npos,
+              "a user-message table keeps its cells");
+    }
+
     void test_script_panel_strips_note_and_renders_markdown() {
         terminal_session term;
         term.set_size(80, 24);
@@ -1632,6 +1653,7 @@ int main() {
     test_history_search_hides_duplicates();
     test_scrolling_requests_full_redraw();
     test_user_message_renders_inline_markdown();
+    test_user_message_table_renders();
     test_script_panel_strips_note_and_renders_markdown();
     test_explicit_note_message_strips_wrapper();
     test_session_preview_uses_stored_title_and_mode();
