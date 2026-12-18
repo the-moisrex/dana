@@ -120,6 +120,7 @@ namespace dana::tui {
             acp::token_usage usage;
             bool             expanded = false;
             bool             plain    = false;
+            bool             folded   = false;
         };
 
         // One open conversation tab. Only the active tab is live in the agent;
@@ -236,7 +237,8 @@ namespace dana::tui {
           std::string title      = {},
           std::string status     = {},
           std::string identifier = {},
-          bool        plain      = false);
+          bool        plain      = false,
+          bool        folded     = false);
         entry* find_entry(std::string_view identifier);
         void   clear_transcript();
         void   clear_active_session();

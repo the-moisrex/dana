@@ -272,6 +272,22 @@ namespace {
         check_eq(rep.text, "just text\n", "plain text round-trips byte-for-byte");
     }
 
+    void test_scan_file_wrapper_path() {
+        auto const path_of = [](std::span<compress::piece const> pieces) {
+            for (auto const& piece : pieces) {
+                if (piece.fenced) {
+                    return piece.body.path;
+                }
+            }
+            return std::string{};
+        };
+        auto const chat = compress::scan_markdown("### a.cpp\n\n```cpp\nint x;\n```\n");
+        check(path_of(chat) == "a.cpp", "chat header names the region path");
+
+        auto const api = compress::scan_markdown("<file name=\"a.cpp\">\n```cpp\nint x;\n```\n</file>\n\n");
+        check(path_of(api) == "a.cpp", "api <file> wrapper names the region path");
+    }
+
     void test_focal_region_is_untouched() {
         compress::options opt;
         opt.force = true;
@@ -334,6 +350,7 @@ int main() {
         test_gtest_fix_without_failure_is_untouched();
         test_document();
         test_document_unchanged_round_trips();
+        test_scan_file_wrapper_path();
         test_focal_region_is_untouched();
         test_budget_raises_the_level();
         test_only_and_skip();

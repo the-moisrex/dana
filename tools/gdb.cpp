@@ -68,7 +68,7 @@ Running the command: `gdb -q --nh -batch -ex "help" -ex "help data" -ex "help br
         for (auto const& file : files) {
             std::filesystem::path p(file);
             if (std::filesystem::is_regular_file(p)) {
-                output += embed_file_block(p, opts);
+                output += embed_file_block(p, opts, v.api_mode);
             } else {
                 error += std::format("Warning: File '{}' not found.\n", file);
             }

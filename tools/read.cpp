@@ -262,25 +262,31 @@ namespace dana {
 
             std::size_t const begin = offset - 1;
 
+            std::string     header;
+            std::string     body;
+            file_attributes attrs;
             // Check before subtracting: size_t arithmetic would otherwise underflow.
             if (begin >= lines.size()) [[unlikely]] {
-                output = "Read stdin, 0 lines\n";
+                header = "Read stdin, 0 lines\n";
+                attrs.emplace_back("lines", "0");
             } else {
                 std::size_t const end = begin + std::min(limit, lines.size() - begin);
 
-                output += std::format("Read stdin, lines {}-{}\n", begin + 1, end);
+                header = std::format("Read stdin, lines {}-{}\n", begin + 1, end);
+                attrs.emplace_back("lines", std::format("{}-{}", begin + 1, end));
 
                 for (std::size_t i = begin; i < end; ++i) {
-                    append_numbered_line(output, i + 1, lines[i]);
+                    append_numbered_line(body, i + 1, lines[i]);
                 }
 
                 if (end < lines.size()) {
-                    append_truncation(output, end + 1);
+                    append_truncation(body, end + 1);
                 }
             }
 
-            r.out = wrap_file_block("stdin", output);
-            r.err = std::move(error);
+            r.out    = render_file_block("stdin", header, body, attrs, v.api_mode);
+            r.err    = std::move(error);
+            r.folded = !r.out.empty();
             return;
         }
 
@@ -343,24 +349,28 @@ namespace dana {
 
                 std::size_t const begin = offset - 1;
 
-                std::string block;
+                std::string     header;
+                std::string     body;
+                file_attributes attrs;
                 if (begin >= entries.size()) [[unlikely]] {
-                    block += std::format("Read directory {}, 0 entries\n", path_str);
+                    header = std::format("Read directory {}, 0 entries\n", path_str);
+                    attrs.emplace_back("entries", "0");
                 } else {
                     std::size_t const end = begin + std::min(limit, entries.size() - begin);
 
-                    block += std::format("Read directory {}, entries {}-{}\n", path_str, begin + 1, end);
+                    header = std::format("Read directory {}, entries {}-{}\n", path_str, begin + 1, end);
+                    attrs.emplace_back("entries", std::format("{}-{}", begin + 1, end));
 
                     for (std::size_t i = begin; i < end; ++i) {
-                        block += entries[i];
-                        block += '\n';
+                        body += entries[i];
+                        body += '\n';
                     }
 
                     if (end < entries.size()) {
-                        append_truncation(block, end + 1);
+                        append_truncation(body, end + 1);
                     }
                 }
-                output += wrap_directory_block(path_str, block);
+                output += render_directory_block(path_str, header, body, attrs, v.api_mode);
             } else if (std::filesystem::is_regular_file(status)) {
                 if (!filter.selected(path)) {
                     continue;
@@ -407,10 +417,11 @@ namespace dana {
                     }
                 }
 
-                std::string header;
-                std::size_t show_start = begin0;    // 0-based first line to emit
-                std::size_t show_end   = requested; // 0-based one past the last line
-                bool        redundant  = false;
+                std::string     header;
+                file_attributes attrs;
+                std::size_t     show_start = begin0;    // 0-based first line to emit
+                std::size_t     show_end   = requested; // 0-based one past the last line
+                bool            redundant  = false;
 
                 if (cached != nullptr && requested > begin0) {
                     std::size_t const want_first = begin0 + 1;
@@ -424,6 +435,8 @@ namespace dana {
                           path_str,
                           cached->covered_start,
                           cached->covered_end);
+                        attrs.emplace_back("lines", std::format("{}-{}", cached->covered_start, cached->covered_end));
+                        attrs.emplace_back("status", "unchanged");
                     } else if (want_first >= cached->covered_start && want_first <= cached->covered_end &&
                                requested > cached->covered_end)
                     {
@@ -437,27 +450,30 @@ namespace dana {
                           show_end,
                           cached->covered_start,
                           cached->covered_end);
+                        attrs.emplace_back("lines", std::format("{}-{}", show_start + 1, show_end));
+                        attrs.emplace_back("status", "continuing");
+                        attrs.emplace_back("shown", std::format("{}-{}", cached->covered_start, cached->covered_end));
                     }
                 }
 
-                std::string block;
+                std::string body;
                 if (total == 0 || begin0 >= total) {
-                    block += std::format("Read file {}, 0 lines\n", path_str);
+                    header = std::format("Read file {}, 0 lines\n", path_str);
+                    attrs.clear();
+                    attrs.emplace_back("lines", "0");
                 } else if (redundant) {
-                    block += header;
+                    // The header carries the unchanged note; there is no body.
                 } else {
                     if (header.empty()) {
                         header = std::format("Read file {}, lines {}-{}\n", path_str, show_start + 1, show_end);
+                        attrs.emplace_back("lines", std::format("{}-{}", show_start + 1, show_end));
                     }
-                    std::string numbered;
                     for (std::size_t index = show_start; index < show_end; ++index) {
-                        append_numbered_line(numbered, index + 1, lines[index]);
+                        append_numbered_line(body, index + 1, lines[index]);
                     }
-                    block += header;
-                    block += numbered;
 
                     if (show_end < total) {
-                        append_truncation(block, show_end + 1);
+                        append_truncation(body, show_end + 1);
                     }
 
                     if (opts.dedup && !force) {
@@ -479,16 +495,17 @@ namespace dana {
                     }
                 }
 
-                output += wrap_file_block(path_str, block);
+                output += render_file_block(path_str, header, body, attrs, v.api_mode);
                 scope.mark(path);
             } else [[unlikely]] {
                 error += std::format("read: {}: unsupported file type: \"{}\"\n", path_str, path.string());
             }
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
-        r.published.set(keys::files, scope.fact());
+        r.out    = std::move(output);
+        r.err    = std::move(error);
+        r.folded = !r.out.empty();
+        r.published.set(fact_keys::files, scope.fact());
     }
 
     namespace {
@@ -542,21 +559,16 @@ namespace dana {
             return chain;
         }
 
-        std::string read_instruction(std::filesystem::path const& path) {
+        std::string read_instruction(std::filesystem::path const& path, bool api_mode) {
             std::ifstream in(path, std::ios::binary);
             if (!in.good()) {
                 return {};
             }
-            std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            std::string block;
-            block += std::format("File: {}\n", path.filename().string());
-            block += "```text\n";
-            block += body;
-            if (!block.ends_with('\n')) {
-                block += '\n';
-            }
-            block += "```\n";
-            return wrap_file_block(path.filename().string(), block);
+            std::string       body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            auto const        name   = path.filename().string();
+            std::string const header = std::format("File: {}\n", name);
+            std::string const fenced = fenced_file_body("text", body);
+            return render_file_block(name, header, fenced, {}, api_mode);
         }
 
         // Record the file's current version after a successful read/write, and
@@ -597,7 +609,7 @@ namespace dana {
                         if (!state.seen_instructions.insert(canonical).second) {
                             continue;
                         }
-                        out.extra += read_instruction(candidate);
+                        out.extra += read_instruction(candidate, ctx.chain->api_mode);
                     }
                 }
             }

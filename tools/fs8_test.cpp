@@ -11,24 +11,24 @@ namespace dana {
     namespace {
 
         // todo: make this general, and put it in markdown directory
-        void embed_file(std::string&                 out,
-                        std::string&                 err,
-                        std::filesystem::path const& path,
-                        std::string_view             label,
-                        std::optional<std::size_t>   head_lines) {
+        void embed_file(
+          std::string&                 out,
+          std::string&                 err,
+          std::filesystem::path const& path,
+          std::string_view             label,
+          std::optional<std::size_t>   head_lines,
+          bool                         api_mode) {
             std::error_code ec;
             if (!std::filesystem::is_regular_file(path, ec) || ec) {
                 err += std::format("Warning: context file not found: {}\n", path.string());
                 return;
             }
-            std::string const base = path.filename().string();
-            std::string       name = label.empty() ? base : std::string(label);
-            std::string       block;
-            block += std::format("File: {}\n", name);
-            block += std::format("```{}\n", infer_lang(std::string_view{base}));
-            block += trim_context_nl(read_file(path), head_lines);
-            block += "```\n";
-            out   += wrap_file_block(name, block);
+            std::string const base   = path.filename().string();
+            std::string       name   = label.empty() ? base : std::string(label);
+            std::string const header = std::format("File: {}\n", name);
+            std::string const body =
+              fenced_file_body(infer_lang(std::string_view{base}), trim_context_nl(read_file(path), head_lines));
+            out += render_file_block(name, header, body, {}, api_mode);
         }
 
         // todo: use git_root, this is stupid
@@ -118,13 +118,13 @@ namespace dana {
           "   - col[i] provides indexed access\n";
 
         out += "\n## Example test file (scale_test.cxx)\n";
-        embed_file(out, err, root / "tests/scale_test.cxx", "tests/scale_test.cxx", head_lines);
+        embed_file(out, err, root / "tests/scale_test.cxx", "tests/scale_test.cxx", head_lines, v.api_mode);
 
         out += "\n## Example: time-dependent test (debounce_test.cxx)\n";
-        embed_file(out, err, root / "tests/debounce_test.cxx", "tests/debounce_test.cxx", head_lines);
+        embed_file(out, err, root / "tests/debounce_test.cxx", "tests/debounce_test.cxx", head_lines, v.api_mode);
 
         out += "\n## Mod source being tested (for reference)\n";
-        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines);
+        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, v.api_mode);
 
         r.out = std::move(out);
         r.err = std::move(err);

@@ -36,7 +36,7 @@ namespace dana {
     // availability depends on the session (e.g. `clang-tidy`) uses this so the
     // catalog and the executor agree on the same condition.
     [[nodiscard]] inline bool tool_extra_contains(catalog_context const& ctx, std::string_view tool) {
-        return ctx.prior != nullptr && list_contains(ctx.prior->get(keys::tool_extra), tool);
+        return ctx.prior != nullptr && list_contains(ctx.prior->get(fact_keys::tool_extra), tool);
     }
 
 } // namespace dana

@@ -8,6 +8,7 @@
 #include "core/sanitize.hpp"
 #include "core/strings.hpp"
 #include "mcp/server.hpp"
+#include "runtime/ask_bridge.hpp"
 #include "runtime/chain_state.hpp"
 #include "runtime/chaining.hpp"
 #include "runtime/completion.hpp"
@@ -129,6 +130,17 @@ namespace {
             add_clipboard(output, no_clipboard, redacted);
         }
 
+        // A normal segment's live writer already emitted its trailing newline;
+        // only the clipboard and separator state remain to be updated.
+        void streamed_block(std::string_view output, bool no_clipboard, bool redacted) {
+            output = dana::text::strip_newlines(output);
+            if (output.empty()) {
+                return;
+            }
+            first_stdout_ = false;
+            add_clipboard(output, no_clipboard, redacted);
+        }
+
         // Called before a streamed sink starts writing, so its live output is
         // separated from the previous segment like a captured result would be.
         void begin_stream() const {
@@ -136,6 +148,41 @@ namespace {
                 std::print(std::cout, "\n");
                 std::cout.flush();
             }
+        }
+
+        // A normal segment's live writer hands over already-sanitised, already
+        // trimmed content. The emitter owns the block separator and the redaction
+        // legend so streamed output matches emit() byte for byte.
+        void stream_write(std::string_view content, bool redacted) {
+            if (content.empty()) {
+                return;
+            }
+            if (!stream_started_) {
+                if (!first_stdout_) {
+                    std::print(std::cout, "\n");
+                }
+                first_stdout_   = false;
+                stream_started_ = true;
+            }
+            if (redacted && !stdout_legend_ && !inner_process) {
+                if (stream_has_bytes_ && !stream_ends_newline_) {
+                    std::print(std::cout, "\n");
+                }
+                std::println(std::cout, "{}", dana::sanitize::kRedactionLegend);
+                stdout_legend_       = true;
+                stream_has_bytes_    = true;
+                stream_ends_newline_ = true;
+            }
+            std::cout.write(content.data(), static_cast<std::streamsize>(content.size()));
+            std::cout.flush();
+            stream_has_bytes_    = true;
+            stream_ends_newline_ = content.back() == '\n';
+        }
+
+        void end_stream_block() {
+            stream_started_      = false;
+            stream_has_bytes_    = false;
+            stream_ends_newline_ = false;
         }
 
         [[nodiscard]] std::string clipboard() const {
@@ -158,17 +205,109 @@ namespace {
             }
         }
 
-        bool        first_stdout_     = true;
-        bool        stdout_legend_    = false;
-        bool        clipboard_legend_ = false;
+        bool        first_stdout_        = true;
+        bool        stream_started_      = false;
+        bool        stream_has_bytes_    = false;
+        bool        stream_ends_newline_ = false;
+        bool        stdout_legend_       = false;
+        bool        clipboard_legend_    = false;
         std::string clipboard_;
     };
 
-    dana::segment_outcome run_prompt(dana::view const& in, dana::tool_descriptor const& desc) {
-        dana::result          out;
+    // The live writer for an ordinary (non-sink) segment: sanitises complete
+    // records as they arrive, drops leading newlines, holds trailing newlines
+    // until the block ends, and delegates framing/legend/clipboard to the
+    // dispatcher's emitter. The final captured result still goes through the
+    // normal sanitize + append_block path, so streamed and captured output agree.
+    class live_block_writer {
+      public:
+        explicit live_block_writer(output_emitter& emitter) : m_emitter(&emitter) {}
+
+        void write(std::string_view chunk) {
+            m_pending.append(chunk);
+            process(false);
+        }
+
+        void finish() {
+            process(true);
+            if (m_has_content) {
+                // append_block strips trailing '\n' only, so a trailing '\r' is
+                // content and survives before the final newline.
+                while (!m_pending_newlines.empty() && m_pending_newlines.back() == '\n') {
+                    m_pending_newlines.pop_back();
+                }
+                if (!m_pending_newlines.empty()) {
+                    m_emitter->stream_write(m_pending_newlines, false);
+                    m_pending_newlines.clear();
+                }
+                m_emitter->stream_write("\n", false);
+            }
+            m_emitter->end_stream_block();
+        }
+
+      private:
+        void process(bool flush_all) {
+            std::size_t start = 0;
+            for (std::size_t i = 0; i < m_pending.size(); ++i) {
+                if (m_pending.at(i) == '\n' || m_pending.at(i) == '\r') {
+                    emit_record(std::string_view(m_pending).substr(start, i - start + 1));
+                    start = i + 1;
+                }
+            }
+            if (flush_all && start < m_pending.size()) {
+                emit_record(std::string_view(m_pending).substr(start));
+                start = m_pending.size();
+            }
+            m_pending.erase(0, start);
+        }
+
+        void emit_record(std::string_view record) {
+            auto const clean = dana::sanitize::sanitize(record);
+            m_redacted       = m_redacted || clean.redacted;
+            emit_text(clean.text, clean.redacted);
+        }
+
+        void emit_text(std::string_view text, bool redacted) {
+            std::size_t pos = 0;
+            while (pos < text.size()) {
+                char const character = text.at(pos);
+                if (character == '\n' || character == '\r') {
+                    if (m_has_content || character == '\r') {
+                        m_has_content       = true;
+                        m_pending_newlines += character;
+                    }
+                    ++pos;
+                    continue;
+                }
+                std::size_t end = pos;
+                while (end < text.size() && text.at(end) != '\n' && text.at(end) != '\r') {
+                    ++end;
+                }
+                m_has_content = true;
+                if (!m_pending_newlines.empty()) {
+                    m_emitter->stream_write(m_pending_newlines, false);
+                    m_pending_newlines.clear();
+                }
+                m_emitter->stream_write(text.substr(pos, end - pos), redacted || m_redacted);
+                pos = end;
+            }
+        }
+
+        output_emitter* m_emitter;
+        std::string     m_pending;
+        std::string     m_pending_newlines;
+        bool            m_has_content = false;
+        bool            m_redacted    = false;
+    };
+
+    dana::segment_outcome
+    run_prompt(dana::view const& input, dana::tool_descriptor const& desc, dana::stream_config stream = {}) {
+        dana::result out;
+        out.stream = std::move(stream);
         dana::segment_outcome outcome;
         try {
-            desc.execute_fn(in, out);
+            desc.execute_fn(input, out);
+            out.finish_streams();
             auto clean              = dana::sanitize::sanitize(out.out);
             outcome.out             = std::move(clean.text);
             outcome.redacted        = clean.redacted;
@@ -180,9 +319,11 @@ namespace {
             outcome.restore         = std::move(out.restore);
             outcome.restore_append  = out.restore_append;
             outcome.silent          = out.silent;
+            outcome.folded          = out.folded;
             outcome.stdout_streamed = out.stdout_streamed;
             outcome.stderr_streamed = out.stderr_streamed;
         } catch (dana::tool_error const& err) {
+            out.finish_streams();
             auto clean              = dana::sanitize::sanitize(err.partial_output());
             outcome.out             = std::move(clean.text);
             outcome.redacted        = clean.redacted;
@@ -191,6 +332,7 @@ namespace {
             outcome.published       = std::move(out.published);
             outcome.err             = err.what();
             outcome.stderr_buffer   = std::move(out.stderr_buffer);
+            outcome.folded          = out.folded;
             outcome.stdout_streamed = out.stdout_streamed;
             outcome.stderr_streamed = out.stderr_streamed;
             outcome.failed          = true;
@@ -199,7 +341,7 @@ namespace {
         // Piped stdin is spent by the first executed segment, exactly as before:
         // the pipe is shared, and a segment that has already inherited it is the
         // only one that can read it.
-        outcome.stdin_consumed = in_of(in).piped();
+        outcome.stdin_consumed = in_of(input).piped();
         return outcome;
     }
 
@@ -970,6 +1112,23 @@ Notes:
         }
     }
 
+    output_emitter emitter;
+    int            exit_code = 0;
+
+    auto report_result = [&](dana::segment_outcome const& outcome) {
+        if (!outcome.err.empty()) {
+            std::print(std::cerr, "{}", outcome.err);
+        }
+        if (!outcome.stderr_streamed && !outcome.stderr_buffer.empty()) {
+            std::print(std::cerr, "{}", outcome.stderr_buffer);
+        }
+    };
+    auto report_folded = [&](dana::segment_outcome const& outcome) {
+        if (!inner_process && outcome.folded) {
+            dana::ask_bridge::output_folded(true);
+        }
+    };
+
     if (!has_sink) {
         std::vector<dana::segment_outcome> outcomes(count);
 
@@ -985,45 +1144,68 @@ Notes:
         } else {
             // Sequential: each segment sees the facts the finished ones
             // published (last writer wins), exactly like the sink path. Filter
-            // steps run first so they apply to the whole batch.
+            // steps run first so they apply to the whole batch. Each segment is
+            // emitted as it finishes, so a streaming tool's live bytes stay in
+            // chain order.
             dana::facts artifacts;
             for (std::size_t const i : batch_execution_order(segments, chain.invocations)) {
                 auto const& inv = chain.invocations.at(i);
                 if (invocation_wants_help(inv)) {
                     outcomes.at(i) = render_help_result(*segments.at(i).desc);
-                    continue;
+                } else {
+                    auto const          prior = merge_prior(artifacts);
+                    live_block_writer   writer(emitter);
+                    dana::stream_config stream;
+                    stream.stream_stdout = true;
+                    stream.stdout_writer = [&writer](std::string_view chunk) {
+                        writer.write(chunk);
+                    };
+                    stream.finish_stdout = [&writer] {
+                        writer.finish();
+                    };
+                    outcomes.at(i) = run_prompt(make_view(inv.name, segments.at(i).args, segments.at(i).body, prior, i),
+                                                *segments.at(i).desc,
+                                                std::move(stream));
                 }
-                auto const prior = merge_prior(artifacts);
-                outcomes.at(i)   = run_prompt(make_view(inv.name, segments.at(i).args, segments.at(i).body, prior, i),
-                                              *segments.at(i).desc);
-                if (!outcomes.at(i).failed) {
-                    artifacts.merge(outcomes.at(i).published, true);
+                auto const& outcome = outcomes.at(i);
+                report_result(outcome);
+                report_folded(outcome);
+                if (outcome.stdout_streamed) {
+                    emitter.streamed_block(outcome.out, outcome.no_clipboard, outcome.redacted);
+                } else {
+                    emitter.emit(outcome.out, outcome.no_clipboard, outcome.redacted);
                 }
-                if (outcomes.at(i).stdin_consumed) {
+                if (!outcome.failed) {
+                    artifacts.merge(outcome.published, true);
+                }
+                if (outcome.stdin_consumed) {
                     stdin.spend();
+                }
+                if (outcome.failed && exit_code == 0) {
+                    exit_code = outcome.exit_code;
                 }
             }
         }
 
-        // Accumulate in command-line order regardless of which parallel
-        // segment finished first.
+        // Parallel outcomes are accumulated in command-line order regardless of
+        // which segment finished first.
         output_accumulator accumulator;
-        int                exit_code = 0;
-        bool               redacted  = false;
+        bool               redacted = false;
+        if (parallel) {
+            for (auto const& outcome : outcomes) {
+                redacted = redacted || outcome.redacted;
+                accumulator.add(outcome.out, outcome.no_clipboard);
+                report_result(outcome);
+                report_folded(outcome);
+                if (outcome.failed && exit_code == 0) {
+                    exit_code = outcome.exit_code;
+                }
+            }
+        }
+        // NOLINTNEXTLINE(modernize-loop-convert) — record_segment needs the index.
         for (std::size_t i = 0; i < outcomes.size(); ++i) {
             auto const& outcome = outcomes.at(i);
-            redacted            = redacted || outcome.redacted;
-            accumulator.add(outcome.out, outcome.no_clipboard);
             record_segment(i, outcome, "append", outcome.failed ? "failed" : "ok", true);
-            if (!outcome.err.empty()) {
-                std::print(std::cerr, "{}", outcome.err);
-            }
-            if (!outcome.stderr_streamed && !outcome.stderr_buffer.empty()) {
-                std::print(std::cerr, "{}", outcome.stderr_buffer);
-            }
-            if (outcome.failed && exit_code == 0) {
-                exit_code = outcome.exit_code;
-            }
         }
 
         // A no-sink chain still runs the post-chain hooks, with the artifacts the
@@ -1041,18 +1223,25 @@ Notes:
             exit_code = hook_code;
         }
 
-        std::string final_output = std::move(accumulator.text);
-        if (redacted && !final_output.empty() && !inner_process) {
-            final_output = std::string(dana::sanitize::kRedactionLegend) + "\n" + final_output;
-        }
-        std::print(std::cout, "{}", final_output);
+        if (parallel) {
+            std::string final_output = std::move(accumulator.text);
+            if (redacted && !final_output.empty() && !inner_process) {
+                final_output = std::string(dana::sanitize::kRedactionLegend) + "\n" + final_output;
+            }
+            std::print(std::cout, "{}", final_output);
 
-        std::string clip = std::move(accumulator.clipboard);
-        if (redacted && !clip.empty() && !inner_process) {
-            clip = std::string(dana::sanitize::kRedactionLegend) + "\n" + clip;
-        }
-        if (!inner_process && !clip.empty()) {
-            dana::clipboard::copy(clip);
+            std::string clip = std::move(accumulator.clipboard);
+            if (redacted && !clip.empty() && !inner_process) {
+                clip = std::string(dana::sanitize::kRedactionLegend) + "\n" + clip;
+            }
+            if (!inner_process && !clip.empty()) {
+                dana::clipboard::copy(clip);
+            }
+        } else {
+            auto const clip = emitter.clipboard();
+            if (!inner_process && !clip.empty()) {
+                dana::clipboard::copy(clip);
+            }
         }
 
         history.set_facts(facts_delta_json(final_known));
@@ -1064,23 +1253,8 @@ Notes:
     // answer becomes the context later prompts and sinks see.
     dana::chain_state state;
     bool              stdin_pending = stdin.piped();
-    int               exit_code     = 0;
-    output_emitter    emitter;
 
-    auto report_result = [&](dana::segment_outcome const& outcome) {
-        if (!outcome.err.empty()) {
-            std::print(std::cerr, "{}", outcome.err);
-        }
-        if (!outcome.stderr_streamed && !outcome.stderr_buffer.empty()) {
-            std::print(std::cerr, "{}", outcome.stderr_buffer);
-        }
-    };
-
-    auto batch_view = [&](segment const&      seg,
-                          std::string_view    text,
-                          dana::facts const&  prior,
-                          dana::stream_config stream,
-                          std::size_t         index) {
+    auto batch_view = [&](segment const& seg, std::string_view text, dana::facts const& prior, std::size_t index) {
         return dana::view{
           .name   = seg.name,
           .args   = seg.args,
@@ -1090,7 +1264,6 @@ Notes:
           .prior_ = &prior,
           .env_   = &env,
           .in_    = &stdin,
-          .stream = stream,
         };
     };
 
@@ -1118,9 +1291,13 @@ Notes:
         std::vector<dana::segment_outcome> batch(size);
         auto const                         run_segments = std::span<segment const>(segments).subspan(run.begin, size);
         bool const                         parallel = size > 1 && !stdin.available() && !any_sequential(run_segments);
+        bool const                         emit_sources =
+          show_context || run_index + 1 == plan.runs.size() ||
+          (run_index + 1 < plan.runs.size() && plan.runs.at(run_index + 1).sink && run_appends_context(run_index + 1));
+        bool const emitted_during_run = !parallel && emit_sources;
         if (parallel) {
             batch = run_parallel(run_segments, [&](segment const& seg) {
-                return batch_view(seg, batch_context, declarations, {}, 0);
+                return batch_view(seg, batch_context, declarations, 0);
             });
         } else {
             // Sequential segments see the facts the finished ones published (last
@@ -1138,11 +1315,34 @@ Notes:
                 auto const&       inv = chain.invocations.at(i);
                 if (invocation_wants_help(inv)) {
                     batch.at(k) = render_help_result(*segments.at(i).desc);
-                    continue;
+                } else {
+                    dana::facts const effective = merge_prior(artifacts);
+                    auto const        in_view   = batch_view(segments.at(i), batch_context, effective, i);
+                    if (emit_sources) {
+                        live_block_writer   writer(emitter);
+                        dana::stream_config stream;
+                        stream.stream_stdout = true;
+                        stream.stdout_writer = [&writer](std::string_view chunk) {
+                            writer.write(chunk);
+                        };
+                        stream.finish_stdout = [&writer] {
+                            writer.finish();
+                        };
+                        batch.at(k) = run_prompt(in_view, *segments.at(i).desc, std::move(stream));
+                    } else {
+                        batch.at(k) = run_prompt(in_view, *segments.at(i).desc);
+                    }
                 }
-                dana::facts const effective = merge_prior(artifacts);
-                auto const        in        = batch_view(segments.at(i), batch_context, effective, {}, i);
-                batch.at(k)                 = run_prompt(in, *segments.at(i).desc);
+                if (emitted_during_run) {
+                    auto const& outcome = batch.at(k);
+                    report_result(outcome);
+                    report_folded(outcome);
+                    if (outcome.stdout_streamed) {
+                        emitter.streamed_block(outcome.out, outcome.no_clipboard, outcome.redacted);
+                    } else {
+                        emitter.emit(outcome.out, outcome.no_clipboard, outcome.redacted);
+                    }
+                }
                 if (!batch.at(k).failed) {
                     artifacts.merge(batch.at(k).published, true);
                 }
@@ -1153,13 +1353,12 @@ Notes:
             }
         }
 
-        bool const emit_sources =
-          show_context || run_index + 1 == plan.runs.size() ||
-          (run_index + 1 < plan.runs.size() && plan.runs.at(run_index + 1).sink && run_appends_context(run_index + 1));
         for (std::size_t k = 0; k < batch.size(); ++k) {
             std::size_t const i       = run.begin + k;
             auto const&       outcome = batch.at(k);
-            report_result(outcome);
+            if (!emitted_during_run) {
+                report_result(outcome);
+            }
             if (!outcome.failed) {
                 state.known.merge(outcome.published, true);
             }
@@ -1174,8 +1373,9 @@ Notes:
                 stdin.spend();
             }
             append(state, outcome.out, outcome.redacted);
-            if (emit_sources) {
+            if (emit_sources && !emitted_during_run) {
                 emitter.emit(outcome.out, outcome.no_clipboard, outcome.redacted);
+                report_folded(outcome);
             }
             record_segment(i, outcome, "append", outcome.failed ? "failed" : "ok", emit_sources);
         }
@@ -1212,28 +1412,21 @@ Notes:
 
     auto const run_sink = [&](std::size_t i, std::string_view input, bool stream) {
         auto const declarations = merge_prior(state.known);
-        auto       in           = batch_view(
-          segments.at(i),
-          input,
-          declarations,
-          dana::stream_config{
-            .stdout_writer =
-              [](std::string_view chunk) {
-                  std::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                  std::cout.flush();
-              },
-            .stderr_writer =
-              [](std::string_view chunk) {
-                  std::cerr.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                  std::cerr.flush();
-              },
-            .stream_stdout = stream,
-            .stream_stderr = stream,
-          },
-          i);
-        in.chain = &state;
-        in.head  = sink_args.at(i)->options.head_lines;
-        return run_prompt(in, *segments.at(i).desc);
+        auto       in_view      = batch_view(segments.at(i), input, declarations, i);
+        in_view.chain           = &state;
+        in_view.head            = sink_args.at(i)->options.head_lines;
+        dana::stream_config stream_config;
+        stream_config.stdout_writer = [](std::string_view chunk) {
+            std::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+            std::cout.flush();
+        };
+        stream_config.stderr_writer = [](std::string_view chunk) {
+            std::cerr.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+            std::cerr.flush();
+        };
+        stream_config.stream_stdout = stream;
+        stream_config.stream_stderr = stream;
+        return run_prompt(in_view, *segments.at(i).desc, std::move(stream_config));
     };
 
     auto const emit_sink = [&](dana::segment_outcome const& outcome) {

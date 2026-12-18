@@ -65,7 +65,7 @@ namespace dana {
                 }
             }
 
-            r.published.set(keys::file_root, root.generic_string());
+            r.published.set(fact_keys::file_root, root.generic_string());
 
             if (list || clear) {
                 r.err = clear ? "files.scope: cleared\n" : "files.scope: " + root.generic_string() + "\n";

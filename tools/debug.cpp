@@ -34,12 +34,12 @@ namespace dana {
         // A declaration (argv-only, pre-batch), so `.compress` in the same batch sees
         // the intent without a sink barrier.
         void declare_debug(declaration& d) {
-            if (!prior_of(d).get(keys::mode)) {
-                declared_of(d).set(keys::mode, signals::to_string(signals::intent::debug));
+            if (!prior_of(d).get(fact_keys::mode)) {
+                declared_of(d).set(fact_keys::mode, signals::to_string(signals::intent::debug));
             }
             std::vector<std::string> const files = focus_files(d.args);
             if (!files.empty()) {
-                declared_of(d).set(keys::focus, signals::join_focus(files));
+                declared_of(d).set(fact_keys::focus, signals::join_focus(files));
             }
         }
 
@@ -64,7 +64,7 @@ Analyze the provided code, error messages, stack traces, or logs and identify th
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts);
+            output += embed_file_block(file, opts, v.api_mode);
         }
         warn_missing_files(error, sources.missing);
 

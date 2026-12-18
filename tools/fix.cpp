@@ -35,12 +35,12 @@ namespace dana {
         // the batch forks, so `.compress` in the same batch reads the intent even
         // without a sink barrier (parallel siblings never see each other's artifacts).
         void declare_fix(declaration& d) {
-            if (!prior_of(d).get(keys::mode)) {
-                declared_of(d).set(keys::mode, signals::to_string(signals::intent::fix));
+            if (!prior_of(d).get(fact_keys::mode)) {
+                declared_of(d).set(fact_keys::mode, signals::to_string(signals::intent::fix));
             }
             std::vector<std::string> const files = focus_files(d.args);
             if (!files.empty()) {
-                declared_of(d).set(keys::focus, signals::join_focus(files));
+                declared_of(d).set(fact_keys::focus, signals::join_focus(files));
             }
         }
 
@@ -58,7 +58,7 @@ Prefer minimal, surgical changes over broad rewrites.
         std::string error;
         auto const  sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts);
+            output += embed_file_block(file, opts, v.api_mode);
         }
         warn_missing_files(error, sources.missing);
 

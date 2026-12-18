@@ -42,7 +42,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <ostream>
 #include <print>
@@ -176,7 +178,7 @@ namespace {
     // `no_changes`. An AI sink must not spend a turn on the context a selector
     // step leaves behind (`.spp X .verify .ai.*`, `.files X .verify .chat.*`).
     void refuse_if_no_changes(view const& v) {
-        if (auto const flag = prior_of(v).get(keys::no_changes); flag && !flag->empty()) {
+        if (auto const flag = prior_of(v).get(fact_keys::no_changes); flag && !flag->empty()) {
             throw soft_error{std::string(v.name) + ": no changes to verify; nothing to send\n"};
         }
     }
@@ -459,38 +461,17 @@ namespace {
         dana::completion::write_items(out, request.prefix, kProviders);
     }
 
-    // The state directory `bin/ai/state.py` uses, so `.ai.reply` finds the same
-    // per-terminal marker the provider just wrote.
-    std::filesystem::path ai_state_directory() {
-        if (char const* xdg = std::getenv("XDG_STATE_HOME"); xdg != nullptr && *xdg != '\0') {
-            return std::filesystem::path(xdg) / "ai";
-        }
-        if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-            return std::filesystem::path(home) / ".local" / "state" / "ai";
-        }
-        return {};
-    }
-
-    // The provider that talked most recently (this terminal, or globally).
+    // The provider that talked most recently (this terminal, or globally). The
+    // state store keeps it under the same keys as the provider session layer.
     std::optional<std::string> last_ai_provider(bool global) {
-        auto dir = ai_state_directory();
-        if (dir.empty()) {
+        std::string const key = global ? std::string{"ai/last/global"}
+                                       : std::string{"ai/last/terminal/"} + terminal::scope(terminal::current());
+        std::string       error;
+        auto              value = dana::state::kv_get(key, error);
+        if (!value || value->empty()) {
             return std::nullopt;
         }
-        if (!global) {
-            dir /= "terminals";
-            dir /= terminal::scope(terminal::current());
-        }
-        std::string text = read_file(dir / "last");
-        while (
-          !text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ' || text.back() == '\t'))
-        {
-            text.pop_back();
-        }
-        if (text.empty()) {
-            return std::nullopt;
-        }
-        return text;
+        return value;
     }
 
     constexpr std::array<std::string_view, 21> kReplyProviders{
@@ -501,6 +482,46 @@ namespace {
 
     std::optional<std::string> canonical_provider(std::string_view name) {
         return ai::canonical_provider(name);
+    }
+
+    // A direct `.reply`/`.ai.reply` in a TUI session carries the last actor in
+    // `DANA_REPLY_ACTOR`; use it to infer the provider when no chain fact does.
+    std::optional<std::string> provider_from_reply_actor() {
+        char const* const raw = std::getenv("DANA_REPLY_ACTOR");
+        if (raw == nullptr || *raw == '\0') {
+            return std::nullopt;
+        }
+        std::string_view const actor(raw);
+        if (actor.starts_with("ai.") || actor.starts_with("chat.")) {
+            auto const parsed = agents::parse_agent_prompt(actor);
+            if (!parsed.provider.empty()) {
+                std::string const qualified =
+                  std::string(agents::to_string(parsed.mode)) + "." + std::string(parsed.provider);
+                if (auto const canonical = canonical_provider(qualified)) {
+                    return canonical;
+                }
+            }
+        }
+        return canonical_provider(actor);
+    }
+
+    std::optional<std::string> reply_answer_from_env() {
+        std::string answer;
+        if (char const* const path = std::getenv("DANA_REPLY_ANSWER_FILE"); path != nullptr && *path != '\0') {
+            std::ifstream stream(path, std::ios::binary);
+            if (stream) {
+                answer.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+            }
+        }
+        if (answer.empty()) {
+            if (char const* const raw = std::getenv("DANA_REPLY_ANSWER"); raw != nullptr && *raw != '\0') {
+                answer = raw;
+            }
+        }
+        if (answer.empty()) {
+            return std::nullopt;
+        }
+        return answer;
     }
 
     bool legacy_external_tool_forced() {
@@ -519,7 +540,7 @@ namespace {
 
     // The API providers run in-process: no child process, no context-file side
     // channel. The styled/JSON stream still goes to the terminal through
-    // write_stdout/write_stderr, and the plain answer replaces r.out afterwards, so
+    // r.write_stdout/r.write_stderr, and the plain answer replaces r.out afterwards, so
     // the chain and clipboard never see frames.
     void execute_ai_native(
       view const&        v,
@@ -553,19 +574,19 @@ namespace {
         };
 
         auto out = [&v, &r](std::string_view chunk) {
-            write_stdout(v, r, chunk);
+            r.write_stdout(chunk);
         };
         auto err = [&v, &r](std::string_view chunk) {
-            write_stderr(v, r, chunk);
+            r.write_stderr(chunk);
         };
         auto const outcome = ai::run_turn(*session.chat, *session.instance, std::string(context), turn, out, err);
         r.out              = outcome.answer;
 
         if (outcome.status == 0) {
             ai::save_sink_state(session);
-            r.published.set(keys::ai_provider, provider);
+            r.published.set(fact_keys::ai_provider, provider);
             if (!r.out.empty()) {
-                r.published.set(keys::ai_answer, r.out);
+                r.published.set(fact_keys::ai_answer, r.out);
             }
             return;
         }
@@ -683,10 +704,10 @@ namespace {
         ai::renderer view(
           options,
           [&v, &r](std::string_view chunk) {
-              write_stdout(v, r, chunk);
+              r.write_stdout(chunk);
           },
           [&v, &r](std::string_view chunk) {
-              write_stderr(v, r, chunk);
+              r.write_stderr(chunk);
           });
         view.handle(ai::text(prose));
         view.finish();
@@ -703,8 +724,7 @@ namespace {
     }
 
     void write_tool_results(
-      view const&              v,
-      result&                  r,
+      result&                  res,
       tool_batch_result const& outcome,
       std::size_t              preview_lines,
       bool                     full,
@@ -714,7 +734,7 @@ namespace {
             // `tool_start` display hook), so only the outcome body is printed
             // here. A failure still needs its exit code.
             if (!call.ok) {
-                write_stderr(v, r, dimmed("    (failed, exit " + std::to_string(call.exit_code) + ")\n", color));
+                res.write_stderr(dimmed("    (failed, exit " + std::to_string(call.exit_code) + ")\n", color));
             }
 
             std::string_view body = call.output;
@@ -731,13 +751,13 @@ namespace {
                 auto const        newline = body.find('\n', position);
                 auto const        end     = newline == std::string_view::npos ? body.size() : newline;
                 std::string const line    = "    " + std::string(body.substr(position, end - position)) + "\n";
-                write_stderr(v, r, dimmed(line, color));
+                res.write_stderr(dimmed(line, color));
                 position = newline == std::string_view::npos ? body.size() : newline + 1;
             }
             if (shown < total) {
                 std::string const note =
                   "    … " + std::to_string(total - shown) + " more lines (--show-tools for the full result)\n";
-                write_stderr(v, r, dimmed(note, color));
+                res.write_stderr(dimmed(note, color));
             }
         }
     }
@@ -914,7 +934,7 @@ namespace {
                 cli.config.forward.push_back(arg);
             }
         }
-        if (auto const prior = prior_of(v).get(keys::focus)) {
+        if (auto const prior = prior_of(v).get(fact_keys::focus)) {
             cli.config.loop.focus = signals::parse_focus(*prior);
         }
         cli.config.explicit_model = std::ranges::any_of(cli.config.forward, [](std::string_view arg) {
@@ -958,7 +978,7 @@ namespace {
             return found == nullptr || found->info().api == (parsed.mode == agents::agent_mode::ai);
         };
         if (provider.empty()) {
-            if (auto const prior = prior_of(v).get(keys::ai_provider); prior && *prior != "debate") {
+            if (auto const prior = prior_of(v).get(fact_keys::ai_provider); prior && *prior != "debate") {
                 if (auto const canonical = canonical_provider(*prior); canonical && mode_ok(*canonical)) {
                     provider = *canonical;
                 }
@@ -1023,11 +1043,11 @@ namespace {
 
         agents::agent_display display;
         display.status = [&v, &r, color](std::string_view text) {
-            write_stderr(v, r, dimmed(text, color));
+            r.write_stderr(dimmed(text, color));
         };
         display.usage = [&v, &r, &pending_usage](std::string_view) {
             if (!pending_usage.empty()) {
-                write_stderr(v, r, pending_usage);
+                r.write_stderr(pending_usage);
                 pending_usage.clear();
             }
         };
@@ -1041,11 +1061,11 @@ namespace {
                             std::size_t              preview,
                             bool                     full) {
             if (!pending_usage.empty()) {
-                write_stderr(v, r, pending_usage);
+                r.write_stderr(pending_usage);
                 pending_usage.clear();
             }
             if (!no_tools) {
-                write_tool_results(v, r, outcome, preview, full, color);
+                write_tool_results(r, outcome, preview, full, color);
             }
         };
         display.tool_start = [&v, &r, color, no_tools = cli.config.no_tools](tool_call::call const& call) {
@@ -1055,7 +1075,7 @@ namespace {
             // A normal CLI run prints the line; a chain child also forwards it to
             // the editor, which renders a structured tool entry instead of raw
             // stderr (the parent does not stream the child's stderr).
-            write_stderr(v, r, dimmed("  ⚙ " + tool_call::describe(call) + "\n", color));
+            r.write_stderr(dimmed("  ⚙ " + tool_call::describe(call) + "\n", color));
             ask_bridge::tool_started(call);
         };
         display.turn_start = [&v, &r, color](int number, int max_turns) {
@@ -1063,7 +1083,7 @@ namespace {
             if (max_turns != 0) {
                 label += "/" + std::to_string(max_turns);
             }
-            write_stderr(v, r, dimmed(label + "\n", color));
+            r.write_stderr(dimmed(label + "\n", color));
         };
 
         agents::transport_policy transport;
@@ -1133,7 +1153,7 @@ namespace {
                 agents::bridge_io wiring;
                 wiring.out = [&v, &r, json](std::string_view chunk) {
                     if (json) {
-                        write_stdout(v, r, chunk);
+                        r.write_stdout(chunk);
                     }
                 };
                 wiring.err = [&v, &r, &pending_usage](std::string_view chunk) {
@@ -1141,7 +1161,7 @@ namespace {
                         pending_usage.append(chunk);
                         return;
                     }
-                    write_stderr(v, r, chunk);
+                    r.write_stderr(chunk);
                 };
                 wiring.on_event = [](ai::stream_event const& event) {
                     if (event.kind == ai::event_kind::thinking) {
@@ -1191,22 +1211,19 @@ namespace {
             throw tool_error{130, "ai.agent: cancelled\n", r.out, r.no_clipboard, in_of(v).piped()};
         }
         if (result.exhausted) {
-            write_stderr(
-              v,
-              r,
-              dimmed(
-                "! stopped after " + std::to_string(result.turns) + " turns while the model was still calling tools\n",
-                color));
+            r.write_stderr(dimmed(
+              "! stopped after " + std::to_string(result.turns) + " turns while the model was still calling tools\n",
+              color));
         }
 
         r.out = aliases.reveal(cli.config.loop.transcript ? result.transcript : result.answer);
-        r.published.set(keys::ai_provider, provider);
-        r.published.set(keys::agent, cli.agent);
+        r.published.set(fact_keys::ai_provider, provider);
+        r.published.set(fact_keys::agent, cli.agent);
         if (!aliases.empty()) {
-            r.published.set(keys::path_alias, alias::encode(aliases));
+            r.published.set(fact_keys::path_alias, alias::encode(aliases));
         }
         if (!r.out.empty()) {
-            r.published.set(keys::ai_answer, r.out);
+            r.published.set(fact_keys::ai_answer, r.out);
         }
     }
 
@@ -1220,7 +1237,7 @@ namespace {
         // model reads, reveal what the user gets back. `--print-prompt` must show
         // exactly what would be sent, so it keeps the hidden form.
         alias::table aliases;
-        if (auto const fact = prior_of(v).get(keys::path_alias)) {
+        if (auto const fact = prior_of(v).get(fact_keys::path_alias)) {
             if (auto decoded = alias::decode(*fact)) {
                 aliases = std::move(*decoded);
             }
@@ -1240,7 +1257,7 @@ namespace {
             if (!inspect && !aliases.empty()) {
                 r.out = aliases.reveal(r.out);
                 if (!r.out.empty()) {
-                    r.published.set(keys::ai_answer, r.out);
+                    r.published.set(fact_keys::ai_answer, r.out);
                 }
             }
             return;
@@ -1281,7 +1298,7 @@ namespace {
             argv.emplace_back(arg);
         }
 
-        auto const result = run_sink_tool(v, r, std::move(argv), hidden_context, std::chrono::milliseconds{0});
+        auto const result = run_sink_tool(r, std::move(argv), hidden_context, std::chrono::milliseconds{0});
 
         if (chainable) {
             // The styled stream already reached the terminal; the chain context and
@@ -1313,10 +1330,10 @@ namespace {
             if (!aliases.empty()) {
                 r.out = aliases.reveal(r.out);
             }
-            r.published.set(keys::ai_provider, provider);
-            r.published.set(keys::agent, "plain");
+            r.published.set(fact_keys::ai_provider, provider);
+            r.published.set(fact_keys::agent, "plain");
             if (!r.out.empty()) {
-                r.published.set(keys::ai_answer, r.out);
+                r.published.set(fact_keys::ai_answer, r.out);
             }
         }
     }
@@ -1366,14 +1383,29 @@ namespace {
             }
         }
 
+        facts prior = prior_of(v);
+        // The TUI exports the previous answer when a direct reply token runs in
+        // a fresh child process; use it to drop the duplicated context prefix.
+        std::string env_answer;
+        if (!prior.get(fact_keys::ai_answer)) {
+            if (auto const answer = reply_answer_from_env()) {
+                env_answer = *answer;
+                prior.set(fact_keys::ai_answer, env_answer);
+            }
+        }
         if (provider.empty()) {
-            if (auto const prior = prior_of(v).get(keys::ai_provider)) {
-                if (*prior == "debate") {
+            if (auto const previous = prior.get(fact_keys::ai_provider)) {
+                if (*previous == "debate") {
                     throw usage_error{prefix + "the last AI here was a debate; name a provider, e.g. .ai.reply grok\n"};
                 }
-                if (auto const canonical = canonical_provider(*prior)) {
+                if (auto const canonical = canonical_provider(*previous)) {
                     provider = *canonical;
                 }
+            }
+        }
+        if (provider.empty() && prior.get(fact_keys::ai_answer)) {
+            if (auto const from_actor = provider_from_reply_actor()) {
+                provider = *from_actor;
             }
         }
         if (provider.empty()) {
@@ -1398,7 +1430,7 @@ namespace {
         // duplicate it. Drop it when it is exactly the context prefix (the usual
         // `<answer> + blank line + new instruction` shape) and send only the rest.
         std::string_view context = v.text;
-        if (auto const previous = prior_of(v).get(keys::ai_answer)) {
+        if (auto const previous = prior.get(fact_keys::ai_answer)) {
             std::string_view answer = *previous;
             while (!answer.empty() && (answer.back() == '\n' || answer.back() == '\r')) {
                 answer.remove_suffix(1);
@@ -1429,7 +1461,9 @@ namespace {
             args.emplace_back("--reply");
         }
         args.insert(args.end(), forward.begin(), forward.end());
-        execute_ai_argv(v, r, provider, args, context);
+        view adjusted   = v;
+        adjusted.prior_ = &prior;
+        execute_ai_argv(adjusted, r, provider, args, context);
     }
 
     // The API providers speak an OpenAI-compatible HTTP API, so they have no

@@ -102,7 +102,7 @@ namespace dana {
             std::vector<std::string> args;
             args.emplace_back("--agent");
             args.push_back(agent);
-            if (auto const provider = ctx.prior != nullptr ? ctx.prior->get(keys::ai_provider) : std::nullopt;
+            if (auto const provider = ctx.prior != nullptr ? ctx.prior->get(fact_keys::ai_provider) : std::nullopt;
                 provider && !provider->empty())
             {
                 args.emplace_back("--provider");

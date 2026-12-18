@@ -11,7 +11,7 @@ namespace dana {
     // The keys the dispatcher and the built-in prompts agree on. A key is a plain
     // string, so a prompt family can publish its own without touching the SDK; the
     // constants below exist only to keep the names spelled once.
-    enum struct [[nodiscard]] keys : std::uint8_t {
+    enum struct [[nodiscard]] fact_keys : std::uint8_t {
         // The basename stem a later `.save` should derive its filename from.
         save_stem,
 
@@ -149,7 +149,7 @@ namespace dana {
         agent,
     };
 
-    [[nodiscard]] std::string_view to_string(keys key) noexcept;
+    [[nodiscard]] std::string_view to_string(fact_keys key) noexcept;
 
     // True when a newline-separated fact list names `value`. Used by the catalog
     // facts (`tool_extra` / `tool_exclude`) and by a tool's availability hook.
@@ -165,19 +165,19 @@ namespace dana {
     //     nearest successful segment, which is exactly what `.save` means.
     struct [[nodiscard]] facts {
         struct [[nodiscard]] entry {
-            keys        key;
+            fact_keys   key;
             std::string value;
         };
 
-        void set(keys key, std::string_view value);
+        void set(fact_keys key, std::string_view value);
         void set(std::string_view key, std::string_view value);
 
-        [[nodiscard]] std::optional<std::string_view> get(keys key) const noexcept;
+        [[nodiscard]] std::optional<std::string_view> get(fact_keys key) const noexcept;
         [[nodiscard]] std::optional<std::string_view> get(std::string_view key) const noexcept;
 
         // Drop a key (used when a child prompt must not inherit a chain-wide
         // record, e.g. the file dedup scope of an in-process tool call).
-        void erase(keys key);
+        void erase(fact_keys key);
         void erase(std::string_view key);
 
         [[nodiscard]] bool empty() const {

@@ -42,7 +42,7 @@ namespace dana {
         // so it drops that prefix and sends only the newly appended text. An
         // in-chain actor (e.g. `.chat.gap … .reply`) already published the fact.
         facts prior = prior_of(v);
-        if (!prior.get(keys::ai_answer)) {
+        if (!prior.get(fact_keys::ai_answer)) {
             std::string answer;
             if (char const* const path = std::getenv("DANA_REPLY_ANSWER_FILE"); path != nullptr && *path != '\0') {
                 std::ifstream stream(path, std::ios::binary);
@@ -58,7 +58,7 @@ namespace dana {
                 }
             }
             if (!answer.empty()) {
-                prior.set(keys::ai_answer, answer);
+                prior.set(fact_keys::ai_answer, answer);
             }
         }
 

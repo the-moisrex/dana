@@ -159,13 +159,13 @@ namespace dana {
     file_filter file_filter::from(facts const& prior, environment const& env) {
         file_filter filter;
         filter.git_root_ = env.git_root;
-        if (auto const value = prior.get(keys::excluded_files)) {
+        if (auto const value = prior.get(fact_keys::excluded_files)) {
             filter.exclude_ = split_lines(*value);
         }
-        if (auto const value = prior.get(keys::included_files)) {
+        if (auto const value = prior.get(fact_keys::included_files)) {
             filter.include_groups_ = split_groups(*value);
         }
-        if (auto const value = prior.get(keys::file_root); value && !value->empty()) {
+        if (auto const value = prior.get(fact_keys::file_root); value && !value->empty()) {
             filter.root_ = fs_std::path{*value};
         }
         return filter;

@@ -7,6 +7,31 @@
 
 namespace dana {
 
+    void result::write_stdout(std::string_view const chunk) {
+        out.append(chunk);
+        if (stream.stream_stdout && stream.stdout_writer) {
+            stream.stdout_writer(chunk);
+            stdout_streamed = true;
+        }
+    }
+
+    void result::write_stderr(std::string_view const chunk) {
+        stderr_buffer.append(chunk);
+        if (stream.stream_stderr && stream.stderr_writer) {
+            stream.stderr_writer(chunk);
+            stderr_streamed = true;
+        }
+    }
+
+    void result::finish_streams() const {
+        if (stream.finish_stdout) {
+            stream.finish_stdout();
+        }
+        if (stream.finish_stderr) {
+            stream.finish_stderr();
+        }
+    }
+
     void stdin_source::load(std::string inp_content) {
         m_content = std::move(inp_content);
         m_piped   = true;
@@ -65,7 +90,7 @@ namespace dana {
         // A tool call reads what the model asked for, even if the chain already
         // embedded that file (which the `keys::files` dedup record would skip).
         if (!inherit_file_scope) {
-            prior.erase(keys::files);
+            prior.erase(fact_keys::files);
         }
 
         stdin_source in;
@@ -76,13 +101,14 @@ namespace dana {
         result out;
         try {
             view const child{
-              .name    = desc->name,
-              .args    = args,
-              .text    = text,
-              .prior_  = &prior,
-              .env_    = &env_of(parent),
-              .in_     = &in,
-              .granted = parent.granted,
+              .name     = desc->name,
+              .args     = args,
+              .text     = text,
+              .prior_   = &prior,
+              .env_     = &env_of(parent),
+              .in_      = &in,
+              .granted  = parent.granted,
+              .api_mode = parent.api_mode,
             };
             desc->execute_fn(child, out);
         } catch (tool_error const& err) {

@@ -16,14 +16,14 @@ namespace dana {
 
         void publish_project(project::info const& p, result& r) {
             if (!p.languages.empty()) {
-                r.published.set(keys::project_language, project::to_string(p.languages.front()));
+                r.published.set(fact_keys::project_language, project::to_string(p.languages.front()));
             }
-            r.published.set(keys::project_build, project::to_string(p.build));
+            r.published.set(fact_keys::project_build, project::to_string(p.build));
             if (p.build_dir) {
-                r.published.set(keys::project_build_dir, p.build_dir->string());
+                r.published.set(fact_keys::project_build_dir, p.build_dir->string());
             }
-            r.published.set(keys::project_package, project::to_string(p.package));
-            r.published.set(keys::project_tests, project::to_string(p.tests));
+            r.published.set(fact_keys::project_package, project::to_string(p.package));
+            r.published.set(fact_keys::project_tests, project::to_string(p.tests));
         }
 
     } // namespace

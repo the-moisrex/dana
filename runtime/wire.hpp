@@ -22,6 +22,7 @@ namespace dana {
         facts       published;
         bool        no_clipboard    = false;
         bool        clear           = false;
+        bool        folded          = false;
         bool        redacted        = false;
         bool        failed          = false;
         bool        stdin_consumed  = false;

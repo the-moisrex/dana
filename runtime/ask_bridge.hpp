@@ -42,7 +42,10 @@ namespace dana::ask_bridge {
       std::string_view tool_name,
       std::string_view output,
       int              exit_code,
-      bool             succeeded);
+      bool             succeeded,
+      bool             folded = false);
+    // Tell the editor whether the chain step's direct output should be folded.
+    void output_folded(bool folded);
     // Stream a reasoning delta so the editor can show it as a foldable thought.
     void thinking(std::string_view text);
 

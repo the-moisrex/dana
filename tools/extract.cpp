@@ -69,7 +69,7 @@ namespace dana {
             }
         }
         if (entries.empty()) {
-            if (auto expected = prior_of(v).get(keys::expect)) {
+            if (auto expected = prior_of(v).get(fact_keys::expect)) {
                 entries = extract::parse_plan(*expected);
             }
         }

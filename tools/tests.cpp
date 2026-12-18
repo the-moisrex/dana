@@ -21,7 +21,7 @@ Prefer the smallest practical diff that materially improves confidence.
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts);
+            output += embed_file_block(file, opts, v.api_mode);
         }
         for (auto arg : sources.missing) {
             error += "Warning: File '" + std::string(arg) +

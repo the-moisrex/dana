@@ -194,10 +194,13 @@ namespace dana::acp {
         return message_chunk("chain_context", text, {});
     }
 
-    json chain_output_update(std::string_view text, bool plain, std::string_view message_id) {
+    json chain_output_update(std::string_view text, bool plain, std::string_view message_id, bool folded) {
         json update = message_chunk("chain_output", text, message_id);
         if (plain) {
             update["plain"] = true;
+        }
+        if (folded) {
+            update["folded"] = true;
         }
         return update;
     }
@@ -236,7 +239,8 @@ namespace dana::acp {
       json const&      content,
       std::string_view agent,
       std::int64_t     duration_ms,
-      json const&      usage) {
+      json const&      usage,
+      bool             folded) {
         json update{
           {"sessionUpdate", "tool_call_update"},
           {   "toolCallId",       tool_call_id},
@@ -253,6 +257,9 @@ namespace dana::acp {
         }
         if (usage.is_object() && !usage.empty()) {
             update["usage"] = usage;
+        }
+        if (folded) {
+            update["folded"] = true;
         }
         return update;
     }

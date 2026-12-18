@@ -371,8 +371,8 @@ without a tool block.
           .prior      = &prior_of(v),
           .granted    = access_of(v),
         };
-        auto const extra    = prior_of(v).get(keys::tool_extra);
-        auto const excluded = prior_of(v).get(keys::tool_exclude);
+        auto const extra    = prior_of(v).get(fact_keys::tool_extra);
+        auto const excluded = prior_of(v).get(fact_keys::tool_exclude);
 
         std::vector<tool_descriptor const*> prompts;
         auto                                add_desc = [&](tool_descriptor const& desc) {

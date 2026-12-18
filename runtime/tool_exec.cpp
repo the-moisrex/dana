@@ -374,6 +374,7 @@ namespace dana {
         try {
             result const res = run_sub_tool(current, call.name, argv, std::nullopt, nullptr, false);
             out.content      = body_of(res);
+            out.folded       = res.folded;
 
             // 7. Validate structured output when the tool declares a schema.
             if (desc->output_schema != nullptr && opts.validate_output) {

@@ -122,6 +122,7 @@ python3 "$tmp/agent_peer.py" "$prompt" "$tmp" || fail "agent round trip failed"
 # note that only grows the context, `.reply` needs an earlier `.ai.*`/`.chat.*`,
 # and the TUI is told the script and the newly added context.
 printf 'struct dep { int x; };\nstruct foo { dep d; };\n' >"$tmp/sym.cpp"
+seq 1 20 >"$tmp/long.txt"
 cat >"$tmp/chain_peer.py" <<'PY'
 import json
 import os
@@ -193,6 +194,19 @@ message, updates = prompt(5, '.cli "printf hello-cli"')
 outputs = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_output"]
 assert outputs and outputs[-1] == "hello-cli\n", outputs
 assert [u for u in updates if u["sessionUpdate"] == "chain_output"][-1].get("plain") is True
+assert [u for u in updates if u["sessionUpdate"] == "chain_output"][-1].get("folded") is True
+
+# A writer command stays expanded; a read-only command asks the client to fold.
+message, updates = prompt(13, '.cli "cp --version"')
+assert message["result"]["stopReason"] == "end_turn", message
+outputs = [u for u in updates if u["sessionUpdate"] == "chain_output"]
+assert outputs and outputs[-1].get("plain") is True, outputs
+assert not outputs[-1].get("folded", False), outputs[-1]
+
+message, updates = prompt(14, ".read long.txt")
+assert message["result"]["stopReason"] == "end_turn", message
+outputs = [u for u in updates if u["sessionUpdate"] == "chain_output"]
+assert outputs and outputs[-1].get("folded") is True, outputs
 
 # A modifier-only `.spp` continues the symbols from an earlier submission, and
 # the carried facts survive a session reload.
@@ -252,6 +266,96 @@ print("chain mode ok")
 PY
 
 python3 "$tmp/chain_peer.py" "$prompt" "$tmp" || fail "chain mode failed"
+
+# Direct `.ai.reply`/`.chat.reply` and `.reply` continue the previous provider
+# across separate submissions, sending only the newly appended text.
+mkdir -p "$tmp/provider"
+cp "$prompt" "$tmp/provider/prompt"
+cat >"$tmp/provider/ai.gap" <<'PY'
+#!/usr/bin/env python3
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+context_file = None
+for arg in args:
+    if arg.startswith("--context-file="):
+        context_file = arg.split("=", 1)[1]
+text = sys.stdin.read()
+with open(os.environ["REPLY_LOG"], "a", encoding="utf-8") as handle:
+    handle.write(json.dumps({"args": args, "stdin": text}) + "\n")
+plain = "answer-gap"
+if context_file:
+    open(context_file, "w", encoding="utf-8").write(plain)
+print(plain)
+PY
+chmod +x "$tmp/provider/ai.gap"
+cat >"$tmp/reply_peer.py" <<'PY'
+import json
+import os
+import subprocess
+import sys
+
+prompt, cwd = sys.argv[1], sys.argv[2]
+proc = subprocess.Popen([prompt, "--acp-agent", "--chain"], cwd=cwd,
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+
+def send(message):
+    proc.stdin.write(json.dumps(message) + "\n")
+    proc.stdin.flush()
+
+
+def recv():
+    line = proc.stdout.readline()
+    if not line:
+        raise SystemExit("reply agent closed stdout")
+    return json.loads(line)
+
+
+def response_for(request_id):
+    while True:
+        message = recv()
+        if message.get("id") == request_id:
+            return message
+
+
+send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+      "params": {"protocolVersion": 1, "clientCapabilities": {}}})
+response_for(1)
+send({"jsonrpc": "2.0", "id": 2, "method": "session/new",
+      "params": {"cwd": cwd}})
+session_id = response_for(2)["result"]["sessionId"]
+
+
+def prompt(request_id, text):
+    send({"jsonrpc": "2.0", "id": request_id, "method": "session/prompt",
+          "params": {"sessionId": session_id,
+                     "prompt": [{"type": "text", "text": text}]}})
+    while True:
+        message = recv()
+        if message.get("id") == request_id:
+            assert message["result"]["stopReason"] == "end_turn", message
+            return
+
+
+prompt(3, ".note first .chat.gap")
+prompt(4, ".note second .ai.reply")
+prompt(5, ".note third .reply")
+prompt(6, ".note fourth .chat.reply")
+proc.stdin.close()
+proc.wait(timeout=10)
+
+records = [json.loads(line) for line in open(os.environ["REPLY_LOG"], encoding="utf-8")]
+assert len(records) == 4, records
+assert [record["stdin"].strip() for record in records] == ["first", "second", "third", "fourth"], records
+assert "-c" not in records[0]["args"] and "--reply" not in records[0]["args"], records[0]
+for record in records[1:]:
+    assert "-c" in record["args"] and "--reply" in record["args"], record
+print("reply chain ok")
+PY
+REPLY_LOG="$tmp/reply.log" PROMPT_AI_TOOL=1 python3 "$tmp/reply_peer.py" "$tmp/provider/prompt" "$tmp" || fail "reply chain failed"
 
 # `.reply` forwards the accumulated context to the actor named by
 # DANA_REPLY_ACTOR (the agent exports the last `.ai.*`/`.chat.*` this way).

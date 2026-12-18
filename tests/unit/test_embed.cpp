@@ -173,6 +173,53 @@ namespace {
                  "directory listings use <directory> delimiters");
     }
 
+    void test_render_file_block_modes() {
+        check_eq(fenced_file_body("cpp", "int a;\n"),
+                 "```cpp\nint a;\n```\n",
+                 "fenced body keeps one trailing newline");
+        check_eq(fenced_file_body("cpp", "int a;\n", true),
+                 "```cpp\nint a;\n\n```\n",
+                 "fenced body can keep a blank line before the closing fence");
+        check_eq(fenced_file_body("cmake", "x\n", true, "    "),
+                 "    ```cmake\nx\n\n    ```\n",
+                 "fenced body indents both fences");
+
+        file_attributes const attrs{
+          { "lines", "1-2"},
+          {"status", "new"}
+        };
+        check_eq(render_file_block("a.txt", "File a.txt\n\n", "1: a\n2: b\n", attrs, false),
+                 "<file name=\"a.txt\">\n"
+                 "File a.txt\n\n"
+                 "1: a\n2: b\n"
+                 "</file>\n\n",
+                 "chat mode keeps the inner header and omits attributes");
+        check_eq(render_file_block("a.txt", "File a.txt\n\n", "1: a\n2: b\n", attrs, true),
+                 "<file name=\"a.txt\" lines=\"1-2\" status=\"new\">\n"
+                 "1: a\n2: b\n"
+                 "</file>\n\n",
+                 "api mode omits the inner header and emits attributes");
+        check_eq(render_file_block("a&\".txt",
+                                   "File\n",
+                                   "body\n",
+                                   {
+                                     {"symbol", "x&\"y"}
+        },
+                                   true),
+                 "<file name=\"a&amp;&quot;.txt\" symbol=\"x&amp;&quot;y\">\nbody\n</file>\n\n",
+                 "api attributes are escaped");
+        check_eq(render_directory_block(
+                   "src",
+                   "Read directory src, entries 1-2\n",
+                   "a\nb\n",
+                   {
+                     {"entries", "1-2"}
+        },
+                   true),
+                 "<directory name=\"src\" entries=\"1-2\">\na\nb\n</directory>\n\n",
+                 "directory api mode omits the inner header");
+    }
+
 } // namespace
 
 int main() {
@@ -182,6 +229,7 @@ int main() {
     test_argument_filtering();
     test_help_helpers();
     test_wrap_file_block();
+    test_render_file_block_modes();
 
     if (failures != 0) {
         std::println(stderr, "{} embed/args check(s) failed", failures);

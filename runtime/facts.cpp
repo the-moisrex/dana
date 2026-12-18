@@ -13,42 +13,42 @@ namespace dana {
         // The wire name of every key, in the same order as `keys`. Adding a key to the
         // enum without adding its spelling here leaves an empty name, which `decode`
         // rejects instead of silently producing a wrong key.
-        constexpr std::array<std::pair<keys, std::string_view>, 30> key_names{
+        constexpr std::array<std::pair<fact_keys, std::string_view>, 30> key_names{
           {
-           {keys::save_stem, "save.stem"},
-           {keys::expect, "prompt.expect"},
-           {keys::save_wants_name, "save.want_name"},
-           {keys::save_kind, "save.kind"},
-           {keys::tse_symbol, "tse.instrument.symbol"},
-           {keys::ai_provider, "ai.provider"},
-           {keys::ai_answer, "ai.answer"},
-           {keys::mode, "prompt.mode"},
-           {keys::focus, "prompt.focus"},
-           {keys::files, "files.emitted"},
-           {keys::symbol_names, "symbol.names"},
-           {keys::symbol_files, "symbol.files"},
-           {keys::symbol_ranges, "symbol.ranges"},
-           {keys::no_changes, "changes.none"},
-           {keys::excluded_files, "files.excluded"},
-           {keys::included_files, "files.included"},
-           {keys::file_root, "files.root"},
-           {keys::path_alias, "paths.alias"},
-           {keys::project_language, "project.language"},
-           {keys::project_build, "project.build"},
-           {keys::project_build_dir, "project.build_dir"},
-           {keys::project_package, "project.package"},
-           {keys::project_tests, "project.tests"},
-           {keys::tool_extra, "tool.extra"},
-           {keys::tool_exclude, "tool.exclude"},
-           {keys::clang_tidy, "clang_tidy"},
-           {keys::clang_tidy_baseline, "clang_tidy.baseline"},
-           {keys::commit_apply, "commit.apply"},
-           {keys::commit_paths, "commit.paths"},
-           {keys::agent, "agent"},
+           {fact_keys::save_stem, "save.stem"},
+           {fact_keys::expect, "prompt.expect"},
+           {fact_keys::save_wants_name, "save.want_name"},
+           {fact_keys::save_kind, "save.kind"},
+           {fact_keys::tse_symbol, "tse.instrument.symbol"},
+           {fact_keys::ai_provider, "ai.provider"},
+           {fact_keys::ai_answer, "ai.answer"},
+           {fact_keys::mode, "prompt.mode"},
+           {fact_keys::focus, "prompt.focus"},
+           {fact_keys::files, "files.emitted"},
+           {fact_keys::symbol_names, "symbol.names"},
+           {fact_keys::symbol_files, "symbol.files"},
+           {fact_keys::symbol_ranges, "symbol.ranges"},
+           {fact_keys::no_changes, "changes.none"},
+           {fact_keys::excluded_files, "files.excluded"},
+           {fact_keys::included_files, "files.included"},
+           {fact_keys::file_root, "files.root"},
+           {fact_keys::path_alias, "paths.alias"},
+           {fact_keys::project_language, "project.language"},
+           {fact_keys::project_build, "project.build"},
+           {fact_keys::project_build_dir, "project.build_dir"},
+           {fact_keys::project_package, "project.package"},
+           {fact_keys::project_tests, "project.tests"},
+           {fact_keys::tool_extra, "tool.extra"},
+           {fact_keys::tool_exclude, "tool.exclude"},
+           {fact_keys::clang_tidy, "clang_tidy"},
+           {fact_keys::clang_tidy_baseline, "clang_tidy.baseline"},
+           {fact_keys::commit_apply, "commit.apply"},
+           {fact_keys::commit_paths, "commit.paths"},
+           {fact_keys::agent, "agent"},
            }
         };
 
-        [[nodiscard]] std::string_view name_of(keys const key) {
+        [[nodiscard]] std::string_view name_of(fact_keys const key) {
             for (auto const& [k, name] : key_names) {
                 if (k == key) {
                     return name;
@@ -57,7 +57,7 @@ namespace dana {
             return {};
         }
 
-        [[nodiscard]] std::optional<keys> key_from_name(std::string_view const name) {
+        [[nodiscard]] std::optional<fact_keys> key_from_name(std::string_view const name) {
             for (auto const& [k, n] : key_names) {
                 if (n == name) {
                     return k;
@@ -68,7 +68,7 @@ namespace dana {
 
     } // namespace
 
-    [[nodiscard]] std::string_view to_string(keys const key) noexcept {
+    [[nodiscard]] std::string_view to_string(fact_keys const key) noexcept {
         for (auto const& [k, name] : key_names) {
             if (k == key) {
                 return name;
@@ -77,7 +77,7 @@ namespace dana {
         return {};
     }
 
-    void facts::set(keys const key, std::string_view const value) {
+    void facts::set(fact_keys const key, std::string_view const value) {
         auto const it = std::ranges::find_if(m_entries, [key](entry const& e) {
             return e.key == key;
         });
@@ -96,7 +96,7 @@ namespace dana {
         set(*key, value);
     }
 
-    std::optional<std::string_view> facts::get(keys const key) const noexcept {
+    std::optional<std::string_view> facts::get(fact_keys const key) const noexcept {
         auto const it = std::ranges::find_if(m_entries, [key](entry const& e) {
             return e.key == key;
         });
@@ -114,7 +114,7 @@ namespace dana {
         return get(*key);
     }
 
-    void facts::erase(keys key) {
+    void facts::erase(fact_keys key) {
         std::erase_if(m_entries, [key](entry const& e) {
             return e.key == key;
         });

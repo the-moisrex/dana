@@ -47,7 +47,7 @@ OUTPUT:
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts);
+            output += embed_file_block(file, opts, v.api_mode);
         }
         for (auto arg : sources.missing) {
             error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));

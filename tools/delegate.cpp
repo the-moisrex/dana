@@ -62,7 +62,7 @@ namespace dana {
 
         // `.save` without an explicit target declares that it needs a derived file
         // name, so this prompt asks the AI to supply one and publishes the binding.
-        bool const want_name = prior_of(v).get(keys::save_wants_name).has_value();
+        bool const want_name = prior_of(v).get(fact_keys::save_wants_name).has_value();
 
         std::string out;
 
@@ -152,10 +152,10 @@ namespace dana {
               "Use the `.prompt` extension so the saved file can be run again with\n"
               "`prompt <name>.prompt`. Keep the name short and descriptive, and use the exact\n"
               "`filename:` label.\n";
-            r.published.set(keys::expect,
-                            std::string("command:prompt\n") + to_string(keys::save_stem) + "=field:filename");
+            r.published.set(fact_keys::expect,
+                            std::string("command:prompt\n") + to_string(fact_keys::save_stem) + "=field:filename");
         } else {
-            r.published.set(keys::expect, "command:prompt");
+            r.published.set(fact_keys::expect, "command:prompt");
         }
 
         // No clipboard opt-out: delegate's own output copies like every other

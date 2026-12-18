@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dana {
@@ -56,23 +57,58 @@ namespace dana {
     // newline, if any, is preserved exactly once.
     std::string number_lines(std::string_view text, bool numbered);
 
-    // Wrap a rendered file block in explicit <file name="...">...</file>
-    // delimiters so the model can tell where one embedded file ends and the next
-    // chain-context segment begins. The body's trailing newlines are normalized
-    // so the closing tag sits on its own line.
-    std::string wrap_file_block(std::string_view name, std::string_view body);
+    // Extra metadata for a <file ...> open tag. In API mode the inner header is
+    // omitted and these attributes carry its details (lines, status, line, ...).
+    using file_attribute  = std::pair<std::string, std::string>;
+    using file_attributes = std::vector<file_attribute>;
 
-    // The same delimiter for a directory listing (<directory name="...">).
+    // The body of a fenced file block: ```lang\n<content>\n```\n. The closing
+    // fence is indented by `fence_indent` when given (the CMake prompt uses it).
+    // With `blank_line_before_close` the existing extra blank line before the
+    // closing fence is preserved.
+    std::string fenced_file_body(
+      std::string_view lang,
+      std::string_view content,
+      bool             blank_line_before_close = false,
+      std::string_view fence_indent            = {});
+
+    // Render a file block with explicit <file ...>...</file> delimiters. `header`
+    // is the Chat-mode inner heading (including its separating newlines); API
+    // mode omits it and emits `attributes` on the open tag instead. `body` is the
+    // rendered content (fence and/or numbered lines). Trailing newlines in the
+    // body are normalized so the closing tag sits on its own line.
+    std::string render_file_block(
+      std::string_view       name,
+      std::string_view       header,
+      std::string_view       body,
+      file_attributes const& attributes = {},
+      bool                   api_mode   = false);
+
+    // The same delimiter for a directory listing (<directory ...>).
+    std::string render_directory_block(
+      std::string_view       name,
+      std::string_view       header,
+      std::string_view       body,
+      file_attributes const& attributes = {},
+      bool                   api_mode   = false);
+
+    // Compatibility wrappers for callers that only need the bare delimiter.
+    std::string wrap_file_block(std::string_view name, std::string_view body);
     std::string wrap_directory_block(std::string_view name, std::string_view body);
 
-    std::string embed_file(std::filesystem::path const& path, std::string_view label = {}, file_options opts = {});
+    std::string embed_file(
+      std::filesystem::path const& path,
+      std::string_view             label    = {},
+      file_options                 opts     = {},
+      bool                         api_mode = false);
 
     // The file-embedding shape every file-prompt uses: a "File: <name>" header, the
     // content in a language-tagged fence, capped by --head, and a trailing blank
-    // line, wrapped in <file name="...">...</file>. Unlike embed_file this keeps
-    // the exact inner byte layout of the open-coded `output += ...` sequence, so
-    // prompts can be simplified without changing the output layout.
-    std::string embed_file_block(std::filesystem::path const& file, file_options opts);
+    // line, wrapped in <file name="...">...</file>. In API mode the inner header is
+    // omitted. Unlike embed_file this keeps the exact inner byte layout of the
+    // open-coded `output += ...` sequence, so prompts can be simplified without
+    // changing the output layout.
+    std::string embed_file_block(std::filesystem::path const& file, file_options opts, bool api_mode = false);
 
     // The warning every file prompt prints to stderr when a FILE argument does not
     // resolve to a readable regular file (10 identical sites).

@@ -107,6 +107,13 @@ class Handler(BaseHTTPRequestHandler):
                     {"index": 0, "id": "call_bad", "type": "function",
                      "function": {"name": "glob", "arguments": "{\"pattern\":"}}]}}]},
             ]
+        elif has_tools and not has_tool_result and "API_FRAMING" in last_user:
+            events = [
+                {"choices": [{"delta": {"tool_calls": [
+                    {"index": 0, "id": "call_api", "type": "function",
+                     "function": {"name": "read", "arguments": "{\"file\":\"api.txt\"}"}}]}}]},
+                {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+            ]
         elif has_tools and not has_tool_result:
             # Native transport: a fragmented call, then a terminal finish_reason.
             events = [
@@ -256,6 +263,30 @@ system = [m for m in messages if isinstance(m, dict) and m.get("role") == "syste
 user = [m for m in messages if isinstance(m, dict) and m.get("role") == "user"]
 assert system and "# Agent" in (system[0].get("content") or ""), "system part is missing the agent prompt"
 assert user and "# Agent" not in (user[-1].get("content") or ""), "user turn repeats the agent prompt"
+PY
+
+# --- API-mode file framing: inner headers omitted, details in attributes ---
+prompt_abs=$prompt
+case "$prompt_abs" in
+    /*) ;;
+    *) prompt_abs="$(pwd)/$prompt_abs" ;;
+esac
+printf 'alpha\nbeta\n' >"$tmp/api.txt"
+: >"$tmp/bodies.log"
+(cd "$tmp" && printf 'API_FRAMING' | PROMPT_STATE_DIR="$tmp/api-state" "$prompt_abs" .note "API_FRAMING" \
+    .ai.openai.build --base-url "$base" --api-key test -m stub-model --no-thinking --max-turns 3 \
+    >/dev/null 2>"$tmp/api.err")
+python3 - "$tmp/bodies.log" <<'PY' || fail "API-mode file framing"
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    bodies = [json.loads(line) for line in handle if line.strip()]
+messages = [m for body in bodies for m in (body.get("messages") or [])
+            if isinstance(m, dict) and m.get("role") == "tool"]
+assert messages, bodies
+content = messages[-1].get("content") or ""
+assert '<file name="api.txt" lines="1-2">' in content, content
+assert 'Read file api.txt' not in content, content
+assert '1: alpha' in content, content
 PY
 
 # --- native resume: the structured transcript survives a fresh process -----

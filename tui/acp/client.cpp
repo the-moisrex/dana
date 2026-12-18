@@ -406,6 +406,7 @@ namespace dana::tui::acp {
         event.agent        = raw.value("agent", std::string{});
         event.model        = raw.value("model", std::string{});
         event.plain        = raw.value("plain", false);
+        event.folded       = raw.value("folded", false);
         event.raw          = raw;
         if (auto const duration = raw.find("durationMs"); duration != raw.end() && duration->is_number_integer()) {
             event.duration_ms = duration->get<std::int64_t>();

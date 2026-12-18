@@ -106,16 +106,17 @@ Searched for: GitHub Actions, GitLab CI, Jenkins, Docker, CircleCI, Travis CI.
                 auto                  label =
                   fs::relative_path(p, env_of(v).git_root.empty() ? std::nullopt : std::optional(env_of(v).git_root));
                 scope.mark(p);
-                std::string block;
-                block  += std::format("File: {}\n\n```{}\n", label.string(), infer_lang(p));
-                block  += number_lines(trim_context_nl(read_file(p), opts.head_lines), opts.numbered);
-                block  += "\n```\n";
-                output += wrap_file_block(label.string(), block);
+                std::string const header = std::format("File: {}\n\n", label.string());
+                std::string const body   = fenced_file_body(
+                  infer_lang(p),
+                  number_lines(trim_context_nl(read_file(p), opts.head_lines), opts.numbered),
+                  true);
+                output += render_file_block(label.string(), header, body, {}, v.api_mode);
             }
         }
 
         r.out = std::move(output);
-        r.published.set(keys::files, scope.fact());
+        r.published.set(fact_keys::files, scope.fact());
     }
 
     static void render_help_ci(std::ostream& os) {

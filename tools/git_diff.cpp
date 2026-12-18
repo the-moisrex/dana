@@ -99,13 +99,18 @@ namespace dana {
                     {
                         auto const        lang    = infer_lang(std::string_view{filepath.data(), filepath.size()});
                         std::string const content = read_file(full);
-                        std::string       block;
-                        block  += std::format("File: {} (new)\n", filepath);
-                        block  += '\n';
-                        block  += std::format("```{}\n", lang);
-                        block  += number_lines(trim_context_nl(content, opts.head_lines), opts.numbered);
-                        block  += "```\n";
-                        output += wrap_file_block(filepath, block);
+                        std::string const header  = std::format("File: {} (new)\n\n", filepath);
+                        std::string const body =
+                          fenced_file_body(lang,
+                                           number_lines(trim_context_nl(content, opts.head_lines), opts.numbered));
+                        output += render_file_block(
+                          filepath,
+                          header,
+                          body,
+                          {
+                            {"status", "new"}
+                        },
+                          v.api_mode);
                     }
                     if (nl == std::string::npos) {
                         break;

@@ -19,7 +19,7 @@ namespace dana::agents {
         chat,
     };
 
-    [[nodiscard]] constexpr std::string_view to_string(agent_mode value) noexcept {
+    [[nodiscard]] constexpr std::string_view to_string(agent_mode const value) noexcept {
         return value == agent_mode::ai ? "ai" : "chat";
     }
 

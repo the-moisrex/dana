@@ -137,7 +137,7 @@ namespace dana {
             throw soft_error{std::format("prompt tse.codal: {}\n", exc.what())};
         }
 
-        r.published.set(keys::save_stem, tse_data::save_stem(config.symbol));
+        r.published.set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
         tse_data::publish_identity(r, config.symbol);
         r.out = trim_context(output, config.head_lines);
     }

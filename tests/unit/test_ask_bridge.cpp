@@ -205,6 +205,27 @@ namespace {
         ::close(fds[1]);
     }
 
+    void test_progress_folded() {
+        int fds[2] = {-1, -1};
+        check(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0, "folded: socketpair");
+        std::string const fd_text = std::to_string(fds[0]);
+        ::setenv("DANA_ASK_FD", fd_text.c_str(), 1);
+
+        dana::ask_bridge::tool_finished("call_1", "read", "many lines\n", 0, true, true);
+        dana::ask_bridge::output_folded(true);
+
+        auto const ended = nlohmann::json::parse(read_line(fds[1]), nullptr, false);
+        auto const fold  = nlohmann::json::parse(read_line(fds[1]), nullptr, false);
+        check(ended.value("event", "") == "tool_end", "folded: tool end event");
+        check(ended.value("folded", false), "folded: tool end carries the fold flag");
+        check(fold.value("event", "") == "folded", "folded: output fold event");
+        check(fold.value("folded", false), "folded: output fold event carries the flag");
+
+        ::unsetenv("DANA_ASK_FD");
+        ::close(fds[0]);
+        ::close(fds[1]);
+    }
+
     void test_unavailable() {
         ::unsetenv("DANA_ASK_FD");
         check(!dana::ask_bridge::available(), "unavailable: no env");
@@ -224,6 +245,7 @@ int main() {
     test_permission_reject();
     test_question();
     test_progress();
+    test_progress_folded();
     test_unavailable();
 
     if (failures != 0) {

@@ -224,7 +224,7 @@ namespace dana::agents {
 
         if (spec.single_turn) {
             auto transport = request.open_transport({}, {}, false);
-            if (transport == nullptr) {
+            if (transport == nullptr) [[unlikely]] {
                 throw agent_failure{tool_status::internal_error, "agent: no provider bridge is open\n"};
             }
             auto const result = transport->operations().send(request.input, {});
@@ -257,6 +257,7 @@ namespace dana::agents {
         if (transport == nullptr) {
             throw agent_failure{tool_status::internal_error, "agent: no provider bridge is open\n"};
         }
+        agent_view.api_mode = transport->mode() == bridge_mode::api;
 
         catalog_snapshot snapshot;
         snapshot.entries.reserve(native_defs.size());

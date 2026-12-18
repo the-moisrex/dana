@@ -204,7 +204,8 @@ namespace dana::ask_bridge {
       std::string_view tool_name,
       std::string_view output,
       int              exit_code,
-      bool             succeeded) {
+      bool             succeeded,
+      bool             folded) {
         notify(nlohmann::json{
           {   "kind",                         "progress"},
           {  "event",                         "tool_end"},
@@ -213,6 +214,15 @@ namespace dana::ask_bridge {
           { "status", succeeded ? "completed" : "failed"},
           {"content",                             output},
           {   "exit",                          exit_code},
+          { "folded",                             folded},
+        });
+    }
+
+    void output_folded(bool folded) {
+        notify(nlohmann::json{
+          {  "kind", "progress"},
+          { "event",   "folded"},
+          {"folded",     folded},
         });
     }
 

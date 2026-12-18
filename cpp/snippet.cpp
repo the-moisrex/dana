@@ -134,6 +134,45 @@ namespace dana::cpp_core {
 
         [[nodiscard]] file_header parse_file_header(std::string_view line) {
             line = trim_view(line);
+            if (line.starts_with("<file ")) {
+                auto const attr = [&](std::string_view key) -> std::string_view {
+                    std::string const needle = std::string(key) + "=\"";
+                    auto const        at     = line.find(needle);
+                    if (at == std::string_view::npos) {
+                        return {};
+                    }
+                    auto const begin = at + needle.size();
+                    auto const end   = line.find('"', begin);
+                    if (end == std::string_view::npos) {
+                        return {};
+                    }
+                    return line.substr(begin, end - begin);
+                };
+                auto const name = attr("name");
+                if (name.empty()) {
+                    return {};
+                }
+                std::string label     = std::string(name);
+                std::size_t number    = 0;
+                bool        have_line = false;
+                auto const  line_attr = attr("line");
+                if (!line_attr.empty() && all_digits(line_attr)) {
+                    for (char const c : line_attr) {
+                        number = number * 10 + static_cast<std::size_t>(c - '0');
+                    }
+                    have_line = true;
+                }
+                auto const colon = name.rfind(':');
+                if (colon != std::string_view::npos && all_digits(name.substr(colon + 1))) {
+                    label = std::string(name.substr(0, colon));
+                    if (!have_line) {
+                        for (char const c : name.substr(colon + 1)) {
+                            number = number * 10 + static_cast<std::size_t>(c - '0');
+                        }
+                    }
+                }
+                return file_header{.label = std::move(label), .line = number};
+            }
             if (!line.starts_with("File:")) {
                 return {};
             }

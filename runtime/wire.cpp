@@ -21,6 +21,7 @@ namespace dana {
         constexpr std::uint32_t wire_stderr_streamed = 1U << 6U;
         constexpr std::uint32_t wire_restore_append  = 1U << 7U;
         constexpr std::uint32_t wire_silent          = 1U << 8U;
+        constexpr std::uint32_t wire_folded          = 1U << 9U;
 
     } // namespace
 
@@ -53,6 +54,9 @@ namespace dana {
         }
         if (outcome.silent) {
             flags |= wire_silent;
+        }
+        if (outcome.folded) {
+            flags |= wire_folded;
         }
 
         std::string blob;
@@ -111,6 +115,7 @@ namespace dana {
         outcome.stderr_streamed = (flags & wire_stderr_streamed) != 0;
         outcome.restore_append  = (flags & wire_restore_append) != 0;
         outcome.silent          = (flags & wire_silent) != 0;
+        outcome.folded          = (flags & wire_folded) != 0;
         outcome.exit_code       = static_cast<int>(exit_code);
         return outcome;
     }

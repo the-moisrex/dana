@@ -111,8 +111,7 @@ namespace dana::agents {
 
     // The controller interface. The agent owns the loop; it may drive the
     // shared `run_agent_loop` or orchestrate several phases itself.
-    struct agent {
-      public:
+    struct [[nodiscard]] agent {
         agent()          = default;
         virtual ~agent() = default;
 

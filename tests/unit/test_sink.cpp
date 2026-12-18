@@ -91,28 +91,12 @@ namespace {
         streamed_stdout.clear();
         streamed_stderr.clear();
 
-        std::array<std::string_view, 0> args{};
-        facts                           prior;
-        environment                     env;
-        stdin_source                    in;
-        stream_config                   stream{
-          .stdout_writer = &collect_stdout,
-          .stderr_writer = &collect_stderr,
-          .stream_stdout = true,
-          .stream_stderr = true,
-        };
-        view const streamed{
-          .name   = "test",
-          .args   = args,
-          .text   = {},
-          .prior_ = &prior,
-          .env_   = &env,
-          .in_    = &in,
-          .stream = stream,
-        };
-
         result out;
-        auto   result = run_sink_tool(streamed, out, {"sh", "-c", "printf out; printf err >&2"}, "");
+        out.stream.stream_stdout = true;
+        out.stream.stream_stderr = true;
+        out.stream.stdout_writer = &collect_stdout;
+        out.stream.stderr_writer = &collect_stderr;
+        auto const result        = run_sink_tool(out, {"sh", "-c", "printf out; printf err >&2"}, "");
         check(result.exit_code == 0, "sink tool: exit code");
         check(out.out == "out", "sink tool: stdout retained in the result");
         check(out.stderr_buffer == "err", "sink tool: stderr retained separately");
@@ -121,7 +105,8 @@ namespace {
         check(out.stdout_streamed, "sink tool: stdout streamed flag");
         check(out.stderr_streamed, "sink tool: stderr streamed flag");
 
-        auto timed = run_sink_tool(streamed, out, {"sh", "-c", "exec sleep 5"}, "", std::chrono::milliseconds{50});
+        constexpr auto kShortTimeout = std::chrono::milliseconds{50};
+        auto const     timed         = run_sink_tool(out, {"sh", "-c", "exec sleep 5"}, "", kShortTimeout);
         check(timed.timed_out, "sink tool: timeout kills a silent child");
         check(timed.exit_code == -1, "sink tool: timed-out child has no exit code");
     }

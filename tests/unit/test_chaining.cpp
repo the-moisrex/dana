@@ -178,7 +178,7 @@ namespace {
             declaration d{.args = foolad, .env_ = &env, .prior_ = &declared, .declared_ = &declared};
             tse_data::declare_identifier(d);
         }
-        check(declared.get(keys::tse_symbol) == "foolad", "tse declare: the symbol is published for siblings");
+        check(declared.get(fact_keys::tse_symbol) == "foolad", "tse declare: the symbol is published for siblings");
 
         stdin_source in;
         {
@@ -195,7 +195,7 @@ namespace {
             declaration d{.args = khodro, .env_ = &env, .prior_ = &declared, .declared_ = &declared};
             tse_data::declare_identifier(d);
         }
-        check(declared.get(keys::tse_symbol) == "foolad", "tse declare: the first declaration wins");
+        check(declared.get(fact_keys::tse_symbol) == "foolad", "tse declare: the first declaration wins");
 
         // Flags and their values are skipped when looking for the identifier.
         facts                           fresh;
@@ -204,7 +204,7 @@ namespace {
             declaration d{.args = flagged, .env_ = &env, .prior_ = &fresh, .declared_ = &fresh};
             tse_data::declare_identifier(d);
         }
-        check(fresh.get(keys::tse_symbol) == "khodro", "tse declare: flag values are skipped");
+        check(fresh.get(fact_keys::tse_symbol) == "khodro", "tse declare: flag values are skipped");
 
         // A `.stock` snapshot is not an instrument identifier for the other prompts.
         facts                           snapshot;
@@ -213,7 +213,7 @@ namespace {
             declaration d{.args = file, .env_ = &env, .prior_ = &snapshot, .declared_ = &snapshot};
             tse_data::declare_identifier(d);
         }
-        check(!snapshot.get(keys::tse_symbol), "tse declare: a .stock snapshot is not borrowed as a symbol");
+        check(!snapshot.get(fact_keys::tse_symbol), "tse declare: a .stock snapshot is not borrowed as a symbol");
     }
 
     void test_clipboard_prompts_registered() {

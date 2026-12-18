@@ -134,6 +134,20 @@ namespace dana::compress {
             if (rest.empty()) {
                 return std::nullopt;
             }
+            if (rest.starts_with("<file ") || rest.starts_with("<directory ")) {
+                auto const at = rest.find("name=\"");
+                if (at != std::string_view::npos) {
+                    auto const begin = at + 6;
+                    auto const end   = rest.find('"', begin);
+                    if (end != std::string_view::npos) {
+                        auto const name = rest.substr(begin, end - begin);
+                        if (looks_like_path(name)) {
+                            return std::string(name);
+                        }
+                    }
+                }
+                return std::nullopt;
+            }
             std::size_t i = 0;
             while (i < rest.size() && rest[i] == '#') {
                 ++i;
@@ -515,7 +529,11 @@ namespace dana::compress {
         return rep;
     }
 
-    report compress_files(std::span<std::filesystem::path const> files, signals base, options const& opt) {
+    report compress_files(
+      std::span<std::filesystem::path const> files,
+      signals                                base,
+      options const&                         opt,
+      bool const                             api_mode) {
         std::string document;
         for (auto const& file : files) {
             std::string const content = read_file(file);
@@ -525,14 +543,9 @@ namespace dana::compress {
             auto const rel = fs::relative_path(
               file,
               base.project.root.empty() ? std::nullopt : std::optional<std::filesystem::path>(base.project.root));
-            std::string block;
-            block += std::format("### {}\n\n{}\n", rel.string(), fence_for(infer_lang(file)));
-            block += content;
-            if (content.back() != '\n') {
-                block.push_back('\n');
-            }
-            block    += "```\n";
-            document += wrap_file_block(rel.string(), block);
+            std::string const header  = std::format("### {}\n\n", rel.string());
+            std::string const body    = fenced_file_body(infer_lang(file), content);
+            document                 += render_file_block(rel.string(), header, body, {}, api_mode);
         }
         return compress_document(document, std::move(base), opt);
     }

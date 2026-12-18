@@ -86,7 +86,7 @@ namespace {
         auto const b = file_key(s.root / "b.txt");
 
         facts prior;
-        prior.set(keys::files, a + "\n" + b + "\n");
+        prior.set(fact_keys::files, a + "\n" + b + "\n");
         file_scope scope{prior};
 
         check(scope.seen(s.root / "a.txt"), "a prior key is seen");
@@ -107,7 +107,7 @@ namespace {
     void test_blank_lines(scratch const& s) {
         auto const a = file_key(s.root / "a.txt");
         facts      prior;
-        prior.set(keys::files, "\n" + a + "\n\n");
+        prior.set(fact_keys::files, "\n" + a + "\n\n");
         file_scope scope{prior};
         check(scope.seen(s.root / "a.txt"), "blank lines in the fact are ignored");
         check_eq(scope.fact(), a + "\n", "blank lines are not re-published");

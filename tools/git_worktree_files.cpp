@@ -137,22 +137,23 @@ namespace dana {
             }
 
             scope.mark(*resolved);
-            std::string block = std::format("File {}", rel.string());
+            std::string     header = std::format("File {}", rel.string());
+            file_attributes attrs;
             if (opts.head_lines) {
-                block += " (first " + std::to_string(*opts.head_lines) + " lines)";
+                header += " (first " + std::to_string(*opts.head_lines) + " lines)";
+                attrs.emplace_back("lines", std::format("1-{}", *opts.head_lines));
             }
-            block  += "\n\n";
-            block  += std::format("```{}\n", lang);
-            block  += number_lines(trim_context_nl(raw, opts.head_lines), opts.numbered);
-            block  += "\n```\n";
-            output += wrap_file_block(rel.string(), block);
+            header += "\n\n";
+            std::string const body =
+              fenced_file_body(lang, number_lines(trim_context_nl(raw, opts.head_lines), opts.numbered), true);
+            output += render_file_block(rel.string(), header, body, attrs, v.api_mode);
         }
 
         if (!error.empty()) {
             r.err = std::move(error);
         }
         r.out = std::move(output);
-        r.published.set(keys::files, scope.fact());
+        r.published.set(fact_keys::files, scope.fact());
     }
 
     static void render_help_git_worktree_files(std::ostream& os) {

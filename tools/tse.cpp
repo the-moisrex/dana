@@ -24,7 +24,7 @@ namespace dana {
         if (!errors.empty()) {
             r.err = std::move(errors);
         }
-        r.published.set(keys::save_stem, tse_data::save_stem(config));
+        r.published.set(fact_keys::save_stem, tse_data::save_stem(config));
         tse_data::publish_identity(r, config.symbol);
         r.out = std::move(output);
     }

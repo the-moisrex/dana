@@ -29,7 +29,7 @@ namespace dana {
         for (auto const& file : files) {
             std::filesystem::path const path(file);
             if (is_regular_file(path)) {
-                output += embed_file_block(path, opts);
+                output += embed_file_block(path, opts, v.api_mode);
             } else [[unlikely]] {
                 error += std::format("Warning: File '{}' not found.\n", file);
             }

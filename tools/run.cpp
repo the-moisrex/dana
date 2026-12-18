@@ -60,8 +60,8 @@ namespace dana {
         // without a sink barrier). The *focus* needs the run output, so it is published
         // as an artifact instead — visible to a later batch.
         void declare_run(declaration& d) {
-            if (!prior_of(d).get(keys::mode)) {
-                declared_of(d).set(keys::mode, signals::to_string(signals::intent::debug));
+            if (!prior_of(d).get(fact_keys::mode)) {
+                declared_of(d).set(fact_keys::mode, signals::to_string(signals::intent::debug));
             }
         }
 
@@ -122,7 +122,7 @@ namespace dana {
         // those regions whole. Published as an artifact because it needs the output.
         auto const focus = dana::signals::extract_focus(search_output);
         if (!focus.empty()) {
-            r.published.set(keys::focus, dana::signals::join_focus(focus));
+            r.published.set(fact_keys::focus, dana::signals::join_focus(focus));
         }
 
         std::string output;

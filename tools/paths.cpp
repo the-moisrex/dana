@@ -235,30 +235,33 @@ namespace dana {
                 end                        = std::min(end, total);
                 auto lines                 = to_sed_lines(content);
 
-                std::string block;
-                block += "File " + rel.string() + " around line " + std::to_string(ln) + " (lines " +
-                         std::to_string(start) + "\u2013" + std::to_string(end) + "):\n\n";
-                block += std::format("```{}\n", lang);
+                std::string const header = "File " + rel.string() + " around line " + std::to_string(ln) + " (lines " +
+                                           std::to_string(start) + "\u2013" + std::to_string(end) + "):\n\n";
+                std::string       body;
                 if (start <= end && start >= 1 && static_cast<std::size_t>(end) <= lines.size()) {
                     for (std::int64_t i = start; i <= end; ++i) {
-                        block += lines[static_cast<std::size_t>(i - 1)];
-                        block += '\n';
+                        body += lines[static_cast<std::size_t>(i - 1)];
+                        body += '\n';
                     }
                 }
-                block  += "\n```\n";
-                output += wrap_file_block(rel.string(), block);
+                std::string const     fenced = fenced_file_body(lang, body, true);
+                file_attributes const attrs{
+                  {"line", std::to_string(ln)},
+                  {"lines", std::format("{}-{}", start, end)},
+                };
+                output += render_file_block(rel.string(), header, fenced, attrs, v.api_mode);
             } else {
                 // embed_file "$resolved" "$rel": no blank after the heading, then
                 // the trimmed file and its closing fence, wrapped in <file>.
-                std::string block;
-                block += std::format("File: {}\n```{}\n", rel.string(), lang);
+                std::string const header = std::format("File: {}\n", rel.string());
+                std::string       content;
                 if (!sed_error.empty()) {
                     sed_warnings += sed_error;
                 } else {
-                    block += trim_context_nl(read_file(std::filesystem::path(resolved)), head_lines);
+                    content = trim_context_nl(read_file(std::filesystem::path(resolved)), head_lines);
                 }
-                block  += "```\n";
-                output += wrap_file_block(rel.string(), block);
+                std::string const body  = fenced_file_body(lang, content);
+                output                 += render_file_block(rel.string(), header, body, {}, v.api_mode);
             }
         }
 

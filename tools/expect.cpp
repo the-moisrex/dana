@@ -49,7 +49,7 @@ namespace dana {
         });
 
         r.out = entries.size() == 1 ? extract::contract_for(entries.front()) : extract::combined_contract(entries);
-        r.published.set(keys::expect, extract::format_plan(entries));
+        r.published.set(fact_keys::expect, extract::format_plan(entries));
     }
 
     static void render_help_expect(std::ostream& os) {

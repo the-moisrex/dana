@@ -154,7 +154,7 @@ namespace dana {
             std::optional<extract::selection> sel;
             if (!spec.selector.empty()) {
                 sel = extract::parse_selection(spec.selector);
-            } else if (auto expected = prior_of(v).get(keys::expect)) {
+            } else if (auto expected = prior_of(v).get(fact_keys::expect)) {
                 sel = extract::primary(*expected);
             }
             if (!sel.has_value()) {

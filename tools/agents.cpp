@@ -20,13 +20,13 @@ namespace dana {
         // frequently contains ``` blocks that would break an outer markdown fence.
         // Format matches embed_agent_file: "File: <basename>", ```text, file body
         // (head-capped), ```, wrapped in <file name="..."> delimiters.
-        std::string embed_agent_file(std::filesystem::path const& path, std::optional<std::size_t> head_lines) {
-            std::string block;
-            block += std::format("File: {}\n", path.filename().string());
-            block += "```text\n";
-            block += trim_context_nl(read_file(path), head_lines);
-            block += "```\n";
-            return wrap_file_block(path.filename().string(), block);
+        std::string embed_agent_file(std::filesystem::path const& path,
+                                     std::optional<std::size_t>   head_lines,
+                                     bool const                   api_mode) {
+            auto const        name   = path.filename().string();
+            std::string const header = std::format("File: {}\n", name);
+            std::string const body   = fenced_file_body("text", trim_context_nl(read_file(path), head_lines));
+            return render_file_block(name, header, body, {}, api_mode);
         }
 
         // `stat -Lc '%d:%i'` — device+inode of the target (symlinks followed), used to
@@ -82,7 +82,7 @@ namespace dana {
                 return false;
             }
             scope.mark(path);
-            output += embed_agent_file(path, head_lines);
+            output += embed_agent_file(path, head_lines, v.api_mode);
             return true;
         };
 
@@ -146,7 +146,7 @@ namespace dana {
         }
 
         r.out = std::move(output);
-        r.published.set(keys::files, scope.fact());
+        r.published.set(fact_keys::files, scope.fact());
     }
 
     static void render_help_agents(std::ostream& os) {

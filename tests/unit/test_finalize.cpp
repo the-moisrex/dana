@@ -35,7 +35,7 @@ namespace {
 
     void finalize_a(finalize_view const& hook_view) {
         calls().emplace_back("a");
-        check(known_of(hook_view).get(keys::commit_apply).has_value(), "a: sees the final facts");
+        check(known_of(hook_view).get(fact_keys::commit_apply).has_value(), "a: sees the final facts");
     }
 
     void finalize_b(finalize_view const&) {
@@ -82,7 +82,7 @@ namespace {
         };
         facts             known;
         environment const env;
-        known.set(keys::commit_apply, "index");
+        known.set(fact_keys::commit_apply, "index");
 
         int const code = run_finalizers(targets, env, known, {}, false);
 

@@ -49,7 +49,7 @@ namespace dana {
             }
 
             auto const fact = clear ? std::string{} : filter.exclude_fact(patterns);
-            r.published.set(keys::excluded_files, fact);
+            r.published.set(fact_keys::excluded_files, fact);
 
             if (list || clear) {
                 std::string report = clear ? "files.exclude: cleared\n" : "files.exclude:\n";

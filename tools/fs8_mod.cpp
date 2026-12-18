@@ -14,24 +14,24 @@ namespace dana {
         // a missing file; otherwise "File: <label>", ```lang fence, the head-capped
         // body, and a closing fence, wrapped in <file name="..."> delimiters.
         // infer_lang keys off the basename.
-        void embed_file(std::string&                 out,
-                        std::string&                 err,
-                        std::filesystem::path const& path,
-                        std::string_view             label,
-                        std::optional<std::size_t>   head_lines) {
+        void embed_file(
+          std::string&                 out,
+          std::string&                 err,
+          std::filesystem::path const& path,
+          std::string_view             label,
+          std::optional<std::size_t>   head_lines,
+          bool                         api_mode) {
             std::error_code ec;
             if (!std::filesystem::is_regular_file(path, ec) || ec) [[unlikely]] {
                 err += std::format("Warning: context file not found: {}\n", path.string());
                 return;
             }
-            std::string const base = path.filename().string();
-            std::string       name = label.empty() ? base : std::string(label);
-            std::string       block;
-            block += std::format("File: {}\n", name);
-            block += std::format("```{}\n", infer_lang(std::string_view{base}));
-            block += trim_context_nl(read_file(path), head_lines);
-            block += "```\n";
-            out   += wrap_file_block(name, block);
+            std::string const base   = path.filename().string();
+            std::string       name   = label.empty() ? base : std::string(label);
+            std::string const header = std::format("File: {}\n", name);
+            std::string const body =
+              fenced_file_body(infer_lang(std::string_view{base}), trim_context_nl(read_file(path), head_lines));
+            out += render_file_block(name, header, body, {}, api_mode);
         }
 
         // Port of find_foresight_root: walk from $PWD to / looking for AGENTS.md + mods/.
@@ -73,7 +73,7 @@ namespace dana {
           "correct, buildable mod that follows all project conventions.\n\n";
 
         out += "## Project overview\n";
-        embed_file(out, err, root / "AGENTS.md", "foresight/AGENTS.md", head_lines);
+        embed_file(out, err, root / "AGENTS.md", "foresight/AGENTS.md", head_lines, v.api_mode);
 
         out += "\n## How to write a mod (guide)\n\n";
         out +=
@@ -117,19 +117,19 @@ namespace dana {
           "- `pimpl_idiom`-based mods allocate lazily at `start`; handlers must outlive the pipeline.\n";
 
         out += "\n## Example: header-only mod (stopper.ixx)\n";
-        embed_file(out, err, root / "mods/stopper.ixx", "mods/stopper.ixx", head_lines);
+        embed_file(out, err, root / "mods/stopper.ixx", "mods/stopper.ixx", head_lines, v.api_mode);
 
         out += "\n## Example: mod with state + .cxx (scale.ixx)\n";
-        embed_file(out, err, root / "mods/scale.ixx", "mods/scale.ixx", head_lines);
+        embed_file(out, err, root / "mods/scale.ixx", "mods/scale.ixx", head_lines, v.api_mode);
 
         out += "\n## Example: .cxx implementation (scale.cxx)\n";
-        embed_file(out, err, root / "mods/scale.cxx", "mods/scale.cxx", head_lines);
+        embed_file(out, err, root / "mods/scale.cxx", "mods/scale.cxx", head_lines, v.api_mode);
 
         out += "\n## Example: mod with pimpl (io_manager.ixx header)\n";
-        embed_file(out, err, root / "mods/io_manager.ixx", "mods/io_manager.ixx", head_lines);
+        embed_file(out, err, root / "mods/io_manager.ixx", "mods/io_manager.ixx", head_lines, v.api_mode);
 
         out += "\n## Registration: mods/mods.ixx (export imports)\n";
-        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines);
+        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, v.api_mode);
 
         r.out = std::move(out);
         r.err = std::move(err);

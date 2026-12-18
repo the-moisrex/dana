@@ -185,7 +185,7 @@ namespace dana {
             if (ctx.prior == nullptr) {
                 return false;
             }
-            return ctx.prior->get(keys::clang_tidy).has_value() || tool_extra_contains(ctx, "clang-tidy") ||
+            return ctx.prior->get(fact_keys::clang_tidy).has_value() || tool_extra_contains(ctx, "clang-tidy") ||
                    tool_extra_contains(ctx, "nolint");
         }
 

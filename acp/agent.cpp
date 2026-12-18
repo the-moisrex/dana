@@ -268,10 +268,12 @@ namespace dana::acp {
         // Facts that make sense across separate TUI chain submissions. Everything
         // else (turn-local answers, `no_changes`, save targets, ...) must not leak
         // into the next submission.
-        constexpr std::array<keys, 3> kChainFactKeys = {
-          keys::symbol_names,
-          keys::symbol_files,
-          keys::symbol_ranges,
+        constexpr std::array<fact_keys, 5> kChainFactKeys = {
+          fact_keys::symbol_names,
+          fact_keys::symbol_files,
+          fact_keys::symbol_ranges,
+          fact_keys::ai_provider,
+          fact_keys::ai_answer,
         };
 
         void merge_chain_facts(facts& target, facts const& source) {
@@ -391,13 +393,17 @@ namespace dana::acp {
           session_state&   session,
           std::string_view id,
           std::string_view status,
-          std::string_view detail) {
+          std::string_view detail,
+          bool             folded = false) {
             if (auto* item = timeline_find(session, "tool", id)) {
                 if (!status.empty()) {
                     (*item)["status"] = std::string(status);
                 }
                 if (!detail.empty()) {
                     (*item)["detail"] = std::string(detail);
+                }
+                if (folded) {
+                    (*item)["folded"] = true;
                 }
                 return;
             }
@@ -407,6 +413,9 @@ namespace dana::acp {
               {"status", std::string(status)},
               {"detail", std::string(detail)},
             };
+            if (folded) {
+                entry["folded"] = true;
+            }
             session.record.timeline.push_back(std::move(entry));
         }
 
@@ -994,6 +1003,9 @@ namespace dana::acp {
                   ai::prepare_sink(session.options->provider, text::string_views(session.options->provider_args));
                 session.instance = setup.instance;
                 session.cli      = setup.options;
+                if (session.current) {
+                    session.current->api_mode = session.instance->info().api;
+                }
                 if (session.cli.context_tokens != 0) {
                     session.record.context_limit = static_cast<std::int64_t>(session.cli.context_tokens);
                 }
@@ -1790,12 +1802,15 @@ namespace dana::acp {
                 std::string const status = ok(executed) ? "completed" : "failed";
                 m_connection.write(session_update(
                   session.record.id,
-                  tool_call_status_update(call.id,
-                                          status,
-                                          tool_content(executed.content),
-                                          session.record.agent,
-                                          duration_ms)));
-                timeline_tool_finish(session, call.id, status, executed.content);
+                  tool_call_status_update(
+                    call.id,
+                    status,
+                    tool_content(executed.content),
+                    session.record.agent,
+                    duration_ms,
+                    json(),
+                    executed.folded)));
+                timeline_tool_finish(session, call.id, status, executed.content, executed.folded);
                 timeline_set_meta(session, "tool", call.id, session.record.agent, duration_ms, json());
                 persist(session);
 
@@ -1841,7 +1856,9 @@ namespace dana::acp {
                         for (auto const& token : tokenize_chain(text)) {
                             if (token.size() > 1 && token.front() == '.') {
                                 std::string_view const name(token.data() + 1, token.size() - 1);
-                                if (agents::is_agent_prompt_name(name)) {
+                                if (name == "ai.reply" || name == "chat.reply") {
+                                    turn_acted = true;
+                                } else if (agents::is_agent_prompt_name(name)) {
                                     session.last_actor = std::string(name);
                                     turn_acted         = true;
                                 } else if (name == "reply") {
@@ -1894,7 +1911,15 @@ namespace dana::acp {
                     }
                     std::string_view const name(token.data() + 1, token.size() - 1);
                     last_acted = false;
-                    if (agents::is_agent_prompt_name(name)) {
+                    if (name == "ai.reply" || name == "chat.reply") {
+                        acted        = true;
+                        last_acted   = true;
+                        has_reply    = true;
+                        reply_answer = session.last_answer;
+                        if (!actor.empty()) {
+                            reply_actor = actor;
+                        }
+                    } else if (agents::is_agent_prompt_name(name)) {
                         acted      = true;
                         last_acted = true;
                         actor      = std::string(name);
@@ -1951,8 +1976,9 @@ namespace dana::acp {
                 std::unordered_map<std::string, std::chrono::steady_clock::time_point> tool_starts;
                 ai::token_usage                                                        step_usage;
                 std::string                                                            step_model;
+                bool                                                                   step_folded = false;
                 auto const                                                             on_progress =
-                  [this, &session, &tool_ids, &tool_starts, &step_usage, &step_model, thought_id](
+                  [this, &session, &tool_ids, &tool_starts, &step_usage, &step_model, &step_folded, thought_id](
                     nlohmann::json const& event) {
                       std::string const event_kind = event.value("event", std::string{});
                       std::string const child_id   = event.value("id", std::string{});
@@ -2006,6 +2032,7 @@ namespace dana::acp {
                           std::string const tool_id = found != tool_ids.end() ? found->second : "chain_" + ai::uuid4();
                           std::string const status  = event.value("status", std::string{"completed"});
                           std::string const content = event.value("content", std::string{});
+                          bool const        folded  = event.value("folded", false);
                           std::int64_t      duration_ms = 0;
                           if (auto const start = tool_starts.find(child_id); start != tool_starts.end()) {
                               duration_ms = elapsed_ms(start->second);
@@ -2013,14 +2040,19 @@ namespace dana::acp {
                           }
                           m_connection.write(session_update(
                             session.record.id,
-                            tool_call_status_update(tool_id,
-                                                    status,
-                                                    tool_content(content),
-                                                    session.record.agent,
-                                                    duration_ms)));
-                          timeline_tool_finish(session, tool_id, status, content);
+                            tool_call_status_update(
+                              tool_id,
+                              status,
+                              tool_content(content),
+                              session.record.agent,
+                              duration_ms,
+                              json(),
+                              folded)));
+                          timeline_tool_finish(session, tool_id, status, content, folded);
                           timeline_set_meta(session, "tool", tool_id, session.record.agent, duration_ms, json());
                           persist(session);
+                      } else if (event_kind == "folded") {
+                          step_folded = step_folded || event.value("folded", false);
                       }
                   };
 
@@ -2085,7 +2117,8 @@ namespace dana::acp {
                         m_connection.write(session_update(session.record.id, chain_context_update(delta)));
                     } else {
                         m_connection.write(
-                          session_update(session.record.id, chain_output_update(delta, plain_output, output_id)));
+                          session_update(session.record.id,
+                                         chain_output_update(delta, plain_output, output_id, step_folded)));
                         m_connection.write(session_update(
                           session.record.id,
                           message_meta_update(output_id,
@@ -2127,6 +2160,9 @@ namespace dana::acp {
                     };
                     if (plain_output) {
                         entry["plain"] = true;
+                    }
+                    if (step_folded) {
+                        entry["folded"] = true;
                     }
                     if (!step_model.empty()) {
                         entry["model"] = step_model;

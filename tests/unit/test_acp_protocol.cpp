@@ -182,6 +182,22 @@ namespace {
         auto const changed = agent_changed_update("plan");
         check(changed.value("sessionUpdate", "") == "agent_changed", "an agent change update is typed");
         check(changed.value("agent", "") == "plan", "an agent change update carries the agent");
+
+        auto const folded_output = chain_output_update("body", true, "m2", true);
+        check(folded_output.value("plain", false), "a folded chain output can also be plain");
+        check(folded_output.value("folded", false), "a chain output can ask the client to fold it");
+        check(!chain_output_update("body").contains("folded"), "unfolded chain output omits the fold flag");
+
+        auto const folded_tool = tool_call_status_update(
+          "t1",
+          "completed",
+          nlohmann::json::array(),
+          "build",
+          10,
+          nlohmann::json::object(),
+          true);
+        check(folded_tool.value("folded", false), "a tool status update can ask the client to fold it");
+        check(!done.contains("folded"), "a normal tool status update omits the fold flag");
     }
 
 } // namespace

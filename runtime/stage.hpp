@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -28,14 +29,19 @@ namespace dana {
         std::optional<std::filesystem::path> (*resolve_input_file)(std::string_view) = nullptr;
     };
 
-    // The live-terminal writers. A parallel or captured segment leaves the stream
-    // flags false, so write_stdout() only accumulates and the dispatcher emits the
-    // result in chain order; a streaming sink tees each chunk as it arrives.
+    // The live-terminal writers a dispatcher installs on a result. A parallel or
+    // captured segment leaves the stream flags false, so write_stdout() only
+    // accumulates and the dispatcher emits the result in chain order; a streaming
+    // segment tees each chunk as it arrives. `finish_stdout`/`finish_stderr` let
+    // the writer flush any framing state (a held trailing newline, a buffered
+    // sanitizer tail) once the tool returns.
     struct [[nodiscard]] stream_config {
-        void (*stdout_writer)(std::string_view) = nullptr;
-        void (*stderr_writer)(std::string_view) = nullptr;
-        bool stream_stdout                      = false;
-        bool stream_stderr                      = false;
+        std::function<void(std::string_view)> stdout_writer;
+        std::function<void(std::string_view)> stderr_writer;
+        std::function<void()>                 finish_stdout;
+        std::function<void()>                 finish_stderr;
+        bool                                  stream_stdout = false;
+        bool                                  stream_stderr = false;
     };
 
     // The shared, spend-once stdin. `piped()` says a pipe was attached;
@@ -90,12 +96,9 @@ namespace dana {
         // Declarations for this batch plus the artifacts of completed segments.
         // Borrowed pointers (not references) keep the struct assignable; the
         // `prior_of`/`env_of`/`in_of` free functions read them.
-        facts const*       prior_ = nullptr;
-        environment const* env_   = nullptr;
-        stdin_source*      in_    = nullptr;
-        // Default-constructed unless the dispatcher is streaming this segment, so a
-        // segment only reads it and an in-process child inherits the defaults.
-        stream_config stream{};
+        facts const*       prior_       = nullptr;
+        environment const* env_         = nullptr;
+        stdin_source*      in_          = nullptr;
         // The live chain state (sinks only; null for ordinary prompts and in the
         // no-sink path). Read-only: a prompt never mutates it. `.stash` reads the
         // raw text and artifacts from here, without the redaction legend the sink
@@ -109,6 +112,11 @@ namespace dana {
         // an agent narrows it through `loop_spec::granted` and nested tools
         // inherit the parent's mask.
         access granted                  = access::all;
+        // True when the segment runs as an API tool call. File-producing tools
+        // omit their inner "File: ..." / "Read file ..." heading in API mode and
+        // carry its details as <file ...> attributes instead. Direct chains and
+        // chat transports keep the heading (the default).
+        bool api_mode                   = false;
     };
 
     // Everything a segment may produce. The dispatcher sanitizes `out`, merges
@@ -131,8 +139,19 @@ namespace dana {
         // Sink-only: keep `out` for the chain context and the history record but do
         // not print or copy it (`.stashed --quiet`).
         bool silent                               = false;
+        // Ask the TUI to fold this tool's output by default (long listings,
+        // skills, read-only command output).
+        bool folded                               = false;
         bool stdout_streamed                      = false;
         bool stderr_streamed                      = false;
+        // Installed by the dispatcher (see stream_config): tools write chunks
+        // through write_stdout/write_stderr, which always accumulate and tee to
+        // the live writer when one is installed.
+        stream_config stream{};
+
+        void write_stdout(std::string_view chunk);
+        void write_stderr(std::string_view chunk);
+        void finish_streams() const;
     };
 
     // The cheap, argv/env-derived pre-pass: run in the dispatcher (the parent)

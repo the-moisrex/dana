@@ -264,7 +264,7 @@ namespace dana {
         if (!has_content) {
             r.out.clear();
             r.err = "No changes found in the repository.\n";
-            r.published.set(keys::no_changes, "1");
+            r.published.set(fact_keys::no_changes, "1");
             return;
         }
 
@@ -273,13 +273,12 @@ namespace dana {
 
         file_scope scope(prior_of(v));
 
-        // Reads GIT_ROOT/filepath as a full file block with the given heading
-        // suffix (e.g. "(new)" or "(status: M)"); returns false when the file is
-        // absent, filtered out, or already emitted. `track` marks a full-file
+        // Reads GIT_ROOT/filepath as a full file block with the given status
+        // ("new" or a name-status code such as "M"); returns false when the file
+        // is absent, filtered out, or already emitted. `track` marks a full-file
         // emission for the chain-wide dedup; a diff-only mode passes false, since
         // a diff is not the file's content.
-        auto emit_file =
-          [&](std::string& out, std::string_view filepath, std::string_view heading, bool track) -> bool {
+        auto emit_file = [&](std::string& out, std::string_view filepath, std::string_view status, bool track) -> bool {
             std::filesystem::path full = git_root / filepath;
             std::error_code       ec;
             if (!std::filesystem::is_regular_file(full, ec) || ec) {
@@ -296,13 +295,18 @@ namespace dana {
             if (track) {
                 scope.mark(full);
             }
-            std::string block;
-            block += std::format("File: {} {}\n", filepath, heading);
-            block += '\n';
-            block += std::format("```{}\n", infer_lang(name));
-            block += number_lines(trim_context_nl(content, head_lines), numbered);
-            block += "```\n";
-            out   += wrap_file_block(filepath, block);
+            std::string const header = status == "new" ? std::format("File: {} (new)\n\n", filepath)
+                                                       : std::format("File: {} (status: {})\n\n", filepath, status);
+            std::string const body =
+              fenced_file_body(infer_lang(name), number_lines(trim_context_nl(content, head_lines), numbered));
+            out += render_file_block(
+              filepath,
+              header,
+              body,
+              {
+                {"status", std::string(status)}
+            },
+              v.api_mode);
             return true;
         };
 
@@ -347,31 +351,31 @@ namespace dana {
             }
             std::string body;
             for (auto const& filepath : split_lines(untracked_files)) {
-                emit_file(body, filepath, "(new)", false);
+                emit_file(body, filepath, "new", false);
             }
             append_section("Untracked files:\n\n", body);
         } else if (output_full) {
             std::string body;
             each_name_status(staged_files, [&](std::string_view const st, std::string_view const fp) {
-                emit_file(body, fp, std::format("(status: {})", st), true);
+                emit_file(body, fp, st, true);
             });
             append_section("Staged files:\n\n", body);
 
             body.clear();
             each_name_status(unstaged_files, [&](std::string_view const st, std::string_view const fp) {
-                emit_file(body, fp, std::format("(status: {})", st), true);
+                emit_file(body, fp, st, true);
             });
             append_section("Unstaged files:\n\n", body);
 
             body.clear();
             for (auto const& filepath : split_lines(untracked_files)) {
-                emit_file(body, filepath, "(new)", true);
+                emit_file(body, filepath, "new", true);
             }
             append_section("Untracked files:\n\n", body);
         } else if (output_full_diff) {
             std::string body;
             each_name_status(staged_files, [&](std::string_view const st, std::string_view fp) {
-                emit_file(body, fp, std::format("(status: {})", st), true);
+                emit_file(body, fp, st, true);
             });
             append_section("Staged files:\n\n", body);
             if (!staged_diff.empty()) {
@@ -380,7 +384,7 @@ namespace dana {
 
             body.clear();
             each_name_status(unstaged_files, [&](std::string_view const st, std::string_view const fp) {
-                emit_file(body, fp, std::format("(status: {})", st), true);
+                emit_file(body, fp, st, true);
             });
             append_section("Unstaged files:\n\n", body);
             if (!unstaged_diff.empty()) {
@@ -389,7 +393,7 @@ namespace dana {
 
             body.clear();
             for (auto const& filepath : split_lines(untracked_files)) {
-                emit_file(body, filepath, "(new)", true);
+                emit_file(body, filepath, "new", true);
             }
             append_section("Untracked files:\n\n", body);
         }
@@ -401,12 +405,12 @@ namespace dana {
         if (output.find_first_not_of("\n \t") == std::string::npos) {
             r.out.clear();
             r.err = "No changes found in the repository.\n";
-            r.published.set(keys::no_changes, "1");
+            r.published.set(fact_keys::no_changes, "1");
             return;
         }
 
         r.out = std::move(output);
-        r.published.set(keys::files, scope.fact());
+        r.published.set(fact_keys::files, scope.fact());
     }
 
     static void render_help_git_dirty(std::ostream& os) {

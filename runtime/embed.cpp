@@ -280,9 +280,24 @@ namespace dana {
             return out;
         }
 
-        std::string wrap_tag(std::string_view tag, std::string_view name, std::string_view body) {
+        std::string render_tag(
+          std::string_view       tag,
+          std::string_view       name,
+          std::string_view       header,
+          std::string_view       body,
+          file_attributes const& attributes,
+          bool                   api_mode) {
             std::string out;
-            out += std::format("<{} name=\"{}\">\n", tag, escape_attribute(name));
+            out += std::format("<{} name=\"{}\"", tag, escape_attribute(name));
+            if (api_mode) {
+                for (auto const& [key, value] : attributes) {
+                    out += std::format(" {}=\"{}\"", key, escape_attribute(value));
+                }
+            }
+            out += ">\n";
+            if (!api_mode && !header.empty()) {
+                out.append(header);
+            }
             while (!body.empty() && body.back() == '\n') {
                 body.remove_suffix(1);
             }
@@ -296,15 +311,55 @@ namespace dana {
 
     } // namespace
 
+    std::string fenced_file_body(
+      std::string_view lang,
+      std::string_view content,
+      bool const       blank_line_before_close,
+      std::string_view fence_indent) {
+        std::string out;
+        out += fence_indent;
+        out += "```";
+        out += lang;
+        out += '\n';
+        out += content;
+        if (blank_line_before_close) {
+            out += '\n';
+        } else if (!content.empty() && !content.ends_with('\n')) {
+            out += '\n';
+        }
+        out += fence_indent;
+        out += "```\n";
+        return out;
+    }
+
+    std::string render_file_block(
+      std::string_view       name,
+      std::string_view       header,
+      std::string_view       body,
+      file_attributes const& attributes,
+      bool const             api_mode) {
+        return render_tag("file", name, header, body, attributes, api_mode);
+    }
+
+    std::string render_directory_block(
+      std::string_view       name,
+      std::string_view       header,
+      std::string_view       body,
+      file_attributes const& attributes,
+      bool const             api_mode) {
+        return render_tag("directory", name, header, body, attributes, api_mode);
+    }
+
     std::string wrap_file_block(std::string_view name, std::string_view body) {
-        return wrap_tag("file", name, body);
+        return render_file_block(name, {}, body);
     }
 
     std::string wrap_directory_block(std::string_view name, std::string_view body) {
-        return wrap_tag("directory", name, body);
+        return render_directory_block(name, {}, body);
     }
 
-    std::string embed_file(std::filesystem::path const& path, std::string_view label, file_options opts) {
+    std::string
+    embed_file(std::filesystem::path const& path, std::string_view label, file_options opts, bool const api_mode) {
         if (!std::filesystem::exists(path)) {
             return "";
         }
@@ -315,12 +370,10 @@ namespace dana {
             return "";
         }
 
-        std::string output;
-        output += std::format("File: {}\n\n", name);
-        output += std::format("```{}\n", infer_lang(path));
-        output += number_lines(trim_context(content, opts.head_lines), opts.numbered);
-        output += "\n```\n";
-        return wrap_file_block(name, output);
+        std::string const header = std::format("File: {}\n\n", name);
+        std::string const body =
+          fenced_file_body(infer_lang(path), number_lines(trim_context(content, opts.head_lines), opts.numbered), true);
+        return render_file_block(name, header, body, {}, api_mode);
     }
 
     std::string embed_stdin(std::string_view content, std::optional<std::size_t> head_lines) {
@@ -331,14 +384,13 @@ namespace dana {
         return std::string(content) + "\n\n";
     }
 
-    std::string embed_file_block(std::filesystem::path const& file, file_options opts) {
-        auto const  name = file.filename().string();
-        std::string output;
-        output += std::format("File: {}\n\n", name);
-        output += std::format("```{}\n", infer_lang(file));
-        output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
-        output += "```\n";
-        return wrap_file_block(name, output);
+    std::string embed_file_block(std::filesystem::path const& file, file_options opts, bool const api_mode) {
+        auto const        name   = file.filename().string();
+        std::string const header = std::format("File: {}\n\n", name);
+        std::string const body =
+          fenced_file_body(infer_lang(file),
+                           number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered));
+        return render_file_block(name, header, body, {}, api_mode);
     }
 
     void warn_missing_file(std::string& errors, std::string_view name) {

@@ -112,7 +112,7 @@ namespace dana {
         output += '\n';
 
         for (auto const& file : cpp_files) {
-            output += embed_file_block(file, opts);
+            output += embed_file_block(file, opts, v.api_mode);
         }
 
         r.out = std::move(output);

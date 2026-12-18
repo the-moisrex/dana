@@ -61,6 +61,8 @@ namespace dana {
         std::string error_message;
         std::string call_id; // ties the result to its call
         std::string name;
+        // The tool asks the TUI to fold its output by default.
+        bool folded = false;
     };
 
     // True when the call did not fail: it completed or started a background job.

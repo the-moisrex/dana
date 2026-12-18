@@ -109,22 +109,6 @@ namespace dana {
                "  --head N          keep only the first N lines of the context\n";
     }
 
-    void write_stdout(view const& in, result& out, std::string_view chunk) {
-        out.out.append(chunk);
-        if (in.stream.stream_stdout && in.stream.stdout_writer != nullptr) {
-            in.stream.stdout_writer(chunk);
-            out.stdout_streamed = true;
-        }
-    }
-
-    void write_stderr(view const& in, result& out, std::string_view chunk) {
-        out.stderr_buffer.append(chunk);
-        if (in.stream.stream_stderr && in.stream.stderr_writer != nullptr) {
-            in.stream.stderr_writer(chunk);
-            out.stderr_streamed = true;
-        }
-    }
-
     std::string_view trim_context_lines(std::string_view text, std::size_t limit) {
         std::size_t start = 0;
         std::size_t lines = 0;
@@ -140,7 +124,6 @@ namespace dana {
     }
 
     process::command_result run_sink_tool(
-      view const&               in,
       result&                   out,
       std::vector<std::string>  argv,
       std::string               stdin_data,
@@ -148,11 +131,11 @@ namespace dana {
         process::command cmd{std::move(argv)};
         cmd.stdin_data(std::move(stdin_data));
         cmd.timeout(timeout);
-        cmd.on_stdout([&in, &out](std::string_view chunk) {
-            write_stdout(in, out, chunk);
+        cmd.on_stdout([&out](std::string_view chunk) {
+            out.write_stdout(chunk);
         });
-        cmd.on_stderr([&in, &out](std::string_view chunk) {
-            write_stderr(in, out, chunk);
+        cmd.on_stderr([&out](std::string_view chunk) {
+            out.write_stderr(chunk);
         });
         return cmd.run();
     }

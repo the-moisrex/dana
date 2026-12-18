@@ -133,21 +133,26 @@ namespace dana {
           std::string&               output,
           std::string_view           symbol,
           toolkit::expansion const&  expansion,
-          std::optional<std::size_t> head_lines) {
+          std::optional<std::size_t> head_lines,
+          bool                       api_mode) {
             output += std::format("Symbol: {}\n", symbol);
             if (expansion.parts.empty()) {
                 output += "(no expansion found)\n\n";
                 return;
             }
             for (auto const& part : expansion.parts) {
-                std::string block;
-                block += std::format("File: {}:{}\n", path_label(part.location.path), part.location.line);
-                block += "\n```cpp\n";
+                auto const        path   = path_label(part.location.path);
+                auto const        name   = std::format("{}:{}", path, part.location.line);
+                std::string const header = std::format("File: {}\n\n", name);
+                std::string       numbered;
                 std::string const text = trim_context_nl(part.text, head_lines);
-                append_numbered_text(block, text, part.location.line);
-                block += "```\n";
-                output +=
-                  wrap_file_block(std::format("{}:{}", path_label(part.location.path), part.location.line), block);
+                append_numbered_text(numbered, text, part.location.line);
+                std::string const     body = fenced_file_body("cpp", numbered);
+                file_attributes const attrs{
+                  {  "line", std::to_string(part.location.line)},
+                  {"symbol",                std::string(symbol)},
+                };
+                output += render_file_block(name, header, body, attrs, api_mode);
             }
         }
 
@@ -174,23 +179,19 @@ namespace dana {
             return compress::cpp::render(compress::cpp::scan(content), 1);
         }
 
-        void append_outline(std::string&                 output,
-                            std::string const&           path,
-                            std::filesystem::path const& root,
-                            environment const&           env) {
+        void append_outline(
+          std::string&                 output,
+          std::string const&           path,
+          std::filesystem::path const& root,
+          environment const&           env,
+          bool                         api_mode) {
             std::string const outline = render_outline(root, path, env);
             if (outline.empty()) {
                 return;
             }
-            std::string block;
-            block += std::format("### {}\n\n", path);
-            block += "```cpp\n";
-            block += outline;
-            if (outline.back() != '\n') {
-                block.push_back('\n');
-            }
-            block  += "```\n";
-            output += wrap_file_block(path, block);
+            std::string const header  = std::format("### {}\n\n", path);
+            std::string const body    = fenced_file_body("cpp", outline);
+            output                   += render_file_block(path, header, body, {}, api_mode);
         }
 
         [[nodiscard]] std::vector<toolkit::symbol_entry> unique_entries(
@@ -268,7 +269,8 @@ namespace dana {
           std::string&                 output,
           toolkit::symbol_entry const& entry,
           std::filesystem::path const& root,
-          std::optional<std::size_t>   head_lines) {
+          std::optional<std::size_t>   head_lines,
+          bool                         api_mode) {
             std::string const content = read_file(root / entry.path);
             if (content.empty()) {
                 return;
@@ -278,11 +280,16 @@ namespace dana {
                 return;
             }
 
-            std::string block;
-            block += std::format("Symbol: {}\nFile: {}:{}\n\n```cpp\n", entry.name, entry.path, entry.line);
-            append_numbered_text(block, text, entry.line);
-            block  += "```\n";
-            output += wrap_file_block(std::format("{}:{}", entry.path, entry.line), block);
+            auto const        name   = std::format("{}:{}", entry.path, entry.line);
+            std::string const header = std::format("Symbol: {}\nFile: {}\n\n", entry.name, name);
+            std::string       numbered;
+            append_numbered_text(numbered, text, entry.line);
+            std::string const     body = fenced_file_body("cpp", numbered);
+            file_attributes const attrs{
+              {  "line", std::to_string(entry.line)},
+              {"symbol",                 entry.name},
+            };
+            output += render_file_block(name, header, body, attrs, api_mode);
         }
 
         void append_uncompressed_entries(
@@ -290,13 +297,14 @@ namespace dana {
           std::string_view                          title,
           std::vector<toolkit::symbol_entry> const& entries,
           std::filesystem::path const&              root,
-          std::optional<std::size_t>                head_lines) {
+          std::optional<std::size_t>                head_lines,
+          bool                                      api_mode) {
             if (entries.empty()) {
                 return;
             }
             output += std::format("## {}\n\n", title);
             for (auto const& entry : entries) {
-                append_indexed_entry(output, entry, root, head_lines);
+                append_indexed_entry(output, entry, root, head_lines, api_mode);
             }
         }
 
@@ -306,7 +314,8 @@ namespace dana {
           std::vector<toolkit::symbol_entry> const& entries,
           std::filesystem::path const&              root,
           environment const&                        env,
-          std::unordered_set<std::string>&          emitted) {
+          std::unordered_set<std::string>&          emitted,
+          bool                                      api_mode) {
             if (entries.empty()) {
                 return;
             }
@@ -323,7 +332,7 @@ namespace dana {
 
             output += std::format("## {}\n\n", title);
             for (auto const& path : paths) {
-                append_outline(output, path, root, env);
+                append_outline(output, path, root, env, api_mode);
             }
         }
 
@@ -389,7 +398,7 @@ namespace dana {
         // A modifier-only step (`.spp +deps.all`) continues the previous symbol
         // step instead of failing, so `.spp X .spp +deps` means `.spp X .spp X +deps`.
         if (request.symbols.empty()) {
-            if (auto const prior = prior_of(v).get(keys::symbol_names)) {
+            if (auto const prior = prior_of(v).get(fact_keys::symbol_names)) {
                 request.symbols = text::split_lines(*prior);
             }
         }
@@ -418,7 +427,7 @@ namespace dana {
                 scope_paths.push_back(path);
             }
         };
-        if (auto const prior = prior_of(v).get(keys::symbol_files)) {
+        if (auto const prior = prior_of(v).get(fact_keys::symbol_files)) {
             for (auto const& path : text::split_lines(*prior)) {
                 add_scope(path);
             }
@@ -451,7 +460,7 @@ namespace dana {
             }
             return count;
         };
-        if (auto const prior = prior_of(v).get(keys::symbol_ranges)) {
+        if (auto const prior = prior_of(v).get(fact_keys::symbol_ranges)) {
             for (auto const& line : text::split_lines(*prior)) {
                 if (range_seen.insert(line).second) {
                     range_lines.push_back(line);
@@ -461,7 +470,7 @@ namespace dana {
 
         for (auto const& symbol : request.symbols) {
             auto expansion = toolkit::expand_symbol(symbol);
-            append_expansion(output, symbol, expansion, head_lines);
+            append_expansion(output, symbol, expansion, head_lines, v.api_mode);
 
             for (auto const& part : expansion.parts) {
                 if (std::ranges::find(file_paths, part.location.path) == file_paths.end()) {
@@ -514,21 +523,46 @@ namespace dana {
         }
 
         if (request.deps) {
-            append_uncompressed_entries(output, "Dependencies (uncompressed)", dep_direct, root, head_lines);
+            append_uncompressed_entries(
+              output,
+              "Dependencies (uncompressed)",
+              dep_direct,
+              root,
+              head_lines,
+              v.api_mode);
         }
         if (request.deps_all) {
-            append_uncompressed_entries(output, "Dependencies (transitive, uncompressed)", dep_all, root, head_lines);
+            append_uncompressed_entries(
+              output,
+              "Dependencies (transitive, uncompressed)",
+              dep_all,
+              root,
+              head_lines,
+              v.api_mode);
         }
         if (request.callers) {
-            append_uncompressed_entries(output, "Callers (uncompressed)", caller_direct, root, head_lines);
+            append_uncompressed_entries(output, "Callers (uncompressed)", caller_direct, root, head_lines, v.api_mode);
         }
         if (request.callers_all) {
-            append_uncompressed_entries(output, "Callers (transitive, uncompressed)", caller_all, root, head_lines);
+            append_uncompressed_entries(
+              output,
+              "Callers (transitive, uncompressed)",
+              caller_all,
+              root,
+              head_lines,
+              v.api_mode);
         }
 
         std::unordered_set<std::string> emitted_outlines;
         if (request.deps_outline) {
-            append_outline_entries(output, "Dependencies (outline)", dep_direct, root, env_of(v), emitted_outlines);
+            append_outline_entries(
+              output,
+              "Dependencies (outline)",
+              dep_direct,
+              root,
+              env_of(v),
+              emitted_outlines,
+              v.api_mode);
         }
         if (request.deps_all_outline) {
             append_outline_entries(
@@ -537,10 +571,18 @@ namespace dana {
               dep_all,
               root,
               env_of(v),
-              emitted_outlines);
+              emitted_outlines,
+              v.api_mode);
         }
         if (request.callers_outline) {
-            append_outline_entries(output, "Callers (outline)", caller_direct, root, env_of(v), emitted_outlines);
+            append_outline_entries(
+              output,
+              "Callers (outline)",
+              caller_direct,
+              root,
+              env_of(v),
+              emitted_outlines,
+              v.api_mode);
         }
         if (request.callers_all_outline) {
             append_outline_entries(
@@ -549,13 +591,14 @@ namespace dana {
               caller_all,
               root,
               env_of(v),
-              emitted_outlines);
+              emitted_outlines,
+              v.api_mode);
         }
         if (request.file) {
             output += "## File context (outline)\n\n";
             for (auto const& path : file_paths) {
                 if (emitted_outlines.insert(path).second) {
-                    append_outline(output, path, root, env_of(v));
+                    append_outline(output, path, root, env_of(v), v.api_mode);
                 }
             }
         }
@@ -572,7 +615,7 @@ namespace dana {
             symbol_fact += symbol;
             symbol_fact.push_back('\n');
         }
-        r.published.set(keys::symbol_names, symbol_fact);
+        r.published.set(fact_keys::symbol_names, symbol_fact);
 
         if (!scope_paths.empty()) {
             std::string fact;
@@ -580,7 +623,7 @@ namespace dana {
                 fact += path;
                 fact.push_back('\n');
             }
-            r.published.set(keys::symbol_files, fact);
+            r.published.set(fact_keys::symbol_files, fact);
         }
         if (!range_lines.empty()) {
             std::string fact;
@@ -588,7 +631,7 @@ namespace dana {
                 fact += line;
                 fact.push_back('\n');
             }
-            r.published.set(keys::symbol_ranges, fact);
+            r.published.set(fact_keys::symbol_ranges, fact);
         }
 
         // output += "Use the symbol context above when analyzing the issue.";

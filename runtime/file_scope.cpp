@@ -19,7 +19,7 @@ namespace dana {
     }
 
     file_scope::file_scope(facts const& prior) {
-        auto const value = prior.get(keys::files);
+        auto const value = prior.get(fact_keys::files);
         if (!value) {
             return;
         }

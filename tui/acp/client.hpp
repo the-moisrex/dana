@@ -47,6 +47,7 @@ namespace dana::tui::acp {
         std::int64_t   context_tokens = 0;
         std::int64_t   context_limit  = 0;
         bool           plain          = false;
+        bool           folded         = false;
         nlohmann::json raw            = nlohmann::json::object();
     };
 

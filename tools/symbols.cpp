@@ -28,11 +28,13 @@ Only suggest renames that materially improve readability or maintainability.
         std::string error;
         auto const  sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            std::string block;
-            block  += std::format("File: {}\n```{}\n", file.filename().string(), infer_lang(file));
-            block  += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
-            block  += "\n```\n";
-            output += wrap_file_block(file.filename().string(), block);
+            auto const        name   = file.filename().string();
+            std::string const header = std::format("File: {}\n", name);
+            std::string const body   = fenced_file_body(
+              infer_lang(file),
+              number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered),
+              true);
+            output += render_file_block(name, header, body, {}, v.api_mode);
         }
         for (auto const arg : sources.missing) {
             error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));

@@ -449,7 +449,7 @@ namespace {
             out += '\n';
         }
         r.out = std::move(out);
-        r.published.set(dana::keys::save_stem, run_stem(*run));
+        r.published.set(dana::fact_keys::save_stem, run_stem(*run));
     }
 
     // The last emitted AI sink segment in `run` matching `provider` (empty = any).
@@ -559,7 +559,7 @@ namespace {
             out += '\n';
         }
         r.out = std::move(out);
-        r.published.set(dana::keys::save_stem, run_id + "-ai");
+        r.published.set(dana::fact_keys::save_stem, run_id + "-ai");
     }
 
     struct list_options {

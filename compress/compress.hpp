@@ -96,7 +96,13 @@ namespace dana::compress {
     [[nodiscard]] report compress_document(std::string_view markdown, signals base, options const& opt);
 
     // Source mode: compress the given files, as if `.files` had embedded them.
-    [[nodiscard]] report compress_files(std::span<std::filesystem::path const> files, signals base, options const& opt);
+    // `api_mode` omits the inner "### path" heading and keeps the path on the
+    // <file name="..."> wrapper instead.
+    [[nodiscard]] report compress_files(
+      std::span<std::filesystem::path const> files,
+      signals                                base,
+      options const&                         opt,
+      bool                                   api_mode = false);
 
     // A dry run: one line per region, describing what the planner would do.
     [[nodiscard]] std::vector<std::string> explain(std::string_view markdown, signals const& base, options const& opt);

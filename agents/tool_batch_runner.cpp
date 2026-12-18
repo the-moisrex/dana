@@ -131,7 +131,13 @@ namespace dana::agents {
             // A chain-mode editor saw the call start over the bridge; close the
             // same entry here even if a later call aborts the batch.
             if (!config_->no_tools) {
-                ask_bridge::tool_finished(call.id, call.name, result.content, to_exit_code(result.status), ok(result));
+                ask_bridge::tool_finished(
+                  call.id,
+                  call.name,
+                  result.content,
+                  to_exit_code(result.status),
+                  ok(result),
+                  result.folded);
             }
         };
         exec_options.permission_policy = permission_.policy.get();

@@ -19,16 +19,15 @@ namespace {
       std::string_view           lang,
       std::string_view           label,
       std::optional<std::size_t> head_lines,
-      bool                       numbered = false) {
-        std::string out;
-        out += std::format("File: {}\n", std::string(label));
-        out += std::format("```{}\n", std::string(lang));
-        out += dana::number_lines(dana::trim_context_nl(content, head_lines), numbered);
-        out += "```\n";
-        return dana::wrap_file_block(label, out);
+      bool                       numbered = false,
+      bool                       api_mode = false) {
+        std::string const header = std::format("File: {}\n", std::string(label));
+        std::string const body =
+          dana::fenced_file_body(lang, dana::number_lines(dana::trim_context_nl(content, head_lines), numbered));
+        return dana::render_file_block(label, header, body, {}, api_mode);
     }
 
-    std::string embed_block(std::filesystem::path const& path, dana::file_options opts) {
+    std::string embed_block(std::filesystem::path const& path, dana::file_options opts, bool api_mode) {
         if (!std::filesystem::is_regular_file(path)) {
             return {};
         }
@@ -37,7 +36,8 @@ namespace {
           dana::infer_lang(path),
           path.filename().string(),
           opts.head_lines,
-          opts.numbered);
+          opts.numbered,
+          api_mode);
     }
 
     void execute_new(view const& v, result& r) {
@@ -96,7 +96,7 @@ Return:
 )NEWTEXT";
 
         for (auto const& asset : dana::tool_assets::assets) {
-            output += embed_text(asset.text, asset.lang, asset.label, opts.head_lines);
+            output += embed_text(asset.text, asset.lang, asset.label, opts.head_lines, false, v.api_mode);
         }
 
         std::string error;
@@ -106,9 +106,9 @@ Return:
                 resolved = *found;
             }
             if (!resolved.empty() && std::filesystem::is_regular_file(resolved)) {
-                output += embed_block(resolved, opts);
+                output += embed_block(resolved, opts, v.api_mode);
             } else if (std::filesystem::is_regular_file(std::filesystem::path(wanted))) {
-                output += embed_block(std::filesystem::path(wanted), opts);
+                output += embed_block(std::filesystem::path(wanted), opts, v.api_mode);
             } else {
                 error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(wanted));
             }

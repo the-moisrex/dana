@@ -109,8 +109,8 @@ namespace dana {
                     }
                 }
             };
-            collect(prior.get(keys::files));
-            collect(prior.get(keys::symbol_files));
+            collect(prior.get(fact_keys::files));
+            collect(prior.get(fact_keys::symbol_files));
             return files;
         }
 
@@ -123,7 +123,7 @@ namespace dana {
         // Parse `keys::symbol_ranges`: one `path<TAB>start<TAB>end` entry per line.
         std::vector<symbol_range> parse_symbol_ranges(facts const& prior) {
             std::vector<symbol_range> ranges;
-            auto const                value = prior.get(keys::symbol_ranges);
+            auto const                value = prior.get(fact_keys::symbol_ranges);
             if (!value) {
                 return ranges;
             }
@@ -559,7 +559,7 @@ than inventing missing source or hunk coordinates.
             }
             r.out.clear();
             r.err = std::string(message);
-            r.published.set(keys::no_changes, "1");
+            r.published.set(fact_keys::no_changes, "1");
         };
 
         if (piped) {
@@ -604,7 +604,7 @@ than inventing missing source or hunk coordinates.
             std::optional<facts> scope_facts;
             if (!prior_files.empty()) {
                 facts scoped;
-                scoped.set(keys::included_files, chain.include_fact(prior_files));
+                scoped.set(fact_keys::included_files, chain.include_fact(prior_files));
                 scope_facts = std::move(scoped);
             }
 

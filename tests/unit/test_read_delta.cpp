@@ -62,11 +62,17 @@ namespace {
 
     // A tool-style read of `path` (+ any extra args) with a fresh file scope, the
     // way `.ai.loop` calls it.
-    std::string read_path(fixture& ctx, std::filesystem::path const& path, std::vector<std::string> extra = {}) {
+    std::string read_path(
+      fixture&                     ctx,
+      std::filesystem::path const& path,
+      std::vector<std::string>     extra    = {},
+      bool                         api_mode = false) {
         std::vector<std::string> argv{path.string()};
         argv.insert(argv.end(), extra.begin(), extra.end());
         text::string_views const args(argv);
-        return run_sub_tool(ctx.make(), "read", args, std::nullopt, nullptr, false).out;
+        view                     v = ctx.make();
+        v.api_mode                 = api_mode;
+        return run_sub_tool(v, "read", args, std::nullopt, nullptr, false).out;
     }
 
     void write_file(std::filesystem::path const& path, std::string_view content, bool append = false) {
@@ -98,6 +104,47 @@ namespace {
 
         std::error_code ec;
         std::filesystem::remove(path, ec);
+    }
+
+    void test_api_mode_framing() {
+        auto const      dir  = std::filesystem::temp_directory_path() / "dana_read_api_framing";
+        auto const      path = dir / "sample.txt";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        write_file(path, "alpha\nbeta\n");
+
+        fixture ctx;
+
+        auto const read = read_path(ctx, path, {}, true);
+        check_contains(read, " lines=\"1-2\">", "api read: attributes on open tag");
+        check_not_contains(read, "Read file ", "api read: inner header omitted");
+        check_contains(read, "1: alpha", "api read: body kept");
+
+        std::vector<std::string> const files_args{path.string()};
+        view                           files_view = ctx.make();
+        files_view.api_mode                       = true;
+        auto const files_out =
+          run_sub_tool(files_view, "files", text::string_views(files_args), std::nullopt, nullptr, false).out;
+        check_contains(files_out, "<file name=\"", "api files: open tag");
+        check_contains(files_out, "sample.txt\">", "api files: open tag path");
+        check_not_contains(files_out, "File ", "api files: inner header omitted");
+        check_contains(files_out, "alpha", "api files: body kept");
+
+        std::vector<std::string> const head_args{path.string(), "--head", "1"};
+        auto const                     files_head =
+          run_sub_tool(files_view, "files", text::string_views(head_args), std::nullopt, nullptr, false).out;
+        check_contains(files_head, "lines=\"1-1\">", "api files --head: lines attribute");
+        check_not_contains(files_head, "(first 1 lines)", "api files --head: inner header omitted");
+
+        std::vector<std::string> const grep_args{"alpha", dir.string()};
+        auto const                     grep_out =
+          run_sub_tool(files_view, "files.grep", text::string_views(grep_args), std::nullopt, nullptr, false).out;
+        check_contains(grep_out, "<file name=\"", "api files.grep: open tag");
+        check_contains(grep_out, "sample.txt\">", "api files.grep: open tag path");
+        check_not_contains(grep_out, "File ", "api files.grep: inner header omitted");
+        check_contains(grep_out, "alpha", "api files.grep: body kept");
+
+        std::filesystem::remove_all(dir, ec);
     }
 
     void test_partial_tail() {
@@ -146,6 +193,7 @@ namespace {
 
 int main() {
     test_unchanged_note();
+    test_api_mode_framing();
     test_partial_tail();
     test_changed_file_resets_coverage();
 

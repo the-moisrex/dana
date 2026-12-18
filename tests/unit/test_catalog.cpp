@@ -113,7 +113,7 @@ namespace {
 
     void test_tool_extra_adds_tidy_tools() {
         fixture ctx;
-        ctx.prior.set(keys::tool_extra, "clang-tidy\nnolint");
+        ctx.prior.set(fact_keys::tool_extra, "clang-tidy\nnolint");
         auto const names = tool_names(ctx);
         check(names_contain(names, "clang-tidy"), "extra: clang-tidy advertised");
         check(names_contain(names, "nolint"), "extra: nolint advertised");
@@ -125,7 +125,7 @@ namespace {
 
     void test_tool_exclude_drops_tool() {
         fixture ctx;
-        ctx.prior.set(keys::tool_exclude, "read");
+        ctx.prior.set(fact_keys::tool_exclude, "read");
         auto const names = tool_names(ctx);
         check(!names_contain(names, "read"), "exclude: read dropped");
         check(names_contain(names, "write"), "exclude: other tools remain");
@@ -230,7 +230,7 @@ namespace {
         // they do not authorize. No snapshot at all, as a direct `.tools.run`
         // call would do.
         fixture excluded;
-        excluded.prior.set(keys::tool_exclude, "read");
+        excluded.prior.set(fact_keys::tool_exclude, "read");
         tool_execute_options direct;
         direct.yes            = true;
         auto const direct_res = execute_tool(excluded.make(), call, excluded.context(), direct);

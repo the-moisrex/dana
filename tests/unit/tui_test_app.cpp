@@ -67,6 +67,24 @@ namespace {
         return static_cast<int>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(pos), '\n'));
     }
 
+    std::pair<int, int> find_cell(screen const& frame, std::string_view needle) {
+        for (int y = 0; y < frame.height(); ++y) {
+            for (int x = 0; x + static_cast<int>(needle.size()) <= frame.width(); ++x) {
+                bool matches = true;
+                for (std::size_t index = 0; index < needle.size(); ++index) {
+                    if (frame.at(x + static_cast<int>(index), y).ch != static_cast<char32_t>(needle.at(index))) {
+                        matches = false;
+                        break;
+                    }
+                }
+                if (matches) {
+                    return {x, y};
+                }
+            }
+        }
+        return {-1, -1};
+    }
+
     std::pair<std::string, int> render_tab_line(app& ui, int width, int height) {
         screen frame(width, height);
         int    cursor_x       = 0;
@@ -805,6 +823,222 @@ namespace {
         ui.handle_key(mouse(5, row, false, false));
         std::string const after = render_text_sized(ui, 80, 60);
         check(after.find("20: line 20") != std::string::npos, "clicking the read header expands the body");
+    }
+
+    void test_folded_chain_output_collapses_and_expands() {
+        terminal_session term;
+        term.set_size(80, 60);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind   = "chain_output";
+        update.plain  = true;
+        update.folded = true;
+        for (int index = 1; index <= 20; ++index) {
+            update.text += std::format("row-{:02}\n", index);
+        }
+        ui.on_update(update);
+
+        std::string const before = render_text_sized(ui, 80, 60);
+        check(before.find("row-01") != std::string::npos, "folded plain output keeps its first lines");
+        check(before.find("row-20") == std::string::npos, "folded plain output hides its tail");
+        check(before.find("more line(s)") != std::string::npos, "folded plain output advertises the fold");
+
+        int const row = row_of(before, "row-01");
+        check(row >= 0, "the folded output header row is found");
+        ui.handle_key(mouse(5, row, true, false));
+        ui.handle_key(mouse(5, row, false, false));
+        std::string const after = render_text_sized(ui, 80, 60);
+        check(after.find("row-20") != std::string::npos, "clicking the folded output expands it");
+
+        // Without the tool fold flag, long plain output stays fully expanded.
+        app         plain_ui(term, client, options);
+        acp::update unfolded;
+        unfolded.kind  = "chain_output";
+        unfolded.plain = true;
+        for (int index = 1; index <= 20; ++index) {
+            unfolded.text += std::format("row-{:02}\n", index);
+        }
+        plain_ui.on_update(unfolded);
+        std::string const plain_text = render_text_sized(plain_ui, 80, 60);
+        check(plain_text.find("row-20") != std::string::npos, "unfolded plain output keeps its tail");
+        check(plain_text.find("more line(s)") == std::string::npos, "unfolded plain output has no fold marker");
+    }
+
+    void test_folded_markdown_output_collapses() {
+        terminal_session term;
+        term.set_size(80, 60);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind   = "chain_output";
+        update.folded = true;
+        for (int index = 1; index <= 20; ++index) {
+            update.text += std::format("- item {:02}\n", index);
+        }
+        ui.on_update(update);
+
+        std::string const text = render_text_sized(ui, 80, 60);
+        check(text.find("item 01") != std::string::npos, "folded markdown output keeps its preview");
+        check(text.find("item 20") == std::string::npos, "folded markdown output hides its tail");
+        check(text.find("more line(s)") != std::string::npos, "folded markdown output advertises the fold");
+    }
+
+    void test_tool_names_are_colored_in_composer_and_script() {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        fs::path const  dir = scratch();
+        fs::create_directories(dir, ec);
+        fs::path const script = dir / "prompt";
+        {
+            std::ofstream out(script);
+            out << "#!/bin/sh\nexit 0\n";
+        }
+        fs::permissions(script, fs::perms::owner_all, ec);
+        char const*       old_path = std::getenv("PATH");
+        std::string const saved    = old_path != nullptr ? old_path : "";
+        std::string const new_path = dir.string() + ":" + saved;
+        ::setenv("PATH", new_path.c_str(), 1);
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd      = "/tmp";
+        options.provider = "";
+
+        auto render_frame = [](app& ui) {
+            screen frame(80, 24);
+            int    cursor_x       = 0;
+            int    cursor_y       = 0;
+            bool   cursor_visible = false;
+            ui.render(frame, cursor_x, cursor_y, cursor_visible);
+            return frame;
+        };
+
+        app ui(term, client, options);
+        for (char32_t const ch : decode_utf8(".read x")) {
+            ui.handle_key(character(ch));
+        }
+        auto const frame = render_frame(ui);
+        auto const dot   = find_cell(frame, ".read");
+        check(dot.first >= 0, "the composer renders the tool token");
+        color read_color{};
+        color base_color{};
+        if (dot.first >= 0) {
+            read_color = frame.at(dot.first, dot.second).st.fg;
+            base_color = frame.at(dot.first + 6, dot.second).st.fg;
+            check(read_color != base_color, "a tool token uses a distinct colour from plain text");
+            check((frame.at(dot.first, dot.second).st.attrs & attr_bold) != 0, "a tool token is bold");
+            auto const again = render_frame(ui);
+            check(again.at(dot.first, dot.second).st.fg == read_color, "a tool colour is stable across renders");
+        }
+
+        app cli_ui(term, client, options);
+        for (char32_t const ch : decode_utf8(".cli ls")) {
+            cli_ui.handle_key(character(ch));
+        }
+        auto const cli_frame = render_frame(cli_ui);
+        auto const cli_dot   = find_cell(cli_frame, ".cli");
+        check(cli_dot.first >= 0, "the composer renders the second tool token");
+        color cli_color{};
+        if (cli_dot.first >= 0) {
+            cli_color = cli_frame.at(cli_dot.first, cli_dot.second).st.fg;
+            check(cli_color != read_color, "different tools get different colours");
+            check(cli_color != base_color, "the second tool token is also coloured");
+        }
+
+        app         script_ui(term, client, options);
+        acp::update script_update;
+        script_update.kind = "chain_script";
+        script_update.text = ".read a\n.cli ls\n";
+        script_ui.on_update(script_update);
+        auto const script_frame = render_frame(script_ui);
+        auto const script_read  = find_cell(script_frame, ".read");
+        auto const script_cli   = find_cell(script_frame, ".cli");
+        check(script_read.first >= 0 && script_cli.first >= 0, "the script panel renders both tool tokens");
+        if (script_read.first >= 0 && script_cli.first >= 0) {
+            check(script_frame.at(script_read.first, script_read.second).st.fg == read_color,
+                  "the script panel reuses the tool colour");
+            check(script_frame.at(script_cli.first, script_cli.second).st.fg == cli_color,
+                  "the script panel keeps tool colours distinct");
+        }
+
+        ::setenv("PATH", saved.c_str(), 1);
+        fs::remove_all(dir, ec);
+    }
+
+    void test_new_session_placeholder_clears_on_submit() {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        fs::path const  dir = scratch();
+        fs::create_directories(dir, ec);
+        fs::path const state_dir = dir / "state";
+        fs::create_directories(state_dir, ec);
+        ::setenv("PROMPT_STATE_DIR", state_dir.c_str(), 1);
+
+        fs::path const script = dir / "prompt";
+        {
+            std::ofstream out(script);
+            out << "#!/usr/bin/env python3\n"
+                   "import json, sys\n"
+                   "for line in sys.stdin:\n"
+                   "    try:\n"
+                   "        msg = json.loads(line)\n"
+                   "    except Exception:\n"
+                   "        continue\n"
+                   "    if 'id' not in msg:\n"
+                   "        continue\n"
+                   "    method = msg.get('method', '')\n"
+                   "    if method == 'initialize':\n"
+                   "        result = {'protocolVersion': 1, 'agentCapabilities': {'loadSession': True}, 'agents': []}\n"
+                   "    elif method == 'session/new':\n"
+                   "        result = {'sessionId': 'sess_fake'}\n"
+                   "    elif method == 'session/prompt':\n"
+                   "        result = {'stopReason': 'end_turn'}\n"
+                   "    else:\n"
+                   "        result = {}\n"
+                   "    sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': result}) + '\\n')\n"
+                   "    sys.stdout.flush()\n";
+        }
+        fs::permissions(script, fs::perms::owner_all, ec);
+        char const*       old_path = std::getenv("PATH");
+        std::string const saved    = old_path != nullptr ? old_path : "";
+        std::string const new_path = dir.string() + ":" + saved;
+        ::setenv("PATH", new_path.c_str(), 1);
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd      = dir.string();
+        options.provider = "";
+        app         ui(term, client, options);
+        std::string error;
+        check(client.spawn({script.string(), "--acp-agent", "--chain"}, dir.string(), error),
+              "the fake ACP agent spawns");
+        check(client.initialize(error), "the fake ACP agent initializes");
+        check(ui.start(error), "the fake ACP agent starts the TUI");
+
+        ui.handle_key(ctrl(U'n'));
+        check(render_text(ui).find("New session.") != std::string::npos,
+              "a fresh tab starts with the New session placeholder");
+        ui.handle_key(character(U'h'));
+        ui.handle_key(character(U'i'));
+        ui.handle_key(special(key_kind::enter));
+        std::string const text = render_text(ui);
+        check(text.find("New session.") == std::string::npos, "submitting removes the placeholder");
+        check(text.find("hi") != std::string::npos, "submitting shows the user message");
+
+        client.stop();
+        ::setenv("PATH", saved.c_str(), 1);
+        fs::remove_all(dir, ec);
     }
 
     void test_drag_highlights_transcript_selection() {
@@ -2030,6 +2264,10 @@ int main() {
     test_clicking_a_thought_header_expands_it();
     test_tool_detail_folds();
     test_read_file_output_folds_its_body();
+    test_folded_chain_output_collapses_and_expands();
+    test_folded_markdown_output_collapses();
+    test_tool_names_are_colored_in_composer_and_script();
+    test_new_session_placeholder_clears_on_submit();
     test_drag_highlights_transcript_selection();
     test_drag_autoscrolls_at_body_edges();
     test_right_click_opens_selection_menu();

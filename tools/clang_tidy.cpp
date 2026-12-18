@@ -230,7 +230,7 @@ namespace dana {
             if (ctx.prior == nullptr) {
                 return false;
             }
-            return ctx.prior->get(keys::clang_tidy).has_value() || tool_extra_contains(ctx, "clang-tidy") ||
+            return ctx.prior->get(fact_keys::clang_tidy).has_value() || tool_extra_contains(ctx, "clang-tidy") ||
                    tool_extra_contains(ctx, "nolint");
         }
 
@@ -466,7 +466,7 @@ namespace dana {
                   git_root.empty() ? std::nullopt : std::optional<std::filesystem::path>(git_root);
                 for (auto const& config : configs) {
                     auto const label  = dana::fs::relative_path(config, root).generic_string();
-                    output           += embed_file(config, label);
+                    output           += embed_file(config, label, {}, v.api_mode);
                 }
             }
         }
@@ -525,11 +525,11 @@ namespace dana {
         // A clang-tidy session marker plus the baseline the `.ai.loop` agent loop
         // diffs against when it re-checks edited files. Published even with no
         // diagnostics, so the loop still knows this is a clang-tidy session.
-        r.published.set(keys::clang_tidy, "1");
-        r.published.set(keys::clang_tidy_baseline, diagnostics::to_text(kept));
+        r.published.set(fact_keys::clang_tidy, "1");
+        r.published.set(fact_keys::clang_tidy_baseline, diagnostics::to_text(kept));
         // The catalog reads this rather than a hard-coded session check: a
         // clang-tidy session advertises the `clang-tidy`/`nolint` tools.
-        r.published.set(keys::tool_extra, "clang-tidy\nnolint");
+        r.published.set(fact_keys::tool_extra, "clang-tidy\nnolint");
 
         r.out = std::move(output);
     }
@@ -562,7 +562,7 @@ Options:
     // (no central list — see sdk/tool_registry.hpp).
     namespace {
         std::string clang_tidy_guidance(catalog_context const& ctx) {
-            if (ctx.prior == nullptr || !ctx.prior->get(keys::clang_tidy)) {
+            if (ctx.prior == nullptr || !ctx.prior->get(fact_keys::clang_tidy)) {
                 return {};
             }
             return "- This is a clang-tidy session: the `clang-tidy` tool re-runs the checks on the\n"
@@ -617,8 +617,8 @@ Options:
             auto& state = hook_state<tidy_state>(ctx, "clang-tidy");
             if (!state.initialized) {
                 state.initialized = true;
-                state.active      = prior_of(*ctx.chain).get(keys::clang_tidy).has_value();
-                if (auto const blob = prior_of(*ctx.chain).get(keys::clang_tidy_baseline)) {
+                state.active      = prior_of(*ctx.chain).get(fact_keys::clang_tidy).has_value();
+                if (auto const blob = prior_of(*ctx.chain).get(fact_keys::clang_tidy_baseline)) {
                     state.baseline = diagnostics::parse(*blob).diagnostics;
                 }
             }

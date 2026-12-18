@@ -62,7 +62,7 @@ skill is saved under, so keep it short and kebab-case.
         // `.save` with no explicit target wants a derived name, so ask the AI for
         // one and publish the binding; `.save` itself is skill-aware because of the
         // `save.kind` fact below.
-        bool const want_name = prior_of(v).get(keys::save_wants_name).has_value();
+        bool const want_name = prior_of(v).get(fact_keys::save_wants_name).has_value();
 
         std::string out;
         if (in_of(v).available()) {
@@ -79,11 +79,11 @@ skill is saved under, so keep it short and kebab-case.
         std::string plan = "code:markdown";
         if (want_name) {
             plan += '\n';
-            plan += to_string(keys::save_stem);
+            plan += to_string(fact_keys::save_stem);
             plan += "=field:filename";
         }
-        r.published.set(keys::expect, plan);
-        r.published.set(keys::save_kind, "skill");
+        r.published.set(fact_keys::expect, plan);
+        r.published.set(fact_keys::save_kind, "skill");
         r.out = std::move(out);
     }
 

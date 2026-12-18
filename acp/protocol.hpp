@@ -74,7 +74,11 @@ namespace dana::acp {
     // Chain mode: output from a non-actor prompt (`.cli`, `.list`, ...) that the
     // client should show to the user rather than treat as silent context. `plain`
     // marks raw command output (`.cli`) that should keep its line breaks verbatim.
-    [[nodiscard]] json chain_output_update(std::string_view text, bool plain = false, std::string_view message_id = {});
+    [[nodiscard]] json chain_output_update(
+      std::string_view text,
+      bool             plain      = false,
+      std::string_view message_id = {},
+      bool             folded     = false);
     // The session's active agent changed (e.g. `.ai.gap.plan` in chain mode).
     [[nodiscard]] json agent_changed_update(std::string_view agent);
     [[nodiscard]] json tool_call_update(
@@ -92,7 +96,8 @@ namespace dana::acp {
       json const&      content     = json(),
       std::string_view agent       = {},
       std::int64_t     duration_ms = -1,
-      json const&      usage       = json());
+      json const&      usage       = json(),
+      bool             folded      = false);
     // Per-message metadata emitted after an assistant response completes.
     [[nodiscard]] json message_meta_update(
       std::string_view message_id,

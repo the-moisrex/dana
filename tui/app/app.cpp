@@ -738,6 +738,79 @@ namespace dana::tui {
             return color::rgb(channel(0U), channel(kChannelShift), channel(2U * kChannelShift));
         }
 
+        // A stable colour for a tool name in script text. A distinct salt keeps
+        // it from mirroring the agent badge palette.
+        [[nodiscard]] color tool_color_for(std::string_view name) {
+            return hashed_agent_color(name, 1U);
+        }
+
+        // Colour `.tool` tokens in a composer/script line while preserving every
+        // byte and span width so wrapping and cursor placement stay unchanged.
+        [[nodiscard]] styled_line style_script_line(std::string_view text, style const& base) {
+            styled_line out;
+            std::size_t plain_start = 0;
+            std::size_t index       = 0;
+            bool        token_start = true;
+            bool        in_single   = false;
+            bool        in_double   = false;
+            bool        escaped     = false;
+            while (index < text.size()) {
+                char const character = text.at(index);
+                if (escaped) {
+                    escaped     = false;
+                    token_start = false;
+                    ++index;
+                    continue;
+                }
+                if (in_double && character == '\\') {
+                    escaped     = true;
+                    token_start = false;
+                    ++index;
+                    continue;
+                }
+                if (!in_double && character == '\'') {
+                    in_single   = !in_single;
+                    token_start = false;
+                    ++index;
+                    continue;
+                }
+                if (!in_single && character == '"') {
+                    in_double   = !in_double;
+                    token_start = false;
+                    ++index;
+                    continue;
+                }
+                if (!in_single && !in_double && std::isspace(static_cast<unsigned char>(character)) != 0) {
+                    token_start = true;
+                    ++index;
+                    continue;
+                }
+                if (!in_single && !in_double && token_start && character == '.' && index + 1 < text.size()) {
+                    std::size_t end = index + 1;
+                    while (end < text.size()) {
+                        char const next = text.at(end);
+                        if (std::isspace(static_cast<unsigned char>(next)) != 0 || next == '\'' || next == '"') {
+                            break;
+                        }
+                        ++end;
+                    }
+                    if (end > index + 1) {
+                        out.append(text.substr(plain_start, index - plain_start), base);
+                        std::string_view const token = text.substr(index, end - index);
+                        out.append(token, base.with_fg(tool_color_for(token)).with_attrs(attr_bold));
+                        index       = end;
+                        plain_start = index;
+                        token_start = false;
+                        continue;
+                    }
+                }
+                token_start = false;
+                ++index;
+            }
+            out.append(text.substr(plain_start), base);
+            return out;
+        }
+
         // The badge colour for an agent. Presentation lives in the client, so the
         // registry carries no style token: the built-ins get a hand-picked colour
         // and anything else gets a stable mid-tone derived from its name.
@@ -829,7 +902,8 @@ namespace dana::tui {
         // header stays visible.
         bool is_read_header(std::string_view line) {
             std::string_view const trimmed = trim_view(line);
-            return trimmed.starts_with("Read file ") || trimmed.starts_with("Read directory ");
+            return trimmed.starts_with("Read file ") || trimmed.starts_with("Read directory ") ||
+                   trimmed.starts_with("<file ") || trimmed.starts_with("<directory ");
         }
 
         // How many source lines of a `.read` body stay visible while folded.
@@ -883,6 +957,25 @@ namespace dana::tui {
             return out;
         }
 
+        // Fold a rendered output body to its preview when the tool asked for it
+        // (`.read`, `.skill`, read-only `.cli`). A listing that already folded
+        // itself keeps its own header target.
+        output_render apply_output_fold(output_render out, bool folded, bool expanded, markdown_theme const& markdown) {
+            if (!folded || out.foldable || out.lines.empty() || out.lines.size() <= kOutputFoldPreview) {
+                return out;
+            }
+            out.foldable     = true;
+            out.header_lines = std::max(1, out.header_lines);
+            if (expanded) {
+                return out;
+            }
+            std::size_t const hidden = out.lines.size() - kOutputFoldPreview;
+            out.lines.resize(kOutputFoldPreview);
+            out.lines.push_back(
+              make_line("… " + std::to_string(hidden) + " more line(s) · click to expand", markdown.code_fence));
+            return out;
+        }
+
         // Command output (`.list`, `.cli`, ...) is not AI prose. Tab-separated
         // rows (what `prompt list` prints when piped) become a two-column table
         // with wrapped descriptions; a numbered listing keeps its line breaks;
@@ -893,15 +986,21 @@ namespace dana::tui {
           markdown_theme const& markdown,
           theme const&          ui_theme,
           bool                  expanded,
-          bool                  plain) {
+          bool                  plain,
+          bool                  folded) {
             std::string_view const body = strip_redaction_legend(text);
             if (plain) {
-                return output_render{.lines = render_preformatted(body, width, markdown)};
+                output_render out{.lines = render_preformatted(body, width, markdown)};
+                return apply_output_fold(std::move(out), folded, expanded, markdown);
             }
             auto const raw = split_newlines(body);
 
             if (is_numbered_listing(raw)) {
-                return render_numbered_listing(raw, width, markdown, expanded);
+                auto out = render_numbered_listing(raw, width, markdown, expanded);
+                if (out.foldable) {
+                    return out;
+                }
+                return apply_output_fold(std::move(out), folded, expanded, markdown);
             }
 
             // Only treat the output as tabular when its first real row is
@@ -928,7 +1027,8 @@ namespace dana::tui {
                 }
             }
             if (!first_has_tab || rows.size() < 2) {
-                return output_render{.lines = render_markdown(body, width, markdown)};
+                output_render out{.lines = render_markdown(body, width, markdown)};
+                return apply_output_fold(std::move(out), folded, expanded, markdown);
             }
 
             int name_w = 0;
@@ -977,7 +1077,8 @@ namespace dana::tui {
                     lines.push_back(make_line(line, ui_theme.dim()));
                 }
             }
-            return output_render{.lines = std::move(lines)};
+            output_render out{.lines = std::move(lines)};
+            return apply_output_fold(std::move(out), folded, expanded, markdown);
         }
 
     } // namespace
@@ -1239,7 +1340,8 @@ namespace dana::tui {
       std::string title,
       std::string status,
       std::string identifier,
-      bool        plain) {
+      bool        plain,
+      bool        folded) {
         entry value;
         value.kind   = kind;
         value.text   = std::move(text);
@@ -1247,6 +1349,7 @@ namespace dana::tui {
         value.status = std::move(status);
         value.id     = std::move(identifier);
         value.plain  = plain;
+        value.folded = folded;
         transcript_.push_back(std::move(value));
     }
 
@@ -2294,6 +2397,16 @@ namespace dana::tui {
         message_index_.clear();
         thought_index_.clear();
 
+        // The "New session." placeholder belongs to an unused tab; the first
+        // real submission replaces it with the conversation itself.
+        transcript_.erase(
+          std::remove_if(transcript_.begin(),
+                         transcript_.end(),
+                         [](entry const& item) {
+                             return item.kind == entry_kind::info && item.text == "New session.";
+                         }),
+          transcript_.end());
+
         // Give an untitled session a deterministic title from its first real
         // submission, so the tab strip and list are useful immediately. A
         // `.note` wrapper is stripped from the displayed user message.
@@ -2444,12 +2557,19 @@ namespace dana::tui {
             if (!update.text.empty()) {
                 if (!update.message_id.empty()) {
                     if (auto* existing = find_entry(update.message_id); existing != nullptr) {
-                        existing->text += update.text;
+                        existing->text   += update.text;
+                        existing->folded  = existing->folded || update.folded;
                     } else {
-                        add_entry(entry_kind::output, update.text, {}, {}, update.message_id, update.plain);
+                        add_entry(entry_kind::output,
+                                  update.text,
+                                  {},
+                                  {},
+                                  update.message_id,
+                                  update.plain,
+                                  update.folded);
                     }
                 } else {
-                    add_entry(entry_kind::output, update.text, {}, {}, {}, update.plain);
+                    add_entry(entry_kind::output, update.text, {}, {}, {}, update.plain, update.folded);
                 }
             }
             return;
@@ -2587,6 +2707,9 @@ namespace dana::tui {
             }
             if (!update.text.empty()) {
                 target->detail = update.text;
+            }
+            if (update.folded) {
+                target->folded = true;
             }
             if (!update.agent.empty()) {
                 target->agent = update.agent;
@@ -2930,6 +3053,7 @@ namespace dana::tui {
                             value.status  = item.value("status", std::string{});
                             value.detail  = item.value("detail", std::string{});
                             value.id      = item.value("id", std::string{});
+                            value.folded  = item.value("folded", false);
                         } else if (kind == "output") {
                             if (text.empty()) {
                                 continue;
@@ -2937,6 +3061,7 @@ namespace dana::tui {
                             value.kind    = entry_kind::output;
                             value.text    = std::move(text);
                             value.plain   = item.value("plain", false) || last_user_cli;
+                            value.folded  = item.value("folded", false);
                             last_user_cli = false;
                         } else if (kind == "error") {
                             last_user_cli = false;
@@ -3867,7 +3992,7 @@ namespace dana::tui {
                                         theme_.dim().with_bg(theme_.surface)));
         } else {
             for (auto const& raw : split_newlines(composer_.text())) {
-                content.push_back(make_line(raw, theme_.base().with_bg(theme_.surface)));
+                content.push_back(style_script_line(raw, theme_.base().with_bg(theme_.surface)));
             }
         }
         content = wrap_lines(content, inner);
@@ -3923,9 +4048,7 @@ namespace dana::tui {
                     rendered.push_back(std::move(line));
                 }
             } else {
-                styled_line line;
-                line.append(raw, theme_.dim().with_bg(theme_.panel));
-                rendered.push_back(std::move(line));
+                rendered.push_back(style_script_line(raw, theme_.dim().with_bg(theme_.panel)));
             }
         }
         std::size_t const max_lines = 3;
@@ -4000,7 +4123,7 @@ namespace dana::tui {
                     if (is_script) {
                         std::vector<styled_line> content;
                         for (auto const& raw : split_newlines(user_text)) {
-                            content.push_back(make_line(raw, user_style));
+                            content.push_back(style_script_line(raw, user_style));
                         }
                         push_block(out, std::move(content), block_width, surface, bar, inset);
                     } else {
@@ -4027,7 +4150,8 @@ namespace dana::tui {
                 case entry_kind::output: {
                     int const            inner    = std::max(1, block_width - inset - 1);
                     markdown_theme const markdown = make_markdown_theme(theme_, theme_.base());
-                    auto rendered     = render_output(text, inner, markdown, theme_, item.expanded, item.plain);
+                    auto                 rendered =
+                      render_output(text, inner, markdown, theme_, item.expanded, item.plain, item.folded);
                     foldable          = rendered.foldable;
                     fold_header_lines = static_cast<std::size_t>(rendered.header_lines);
                     push_inset(out,

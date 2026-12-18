@@ -99,7 +99,7 @@ namespace dana {
         }
 
         std::filesystem::path derived_name(view const& v) {
-            std::filesystem::path const hinted{std::string(prior_of(v).get(keys::save_stem).value_or(""))};
+            std::filesystem::path const hinted{std::string(prior_of(v).get(fact_keys::save_stem).value_or(""))};
             std::filesystem::path       name{safe_stem(hinted.filename().string())};
             if (name.extension().empty()) {
                 name += ".md";
@@ -121,7 +121,7 @@ namespace dana {
         // prompt loads (`<XDG_DATA_HOME>/agents/skills/<name>/SKILL.md`). Nullopt when
         // the chain is not saving a skill or the home directory is unknown.
         std::optional<std::filesystem::path> skill_directory(view const& v) {
-            auto const kind = prior_of(v).get(keys::save_kind);
+            auto const kind = prior_of(v).get(fact_keys::save_kind);
             if (!kind || *kind != "skill") {
                 return std::nullopt;
             }
@@ -129,7 +129,7 @@ namespace dana {
             if (base.empty()) {
                 return std::nullopt;
             }
-            std::string raw = std::string(prior_of(v).get(keys::save_stem).value_or(""));
+            std::string raw = std::string(prior_of(v).get(fact_keys::save_stem).value_or(""));
             if (raw.empty()) {
                 raw = "skill-" + now_stamp();
             }
@@ -361,7 +361,7 @@ namespace dana {
         // ask the AI for one and publish it as `keys::save_stem`.
         void declare_save(declaration& d) {
             if (!has_positional_target(d.args)) {
-                declared_of(d).set(keys::save_wants_name, "1");
+                declared_of(d).set(fact_keys::save_wants_name, "1");
             }
         }
 

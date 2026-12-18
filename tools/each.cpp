@@ -666,7 +666,7 @@ namespace dana {
         std::optional<extract::selection> sel;
         if (!opts.selector.empty()) {
             sel = extract::parse_selection(opts.selector);
-        } else if (auto expected = prior_of(v).get(keys::expect)) {
+        } else if (auto expected = prior_of(v).get(fact_keys::expect)) {
             sel = extract::primary(*expected);
         }
         // `--list` is the inventory path: show every candidate instead of making

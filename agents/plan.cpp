@@ -76,23 +76,21 @@ Produce a structured plan with these sections:
 )HELP";
         }
 
+        struct [[nodiscard]] plan_agent final : agent {
+            agent_info info() const override {
+                return {.name = "plan", .description = "Read-only planning agent"};
+            }
+
+            // NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters)
+            task<agent_result> run(agent_request& request) override {
+                loop_spec spec;
+                spec.granted      = read_only_access(access::question | access::todo);
+                spec.instructions = plan_instructions();
+                co_return run_agent_loop(request, std::move(spec));
+            }
+        };
+
     } // namespace
-
-    // NOLINTNEXTLINE(misc-use-internal-linkage)
-    class plan_agent final : public agent {
-      public:
-        agent_info info() const override {
-            return {.name = "plan", .description = "Read-only planning agent"};
-        }
-
-        // NOLINTNEXTLINE(cppcoreguidelines-avoid-reference-coroutine-parameters)
-        task<agent_result> run(agent_request& request) override {
-            loop_spec spec;
-            spec.granted      = read_only_access(access::question | access::todo);
-            spec.instructions = plan_instructions();
-            co_return run_agent_loop(request, std::move(spec));
-        }
-    };
 
 } // namespace dana::agents
 

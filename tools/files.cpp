@@ -119,17 +119,17 @@ namespace dana {
             if (!content.empty()) {
                 embedded_paths.push_back(file.string());
                 scope.mark(file);
-                std::string block;
+                std::string     header;
+                file_attributes attrs;
                 if (opts.head_lines) {
-                    block +=
-                      std::format("File {} (first {} lines)\n\n", rel.string(), std::to_string(*opts.head_lines));
+                    header = std::format("File {} (first {} lines)\n\n", rel.string(), *opts.head_lines);
+                    attrs.emplace_back("lines", std::format("1-{}", *opts.head_lines));
                 } else {
-                    block += std::format("File {}\n\n", rel.string());
+                    header = std::format("File {}\n\n", rel.string());
                 }
-                block  += std::format("```{}\n", lang);
-                block  += number_lines(trim_context(content, opts.head_lines), opts.numbered);
-                block  += "\n```\n";
-                output += wrap_file_block(rel.string(), block);
+                std::string const body =
+                  fenced_file_body(lang, number_lines(trim_context(content, opts.head_lines), opts.numbered), true);
+                output += render_file_block(rel.string(), header, body, attrs, v.api_mode);
             }
         }
 
@@ -138,9 +138,9 @@ namespace dana {
         }
         r.out = std::move(output);
         if (!embedded_paths.empty()) {
-            r.published.set(keys::save_stem, fs_std::path(embedded_paths.front()).stem().string());
+            r.published.set(fact_keys::save_stem, fs_std::path(embedded_paths.front()).stem().string());
         }
-        r.published.set(keys::files, scope.fact());
+        r.published.set(fact_keys::files, scope.fact());
     }
 
     static void render_help_files(std::ostream& os) {

@@ -70,10 +70,10 @@ namespace {
     file_filter make(scratch const& s, std::string_view exclusions, std::string_view root = {}) {
         facts prior;
         if (!exclusions.empty()) {
-            prior.set(keys::excluded_files, exclusions);
+            prior.set(fact_keys::excluded_files, exclusions);
         }
         if (!root.empty()) {
-            prior.set(keys::file_root, root);
+            prior.set(fact_keys::file_root, root);
         }
         return file_filter::from(prior, env_for(s));
     }
@@ -81,10 +81,10 @@ namespace {
     file_filter make_included(scratch const& s, std::string_view includes, std::string_view exclusions = {}) {
         facts prior;
         if (!includes.empty()) {
-            prior.set(keys::included_files, includes);
+            prior.set(fact_keys::included_files, includes);
         }
         if (!exclusions.empty()) {
-            prior.set(keys::excluded_files, exclusions);
+            prior.set(fact_keys::excluded_files, exclusions);
         }
         return file_filter::from(prior, env_for(s));
     }

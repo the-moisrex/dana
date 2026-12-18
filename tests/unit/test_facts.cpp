@@ -59,16 +59,16 @@ namespace {
     void test_basic_get_set() {
         facts f;
         check(f.empty(), "empty facts store reports empty");
-        check(!f.get(keys::save_stem), "a missing key is nullopt");
+        check(!f.get(fact_keys::save_stem), "a missing key is nullopt");
 
-        f.set(keys::save_stem, "tse-foolad");
-        check_opt(f.get(keys::save_stem), "tse-foolad", "a set value round-trips");
+        f.set(fact_keys::save_stem, "tse-foolad");
+        check_opt(f.get(fact_keys::save_stem), "tse-foolad", "a set value round-trips");
         check(f.size() == 1, "setting one key makes one entry");
 
         // Setting the same key again replaces it in place (no duplicate entry).
-        f.set(keys::save_stem, "tse-khodro");
+        f.set(fact_keys::save_stem, "tse-khodro");
         check(f.size() == 1, "re-setting a key keeps one entry");
-        check_opt(f.get(keys::save_stem), "tse-khodro", "re-setting a key replaces its value");
+        check_opt(f.get(fact_keys::save_stem), "tse-khodro", "re-setting a key replaces its value");
 
         // An unknown/empty key is rejected, not silently mapped to a real key.
         // This guards the key registry against a size/entry mismatch.
@@ -86,41 +86,41 @@ namespace {
         // Declarations: first writer wins, whatever order they arrive in.
         facts declared;
         facts first;
-        first.set(keys::tse_symbol, "foolad");
+        first.set(fact_keys::tse_symbol, "foolad");
         declared.merge(first, false);
 
         facts second;
-        second.set(keys::tse_symbol, "khodro");
+        second.set(fact_keys::tse_symbol, "khodro");
         declared.merge(second, false);
-        check_opt(declared.get(keys::tse_symbol), "foolad", "declarations keep the first writer");
+        check_opt(declared.get(fact_keys::tse_symbol), "foolad", "declarations keep the first writer");
 
         // Artifacts: last writer wins — the nearest successful segment.
         facts artifacts;
         artifacts.merge(first, true);
-        check_opt(artifacts.get(keys::tse_symbol), "foolad", "the first artifact lands");
+        check_opt(artifacts.get(fact_keys::tse_symbol), "foolad", "the first artifact lands");
         artifacts.merge(second, true);
-        check_opt(artifacts.get(keys::tse_symbol), "khodro", "a later artifact overwrites");
+        check_opt(artifacts.get(fact_keys::tse_symbol), "khodro", "a later artifact overwrites");
 
         // A merge only supplies keys; it never removes what is already there.
         facts extra;
-        extra.set(keys::save_stem, "tse-khodro");
+        extra.set(fact_keys::save_stem, "tse-khodro");
         artifacts.merge(extra, true);
-        check_opt(artifacts.get(keys::save_stem), "tse-khodro", "merging adds unrelated keys");
-        check(artifacts.get(keys::tse_symbol).has_value(), "merging keeps the existing keys");
+        check_opt(artifacts.get(fact_keys::save_stem), "tse-khodro", "merging adds unrelated keys");
+        check(artifacts.get(fact_keys::tse_symbol).has_value(), "merging keeps the existing keys");
     }
 
     void test_wire_roundtrip() {
         facts f;
-        f.set(keys::tse_symbol, "فولاد");
-        f.set(keys::save_stem, "tse-فولاد");
-        f.set(keys::included_files, "src\n\n*.cpp\n");
+        f.set(fact_keys::tse_symbol, "فولاد");
+        f.set(fact_keys::save_stem, "tse-فولاد");
+        f.set(fact_keys::included_files, "src\n\n*.cpp\n");
         // f.set("note", "first line\nsecond line");
 
         // Encode/decode through a string, exactly like the fork wire.
         auto decoded = facts::decode(f.encode());
         check(decoded.size() == f.size(), "wire: every entry survives");
-        check_opt(decoded.get(keys::tse_symbol), "فولاد", "wire: a UTF-8 value survives");
-        check_opt(decoded.get(keys::included_files), "src\n\n*.cpp\n", "wire: include groups survive");
+        check_opt(decoded.get(fact_keys::tse_symbol), "فولاد", "wire: a UTF-8 value survives");
+        check_opt(decoded.get(fact_keys::included_files), "src\n\n*.cpp\n", "wire: include groups survive");
         // check_opt(decoded.get("note"), "first line\nsecond line", "wire: a newline inside a value survives");
 
         // A truncated blob must not read past its end; the codec stops cleanly at
@@ -139,7 +139,7 @@ namespace {
         outcome.out           = "answer\n";
         outcome.err           = "note\n";
         outcome.stderr_buffer = "live\n";
-        outcome.published.set(keys::save_stem, "derived");
+        outcome.published.set(fact_keys::save_stem, "derived");
         outcome.no_clipboard    = true;
         outcome.clear           = true;
         outcome.redacted        = true;
@@ -155,7 +155,7 @@ namespace {
             check_eq(decoded->out, "answer\n", "outcome wire: stdout");
             check_eq(decoded->err, "note\n", "outcome wire: stderr");
             check_eq(decoded->stderr_buffer, "live\n", "outcome wire: stderr buffer");
-            check_opt(decoded->published.get(keys::save_stem), "derived", "outcome wire: facts");
+            check_opt(decoded->published.get(fact_keys::save_stem), "derived", "outcome wire: facts");
             check(decoded->no_clipboard, "outcome wire: no_clipboard");
             check(decoded->clear, "outcome wire: clear");
             check(decoded->redacted, "outcome wire: redacted");

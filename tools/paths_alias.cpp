@@ -18,7 +18,7 @@ namespace dana {
         // for every later `.ai.*` sink.
         void execute_paths_hide(view const& v, result& r) {
             alias::table table = alias::for_environment(env_of(v));
-            if (auto const prior = prior_of(v).get(keys::path_alias)) {
+            if (auto const prior = prior_of(v).get(fact_keys::path_alias)) {
                 if (auto const decoded = alias::decode(*prior)) {
                     for (auto const& item : decoded->entries()) {
                         table.add(item.real, item.shown);
@@ -36,7 +36,7 @@ namespace dana {
             r.out          = table.hide(v.text);
             r.silent       = true;
             r.no_clipboard = true;
-            r.published.set(keys::path_alias, alias::encode(table));
+            r.published.set(fact_keys::path_alias, alias::encode(table));
         }
 
         // `.paths.reveal`: the inverse transform, for the end of a chain or before a
@@ -46,7 +46,7 @@ namespace dana {
                 throw usage_error{"prompt paths.reveal: does not take arguments\n"};
             }
 
-            auto const fact = prior_of(v).get(keys::path_alias);
+            auto const fact = prior_of(v).get(fact_keys::path_alias);
             if (!fact) {
                 throw soft_error{"prompt paths.reveal: no .paths.hide earlier in the chain\n"};
             }

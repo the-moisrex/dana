@@ -21,7 +21,7 @@ At the end, suggest small git patches.
         std::string error;
         auto const  sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts);
+            output += embed_file_block(file, opts, v.api_mode);
         }
         warn_missing_files(error, sources.missing);
 

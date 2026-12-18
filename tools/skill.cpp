@@ -526,7 +526,8 @@ namespace dana {
                 std::string out;
                 out += "Cached skills:\n\n";
                 list_cached_skills(out, dirs);
-                r.out = std::move(out);
+                r.out    = std::move(out);
+                r.folded = true;
                 return;
             }
 
@@ -550,7 +551,8 @@ namespace dana {
                 if (!found) {
                     throw soft_error{"error: skill '" + name + "' not found in any cache directory\n"};
                 }
-                r.out = std::move(out);
+                r.out    = std::move(out);
+                r.folded = true;
                 return;
             }
 
@@ -571,10 +573,11 @@ namespace dana {
                     throw soft_error{err + "error: failed to download SKILL.md for '" + skill_name + "'\n"};
                 }
                 std::string out;
-                out   += "\nInstalled skill content:\n\n";
-                out   += read_file(std::filesystem::path(skills_dir()) / skill_name / "SKILL.md");
-                r.out  = std::move(out);
-                r.err  = std::move(err);
+                out      += "\nInstalled skill content:\n\n";
+                out      += read_file(std::filesystem::path(skills_dir()) / skill_name / "SKILL.md");
+                r.out     = std::move(out);
+                r.err     = std::move(err);
+                r.folded  = true;
                 return;
             }
         }
@@ -646,21 +649,20 @@ namespace dana {
             std::error_code             ec;
             std::filesystem::path const file_p(file);
             if (std::filesystem::is_regular_file(file_p, ec)) {
-                std::string file_name = file_p.filename().string();
-                std::string block;
-                block += std::format("File: {}\n", file_name);
-                block += '\n';
-                block += std::format("```{}\n", infer_lang(std::string_view{file_name}));
-                block += number_lines(trim_context_nl(read_file(file_p), opts.head_lines), opts.numbered);
-                block += "```\n";
-                out   += wrap_file_block(file_name, block);
+                std::string const file_name = file_p.filename().string();
+                std::string const header    = std::format("File: {}\n\n", file_name);
+                std::string const body =
+                  fenced_file_body(infer_lang(std::string_view{file_name}),
+                                   number_lines(trim_context_nl(read_file(file_p), opts.head_lines), opts.numbered));
+                out += render_file_block(file_name, header, body, {}, v.api_mode);
             } else {
                 err += std::format("Warning: File '{}' not found.\n", file);
             }
         }
 
-        r.out = std::move(out);
-        r.err = std::move(err);
+        r.out    = std::move(out);
+        r.err    = std::move(err);
+        r.folded = !r.out.empty();
     }
 
     static void render_help_skill(std::ostream& os) {

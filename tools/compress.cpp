@@ -62,27 +62,27 @@ namespace dana {
 
         void publish_project(project::info const& p, result& r) {
             if (!p.languages.empty()) {
-                r.published.set(keys::project_language, project::to_string(p.languages.front()));
+                r.published.set(fact_keys::project_language, project::to_string(p.languages.front()));
             }
-            r.published.set(keys::project_build, project::to_string(p.build));
+            r.published.set(fact_keys::project_build, project::to_string(p.build));
             if (p.build_dir) {
-                r.published.set(keys::project_build_dir, p.build_dir->string());
+                r.published.set(fact_keys::project_build_dir, p.build_dir->string());
             }
-            r.published.set(keys::project_package, project::to_string(p.package));
-            r.published.set(keys::project_tests, project::to_string(p.tests));
+            r.published.set(fact_keys::project_package, project::to_string(p.package));
+            r.published.set(fact_keys::project_tests, project::to_string(p.tests));
         }
 
         // The intent and focus the engine reads, from the `keys::mode`/`keys::focus`
         // facts a preceding `.fix`/`.debug`/`.run` published. `--for` wins over the fact.
         compress::signals base_signals(view const& v, std::string_view mode_override) {
             compress::signals base;
-            if (auto const prior = prior_of(v).get(keys::mode)) {
+            if (auto const prior = prior_of(v).get(fact_keys::mode)) {
                 base.mode = signals::intent_from(*prior);
             }
             if (!mode_override.empty()) {
                 base.mode = signals::intent_from(mode_override);
             }
-            if (auto const prior = prior_of(v).get(keys::focus)) {
+            if (auto const prior = prior_of(v).get(fact_keys::focus)) {
                 base.focus = signals::parse_focus(*prior);
             }
             return base;
@@ -90,7 +90,8 @@ namespace dana {
 
         // The exact document `compress_files` builds, so `--explain` can describe the
         // same regions without compressing them.
-        std::string files_markdown(std::span<std::filesystem::path const> files, project::info const& p) {
+        std::string
+        files_markdown(std::span<std::filesystem::path const> files, project::info const& p, bool const api_mode) {
             std::string document;
             for (auto const& file : files) {
                 std::string const content = read_file(file);
@@ -99,14 +100,9 @@ namespace dana {
                 }
                 auto const rel =
                   fs::relative_path(file, p.root.empty() ? std::nullopt : std::optional<std::filesystem::path>(p.root));
-                std::string block;
-                block += std::format("### {}\n\n{}\n", rel.string(), compress::fence_for(infer_lang(file)));
-                block += content;
-                if (content.back() != '\n') {
-                    block.push_back('\n');
-                }
-                block    += "```\n";
-                document += wrap_file_block(rel.string(), block);
+                std::string const header  = std::format("### {}\n\n", rel.string());
+                std::string const body    = fenced_file_body(infer_lang(file), content);
+                document                 += render_file_block(rel.string(), header, body, {}, api_mode);
             }
             return document;
         }
@@ -210,7 +206,7 @@ namespace dana {
             for (auto const& file : files) {
                 scope.mark(file);
             }
-            r.published.set(keys::files, scope.fact());
+            r.published.set(fact_keys::files, scope.fact());
         }
 
         bool const have_stdin = in_of(v).available();
@@ -237,7 +233,7 @@ namespace dana {
                 document  = std::move(wrapped);
             }
         } else if (explain) {
-            document = files_markdown(files, base.project);
+            document = files_markdown(files, base.project, v.api_mode);
         }
 
         if (explain) {
@@ -248,9 +244,9 @@ namespace dana {
             return;
         }
 
-        compress::report const rep =
-          files.empty() ? compress::compress_document(document, base, opt) : compress::compress_files(files, base, opt);
-        r.out = rep.text;
+        compress::report const rep = files.empty() ? compress::compress_document(document, base, opt)
+                                                   : compress::compress_files(files, base, opt, v.api_mode);
+        r.out                      = rep.text;
     }
 
     // `.compress.delegate`: teach an AI *how* to compress the context. It runs the
@@ -342,7 +338,7 @@ namespace dana {
                 document  = std::move(wrapped);
             }
         } else {
-            document = files_markdown(files, base.project);
+            document = files_markdown(files, base.project, v.api_mode);
         }
 
         std::string out;
@@ -392,7 +388,7 @@ namespace dana {
           "- A region marked `keep (focal)` is the file under repair; never try to compress it.\n"
           "- List the files exactly as they appear above, and always include the extension.\n";
 
-        r.published.set(keys::expect, "command:prompt");
+        r.published.set(fact_keys::expect, "command:prompt");
         r.out = std::move(out);
     }
 
@@ -456,18 +452,18 @@ Options:
             }
         }
 
-        if (auto const lang = prior_of(v).get(keys::project_language)) {
+        if (auto const lang = prior_of(v).get(fact_keys::project_language)) {
             r.out = "language: " + std::string(*lang);
-            if (auto const b = prior_of(v).get(keys::project_build)) {
+            if (auto const b = prior_of(v).get(fact_keys::project_build)) {
                 r.out += " · build: " + std::string(*b);
             }
-            if (auto const d = prior_of(v).get(keys::project_build_dir)) {
+            if (auto const d = prior_of(v).get(fact_keys::project_build_dir)) {
                 r.out += " (" + std::string(*d) + ")";
             }
-            if (auto const p = prior_of(v).get(keys::project_package)) {
+            if (auto const p = prior_of(v).get(fact_keys::project_package)) {
                 r.out += " · pkg: " + std::string(*p);
             }
-            if (auto const t = prior_of(v).get(keys::project_tests)) {
+            if (auto const t = prior_of(v).get(fact_keys::project_tests)) {
                 r.out += " · tests: " + std::string(*t);
             }
         } else {

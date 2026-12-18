@@ -21,7 +21,7 @@ If there are no major issues, say that clearly and still suggest a small safe im
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts);
+            output += embed_file_block(file, opts, v.api_mode);
         }
         warn_missing_files(error, sources.missing);
 
