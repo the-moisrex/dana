@@ -161,20 +161,27 @@ namespace {
             {    "promptTokens", 1100},
             {"completionTokens",  100},
             {     "totalTokens", 1200}
-        });
+        },
+          "gpt-4o");
         check(meta.value("sessionUpdate", "") == "message_meta", "message metadata is typed");
         check(meta.value("messageId", "") == "m1", "message metadata names its message");
         check(meta.value("agent", "") == "build", "message metadata carries its agent");
+        check(meta.value("model", "") == "gpt-4o", "message metadata carries its model");
         check(meta.value("durationMs", 0) == 2400, "message metadata carries its duration");
         check(meta.at("usage").value("totalTokens", 0) == 1200, "message metadata carries usage");
 
-        auto const usage = session_usage_update(1100, 100, 1200, 12'000, 32'000);
+        auto const usage = session_usage_update(1100, 100, 1200, 12'000, 32'000, "gpt-4o");
         check(usage.value("sessionUpdate", "") == "session_usage", "session usage is typed");
         check(usage.value("inputTokens", 0) == 1100, "session usage carries input tokens");
         check(usage.value("outputTokens", 0) == 100, "session usage carries output tokens");
         check(usage.value("totalTokens", 0) == 1200, "session usage carries total tokens");
         check(usage.value("contextTokens", 0) == 12'000, "session usage carries context tokens");
         check(usage.value("contextLimit", 0) == 32'000, "session usage carries the context limit");
+        check(usage.value("model", "") == "gpt-4o", "session usage carries the resolved model");
+
+        auto const changed = agent_changed_update("plan");
+        check(changed.value("sessionUpdate", "") == "agent_changed", "an agent change update is typed");
+        check(changed.value("agent", "") == "plan", "an agent change update carries the agent");
     }
 
 } // namespace

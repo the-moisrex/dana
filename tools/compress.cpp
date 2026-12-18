@@ -99,12 +99,14 @@ namespace dana {
                 }
                 auto const rel =
                   fs::relative_path(file, p.root.empty() ? std::nullopt : std::optional<std::filesystem::path>(p.root));
-                document += std::format("### {}\n\n{}\n", rel.string(), compress::fence_for(infer_lang(file)));
-                document += content;
+                std::string block;
+                block += std::format("### {}\n\n{}\n", rel.string(), compress::fence_for(infer_lang(file)));
+                block += content;
                 if (content.back() != '\n') {
-                    document.push_back('\n');
+                    block.push_back('\n');
                 }
-                document += "```\n\n";
+                block    += "```\n";
+                document += wrap_file_block(rel.string(), block);
             }
             return document;
         }

@@ -525,12 +525,14 @@ namespace dana::compress {
             auto const rel = fs::relative_path(
               file,
               base.project.root.empty() ? std::nullopt : std::optional<std::filesystem::path>(base.project.root));
-            document += std::format("### {}\n\n{}\n", rel.string(), fence_for(infer_lang(file)));
-            document += content;
+            std::string block;
+            block += std::format("### {}\n\n{}\n", rel.string(), fence_for(infer_lang(file)));
+            block += content;
             if (content.back() != '\n') {
-                document.push_back('\n');
+                block.push_back('\n');
             }
-            document += "```\n\n";
+            block    += "```\n";
+            document += wrap_file_block(rel.string(), block);
         }
         return compress_document(document, std::move(base), opt);
     }

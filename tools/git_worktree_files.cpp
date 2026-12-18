@@ -137,14 +137,15 @@ namespace dana {
             }
 
             scope.mark(*resolved);
-            output += std::format("File {}", rel.string());
+            std::string block = std::format("File {}", rel.string());
             if (opts.head_lines) {
-                output += " (first " + std::to_string(*opts.head_lines) + " lines)";
+                block += " (first " + std::to_string(*opts.head_lines) + " lines)";
             }
-            output += "\n\n";
-            output += std::format("```{}\n", lang);
-            output += number_lines(trim_context_nl(raw, opts.head_lines), opts.numbered);
-            output += "\n```\n\n";
+            block  += "\n\n";
+            block  += std::format("```{}\n", lang);
+            block  += number_lines(trim_context_nl(raw, opts.head_lines), opts.numbered);
+            block  += "\n```\n";
+            output += wrap_file_block(rel.string(), block);
         }
 
         if (!error.empty()) {

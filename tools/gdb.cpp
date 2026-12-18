@@ -68,10 +68,7 @@ Running the command: `gdb -q --nh -batch -ex "help" -ex "help data" -ex "help br
         for (auto const& file : files) {
             std::filesystem::path p(file);
             if (std::filesystem::is_regular_file(p)) {
-                std::string file_name  = p.filename().string();
-                output                += std::format("File: {}\n\n```{}\n", file_name, infer_lang(p));
-                output                += number_lines(trim_context_nl(read_file(p), opts.head_lines), opts.numbered);
-                output                += "\n```\n\n";
+                output += embed_file_block(p, opts);
             } else {
                 error += std::format("Warning: File '{}' not found.\n", file);
             }

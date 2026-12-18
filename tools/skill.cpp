@@ -646,13 +646,14 @@ namespace dana {
             std::error_code             ec;
             std::filesystem::path const file_p(file);
             if (std::filesystem::is_regular_file(file_p, ec)) {
-                std::string file_name  = file_p.filename().string();
-                out                   += '\n';
-                out                   += std::format("File: {}\n", file_name);
-                out                   += '\n';
-                out                   += std::format("```{}\n", infer_lang(std::string_view{file_name}));
-                out += number_lines(trim_context_nl(read_file(file_p), opts.head_lines), opts.numbered);
-                out += "```\n";
+                std::string file_name = file_p.filename().string();
+                std::string block;
+                block += std::format("File: {}\n", file_name);
+                block += '\n';
+                block += std::format("```{}\n", infer_lang(std::string_view{file_name}));
+                block += number_lines(trim_context_nl(read_file(file_p), opts.head_lines), opts.numbered);
+                block += "```\n";
+                out   += wrap_file_block(file_name, block);
             } else {
                 err += std::format("Warning: File '{}' not found.\n", file);
             }

@@ -37,6 +37,7 @@ namespace dana::tui::acp {
         std::string  name;
         std::string  status;
         std::string  agent;
+        std::string  model;
         std::int64_t duration_ms = -1;
         token_usage  usage;
         // Cumulative session usage carried by `session_usage` updates.
@@ -102,9 +103,12 @@ namespace dana::tui::acp {
 
         bool spawn(std::vector<std::string> const& argv, std::string const& cwd, std::string& error);
 
-        bool initialize(std::string& error);
-        std::optional<std::string>
-        new_session(std::string const& cwd, std::string& error, std::string const& agent = {});
+        bool                       initialize(std::string& error);
+        std::optional<std::string> new_session(
+          std::string const& cwd,
+          std::string&       error,
+          std::string const& agent = {},
+          std::string*       model = nullptr);
         bool
         load_session(std::string const& id, std::string const& cwd, std::string& error, std::string const& agent = {});
         // Restore a session's state without replaying its history (the TUI already

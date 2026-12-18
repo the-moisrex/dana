@@ -106,9 +106,11 @@ Searched for: GitHub Actions, GitLab CI, Jenkins, Docker, CircleCI, Travis CI.
                 auto                  label =
                   fs::relative_path(p, env_of(v).git_root.empty() ? std::nullopt : std::optional(env_of(v).git_root));
                 scope.mark(p);
-                output += std::format("File: {}\n\n```{}\n", label.string(), infer_lang(p));
-                output += number_lines(trim_context_nl(read_file(p), opts.head_lines), opts.numbered);
-                output += "\n```\n\n";
+                std::string block;
+                block  += std::format("File: {}\n\n```{}\n", label.string(), infer_lang(p));
+                block  += number_lines(trim_context_nl(read_file(p), opts.head_lines), opts.numbered);
+                block  += "\n```\n";
+                output += wrap_file_block(label.string(), block);
             }
         }
 

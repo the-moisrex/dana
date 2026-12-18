@@ -503,12 +503,15 @@ namespace {
         return ai::canonical_provider(name);
     }
 
-    bool native_ai_provider(std::string_view name) {
+    bool legacy_external_tool_forced() {
         // `PROMPT_AI_TOOL=1` keeps the legacy external `bin/ai.<provider>` path
         // available (the offline sink/reply tests use it to inject stubs).
-        if (char const* forced = std::getenv("PROMPT_AI_TOOL");
-            forced != nullptr && *forced != '\0' && std::string_view(forced) != "0")
-        {
+        char const* const forced = std::getenv("PROMPT_AI_TOOL");
+        return forced != nullptr && *forced != '\0' && std::string_view(forced) != "0";
+    }
+
+    bool native_ai_provider(std::string_view name) {
+        if (legacy_external_tool_forced()) {
             return false;
         }
         return ai::canonical_provider(name).has_value();
@@ -538,11 +541,14 @@ namespace {
             return;
         }
 
-        auto             session = ai::open_sink_session(std::move(setup));
-        ai::turn_options turn    = ai::make_turn_options(session.options, *session.chat);
-        turn.on_event            = [](ai::stream_event const& event) {
+        auto session = ai::open_sink_session(std::move(setup));
+        ask_bridge::model(session.canonical, session.chat->model());
+        ai::turn_options turn = ai::make_turn_options(session.options, *session.chat);
+        turn.on_event         = [](ai::stream_event const& event) {
             if (event.kind == ai::event_kind::thinking) {
                 ask_bridge::thinking(event.text);
+            } else if (event.kind == ai::event_kind::usage) {
+                ask_bridge::usage(event.data);
             }
         };
 
@@ -756,7 +762,9 @@ namespace {
     struct loop_cli {
         agents::agent_config config;
         std::string          provider;
-        std::string          agent = "build";
+        // Empty until resolved from the prompt name, `--agent`, the active
+        // session agent, or the `plain` fallback.
+        std::string agent;
     };
 
     std::size_t parse_positive(std::string_view flag, std::string_view text) {
@@ -799,9 +807,6 @@ namespace {
     loop_cli parse_loop_args(view const& v, agents::agent_prompt_name const& parsed) {
         loop_cli cli;
         cli.provider = parsed.provider.empty() ? std::string{} : canonical_for_mode(parsed.mode, parsed.provider);
-        if (!parsed.agent.empty()) {
-            cli.agent = std::string(parsed.agent);
-        }
 
         std::size_t i = 0;
         if (cli.provider.empty() && !v.args.empty()) {
@@ -915,6 +920,16 @@ namespace {
         cli.config.explicit_model = std::ranges::any_of(cli.config.forward, [](std::string_view arg) {
             return arg == "-m" || arg == "--model" || arg.starts_with("--model=");
         });
+        if (cli.agent.empty()) {
+            if (parsed.agent_explicit) {
+                cli.agent = std::string(parsed.agent);
+            } else if (char const* active = std::getenv(agents::kActiveAgentEnv); active != nullptr && *active != '\0')
+            {
+                cli.agent = active;
+            } else {
+                cli.agent = "plain";
+            }
+        }
         return cli;
     }
 
@@ -925,6 +940,15 @@ namespace {
         if (agent == nullptr) {
             throw usage_error{"ai.agent: unknown agent '" + cli.agent + "'\n"};
         }
+        // An explicit selection becomes the active agent for the rest of this
+        // chain process (so `.ai.gap.plan .ai.gap` uses plan for both steps),
+        // and the editor is told so the TUI can switch its badge.
+        std::string previous_active;
+        if (char const* active = std::getenv(agents::kActiveAgentEnv); active != nullptr) {
+            previous_active = active;
+        }
+        ::setenv(agents::kActiveAgentEnv, cli.agent.c_str(), 1);
+        bool const agent_changed = cli.agent != previous_active;
 
         std::string provider = cli.provider;
         // A providerless `.chat.<agent>` / `.ai.<agent>` should reuse a provider
@@ -969,6 +993,9 @@ namespace {
         if (setup.options.print_session) {
             r.out = ai::session_report_text(*setup.instance, setup.options);
             return;
+        }
+        if (agent_changed) {
+            ask_bridge::agent_selected(cli.agent);
         }
         if (cli.config.mcp) {
             mcp::connect_report report;
@@ -1101,7 +1128,8 @@ namespace {
                 prepared.options.context_tokens      = cli.config.loop.context_tokens;
                 prepared.options.reserved_completion = cli.config.loop.reserved_completion;
                 prepared.options.focus               = cli.config.loop.focus;
-                auto              session            = ai::open_sink_session(std::move(prepared));
+                auto session                         = ai::open_sink_session(std::move(prepared));
+                ask_bridge::model(provider, session.chat->model());
                 agents::bridge_io wiring;
                 wiring.out = [&v, &r, json](std::string_view chunk) {
                     if (json) {
@@ -1762,90 +1790,6 @@ namespace {
     };
     constexpr ai_provider kDebate{.name = "debate", .label = "a panel of AIs"};
 
-    void execute_ai_chatgpt(view const& v, result& r) {
-        execute_ai(v, r, kChatgpt.name);
-    }
-
-    void execute_ai_claude(view const& v, result& r) {
-        execute_ai(v, r, kClaude.name);
-    }
-
-    void execute_ai_dseek(view const& v, result& r) {
-        execute_ai(v, r, kDseek.name);
-    }
-
-    void execute_ai_gap(view const& v, result& r) {
-        execute_ai(v, r, kGap.name);
-    }
-
-    void execute_ai_gemini(view const& v, result& r) {
-        execute_ai(v, r, kGemini.name);
-    }
-
-    void execute_ai_grok(view const& v, result& r) {
-        execute_ai(v, r, kGrok.name);
-    }
-
-    void execute_ai_kimi(view const& v, result& r) {
-        execute_ai(v, r, kKimi.name);
-    }
-
-    void execute_ai_perplexity(view const& v, result& r) {
-        execute_ai(v, r, kPerplexity.name);
-    }
-
-    void execute_ai_avalai(view const& v, result& r) {
-        execute_ai(v, r, kAvalai.name);
-    }
-
-    void execute_ai_chatgpt_api(view const& v, result& r) {
-        execute_ai(v, r, kChatgptApi.name);
-    }
-
-    void execute_ai_claude_api(view const& v, result& r) {
-        execute_ai(v, r, kClaudeApi.name);
-    }
-
-    void execute_ai_dseek_api(view const& v, result& r) {
-        execute_ai(v, r, kDseekApi.name);
-    }
-
-    void execute_ai_gap_api(view const& v, result& r) {
-        execute_ai(v, r, kGapApi.name);
-    }
-
-    void execute_ai_gemini_api(view const& v, result& r) {
-        execute_ai(v, r, kGeminiApi.name);
-    }
-
-    void execute_ai_grok_api(view const& v, result& r) {
-        execute_ai(v, r, kGrokApi.name);
-    }
-
-    void execute_ai_kimi_api(view const& v, result& r) {
-        execute_ai(v, r, kKimiApi.name);
-    }
-
-    void execute_ai_perplexity_api(view const& v, result& r) {
-        execute_ai(v, r, kPerplexityApi.name);
-    }
-
-    void execute_ai_avalai_api(view const& v, result& r) {
-        execute_ai(v, r, kAvalaiApi.name);
-    }
-
-    void execute_ai_lms(view const& v, result& r) {
-        execute_ai(v, r, kLms.name);
-    }
-
-    void execute_ai_openai(view const& v, result& r) {
-        execute_ai(v, r, kOpenai.name);
-    }
-
-    void execute_ai_openrouter(view const& v, result& r) {
-        execute_ai(v, r, kOpenrouter.name);
-    }
-
     void execute_ai_debate(view const& v, result& r) {
         execute_ai(v, r, kDebate.name);
     }
@@ -1938,9 +1882,17 @@ namespace {
 
 namespace dana {
 
-    // The single entry point behind every generated `.ai.*` / `.chat.*` name.
+    // The single entry point behind every generated `.ai.*` / `.chat.*` name
+    // and the bare provider sinks. An omitted agent resolves to the active
+    // session agent, then `plain`.
     void run_agent_prompt(view const& v, result& r) {
         auto const parsed = agents::parse_agent_prompt(v.name);
+        // Keep the legacy external `bin/ai.<provider>` path available for the
+        // offline sink/reply tests. It is only for bare provider names.
+        if (legacy_external_tool_forced() && !parsed.agent_explicit && !parsed.provider.empty()) {
+            execute_ai(v, r, canonical_for_mode(parsed.mode, parsed.provider));
+            return;
+        }
         execute_ai_loop(v, r, parsed);
     }
 
@@ -1951,7 +1903,7 @@ namespace {
     DANA_TOOL({
       .name           = "chat.chatgpt",
       .summary        = "Send the accumulated chain context to ChatGPT and use its answer as the next context.",
-      .execute_fn     = &execute_ai_chatgpt,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_chatgpt,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_chatgpt,
@@ -1961,7 +1913,7 @@ namespace {
     DANA_TOOL({
       .name           = "chat.claude",
       .summary        = "Send the accumulated chain context to Claude and use its answer as the next context.",
-      .execute_fn     = &execute_ai_claude,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_claude,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_claude,
@@ -1971,7 +1923,7 @@ namespace {
     DANA_TOOL({
       .name           = "chat.dseek",
       .summary        = "Send the accumulated chain context to DeepSeek and use its answer as the next context.",
-      .execute_fn     = &execute_ai_dseek,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_dseek,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_dseek,
@@ -1981,7 +1933,7 @@ namespace {
     DANA_TOOL({
       .name           = "chat.gap",
       .summary        = "Send the accumulated chain context to GapGPT and use its answer as the next context.",
-      .execute_fn     = &execute_ai_gap,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_gap,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gap,
@@ -1991,7 +1943,7 @@ namespace {
     DANA_TOOL({
       .name           = "chat.gemini",
       .summary        = "Send the accumulated chain context to Gemini and use its answer as the next context.",
-      .execute_fn     = &execute_ai_gemini,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_gemini,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gemini,
@@ -2001,7 +1953,7 @@ namespace {
     DANA_TOOL({
       .name           = "chat.grok",
       .summary        = "Send the accumulated chain context to Grok and use its answer as the next context.",
-      .execute_fn     = &execute_ai_grok,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_grok,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_grok,
@@ -2011,7 +1963,7 @@ namespace {
     DANA_TOOL({
       .name           = "chat.kimi",
       .summary        = "Send the accumulated chain context to Kimi and use its answer as the next context.",
-      .execute_fn     = &execute_ai_kimi,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_kimi,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_kimi,
@@ -2021,7 +1973,7 @@ namespace {
     DANA_TOOL({
       .name           = "chat.perplexity",
       .summary        = "Send the accumulated chain context to Perplexity and use its answer as the next context.",
-      .execute_fn     = &execute_ai_perplexity,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_perplexity,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_perplexity,
@@ -2031,7 +1983,7 @@ namespace {
     DANA_TOOL({
       .name           = "chat.avalai",
       .summary        = "Send the accumulated chain context to AvalAI Chat and use its answer as the next context.",
-      .execute_fn     = &execute_ai_avalai,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_avalai,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_avalai,
@@ -2042,7 +1994,7 @@ namespace {
       .name = "ai.chatgpt",
       .summary =
         "Send the accumulated chain context to the OpenAI API (ChatGPT) and use its answer as the next context.",
-      .execute_fn     = &execute_ai_chatgpt_api,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_chatgpt_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_chatgpt_api,
@@ -2052,7 +2004,7 @@ namespace {
     DANA_TOOL({
       .name           = "ai.claude",
       .summary        = "Send the accumulated chain context to the Claude API and use its answer as the next context.",
-      .execute_fn     = &execute_ai_claude_api,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_claude_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_claude_api,
@@ -2062,7 +2014,7 @@ namespace {
     DANA_TOOL({
       .name       = "ai.dseek",
       .summary    = "Send the accumulated chain context to the DeepSeek API and use its answer as the next context.",
-      .execute_fn = &execute_ai_dseek_api,
+      .execute_fn = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_dseek_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_dseek_api,
@@ -2072,7 +2024,7 @@ namespace {
     DANA_TOOL({
       .name           = "ai.gap",
       .summary        = "Send the accumulated chain context to the GapGPT API and use its answer as the next context.",
-      .execute_fn     = &execute_ai_gap_api,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_gap_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gap_api,
@@ -2082,7 +2034,7 @@ namespace {
     DANA_TOOL({
       .name           = "ai.gemini",
       .summary        = "Send the accumulated chain context to the Gemini API and use its answer as the next context.",
-      .execute_fn     = &execute_ai_gemini_api,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_gemini_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gemini_api,
@@ -2092,7 +2044,7 @@ namespace {
     DANA_TOOL({
       .name       = "ai.grok",
       .summary    = "Send the accumulated chain context to the xAI API (Grok) and use its answer as the next context.",
-      .execute_fn = &execute_ai_grok_api,
+      .execute_fn = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_grok_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_grok_api,
@@ -2103,7 +2055,7 @@ namespace {
       .name = "ai.kimi",
       .summary =
         "Send the accumulated chain context to the Moonshot API (Kimi) and use its answer as the next context.",
-      .execute_fn     = &execute_ai_kimi_api,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_kimi_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_kimi_api,
@@ -2113,7 +2065,7 @@ namespace {
     DANA_TOOL({
       .name       = "ai.perplexity",
       .summary    = "Send the accumulated chain context to the Perplexity API and use its answer as the next context.",
-      .execute_fn = &execute_ai_perplexity_api,
+      .execute_fn = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_perplexity_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_perplexity_api,
@@ -2123,7 +2075,7 @@ namespace {
     DANA_TOOL({
       .name           = "ai.avalai",
       .summary        = "Send the accumulated chain context to the AvalAI API and use its answer as the next context.",
-      .execute_fn     = &execute_ai_avalai_api,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_avalai_api,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_avalai_api,
@@ -2134,7 +2086,7 @@ namespace {
       .name = "ai.lms",
       .summary =
         "Send the accumulated chain context to a local LM Studio model and use its answer as the next context.",
-      .execute_fn     = &execute_ai_lms,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_lms,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_lms,
@@ -2146,7 +2098,7 @@ namespace {
       .summary = "Send the accumulated chain context to the OpenAI API (or any OpenAI-compatible endpoint) and use its "
                  "answer as "
                  "the next context.",
-      .execute_fn     = &execute_ai_openai,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_openai,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_openai,
@@ -2156,7 +2108,7 @@ namespace {
     DANA_TOOL({
       .name           = "ai.openrouter",
       .summary        = "Send the accumulated chain context to OpenRouter and use its answer as the next context.",
-      .execute_fn     = &execute_ai_openrouter,
+      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_openrouter,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_openrouter,

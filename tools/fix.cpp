@@ -58,9 +58,7 @@ Prefer minimal, surgical changes over broad rewrites.
         std::string error;
         auto const  sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += std::format("File: {}\n\n```{}\n", file.filename().string(), infer_lang(file));
-            output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
-            output += "\n```\n";
+            output += embed_file_block(file, opts);
         }
         warn_missing_files(error, sources.missing);
 

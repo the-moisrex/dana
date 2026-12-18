@@ -115,6 +115,7 @@ namespace dana::tui {
             std::string      detail;
             std::string      id;
             std::string      agent;
+            std::string      model;
             std::int64_t     duration_ms = -1;
             acp::token_usage usage;
             bool             expanded = false;
@@ -127,6 +128,7 @@ namespace dana::tui {
             std::string        session_id;
             std::string        title;
             std::string        agent = "build";
+            std::string        model;
             std::vector<entry> transcript;
             int                scroll         = 0;
             std::int64_t       input_tokens   = 0;
@@ -211,6 +213,7 @@ namespace dana::tui {
         void                                  assign_agent_colors();
         void                                  cycle_agent();
         void                                  select_agent(std::string const& name);
+        void                                  apply_agent_from_engine(std::string const& name);
         void                                  update_agent_index();
         [[nodiscard]] acp::agent_entry const* current_agent() const;
         [[nodiscard]] color                   agent_color() const;

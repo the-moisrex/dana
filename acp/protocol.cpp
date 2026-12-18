@@ -202,6 +202,13 @@ namespace dana::acp {
         return update;
     }
 
+    json agent_changed_update(std::string_view agent) {
+        return json{
+          {"sessionUpdate", "agent_changed"},
+          {        "agent",           agent},
+        };
+    }
+
     json tool_call_update(
       std::string_view tool_call_id,
       std::string_view title,
@@ -254,13 +261,17 @@ namespace dana::acp {
       std::string_view message_id,
       std::string_view agent,
       std::int64_t     duration_ms,
-      json const&      usage) {
+      json const&      usage,
+      std::string_view model) {
         json update{
           {"sessionUpdate", "message_meta"},
           {    "messageId",     message_id},
         };
         if (!agent.empty()) {
             update["agent"] = agent;
+        }
+        if (!model.empty()) {
+            update["model"] = model;
         }
         if (duration_ms >= 0) {
             update["durationMs"] = duration_ms;
@@ -272,12 +283,13 @@ namespace dana::acp {
     }
 
     json session_usage_update(
-      std::int64_t input_tokens,
-      std::int64_t output_tokens,
-      std::int64_t total_tokens,
-      std::int64_t context_tokens,
-      std::int64_t context_limit) {
-        return json{
+      std::int64_t     input_tokens,
+      std::int64_t     output_tokens,
+      std::int64_t     total_tokens,
+      std::int64_t     context_tokens,
+      std::int64_t     context_limit,
+      std::string_view model) {
+        json update{
           {"sessionUpdate", "session_usage"},
           {  "inputTokens",    input_tokens},
           { "outputTokens",   output_tokens},
@@ -285,6 +297,10 @@ namespace dana::acp {
           {"contextTokens",  context_tokens},
           { "contextLimit",   context_limit},
         };
+        if (!model.empty()) {
+            update["model"] = model;
+        }
+        return update;
     }
 
 } // namespace dana::acp

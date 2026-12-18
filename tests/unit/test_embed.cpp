@@ -159,6 +159,20 @@ namespace {
               "show_help appends the -h, --help line");
     }
 
+    void test_wrap_file_block() {
+        check_eq(wrap_file_block("src/a.cpp", "File src/a.cpp\n\n```cpp\nint a;\n```\n"),
+                 "<file name=\"src/a.cpp\">\n"
+                 "File src/a.cpp\n\n```cpp\nint a;\n```\n"
+                 "</file>\n\n",
+                 "file block is wrapped in <file> delimiters");
+        check_eq(wrap_file_block("a&\"<>.txt", "body\n\n"),
+                 "<file name=\"a&amp;&quot;&lt;&gt;.txt\">\nbody\n</file>\n\n",
+                 "attribute characters are escaped and trailing newlines normalized");
+        check_eq(wrap_directory_block("src", "Read directory src, entries 1-2\na\nb\n"),
+                 "<directory name=\"src\">\nRead directory src, entries 1-2\na\nb\n</directory>\n\n",
+                 "directory listings use <directory> delimiters");
+    }
+
 } // namespace
 
 int main() {
@@ -167,6 +181,7 @@ int main() {
     test_is_number_flag();
     test_argument_filtering();
     test_help_helpers();
+    test_wrap_file_block();
 
     if (failures != 0) {
         std::println(stderr, "{} embed/args check(s) failed", failures);

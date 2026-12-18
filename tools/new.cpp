@@ -21,11 +21,11 @@ namespace {
       std::optional<std::size_t> head_lines,
       bool                       numbered = false) {
         std::string out;
-        out += std::format("\nFile: {}\n", std::string(label));
+        out += std::format("File: {}\n", std::string(label));
         out += std::format("```{}\n", std::string(lang));
         out += dana::number_lines(dana::trim_context_nl(content, head_lines), numbered);
         out += "```\n";
-        return out;
+        return dana::wrap_file_block(label, out);
     }
 
     std::string embed_block(std::filesystem::path const& path, dana::file_options opts) {

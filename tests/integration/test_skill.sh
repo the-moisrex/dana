@@ -47,6 +47,13 @@ out=$("$prompt" .skill project-skill </dev/null)
 out=$("$prompt" .skill claude-skill </dev/null)
 [[ $out == *"CLAUDE BODY"* ]] || fail "project .claude/skills skill was not loaded"
 
+# Extra file arguments embedded alongside a skill use the shared <file> framing.
+printf 'extra context\n' >"$repo/extra.txt"
+out=$("$prompt" .skill project-skill extra.txt </dev/null)
+[[ $out == *'<file name="extra.txt">'* ]] || fail "skill file argument is not wrapped in <file>"
+[[ $out == *"extra context"* ]] || fail "skill file argument was not embedded"
+[[ $out == *"</file>"* ]] || fail "skill file argument is missing its closing </file>"
+
 out=$("$prompt" .skill opencode-skill </dev/null)
 [[ $out == *"OPENCODE BODY"* ]] || fail "project .opencode/skills skill was not loaded"
 

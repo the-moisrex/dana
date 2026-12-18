@@ -78,14 +78,16 @@ Common scenarios you can help with:
             std::filesystem::path path(file);
             std::error_code       ec;
             if (std::filesystem::is_regular_file(path, ec) && !ec) {
-                std::string      name     = path.filename().string();
-                std::string_view lang     = infer_lang(path);
-                std::string      content  = read_file(path);
-                output                   += std::format("File: {}\n", name);
-                output                   += '\n';
-                output                   += std::format("```{}\n", lang);
-                output                   += number_lines(trim_context_nl(content, opts.head_lines), opts.numbered);
-                output                   += "\n```\n\n";
+                std::string      name    = path.filename().string();
+                std::string_view lang    = infer_lang(path);
+                std::string      content = read_file(path);
+                std::string      block;
+                block  += std::format("File: {}\n", name);
+                block  += '\n';
+                block  += std::format("```{}\n", lang);
+                block  += number_lines(trim_context_nl(content, opts.head_lines), opts.numbered);
+                block  += "\n```\n";
+                output += wrap_file_block(name, block);
             } else {
                 error += std::format("Warning: File '{}' not found.\n", file);
             }

@@ -4,6 +4,7 @@
 // linking the library is enough to populate the registry.
 
 #include "../../agents/agent.hpp"
+#include "../../agents/naming.hpp"
 #include "../../agents/permission.hpp"
 #include "../../agents/task.hpp"
 #include "../../agents/toolset.hpp"
@@ -66,6 +67,28 @@ int main() {
     }
 
     check(find_agent_info("does-not-exist") == nullptr, "unknown agent is not found");
+
+    {
+        auto const bare = parse_agent_prompt("ai.gap");
+        check_equal(bare.provider, "gap", "a bare provider name keeps its provider");
+        check(bare.agent.empty(), "a bare provider name leaves the agent omitted");
+        check(!bare.agent_explicit, "a bare provider name does not select an agent");
+
+        auto const explicit_agent = parse_agent_prompt("ai.gap.plan");
+        check_equal(explicit_agent.provider, "gap", "an explicit agent name keeps its provider");
+        check_equal(explicit_agent.agent, "plan", "an explicit agent name carries the agent");
+        check(explicit_agent.agent_explicit, "an explicit agent name selects an agent");
+
+        auto const providerless = parse_agent_prompt("ai.plan");
+        check(providerless.provider.empty(), "a providerless agent name has no provider");
+        check_equal(providerless.agent, "plan", "a providerless agent name carries the agent");
+        check(providerless.agent_explicit, "a providerless agent name selects an agent");
+
+        check(is_agent_prompt_name("ai.gap"), "a bare ai provider is an agent prompt");
+        check(is_agent_prompt_name("chat.gap.plan"), "a chat agent prompt is an agent prompt");
+        check(!is_agent_prompt_name("note"), "a non-ai prompt is not an agent prompt");
+        check(!is_agent_prompt_name("ai."), "an empty ai suffix is not an agent prompt");
+    }
 
     auto plan = create_agent("plan");
     check(plan != nullptr, "plan can be created");

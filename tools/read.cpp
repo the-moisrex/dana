@@ -279,7 +279,7 @@ namespace dana {
                 }
             }
 
-            r.out = std::move(output);
+            r.out = wrap_file_block("stdin", output);
             r.err = std::move(error);
             return;
         }
@@ -343,23 +343,24 @@ namespace dana {
 
                 std::size_t const begin = offset - 1;
 
+                std::string block;
                 if (begin >= entries.size()) [[unlikely]] {
-                    output += std::format("Read directory {}, 0 entries\n", path_str);
-                    continue;
+                    block += std::format("Read directory {}, 0 entries\n", path_str);
+                } else {
+                    std::size_t const end = begin + std::min(limit, entries.size() - begin);
+
+                    block += std::format("Read directory {}, entries {}-{}\n", path_str, begin + 1, end);
+
+                    for (std::size_t i = begin; i < end; ++i) {
+                        block += entries[i];
+                        block += '\n';
+                    }
+
+                    if (end < entries.size()) {
+                        append_truncation(block, end + 1);
+                    }
                 }
-
-                std::size_t const end = begin + std::min(limit, entries.size() - begin);
-
-                output += std::format("Read directory {}, entries {}-{}\n", path_str, begin + 1, end);
-
-                for (std::size_t i = begin; i < end; ++i) {
-                    output += entries[i];
-                    output += '\n';
-                }
-
-                if (end < entries.size()) {
-                    append_truncation(output, end + 1);
-                }
+                output += wrap_directory_block(path_str, block);
             } else if (std::filesystem::is_regular_file(status)) {
                 if (!filter.selected(path)) {
                     continue;
@@ -439,10 +440,11 @@ namespace dana {
                     }
                 }
 
+                std::string block;
                 if (total == 0 || begin0 >= total) {
-                    output += std::format("Read file {}, 0 lines\n", path_str);
+                    block += std::format("Read file {}, 0 lines\n", path_str);
                 } else if (redundant) {
-                    output += header;
+                    block += header;
                 } else {
                     if (header.empty()) {
                         header = std::format("Read file {}, lines {}-{}\n", path_str, show_start + 1, show_end);
@@ -451,11 +453,11 @@ namespace dana {
                     for (std::size_t index = show_start; index < show_end; ++index) {
                         append_numbered_line(numbered, index + 1, lines[index]);
                     }
-                    output += header;
-                    output += numbered;
+                    block += header;
+                    block += numbered;
 
                     if (show_end < total) {
-                        append_truncation(output, show_end + 1);
+                        append_truncation(block, show_end + 1);
                     }
 
                     if (opts.dedup && !force) {
@@ -477,6 +479,7 @@ namespace dana {
                     }
                 }
 
+                output += wrap_file_block(path_str, block);
                 scope.mark(path);
             } else [[unlikely]] {
                 error += std::format("read: {}: unsupported file type: \"{}\"\n", path_str, path.string());
@@ -545,15 +548,15 @@ namespace dana {
                 return {};
             }
             std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            std::string out  = "\nFile: ";
-            out             += path.filename().string();
-            out             += "\n```text\n";
-            out             += body;
-            if (!out.ends_with('\n')) {
-                out += '\n';
+            std::string block;
+            block += std::format("File: {}\n", path.filename().string());
+            block += "```text\n";
+            block += body;
+            if (!block.ends_with('\n')) {
+                block += '\n';
             }
-            out += "```\n";
-            return out;
+            block += "```\n";
+            return wrap_file_block(path.filename().string(), block);
         }
 
         // Record the file's current version after a successful read/write, and

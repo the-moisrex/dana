@@ -404,6 +404,7 @@ namespace dana::tui::acp {
         event.name         = raw.value("name", std::string{});
         event.status       = raw.value("status", std::string{});
         event.agent        = raw.value("agent", std::string{});
+        event.model        = raw.value("model", std::string{});
         event.plain        = raw.value("plain", false);
         event.raw          = raw;
         if (auto const duration = raw.find("durationMs"); duration != raw.end() && duration->is_number_integer()) {
@@ -534,7 +535,7 @@ namespace dana::tui::acp {
     }
 
     std::optional<std::string>
-    client::new_session(std::string const& cwd, std::string& error, std::string const& agent) {
+    client::new_session(std::string const& cwd, std::string& error, std::string const& agent, std::string* model) {
         nlohmann::json params{
           {"cwd", cwd}
         };
@@ -549,6 +550,9 @@ namespace dana::tui::acp {
         if (id.empty()) {
             error = "dana-tui: the agent returned no session id";
             return std::nullopt;
+        }
+        if (model != nullptr) {
+            *model = result->value("model", std::string{});
         }
         return id;
     }

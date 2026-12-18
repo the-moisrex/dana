@@ -140,11 +140,14 @@ namespace dana {
                 return;
             }
             for (auto const& part : expansion.parts) {
-                output += std::format("File: {}:{}\n", path_label(part.location.path), part.location.line);
-                output += "\n```cpp\n";
+                std::string block;
+                block += std::format("File: {}:{}\n", path_label(part.location.path), part.location.line);
+                block += "\n```cpp\n";
                 std::string const text = trim_context_nl(part.text, head_lines);
-                append_numbered_text(output, text, part.location.line);
-                output += "```\n\n";
+                append_numbered_text(block, text, part.location.line);
+                block += "```\n";
+                output +=
+                  wrap_file_block(std::format("{}:{}", path_label(part.location.path), part.location.line), block);
             }
         }
 
@@ -179,13 +182,15 @@ namespace dana {
             if (outline.empty()) {
                 return;
             }
-            output += std::format("### {}\n\n", path);
-            output += "```cpp\n";
-            output += outline;
+            std::string block;
+            block += std::format("### {}\n\n", path);
+            block += "```cpp\n";
+            block += outline;
             if (outline.back() != '\n') {
-                output.push_back('\n');
+                block.push_back('\n');
             }
-            output += "```\n\n";
+            block  += "```\n";
+            output += wrap_file_block(path, block);
         }
 
         [[nodiscard]] std::vector<toolkit::symbol_entry> unique_entries(
@@ -273,9 +278,11 @@ namespace dana {
                 return;
             }
 
-            output += std::format("Symbol: {}\nFile: {}:{}\n\n```cpp\n", entry.name, entry.path, entry.line);
-            append_numbered_text(output, text, entry.line);
-            output += "```\n\n";
+            std::string block;
+            block += std::format("Symbol: {}\nFile: {}:{}\n\n```cpp\n", entry.name, entry.path, entry.line);
+            append_numbered_text(block, text, entry.line);
+            block  += "```\n";
+            output += wrap_file_block(std::format("{}:{}", entry.path, entry.line), block);
         }
 
         void append_uncompressed_entries(

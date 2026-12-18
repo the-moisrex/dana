@@ -203,8 +203,21 @@ namespace dana::agents {
 
         if (config.print_prompt) {
             if (request.rendered_prompt != nullptr) {
+                // A single-turn agent (plain) sends the raw chain context, so
+                // that is the prompt to show; the agent wrapper is never sent.
                 *request.rendered_prompt =
-                  build_agent_message(agent_view, tools, config, aliases, native, catalog, true, !native, instructions);
+                  spec.single_turn
+                    ? std::string(request.input)
+                    : build_agent_message(
+                        agent_view,
+                        tools,
+                        config,
+                        aliases,
+                        native,
+                        catalog,
+                        true,
+                        !native,
+                        instructions);
             }
             return {};
         }

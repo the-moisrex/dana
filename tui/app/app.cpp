@@ -153,10 +153,17 @@ namespace dana::tui {
             return out;
         }
 
-        std::string response_footer(std::string_view agent, std::int64_t duration_ms, acp::token_usage const& usage) {
+        std::string response_footer(
+          std::string_view        agent,
+          std::string_view        model,
+          std::int64_t            duration_ms,
+          acp::token_usage const& usage) {
             std::vector<std::string> parts;
             if (!agent.empty()) {
                 parts.push_back(capitalize_first(agent));
+            }
+            if (!model.empty()) {
+                parts.push_back(std::string(model));
             }
             if (duration_ms >= 0) {
                 auto const text = format_duration(duration_ms);
@@ -1148,17 +1155,22 @@ namespace dana::tui {
 
         restore_workspace();
         if (tabs_.empty()) {
-            auto const identifier = client_->new_session(options_.cwd, error, agent_);
+            std::string resolved_model;
+            auto const  identifier = client_->new_session(options_.cwd, error, agent_, &resolved_model);
             if (!identifier) {
                 add_entry(entry_kind::error, error);
                 status_ = "no session";
                 return true;
+            }
+            if (!provider_.empty() && !resolved_model.empty()) {
+                model_ = resolved_model;
             }
             session_id_ = *identifier;
             session_title_.clear();
             tab value;
             value.session_id = *identifier;
             value.agent      = agent_;
+            value.model      = model_;
             tabs_.push_back(std::move(value));
             active_tab_   = 0;
             needs_resume_ = false;
@@ -1264,11 +1276,16 @@ namespace dana::tui {
                 // fresh session so the next prompt does not replay old history.
                 (void) state::remove_session(session_id_, error);
                 if (client_->alive()) {
-                    if (auto const fresh = client_->new_session(options_.cwd, error, agent_)) {
+                    std::string resolved_model;
+                    if (auto const fresh = client_->new_session(options_.cwd, error, agent_, &resolved_model)) {
                         session_id_   = *fresh;
                         needs_resume_ = false;
+                        if (!provider_.empty() && !resolved_model.empty()) {
+                            model_ = resolved_model;
+                        }
                         if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
                             tabs_.at(static_cast<std::size_t>(active_tab_)).session_id = session_id_;
+                            tabs_.at(static_cast<std::size_t>(active_tab_)).model      = model_;
                         }
                     }
                 }
@@ -1276,6 +1293,9 @@ namespace dana::tui {
         }
         clear_transcript();
         session_title_.clear();
+        if (provider_.empty()) {
+            model_.clear();
+        }
         input_tokens_   = 0;
         output_tokens_  = 0;
         total_tokens_   = 0;
@@ -1286,6 +1306,7 @@ namespace dana::tui {
             value.title.clear();
             value.transcript.clear();
             value.scroll         = 0;
+            value.model          = model_;
             value.input_tokens   = 0;
             value.output_tokens  = 0;
             value.total_tokens   = 0;
@@ -2405,6 +2426,10 @@ namespace dana::tui {
     }
 
     void app::on_update(acp::update const& update) {
+        if (update.kind == "agent_changed") {
+            apply_agent_from_engine(update.agent);
+            return;
+        }
         if (update.kind == "chain_script") {
             script_ = update.text;
             return;
@@ -2435,6 +2460,9 @@ namespace dana::tui {
             total_tokens_   = update.total_tokens;
             context_tokens_ = update.context_tokens;
             context_limit_  = update.context_limit;
+            if (!update.model.empty()) {
+                model_ = update.model;
+            }
             if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
                 tab& value           = tabs_.at(static_cast<std::size_t>(active_tab_));
                 value.input_tokens   = input_tokens_;
@@ -2442,6 +2470,9 @@ namespace dana::tui {
                 value.total_tokens   = total_tokens_;
                 value.context_tokens = context_tokens_;
                 value.context_limit  = context_limit_;
+                if (!update.model.empty()) {
+                    value.model = update.model;
+                }
             }
             return;
         }
@@ -2449,6 +2480,9 @@ namespace dana::tui {
             if (auto* target = find_entry(update.message_id); target != nullptr) {
                 if (!update.agent.empty()) {
                     target->agent = update.agent;
+                }
+                if (!update.model.empty()) {
+                    target->model = update.model;
                 }
                 if (update.duration_ms >= 0) {
                     target->duration_ms = update.duration_ms;
@@ -2471,6 +2505,9 @@ namespace dana::tui {
                     if (!update.agent.empty()) {
                         target.agent = update.agent;
                     }
+                    if (!update.model.empty()) {
+                        target.model = update.model;
+                    }
                     if (update.duration_ms >= 0) {
                         target.duration_ms = update.duration_ms;
                     }
@@ -2484,6 +2521,9 @@ namespace dana::tui {
                 auto& target = transcript_.back();
                 if (!update.agent.empty()) {
                     target.agent = update.agent;
+                }
+                if (!update.model.empty()) {
+                    target.model = update.model;
                 }
                 if (update.duration_ms >= 0) {
                     target.duration_ms = update.duration_ms;
@@ -2550,6 +2590,9 @@ namespace dana::tui {
             }
             if (!update.agent.empty()) {
                 target->agent = update.agent;
+            }
+            if (!update.model.empty()) {
+                target->model = update.model;
             }
             if (update.duration_ms >= 0) {
                 target->duration_ms = update.duration_ms;
@@ -2845,6 +2888,7 @@ namespace dana::tui {
                         std::string       text = item.value("text", std::string{});
                         entry             value;
                         value.agent = item.value("agent", std::string{});
+                        value.model = item.value("model", std::string{});
                         if (auto const duration = item.find("durationMs");
                             duration != item.end() && duration->is_number_integer())
                         {
@@ -3031,6 +3075,7 @@ namespace dana::tui {
         value.session_id     = session_id_;
         value.title          = session_title_;
         value.agent          = agent_;
+        value.model          = model_;
         value.transcript     = transcript_;
         value.scroll         = scroll_;
         value.input_tokens   = input_tokens_;
@@ -3049,6 +3094,7 @@ namespace dana::tui {
         session_id_    = tabs_.at(static_cast<std::size_t>(index)).session_id;
         session_title_ = tabs_.at(static_cast<std::size_t>(index)).title;
         agent_         = tabs_.at(static_cast<std::size_t>(index)).agent;
+        model_         = tabs_.at(static_cast<std::size_t>(index)).model;
         update_agent_index();
         transcript_     = tabs_.at(static_cast<std::size_t>(index)).transcript;
         scroll_         = tabs_.at(static_cast<std::size_t>(index)).scroll;
@@ -3077,6 +3123,7 @@ namespace dana::tui {
             if (!stored->agent.empty()) {
                 value.agent = stored->agent;
             }
+            value.model = stored->model;
             restore_tab_usage(value, stored->metadata, stored->tokens_input, stored->tokens_output);
         }
         load_session_entries(value.transcript, identifier, chain_mode);
@@ -3086,6 +3133,7 @@ namespace dana::tui {
         session_id_    = identifier;
         session_title_ = tabs_.back().title;
         agent_         = tabs_.back().agent;
+        model_         = tabs_.back().model;
         update_agent_index();
         transcript_     = tabs_.back().transcript;
         scroll_         = 0;
@@ -3125,6 +3173,7 @@ namespace dana::tui {
             active_tab_ = std::min(index, static_cast<int>(tabs_.size()) - 1);
             session_id_ = tabs_.at(static_cast<std::size_t>(active_tab_)).session_id;
             agent_      = tabs_.at(static_cast<std::size_t>(active_tab_)).agent;
+            model_      = tabs_.at(static_cast<std::size_t>(active_tab_)).model;
             update_agent_index();
             transcript_     = tabs_.at(static_cast<std::size_t>(active_tab_)).transcript;
             scroll_         = tabs_.at(static_cast<std::size_t>(active_tab_)).scroll;
@@ -3202,6 +3251,7 @@ namespace dana::tui {
             if (!stored->agent.empty()) {
                 value.agent = stored->agent;
             }
+            value.model = stored->model;
             restore_tab_usage(value, stored->metadata, stored->tokens_input, stored->tokens_output);
             load_session_entries(value.transcript, identifier, chain_mode);
             tabs_.push_back(std::move(value));
@@ -3219,6 +3269,7 @@ namespace dana::tui {
         session_id_    = tabs_.at(static_cast<std::size_t>(active)).session_id;
         session_title_ = tabs_.at(static_cast<std::size_t>(active)).title;
         agent_         = tabs_.at(static_cast<std::size_t>(active)).agent;
+        model_         = tabs_.at(static_cast<std::size_t>(active)).model;
         update_agent_index();
         transcript_     = tabs_.at(static_cast<std::size_t>(active)).transcript;
         scroll_         = tabs_.at(static_cast<std::size_t>(active)).scroll;
@@ -3324,6 +3375,23 @@ namespace dana::tui {
         }
         // The badge in the status bar already names the agent; a transient
         // "agent: …" message would only duplicate it.
+        status_.clear();
+    }
+
+    void app::apply_agent_from_engine(std::string const& name) {
+        if (name.empty()) {
+            return;
+        }
+        agent_ = name;
+        for (std::size_t index = 0; index < agents_.size(); ++index) {
+            if (agents_.at(index).name == name) {
+                agent_index_ = static_cast<int>(index);
+                break;
+            }
+        }
+        if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
+            tabs_.at(static_cast<std::size_t>(active_tab_)).agent = agent_;
+        }
         status_.clear();
     }
 
@@ -3442,15 +3510,22 @@ namespace dana::tui {
         }
         dismiss_completions();
         std::string error;
-        auto const  identifier = client_->new_session(options_.cwd, error, agent_);
+        std::string resolved_model;
+        auto const  identifier = client_->new_session(options_.cwd, error, agent_, &resolved_model);
         if (!identifier) {
             add_entry(entry_kind::error, error);
             return;
         }
         save_active_tab();
+        if (provider_.empty()) {
+            model_.clear();
+        } else if (!resolved_model.empty()) {
+            model_ = resolved_model;
+        }
         tab value;
         value.session_id = *identifier;
         value.agent      = agent_;
+        value.model      = model_;
         tabs_.push_back(std::move(value));
         active_tab_ = static_cast<int>(tabs_.size()) - 1;
         session_id_ = *identifier;
@@ -3494,17 +3569,19 @@ namespace dana::tui {
             return;
         }
         refresh_agents();
-        auto const identifier = client_->new_session(options_.cwd, error, agent_);
+        std::string resolved_model;
+        auto const  identifier = client_->new_session(options_.cwd, error, agent_, &resolved_model);
         if (!identifier) {
             add_entry(entry_kind::error, error);
             return;
         }
         session_id_ = *identifier;
-        model_      = model;
+        model_      = resolved_model.empty() ? model : resolved_model;
         tabs_.clear();
         tab value;
         value.session_id = *identifier;
         value.agent      = agent_;
+        value.model      = model_;
         tabs_.push_back(std::move(value));
         active_tab_     = 0;
         needs_resume_   = false;
@@ -3695,21 +3772,27 @@ namespace dana::tui {
               kSpinnerFrames.at(static_cast<std::size_t>(spinner_) % kSpinnerFrames.size());
             line.append(frame, style{.fg = theme_.accent, .bg = theme_.panel, .attrs = attr_bold});
             line.append(" working", style{.fg = theme_.accent, .bg = theme_.panel});
-            line.append("  ·  ", dim);
+            line.append(" · ", dim);
         }
         // The agent badge keeps its own colour in the status bar too, so the
         // active controller is visible even in chain mode (no model line).
         if (!agent_.empty()) {
             line.append(agent_label(), style{.fg = agent_color(), .bg = theme_.panel, .attrs = attr_bold});
-            line.append("  ·  ", dim);
+            line.append(" · ", dim);
         }
+        std::string provider_model;
         if (!provider_.empty()) {
-            std::string provider_model = provider_;
-            if (!model_.empty()) {
-                provider_model += "/" + model_;
+            provider_model = provider_;
+        }
+        if (!model_.empty()) {
+            if (!provider_model.empty()) {
+                provider_model += "/";
             }
+            provider_model += model_;
+        }
+        if (!provider_model.empty()) {
             line.append(provider_model, dim);
-            line.append("  ·  ", dim);
+            line.append(" · ", dim);
         }
         line.append(fs::short_path(options_.cwd, kStatusPathWidth), dim);
         if (git_.repo) {
@@ -3722,7 +3805,7 @@ namespace dana::tui {
         auto const total_tokens = total_tokens_ > 0 ? total_tokens_ : input_tokens_ + output_tokens_;
         bool const has_percent  = context_limit_ > 0 && context_tokens_ > 0;
         if (total_tokens > 0 || has_percent) {
-            line.append("  ·  ", dim);
+            line.append(" · ", dim);
             if (total_tokens > 0) {
                 line.append(format_tokens(total_tokens) + " tok", dim);
             }
@@ -3934,7 +4017,8 @@ namespace dana::tui {
                     auto                 lines    = render_markdown(text, inner, markdown);
                     // Only user input is boxed; a reply is plain indented text.
                     push_inset(out, std::move(lines), block_width, theme_.base(), inset, /*wrap_content=*/false);
-                    if (auto const footer = response_footer(item.agent, item.duration_ms, item.usage); !footer.empty())
+                    if (auto const footer = response_footer(item.agent, item.model, item.duration_ms, item.usage);
+                        !footer.empty())
                     {
                         push_inset(out, {make_line(footer, theme_.dim())}, block_width, theme_.base(), inset);
                     }
@@ -3952,7 +4036,8 @@ namespace dana::tui {
                                theme_.base(),
                                inset,
                                /*wrap_content=*/false);
-                    if (auto const footer = response_footer(item.agent, item.duration_ms, item.usage); !footer.empty())
+                    if (auto const footer = response_footer(item.agent, item.model, item.duration_ms, item.usage);
+                        !footer.empty())
                     {
                         push_inset(out, {make_line(footer, theme_.dim())}, block_width, theme_.base(), inset);
                     }
@@ -4015,7 +4100,8 @@ namespace dana::tui {
                         foldable          = true;
                         fold_header_lines = 1;
                     }
-                    if (auto const footer = response_footer(item.agent, item.duration_ms, item.usage); !footer.empty())
+                    if (auto const footer = response_footer(item.agent, item.model, item.duration_ms, item.usage);
+                        !footer.empty())
                     {
                         push_inset(out, {make_line(footer, theme_.dim())}, block_width, theme_.base(), inset);
                     }

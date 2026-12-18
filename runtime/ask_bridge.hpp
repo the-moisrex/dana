@@ -46,8 +46,16 @@ namespace dana::ask_bridge {
     // Stream a reasoning delta so the editor can show it as a foldable thought.
     void thinking(std::string_view text);
 
+    // Report the effective agent selected by this chain step, so the editor can
+    // keep its session agent (and TUI badge) in sync.
+    void agent_selected(std::string_view name);
+
     // Forward a provider usage report so the editor can update its token
     // counters and attach usage to the response being produced.
     void usage(nlohmann::json const& data);
+
+    // Tell the editor which provider/model the child resolved for this turn, so
+    // the status line and response footer can name the actual model in use.
+    void model(std::string_view provider, std::string_view model);
 
 } // namespace dana::ask_bridge

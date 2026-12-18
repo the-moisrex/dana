@@ -432,13 +432,17 @@ namespace dana::acp {
           std::string_view id,
           std::string_view agent,
           std::int64_t     duration_ms,
-          json const&      usage) {
+          json const&      usage,
+          std::string_view model = {}) {
             auto* item = timeline_find(session, kind, id);
             if (item == nullptr) {
                 return;
             }
             if (!agent.empty()) {
                 (*item)["agent"] = std::string(agent);
+            }
+            if (!model.empty()) {
+                (*item)["model"] = std::string(model);
             }
             if (duration_ms >= 0) {
                 (*item)["durationMs"] = duration_ms;
@@ -565,6 +569,7 @@ namespace dana::acp {
           std::string const&                                          stdin_text,
           std::string const&                                          reply_actor,
           std::string const&                                          reply_answer,
+          std::string const&                                          active_agent,
           facts const&                                                facts_in,
           facts&                                                      facts_out,
           std::string const&                                          session_id,
@@ -727,6 +732,11 @@ namespace dana::acp {
                 }
                 if (!answer_path.empty()) {
                     ::setenv("DANA_REPLY_ANSWER_FILE", answer_path.c_str(), 1);
+                }
+                if (!active_agent.empty()) {
+                    ::setenv(agents::kActiveAgentEnv, active_agent.c_str(), 1);
+                } else {
+                    ::unsetenv(agents::kActiveAgentEnv);
                 }
                 if (!facts_in_path.empty()) {
                     ::setenv("DANA_CHAIN_FACTS_IN", facts_in_path.c_str(), 1);
@@ -1247,6 +1257,7 @@ namespace dana::acp {
                         }
                     }
                     persist(session);
+                    emit_usage(session);
                     return make_response(request.at("id"), json::object());
                 }
                 if (method == "session/close") {
@@ -1275,7 +1286,6 @@ namespace dana::acp {
                     session.record.tokens_output  = 0;
                     session.record.tokens_total   = 0;
                     session.record.context_tokens = 0;
-                    emit_usage(session);
                     if (session.chat != nullptr) {
                         // Reopen the provider conversation from the now-empty
                         // history so the next turn starts clean.
@@ -1285,6 +1295,7 @@ namespace dana::acp {
                             return error_for(request, kInternalError, open_error);
                         }
                     }
+                    emit_usage(session);
                     persist(session);
                     return make_response(request.at("id"), json::object());
                 }
@@ -1311,12 +1322,15 @@ namespace dana::acp {
                         return error_for(request, kInternalError, error);
                     }
                 }
-                std::string const id = session->record.id;
+                std::string const id    = session->record.id;
+                std::string const model = session->record.model;
                 persist(*session);
                 m_sessions.emplace(id, std::move(session));
-                return make_response(request.at("id"),
-                                     json{
-                                       {"sessionId", id}
+                return make_response(
+                  request.at("id"),
+                  json{
+                    {"sessionId",    id},
+                    {    "model", model},
                 });
             }
 
@@ -1649,7 +1663,8 @@ namespace dana::acp {
                                        session.record.tokens_output,
                                        session.record.tokens_total,
                                        session.record.context_tokens,
-                                       session.record.context_limit)));
+                                       session.record.context_limit,
+                                       session.record.model)));
             }
 
             void record_usage(session_state& session, ai::token_usage const& usage) {
@@ -1826,7 +1841,7 @@ namespace dana::acp {
                         for (auto const& token : tokenize_chain(text)) {
                             if (token.size() > 1 && token.front() == '.') {
                                 std::string_view const name(token.data() + 1, token.size() - 1);
-                                if (name.starts_with("ai.") || name.starts_with("chat.")) {
+                                if (agents::is_agent_prompt_name(name)) {
                                     session.last_actor = std::string(name);
                                     turn_acted         = true;
                                 } else if (name == "reply") {
@@ -1879,7 +1894,7 @@ namespace dana::acp {
                     }
                     std::string_view const name(token.data() + 1, token.size() - 1);
                     last_acted = false;
-                    if (name.starts_with("ai.") || name.starts_with("chat.")) {
+                    if (agents::is_agent_prompt_name(name)) {
                         acted      = true;
                         last_acted = true;
                         actor      = std::string(name);
@@ -1935,8 +1950,10 @@ namespace dana::acp {
                 std::unordered_map<std::string, std::string>                           tool_ids;
                 std::unordered_map<std::string, std::chrono::steady_clock::time_point> tool_starts;
                 ai::token_usage                                                        step_usage;
+                std::string                                                            step_model;
                 auto const                                                             on_progress =
-                  [this, &session, &tool_ids, &tool_starts, &step_usage, thought_id](nlohmann::json const& event) {
+                  [this, &session, &tool_ids, &tool_starts, &step_usage, &step_model, thought_id](
+                    nlohmann::json const& event) {
                       std::string const event_kind = event.value("event", std::string{});
                       std::string const child_id   = event.value("id", std::string{});
                       std::string const name       = event.value("name", std::string{});
@@ -1946,6 +1963,22 @@ namespace dana::acp {
                               m_connection.write(
                                 session_update(session.record.id, agent_thought_update(text, thought_id)));
                               timeline_append_text(session, "thought", thought_id, text);
+                          }
+                      } else if (event_kind == "model") {
+                          std::string const model = event.value("model", std::string{});
+                          if (!model.empty()) {
+                              step_model           = model;
+                              session.record.model = model;
+                              emit_usage(session);
+                              persist(session);
+                          }
+                      } else if (event_kind == "agent") {
+                          std::string const selected = event.value("agent", std::string{});
+                          if (!selected.empty()) {
+                              session.record.agent      = selected;
+                              session.permission_policy = build_session_policy(session.env);
+                              persist(session);
+                              m_connection.write(session_update(session.record.id, agent_changed_update(selected)));
                           }
                       } else if (event_kind == "usage") {
                           auto const usage = ai::parse_token_usage(event.value("data", nlohmann::json::object()));
@@ -1998,6 +2031,7 @@ namespace dana::acp {
                   previous,
                   reply_actor,
                   reply_answer,
+                  session.record.agent,
                   session.chain_facts,
                   next_facts,
                   session.record.id,
@@ -2054,7 +2088,11 @@ namespace dana::acp {
                           session_update(session.record.id, chain_output_update(delta, plain_output, output_id)));
                         m_connection.write(session_update(
                           session.record.id,
-                          message_meta_update(output_id, session.record.agent, step_duration_ms, step_usage_json)));
+                          message_meta_update(output_id,
+                                              session.record.agent,
+                                              step_duration_ms,
+                                              step_usage_json,
+                                              step_model)));
                     }
                 }
 
@@ -2090,6 +2128,9 @@ namespace dana::acp {
                     if (plain_output) {
                         entry["plain"] = true;
                     }
+                    if (!step_model.empty()) {
+                        entry["model"] = step_model;
+                    }
                     if (step_usage_json.is_object() && !step_usage_json.empty()) {
                         entry["usage"] = step_usage_json;
                     }
@@ -2097,7 +2138,11 @@ namespace dana::acp {
                 } else if (!delta.empty()) {
                     m_connection.write(session_update(
                       session.record.id,
-                      message_meta_update(message_id, session.record.agent, step_duration_ms, step_usage_json)));
+                      message_meta_update(message_id,
+                                          session.record.agent,
+                                          step_duration_ms,
+                                          step_usage_json,
+                                          step_model)));
                     json entry{
                       {      "kind",          "assistant"},
                       {      "text",                delta},
@@ -2105,6 +2150,9 @@ namespace dana::acp {
                       {     "agent", session.record.agent},
                       {"durationMs",     step_duration_ms},
                     };
+                    if (!step_model.empty()) {
+                        entry["model"] = step_model;
+                    }
                     if (step_usage_json.is_object() && !step_usage_json.empty()) {
                         entry["usage"] = step_usage_json;
                     }
@@ -2195,14 +2243,19 @@ namespace dana::acp {
                         timeline_append_text(session, "assistant", message_id, prose);
                         m_connection.write(session_update(
                           session.record.id,
-                          message_meta_update(message_id, session.record.agent, duration_ms, usage_json)));
+                          message_meta_update(message_id,
+                                              session.record.agent,
+                                              duration_ms,
+                                              usage_json,
+                                              session.record.model)));
                         timeline_set_meta(
                           session,
                           "assistant",
                           message_id,
                           session.record.agent,
                           duration_ms,
-                          usage_json);
+                          usage_json,
+                          session.record.model);
                     }
                     persist(session);
                     return result;

@@ -119,15 +119,17 @@ namespace dana {
             if (!content.empty()) {
                 embedded_paths.push_back(file.string());
                 scope.mark(file);
+                std::string block;
                 if (opts.head_lines) {
-                    output +=
+                    block +=
                       std::format("File {} (first {} lines)\n\n", rel.string(), std::to_string(*opts.head_lines));
                 } else {
-                    output += std::format("File {}\n\n", rel.string());
+                    block += std::format("File {}\n\n", rel.string());
                 }
-                output += std::format("```{}\n", lang);
-                output += number_lines(trim_context(content, opts.head_lines), opts.numbered);
-                output += "\n```\n\n";
+                block  += std::format("```{}\n", lang);
+                block  += number_lines(trim_context(content, opts.head_lines), opts.numbered);
+                block  += "\n```\n";
+                output += wrap_file_block(rel.string(), block);
             }
         }
 

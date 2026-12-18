@@ -227,6 +227,17 @@ namespace dana::ask_bridge {
         });
     }
 
+    void agent_selected(std::string_view name) {
+        if (name.empty()) {
+            return;
+        }
+        notify(nlohmann::json{
+          { "kind",        "progress"},
+          {"event",           "agent"},
+          {"agent", std::string(name)},
+        });
+    }
+
     void usage(nlohmann::json const& data) {
         if (!data.is_object() || data.empty()) {
             return;
@@ -235,6 +246,18 @@ namespace dana::ask_bridge {
           { "kind", "progress"},
           {"event",    "usage"},
           { "data",       data},
+        });
+    }
+
+    void model(std::string_view provider, std::string_view model) {
+        if (model.empty()) {
+            return;
+        }
+        notify(nlohmann::json{
+          {    "kind",            "progress"},
+          {   "event",               "model"},
+          {"provider", std::string(provider)},
+          {   "model",    std::string(model)},
         });
     }
 

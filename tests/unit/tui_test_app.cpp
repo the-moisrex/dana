@@ -1568,6 +1568,7 @@ namespace {
         session.directory     = dir.string();
         session.title         = "Timeline session";
         session.provider      = "openai";
+        session.model         = "gpt-4o";
         session.tokens_input  = 1100;
         session.tokens_output = 100;
         session.metadata      = nlohmann::json{
@@ -1590,6 +1591,7 @@ namespace {
            {"id", "m1"},
            {"text", "done"},
            {"agent", "build"},
+           {"model", "gpt-4o"},
            {"durationMs", 2400},
            {"usage", {{"promptTokens", 1100}, {"completionTokens", 100}, {"totalTokens", 1200}}}},
            })                      }
@@ -1613,9 +1615,10 @@ namespace {
         check(text.find("--- a/src/main.cpp") != std::string::npos, "the stored edit detail is restored");
         check(text.find("done") != std::string::npos, "the stored assistant reply is restored");
         check(text.find("hidden reasoning") == std::string::npos, "stored thoughts start folded");
-        check(text.find("Build · 2.4s · 1.2k tok (1.1k in · 100 out)") != std::string::npos,
+        check(text.find("Build · gpt-4o · 2.4s · 1.2k tok (1.1k in · 100 out)") != std::string::npos,
               "the restored assistant reply keeps its footer metadata");
         check(text.find("Build · 0.3s") != std::string::npos, "the restored tool call keeps its footer metadata");
+        check(text.find("openai/gpt-4o") != std::string::npos, "the restored session model is shown in the status bar");
         check(text.find("1.2k tok · 38% ctx") != std::string::npos,
               "the restored session token usage is shown in the status bar");
 
@@ -1646,6 +1649,15 @@ namespace {
 
         ui.handle_key(special(key_kind::backtab));
         check(render_text(ui).find("Build") != std::string::npos, "the agent cycle wraps around");
+
+        // An agent prompt in chain mode reports its effective agent; the TUI
+        // applies it locally instead of calling session/set_agent back.
+        acp::update changed;
+        changed.kind  = "agent_changed";
+        changed.agent = "plan";
+        ui.on_update(changed);
+        check(render_text(ui).find("Plan") != std::string::npos,
+              "an engine agent change updates the active agent badge");
     }
 
     void test_agent_colors_are_unique_and_survive_overflow() {
@@ -1729,6 +1741,8 @@ namespace {
 
         check(text.find("Chain Mode") == std::string::npos, "the status bar no longer says Chain Mode");
         check(text.find("agent: ") == std::string::npos, "the status bar does not duplicate the agent badge");
+        check(text.find("Build · ") != std::string::npos, "the status bar uses compact separators");
+        check(text.find("  ·  ") == std::string::npos, "the status bar does not pad separators with double spaces");
 
         // The status bar is painted as a chat block: the accent bar appears on
         // the last three rows (blank padding, content, blank padding).
@@ -1937,13 +1951,14 @@ namespace {
         meta.kind        = "message_meta";
         meta.message_id  = "m1";
         meta.agent       = "build";
+        meta.model       = "gpt-4o";
         meta.duration_ms = 2400;
         meta.usage       = acp::token_usage{.prompt_tokens = 1100, .completion_tokens = 100, .total_tokens = 1200};
         ui.on_update(meta);
 
         std::string text = render_text(ui);
-        check(text.find("Build · 2.4s · 1.2k tok (1.1k in · 100 out)") != std::string::npos,
-              "an assistant response shows agent, duration and tokens");
+        check(text.find("Build · gpt-4o · 2.4s · 1.2k tok (1.1k in · 100 out)") != std::string::npos,
+              "an assistant response shows agent, model, duration and tokens");
 
         acp::update tool;
         tool.kind         = "tool_call_update";
@@ -1969,6 +1984,7 @@ namespace {
 
         acp::update usage;
         usage.kind           = "session_usage";
+        usage.model          = "deepseek-v4.1-flash";
         usage.input_tokens   = 1100;
         usage.output_tokens  = 100;
         usage.total_tokens   = 1200;
@@ -1976,6 +1992,8 @@ namespace {
         usage.context_limit  = 32'000;
         ui.on_update(usage);
         std::string text = render_text(ui);
+        check(text.find("deepseek-v4.1-flash") != std::string::npos,
+              "the status bar shows the resolved model in chain mode");
         check(text.find("1.2k tok · 38% ctx") != std::string::npos,
               "the status bar shows cumulative tokens and context percentage");
 

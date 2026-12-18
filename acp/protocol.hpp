@@ -75,6 +75,8 @@ namespace dana::acp {
     // client should show to the user rather than treat as silent context. `plain`
     // marks raw command output (`.cli`) that should keep its line breaks verbatim.
     [[nodiscard]] json chain_output_update(std::string_view text, bool plain = false, std::string_view message_id = {});
+    // The session's active agent changed (e.g. `.ai.gap.plan` in chain mode).
+    [[nodiscard]] json agent_changed_update(std::string_view agent);
     [[nodiscard]] json tool_call_update(
       std::string_view tool_call_id,
       std::string_view title,
@@ -96,14 +98,17 @@ namespace dana::acp {
       std::string_view message_id,
       std::string_view agent,
       std::int64_t     duration_ms,
-      json const&      usage = json());
+      json const&      usage = json(),
+      std::string_view model = {});
     // Cumulative session token usage plus the latest context-window reading.
-    // `context_limit == 0` means the window size is unknown.
+    // `context_limit == 0` means the window size is unknown. `model` is the
+    // resolved model currently in use, when known.
     [[nodiscard]] json session_usage_update(
-      std::int64_t input_tokens,
-      std::int64_t output_tokens,
-      std::int64_t total_tokens,
-      std::int64_t context_tokens,
-      std::int64_t context_limit);
+      std::int64_t     input_tokens,
+      std::int64_t     output_tokens,
+      std::int64_t     total_tokens,
+      std::int64_t     context_tokens,
+      std::int64_t     context_limit,
+      std::string_view model = {});
 
 } // namespace dana::acp

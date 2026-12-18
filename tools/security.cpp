@@ -20,9 +20,7 @@ List findings by severity, explain the risk briefly, and suggest the smallest ef
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += std::format("File: {}\n\n```{}\n", file.filename().string(), infer_lang(file));
-            output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
-            output += "\n```\n\n";
+            output += embed_file_block(file, opts);
         }
         for (auto arg : sources.missing) {
             error += std::format("Warning: File '{}' not found or is not a regular file.\n", std::string(arg));

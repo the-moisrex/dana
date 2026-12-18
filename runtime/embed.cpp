@@ -263,6 +263,47 @@ namespace dana {
         return out;
     }
 
+    namespace {
+
+        std::string escape_attribute(std::string_view value) {
+            std::string out;
+            out.reserve(value.size());
+            for (char const c : value) {
+                switch (c) {
+                    case '&': out += "&amp;"; break;
+                    case '"': out += "&quot;"; break;
+                    case '<': out += "&lt;"; break;
+                    case '>': out += "&gt;"; break;
+                    default: out += c; break;
+                }
+            }
+            return out;
+        }
+
+        std::string wrap_tag(std::string_view tag, std::string_view name, std::string_view body) {
+            std::string out;
+            out += std::format("<{} name=\"{}\">\n", tag, escape_attribute(name));
+            while (!body.empty() && body.back() == '\n') {
+                body.remove_suffix(1);
+            }
+            out.append(body);
+            if (!body.empty()) {
+                out += '\n';
+            }
+            out += std::format("</{}>\n\n", tag);
+            return out;
+        }
+
+    } // namespace
+
+    std::string wrap_file_block(std::string_view name, std::string_view body) {
+        return wrap_tag("file", name, body);
+    }
+
+    std::string wrap_directory_block(std::string_view name, std::string_view body) {
+        return wrap_tag("directory", name, body);
+    }
+
     std::string embed_file(std::filesystem::path const& path, std::string_view label, file_options opts) {
         if (!std::filesystem::exists(path)) {
             return "";
@@ -278,8 +319,8 @@ namespace dana {
         output += std::format("File: {}\n\n", name);
         output += std::format("```{}\n", infer_lang(path));
         output += number_lines(trim_context(content, opts.head_lines), opts.numbered);
-        output += "\n```\n\n";
-        return output;
+        output += "\n```\n";
+        return wrap_file_block(name, output);
     }
 
     std::string embed_stdin(std::string_view content, std::optional<std::size_t> head_lines) {
@@ -291,12 +332,13 @@ namespace dana {
     }
 
     std::string embed_file_block(std::filesystem::path const& file, file_options opts) {
+        auto const  name = file.filename().string();
         std::string output;
-        output += std::format("File: {}\n\n", file.filename().string());
+        output += std::format("File: {}\n\n", name);
         output += std::format("```{}\n", infer_lang(file));
         output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
-        output += "```\n\n";
-        return output;
+        output += "```\n";
+        return wrap_file_block(name, output);
     }
 
     void warn_missing_file(std::string& errors, std::string_view name) {

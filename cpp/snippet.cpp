@@ -416,7 +416,7 @@ namespace dana::cpp_core {
                         CXString value;
                     };
 
-                    spelling_holder const holder{clang_getTokenSpelling(unit.get(), buffer.tokens.at(i))};
+                    spelling_holder const holder{clang_getTokenSpelling(unit.get(), buffer.tokens[i])};
 
                     if (auto const* text = clang_getCString(holder.value)) {
                         spelling = text;

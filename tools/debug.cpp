@@ -64,10 +64,7 @@ Analyze the provided code, error messages, stack traces, or logs and identify th
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += std::format("File: {}\n\n```{}\n", file.filename().string(), infer_lang(file));
-            output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
-            // debug.sh leaves a blank line before the closing fence.
-            output += "\n```\n\n";
+            output += embed_file_block(file, opts);
         }
         warn_missing_files(error, sources.missing);
 

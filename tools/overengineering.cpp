@@ -210,9 +210,11 @@ namespace dana {
         for (auto const& arg : files) {
             std::filesystem::path file(arg);
             if (std::filesystem::is_regular_file(file)) {
-                output += std::format("File: {}\n\n```{}\n", file.filename().string(), infer_lang(file));
-                output += number_lines(head_spec.empty() ? read_file(file) : run_head(head_spec, file), numbered);
-                output += "```\n\n";
+                std::string block;
+                block  += std::format("File: {}\n\n```{}\n", file.filename().string(), infer_lang(file));
+                block  += number_lines(head_spec.empty() ? read_file(file) : run_head(head_spec, file), numbered);
+                block  += "```\n";
+                output += wrap_file_block(file.filename().string(), block);
             } else {
                 error += std::format("Warning: File '{}' not found or is not a regular file.\n", std::string(arg));
             }

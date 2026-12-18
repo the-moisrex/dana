@@ -100,7 +100,8 @@ namespace dana::agents {
         agent_prompt_name out;
         auto const        dot = name.find('.');
         if (dot == std::string_view::npos) {
-            out.agent = name;
+            out.agent          = name;
+            out.agent_explicit = true;
             return out;
         }
         out.mode        = name.substr(0, dot) == "chat" ? agent_mode::chat : agent_mode::ai;
@@ -108,21 +109,30 @@ namespace dana::agents {
         auto const next = rest.find('.');
         if (next == std::string_view::npos) {
             // A known agent name means a providerless prompt; anything else is a
-            // provider token with the default agent.
+            // provider token with the agent omitted (resolved by the session).
             if (find_agent_info(rest) != nullptr) {
-                out.agent = rest;
+                out.agent          = rest;
+                out.agent_explicit = true;
             } else {
                 out.provider = rest;
-                out.agent    = "plain";
             }
             return out;
         }
         out.provider = rest.substr(0, next);
         out.agent    = rest.substr(next + 1);
-        if (out.agent.empty()) {
-            out.agent = "plain";
+        if (!out.agent.empty()) {
+            out.agent_explicit = true;
         }
         return out;
+    }
+
+    bool is_agent_prompt_name(std::string_view name) noexcept {
+        auto const dot = name.find('.');
+        if (dot == std::string_view::npos || dot + 1 >= name.size()) {
+            return false;
+        }
+        auto const mode = name.substr(0, dot);
+        return mode == "ai" || mode == "chat";
     }
 
     void register_agent_prompts() {

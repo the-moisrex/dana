@@ -296,11 +296,13 @@ namespace dana {
             if (track) {
                 scope.mark(full);
             }
-            out += std::format("File: {} {}\n", filepath, heading);
-            out += '\n';
-            out += std::format("```{}\n", infer_lang(name));
-            out += number_lines(trim_context_nl(content, head_lines), numbered);
-            out += "```\n\n";
+            std::string block;
+            block += std::format("File: {} {}\n", filepath, heading);
+            block += '\n';
+            block += std::format("```{}\n", infer_lang(name));
+            block += number_lines(trim_context_nl(content, head_lines), numbered);
+            block += "```\n";
+            out   += wrap_file_block(filepath, block);
             return true;
         };
 

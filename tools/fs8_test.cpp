@@ -21,13 +21,14 @@ namespace dana {
                 err += std::format("Warning: context file not found: {}\n", path.string());
                 return;
             }
-            std::string const base  = path.filename().string();
-            std::string       name  = label.empty() ? base : std::string(label);
-            out                    += '\n';
-            out                    += std::format("File: {}\n", name);
-            out                    += std::format("```{}\n", infer_lang(std::string_view{base}));
-            out                    += trim_context_nl(read_file(path), head_lines);
-            out                    += "```\n";
+            std::string const base = path.filename().string();
+            std::string       name = label.empty() ? base : std::string(label);
+            std::string       block;
+            block += std::format("File: {}\n", name);
+            block += std::format("```{}\n", infer_lang(std::string_view{base}));
+            block += trim_context_nl(read_file(path), head_lines);
+            block += "```\n";
+            out   += wrap_file_block(name, block);
         }
 
         // todo: use git_root, this is stupid

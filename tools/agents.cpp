@@ -18,16 +18,15 @@ namespace dana {
 
         // agents.sh embeds with plain-text fences (never ```markdown) because AGENTS.md
         // frequently contains ``` blocks that would break an outer markdown fence.
-        // Format matches embed_agent_file: blank line, "File: <basename>", ```text,
-        // file body (head-capped), ```.
+        // Format matches embed_agent_file: "File: <basename>", ```text, file body
+        // (head-capped), ```, wrapped in <file name="..."> delimiters.
         std::string embed_agent_file(std::filesystem::path const& path, std::optional<std::size_t> head_lines) {
-            std::string out;
-            out += '\n';
-            out += std::format("File: {}\n", path.filename().string());
-            out += "```text\n";
-            out += trim_context_nl(read_file(path), head_lines);
-            out += "```\n";
-            return out;
+            std::string block;
+            block += std::format("File: {}\n", path.filename().string());
+            block += "```text\n";
+            block += trim_context_nl(read_file(path), head_lines);
+            block += "```\n";
+            return wrap_file_block(path.filename().string(), block);
         }
 
         // `stat -Lc '%d:%i'` — device+inode of the target (symlinks followed), used to

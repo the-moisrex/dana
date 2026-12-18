@@ -255,6 +255,9 @@ namespace dana {
             bool        file_block_skip  = false;
             std::string file_block_header;
 
+            bool in_file_wrapper   = false;
+            bool file_wrapper_kept = false;
+
             auto const flush_diff = [&] {
                 if (!in_diff) {
                     return;
@@ -292,6 +295,38 @@ namespace dana {
                 auto const nl   = context.find('\n', pos);
                 auto const line = context.substr(pos, nl == std::string_view::npos ? std::string_view::npos : nl - pos);
                 pos             = (nl == std::string_view::npos) ? context.size() : nl + 1;
+
+                if (line.starts_with("<file ") && line.ends_with(">")) {
+                    std::string_view name;
+                    if (auto const at = line.find("name=\""); at != std::string_view::npos) {
+                        auto const begin = at + 6;
+                        auto const end   = line.find('"', begin);
+                        if (end != std::string_view::npos) {
+                            name = line.substr(begin, end - begin);
+                        }
+                    }
+                    flush_diff();
+                    in_file_wrapper   = true;
+                    file_wrapper_kept = name.empty() || !has_ranges(name);
+                    if (file_wrapper_kept) {
+                        out += line;
+                        out.push_back('\n');
+                    }
+                    continue;
+                }
+                if (line == "</file>" && in_file_wrapper) {
+                    flush_file_block();
+                    if (file_wrapper_kept) {
+                        out += line;
+                        out.push_back('\n');
+                    }
+                    in_file_wrapper   = false;
+                    file_wrapper_kept = false;
+                    continue;
+                }
+                if (in_file_wrapper && !file_wrapper_kept) {
+                    continue;
+                }
 
                 if (in_file_block) {
                     if (!file_block_fence) {

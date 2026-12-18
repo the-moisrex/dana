@@ -97,13 +97,15 @@ namespace dana {
                     if (!filepath.empty() && !ec && std::filesystem::is_regular_file(full, ec) && !ec &&
                         filter.selected(full))
                     {
-                        auto const        lang     = infer_lang(std::string_view{filepath.data(), filepath.size()});
-                        std::string const content  = read_file(full);
-                        output                    += std::format("File: {} (new)\n", filepath);
-                        output                    += '\n';
-                        output                    += std::format("```{}\n", lang);
-                        output += number_lines(trim_context_nl(content, opts.head_lines), opts.numbered);
-                        output += "```\n\n";
+                        auto const        lang    = infer_lang(std::string_view{filepath.data(), filepath.size()});
+                        std::string const content = read_file(full);
+                        std::string       block;
+                        block  += std::format("File: {} (new)\n", filepath);
+                        block  += '\n';
+                        block  += std::format("```{}\n", lang);
+                        block  += number_lines(trim_context_nl(content, opts.head_lines), opts.numbered);
+                        block  += "```\n";
+                        output += wrap_file_block(filepath, block);
                     }
                     if (nl == std::string::npos) {
                         break;

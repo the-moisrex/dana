@@ -131,10 +131,12 @@ Please review the build setup, dependencies, and target structures.
                 content = strip_source_lists(content);
             }
 
-            output += std::format("File: {}\n", f);
-            output += "\n    ```cmake\n";
-            output += number_lines(trim_context_nl(content, opts.head_lines), opts.numbered);
-            output += "\n    ```\n\n";
+            std::string block;
+            block  += std::format("File: {}\n", f);
+            block  += "\n    ```cmake\n";
+            block  += number_lines(trim_context_nl(content, opts.head_lines), opts.numbered);
+            block  += "\n    ```\n";
+            output += wrap_file_block(f, block);
         }
 
         r.out = std::move(output);

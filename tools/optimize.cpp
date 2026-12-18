@@ -27,10 +27,7 @@ Here is the input to optimize:
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            // optimize-prompt.sh puts no blank line between "File:" and the fence.
-            output += std::format("File: {}\n```{}\n", file.filename().string(), infer_lang(file));
-            output += number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered);
-            output += "```\n\n";
+            output += embed_file_block(file, opts);
         }
         warn_missing_files(error, sources.missing);
 

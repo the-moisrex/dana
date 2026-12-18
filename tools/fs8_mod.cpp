@@ -11,8 +11,9 @@ namespace dana {
     namespace {
 
         // The embed_file shape this prompt uses: warns to stderr and emits nothing for
-        // a missing file; otherwise a blank line, "File: <label>", ```lang fence, the
-        // head-capped body, and a closing fence. infer_lang keys off the basename.
+        // a missing file; otherwise "File: <label>", ```lang fence, the head-capped
+        // body, and a closing fence, wrapped in <file name="..."> delimiters.
+        // infer_lang keys off the basename.
         void embed_file(std::string&                 out,
                         std::string&                 err,
                         std::filesystem::path const& path,
@@ -23,13 +24,14 @@ namespace dana {
                 err += std::format("Warning: context file not found: {}\n", path.string());
                 return;
             }
-            std::string const base  = path.filename().string();
-            std::string       name  = label.empty() ? base : std::string(label);
-            out                    += '\n';
-            out                    += std::format("File: {}\n", name);
-            out                    += std::format("```{}\n", infer_lang(std::string_view{base}));
-            out                    += trim_context_nl(read_file(path), head_lines);
-            out                    += "```\n";
+            std::string const base = path.filename().string();
+            std::string       name = label.empty() ? base : std::string(label);
+            std::string       block;
+            block += std::format("File: {}\n", name);
+            block += std::format("```{}\n", infer_lang(std::string_view{base}));
+            block += trim_context_nl(read_file(path), head_lines);
+            block += "```\n";
+            out   += wrap_file_block(name, block);
         }
 
         // Port of find_foresight_root: walk from $PWD to / looking for AGENTS.md + mods/.

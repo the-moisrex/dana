@@ -56,14 +56,22 @@ namespace dana {
     // newline, if any, is preserved exactly once.
     std::string number_lines(std::string_view text, bool numbered);
 
+    // Wrap a rendered file block in explicit <file name="...">...</file>
+    // delimiters so the model can tell where one embedded file ends and the next
+    // chain-context segment begins. The body's trailing newlines are normalized
+    // so the closing tag sits on its own line.
+    std::string wrap_file_block(std::string_view name, std::string_view body);
+
+    // The same delimiter for a directory listing (<directory name="...">).
+    std::string wrap_directory_block(std::string_view name, std::string_view body);
+
     std::string embed_file(std::filesystem::path const& path, std::string_view label = {}, file_options opts = {});
 
     // The file-embedding shape every file-prompt uses: a "File: <name>" header, the
     // content in a language-tagged fence, capped by --head, and a trailing blank
-    // line. Unlike embed_file this keeps the exact byte layout of the open-coded
-    // `output += ...` sequence (including the "File:" header and the blank line
-    // after the closing fence), so prompts can be simplified without changing the
-    // output layout.
+    // line, wrapped in <file name="...">...</file>. Unlike embed_file this keeps
+    // the exact inner byte layout of the open-coded `output += ...` sequence, so
+    // prompts can be simplified without changing the output layout.
     std::string embed_file_block(std::filesystem::path const& file, file_options opts);
 
     // The warning every file prompt prints to stderr when a FILE argument does not
