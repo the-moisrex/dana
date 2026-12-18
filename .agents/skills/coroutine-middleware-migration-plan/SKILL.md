@@ -1,6 +1,6 @@
 ---
 name: coroutine-middleware-migration-plan
-description: Audit-only migration plan for moving dana's synchronous tool/chain/agent execution to a coroutine middleware design (`node_task node(context& ctx)`, where `using node_task = co_task<void>`), with `view`/`result`/`Next` merged into `context`, enum-based `co_yield` output events, registration-time hooks (`on_tool`/`on_input`/`on_output`/`on_exit`), universal cosmetic flags, and flattened context chain/sink introspection. Use for reviewing sequencing, risks, tests, target tool examples, and the first vertical slice before implementation.
+description: Audit-only migration plan for moving dana's synchronous tool/chain/agent execution to a coroutine middleware design (`node_task node(context& ctx)`, where `using node_task = co_task<void>`), with `view`/`result`/`Next` merged into `context`, typed `co_yield` output events, registration-time hooks (`on_tool`/`on_input`/`on_output`/`on_exit`), universal cosmetic flags, and flattened context chain/sink introspection. Use for reviewing sequencing, risks, tests, target tool examples, and the first vertical slice before implementation.
 ---
 
 # Coroutine Middleware Migration Plan — Audit Only
@@ -98,7 +98,7 @@ state and scheduling complexity without a demonstrated non-linear dependency
 | Build | `CMakeLists.txt:8-10`, `CMakeLists.txt:39-58`, `CMakeLists.txt:97-182`, `CMakeLists.txt:224-249` | C++26, shared `dana_lib`, self-registering tool/extractor/compressor/agent/ACP/MCP sources, four executables, Debug tests. | New runtime files must be added to `dana_lib`; keep static registration and executable boundaries intact. |
 | CLI / dispatcher | `app/prompt/main.cpp:547-560`, `app/prompt/main.cpp:865-911`, `app/prompt/main.cpp:984-1113`, `app/prompt/main.cpp:1132-1600` | Early modes (`--lsp-broker`, `--mcp-server`), chain parse, sink flags, declarations, preflight, no-sink/sink execution, output, history, finalizers. | Primary orchestration code; migration must replace internals without changing observable ordering/policies. |
 | Chain parsing/planning | `runtime/chaining.hpp:13-47`, `runtime/chaining.cpp:14-163`, `runtime/chaining.cpp:165-192` | Flat `prompt_invocation` list; `.each` bodies and `.exec --` escape; partition into maximal normal/sink `chain_run`s. | Confirms no graph model exists today; keep this plan model unless a concrete DAG need appears. |
-| Stage contract | `runtime/stage.hpp:20-155`, `runtime/stage.hpp:161-181`, `runtime/stage.hpp:237-260`, `runtime/stage.cpp:10-33`, `runtime/stage.cpp:57-124` | `environment`, `stream_config`, spend-once `stdin_source`, read-only `view`, mutable `result`, `declaration`, `finalize_view`, in-process `run_sub_tool*`. | Target design merges `view` + `result` into one per-invocation `context`, outputs enum-tagged `co_yield` events with streaming, and still does not collapse unrelated state (facts/chain/history/policy/session) into it. |
+| Stage contract | `runtime/stage.hpp:20-155`, `runtime/stage.hpp:161-181`, `runtime/stage.hpp:237-260`, `runtime/stage.cpp:10-33`, `runtime/stage.cpp:57-124` | `environment`, `stream_config`, spend-once `stdin_source`, read-only `view`, mutable `result`, `declaration`, `finalize_view`, in-process `run_sub_tool*`. | Target design merges `view` + `result` into one per-invocation `context`, outputs typed `co_yield` events with streaming, and still does not collapse unrelated state (facts/chain/history/policy/session) into it. |
 | Tool registry | `runtime/tool_registry.hpp:72-78`, `runtime/tool_registry.hpp:125-222`, `runtime/tool_registry.hpp:256-273` | `tool_descriptor`, synchronous `exec_fn`, hooks (`preflight`, `declare`, `finalize`, guards, after-call/batch), role/flags, capability/remote fields, `DANA_TOOL`. | Adapter seam lives here; existing descriptor fields are the compatibility contract. |
 | Single-call executor | `runtime/tool_exec.hpp:104-154`, `runtime/tool_exec.cpp:193-409`, `runtime/tool_exec.cpp:415-523` | Resolve/snapshot/availability/capability/authorize/policy/remote/argv/background/sub-tool/schema/truncate pipeline; sequential batch runner with policy engine reuse. | Good candidate for composable middleware after the adapter exists; preserve exact step order and error statuses. |
 | Chain state/facts | `runtime/chain_state.hpp:15-24`, `runtime/facts.hpp:158-205`, `app/prompt/main.cpp:1007-1060` | Accumulated text/facts/redaction/incomplete flag; declarations first-writer wins, artifacts last-writer wins. | State ownership and merge timing must remain deterministic; parallel batches currently merge in argv order. |
@@ -223,6 +223,57 @@ state and scheduling complexity without a demonstrated non-linear dependency
 
 ## 4. Design decisions and open questions
 
+### Quick reference (target contract)
+
+```cpp
+// Node shape
+node_task node(context& ctx);                 // using node_task = co_task<void>;
+
+// Typed output events (directly in dana; no new namespaces)
+struct out_event   { std::string_view text; };
+struct err_event   { std::string_view text; };
+struct input_event { std::string_view text; };
+using output_event = std::variant<out_event, err_event /*, progress_event, ... */>;
+
+inline out_event out(std::string_view text) { return {text}; }
+inline err_event err(std::string_view text) { return {text}; }
+
+// Node body
+co_yield chunk;                // out_event
+co_yield out(chunk);           // out_event
+co_yield err(chunk);           // err_event
+co_await ctx.next();           // layered single-use continuation
+
+// Callback bridge (unconverted tools only)
+ctx.emit(out_event{chunk});    // or ctx.emit(chunk)
+ctx.emit(err_event{chunk});
+
+// Registration-time hooks (separate registry from tool_descriptor)
+register_hook<on_tool>(priority, &tool_hook);
+register_hook<on_input,  input_event>(priority, &input_filter);
+register_hook<on_output, out_event>(priority,   &head_filter);
+register_hook<on_output, err_event>(priority,   &err_filter);
+register_hook<on_exit>(priority, &exit_hook);
+```
+
+| ID | One-line decision | Main example/test |
+| --- | --- | --- |
+| D1 | Inline/synchronous executor first; no thread pool. | P0.5, P2.6 |
+| D2 | Runtime `co_task<T>`; `using node_task = co_task<void>;`. | P0.4, P1.1 |
+| D3 | `Next` merged into `context` as layered single-use `ctx.next()`. | D13, P0.6 |
+| D4 | `context` merges `view` + `result` + continuation; private fields, public accessors. | D4 table, P1.2 |
+| D5 | Preserve exception-based tool errors at the adapter boundary. | P1.2, P2.1 |
+| D6 | Output is typed `co_yield` events (`out_event`, `err_event`, ...) with streaming. | D6 table, P0.6 |
+| D7 | Dispatcher keeps sink barrier ownership initially. | P1.5, P2.5 |
+| D8 | Keep fork-based parallel batches initially; add executor seam. | P0.5, P2.6 |
+| D9 | No workflow/graph layer now. | D9 |
+| D10 | Optional middleware entry; legacy `exec_fn` adapter during migration. | P1.3 |
+| D11 | No worker threads until thread-local/process-global assumptions are replaced. | P0.5 |
+| D12 | Cancellation later, threaded through context/executor/blocking boundaries. | P3.1 |
+| D13 | Separate registration-time hooks: `on_tool`, typed `on_input`/`on_output`, `on_exit`; no `on_sink`. | D13 |
+| D14 | Universal cosmetic flags parsed once; `--head` via typed input/output filters. | D14, P2.9 |
+| D15 | Flattened chain/sink introspection accessors on `context`; no wrapper structs. | D15, P2.7 |
+
 ### D1. Execution model: cooperative first, no implicit threads
 
 **Confirmed:** current code is synchronous and uses `fork()` for parallel chain
@@ -298,33 +349,27 @@ mutable `result` (`runtime/stage.hpp:82-155`), alongside immutable `environment`
 `context&`, and `view` + `result` + continuation are merged into it. **All member
 fields of `context` are private**; tools interact through public accessors and
 mutators so invariants (borrowed read-only state, single-use continuation,
-streaming tee, result flags) stay enforceable:
+streaming tee, result flags) stay enforceable.
 
-- **Read accessors (from `view`):** `name()`, `args()`, `text()`, `index()`,
-  `body()`, `prior()`, `env()`, `input()`, `chain()`, `head()`, `granted()`,
-  `api_mode()`. These return borrowed/read-only views of dispatcher-owned state.
-  `input()` exposes the generalized spend-once `input_source`
-  (`available()`, `text()`, `spend()`) rather than naming the OS stream.
-- **Captured output accessors (read-only for tools):** `out()`, `err()`,
-  `diagnostic_buffer()`, `out_streamed()`, `err_streamed()`, `stream()`.
-  Tools normally produce output with `co_yield` (see D6); the captured buffers
-  are filled by the executor and read by downstream tools/history/result assembly.
-  Callback-based tools that cannot yet `co_yield` use the same pipeline through
-  `emit(event, chunk)` (with `emit(chunk)` defaulting to `event::out`).
-- **Result mutators:** `published()`, `no_clipboard()` / `set_no_clipboard()`,
-  `clear()` / `set_clear()`, `restore()` / `set_restore()`, `silent()` /
-  `set_silent()`, `folded()` / `set_folded()`, plus legacy adapter shims for
-  `set_out()`/`set_err()` during transition.
-- **Continuation:** a private move-only single-use continuation exposed via
-  `next()` (see D3).
-- **Chain/sink introspection (read-only, flattened accessors; no wrapper structs):**
-  `previous_tool()`, `next_tool()`, `previous_was_sink()`, `next_is_sink()`,
-  `is_sink()`, `current_sink()`, `is_current_sink()`, `inside_sink()`,
-  `sink_depth()`, `handles_sink_tools()` (see D15).
-- **Presentation options:** `presentation()` / `head_lines()` for universal
-  cosmetic flags stripped from `args()` (see D14).
-- **Per-invocation services (later):** cancellation/observer hooks, added only
-  when their lifetime and ownership are proven.
+| Group | Accessors (illustrative spelling; finalized in P1.2) | Notes |
+| --- | --- | --- |
+| Read (from `view`) | `name()`, `args()`, `text()`, `index()`, `body()`, `prior()`, `env()`, `input()`, `chain()`, `head()`, `granted()`, `api_mode()` | Borrowed/read-only. `input()` returns spend-once `input_source` (`available()`, `text()`, `spend()`). |
+| Captured output (read-only) | `out()`, `err()`, `diagnostic_buffer()`, `out_streamed()`, `err_streamed()`, `stream()` | Filled by executor from yielded/emitted typed events. Tools normally use `co_yield` (D6). |
+| Callback bridge | `emit(out_event{chunk})`, `emit(chunk)`, `emit(err_event{chunk})` | For tools not yet converted to `co_yield`; feeds the same typed pipeline. |
+| Result mutators | `published()`, `no_clipboard()`/`set_no_clipboard()`, `clear()`/`set_clear()`, `restore()`/`set_restore()`, `silent()`/`set_silent()`, `folded()`/`set_folded()` | Legacy `set_out()`/`set_err()` shims only during transition. |
+| Continuation | `next()` | Private move-only single-use continuation (D3). |
+| Chain/sink introspection | `previous_tool()`, `next_tool()`, `previous_was_sink()`, `next_is_sink()`, `is_sink()`, `current_sink()`, `is_current_sink()`, `inside_sink()`, `sink_depth()`, `handles_sink_tools()` | Flattened read-only accessors; no wrapper structs (D15). |
+| Presentation | `presentation()`, `head_lines()` | Universal cosmetic flags stripped from `args()` (D14). |
+| Later services | cancellation/observer | Added only when lifetime and ownership are proven. |
+
+```cpp
+// Target shape at a glance
+node_task node(context& ctx) {
+    co_yield ctx.input()->text();   // out_event
+    co_yield err("warning\n");      // err_event
+    co_await ctx.next();            // single-use continuation
+}
+```
 
 `context` is still **not** a chain-wide god-object: it must not absorb accumulated
 `chain_state`, facts-merge policy, history recording, policy-engine state, agent
@@ -358,87 +403,79 @@ the same outcome fields. Do not introduce a second incompatible error channel in
 the first slice. Add tests for partial output, exit codes, cancellation, and
 `stdin_consumed` propagation (`runtime/stage.cpp:114-122`).
 
-### D6. Enum-based `co_yield` output events and streaming
+### D6. Typed `co_yield` output events and streaming
 
-**Confirmed:** current code names the channels after OS streams:
-`stream_config` installs `stdout_writer`, `stderr_writer`, `finish_stdout`,
-`finish_stderr`; `result::write_stdout/write_stderr` tee chunks and set
+**Confirmed:** current code names channels after OS streams: `stream_config`
+installs `stdout_writer`, `stderr_writer`, `finish_stdout`, `finish_stderr`;
+`result::write_stdout/write_stderr` tee chunks and set
 `stdout_streamed`/`stderr_streamed` (`runtime/stage.hpp:32-45`,
 `runtime/stage.cpp:10-33`). Sequential segments stream live; parallel outcomes are
 emitted in argv order after completion (`app/prompt/main.cpp:1144-1204`,
 `app/prompt/main.cpp:1293-1381`).
 
-**Proposed decision:** generalize output to **enum-tagged events yielded by the
-node coroutine**, directly in the existing `dana` namespace (no new namespaces):
+**Decision:** output is a stream of **typed event structs**, not a runtime
+`kind` enum. Future events may carry different payloads (progress, artifact,
+etc.), so the C++ type is the discriminator. All types live directly in `dana`
+(no new namespaces).
 
 ```cpp
-enum class event : std::uint8_t {
-    out,
-    err,
-    // future event types (progress, artifact, ...) added here
-};
+struct out_event   { std::string_view text; };
+struct err_event   { std::string_view text; };
+struct input_event { std::string_view text; };
 
-struct yielded_event {
-    event           kind;
-    std::string_view text;
-};
+// Future structured events fit the same model, e.g.:
+// struct progress_event { double fraction; std::string_view label; };
+
+using output_event = std::variant<out_event, err_event /*, progress_event, ... */>;
+
+inline out_event out(std::string_view text) { return {text}; }
+inline err_event err(std::string_view text) { return {text}; }
 ```
 
-`node_task` is a coroutine type whose promise supports both `co_await` and
-`co_yield` (overloaded `yield_value`):
+**Node-side shortcuts** (`node_task` promise supports `co_await` and typed
+`co_yield` overloads):
 
 ```cpp
-co_yield chunk;                              // shorthand for event::out
-co_yield yielded_event{event::err, chunk};   // explicit event kind
-co_yield out(chunk);                         // free-function shortcuts in dana
-co_yield err(chunk);
+co_yield chunk;                // shorthand -> out_event{chunk}
+co_yield out(chunk);           // out_event
+co_yield err(chunk);           // err_event
+co_yield progress_event{0.5, "building"}; // future typed event
 ```
 
-Free-function shortcuts live directly in `dana` (not a new namespace):
+**Executor streaming loop** (one suspension per yielded event):
 
-```cpp
-inline yielded_event out(std::string_view text) { return {event::out, text}; }
-inline yielded_event err(std::string_view text) { return {event::err, text}; }
+```text
+co_yield event
+  -> std::visit to typed handler
+  -> matching typed on_output hooks (e.g. out_event)
+  -> append to typed captured bucket
+  -> forward to typed live writer when streaming
+  -> resume node
 ```
 
-**Executor streaming loop:** `co_yield` suspends the node and hands the event to
-the executor. The executor:
+| Concern | Typed-event rule |
+| --- | --- |
+| Routing | `std::visit` over `output_event`; each event type has its own handler/bucket/writer. |
+| Captured buckets | `ctx.out()` / `ctx.err()` are convenience accessors for `out_event` / `err_event` buckets. Future event types get their own buckets without OS-stream names. |
+| Live streaming | `stream_config` writers/finishers/flags keyed by event type; runtime owns finishing/flushing after node completion/throw. |
+| Hooks | `on_output` registered per event type (`out_event`, `err_event`, ...); see D13. |
+| Parallel segments | Live flags stay false; chunks accumulate only and dispatcher emits outcomes in argv order. |
+| Chunk lifetime | Yielded `string_view` must remain valid until the coroutine resumes (or be owned by the promise). P0.6 verifies temporaries; see `cli` example's `auto status`. |
+| Callback tools | `co_yield` cannot appear inside a normal callback lambda; unconverted tools call `ctx.emit(out_event{chunk})` / `ctx.emit(chunk)` / `ctx.emit(err_event{chunk})` into the same typed pipeline. |
+| Extension | Add a struct + variant alternative + handler/visitor branch. If GUI/serialization needs a stable id/name, derive it from the type via `event_traits<E>::name`; the C++ type stays the source of truth. |
 
-1. Runs matching `on_output` hooks for `event::kind`.
-2. Appends to the captured bucket for that event kind.
-3. Forwards to the live writer for that event kind when streaming is enabled.
-4. Resumes the node.
+**Callback-to-coroutine path:** converting `.cli` etc. requires an incremental/
+pull driver (e.g. process `read_chunk()` instead of `run()` + `on_stdout`
+callbacks). Blocking reads remain blocking between yields.
 
-`on_output` hooks receive `event`; captured buckets, `stream_config` writers/
-finishers/flags, and GUI routing are keyed by `event`. `ctx.out()` / `ctx.err()`
-remain convenience accessors for `event::out` / `event::err`; future event types
-get their own buckets without creating new OS-stream names. `finish_streams()` /
-filter flushing becomes runtime-owned after the node completes or throws, not a
-tool responsibility. Middleware must not buffer or reorder yielded chunks
-implicitly. Parallel/captured segments leave live flags false, so yielded chunks
-only accumulate and the dispatcher emits outcomes in argv order. Yielded
-`string_view` chunks must stay valid until the coroutine resumes (or be owned by
-the promise); the lifetime spike P0.6 verifies the rule.
+**Input:** `ctx.input()` returns spend-once `input_source` (`available()`, `text()`,
+`spend()`). `on_input` hooks receive typed `input_event` (D13); the adapter maps
+current `stdin_source`/`in_of()` machinery to it.
 
-**Callback-based streaming bridge:** `co_yield` can only appear directly in a
-coroutine body, not inside a normal callback lambda. Callback-based tools that
-have not yet been converted use `ctx.emit(event, chunk)` (with `ctx.emit(chunk)`
-defaulting to `event::out`) which feeds the exact same output pipeline. Converting
-them to coroutines requires refactoring their blocking driver into an incremental/
-pull loop that can `co_yield` chunks (e.g. a process stream API exposing
-`read_chunk()` instead of `run()` + `on_stdout` callbacks). Blocking reads remain
-blocking between yields; coroutines do not make them asynchronous.
-
-**Input:** `ctx.input()` returns a spend-once `input_source` with `available()`,
-`text()`, and `spend()`. Tools do not refer to `stdin` directly; the adapter maps
-the current `stdin_source`/`in_of()` machinery to it. `on_input` filters run when
-input is materialized (D13).
-
-**Input/output hook pipelines (see D13):** `on_input` filters run when input is
-materialized (`ctx.input()`), and `on_output` filters run on every yielded event
-or `ctx.emit()` chunk before capture + live writer. Both hook types are registered
-during registration time; per-invocation state (e.g. a head limiter's line
-counter) is created per execution so parallel and forked runs stay isolated.
+**Hook pipelines (see D13):** typed `on_input` filters run when input is
+materialized; typed `on_output` filters run on every yielded/emitted event before
+capture + live writer. Hooks are registered at registration time; stateful filters
+create per-invocation state so parallel/forked runs stay isolated.
 
 ### D7. Sink barrier ownership
 
@@ -522,53 +559,67 @@ guards, after-call/batch) are registered with each tool and run at fixed points
 chain (`runtime/finalize.cpp:11-50`). There is no cross-cutting execution hook
 layer today.
 
-**Proposed decision:** add cross-cutting hooks registered **during registration**
-(alongside `DANA_TOOL`/startup registration), not installed dynamically by other
-hooks:
+**Decision:** keep two layers. Tool-specific hooks stay on `tool_descriptor`.
+Cross-cutting hooks live in a separate registration-time hook registry (same
+startup/static-registration phase as `DANA_TOOL`, but not tools and not shown in
+the tool catalog). `on_input`/`on_output` match the typed event model in D6.
 
-- **`on_tool`** — wraps every tool invocation, including sinks. Same middleware
-  shape as a node (`node_task`), can inspect/modify `context`, short-circuit, or
-  observe timing/logging. Sink-specific behavior is decided by context
-  introspection (D15), not a separate hook type.
-- **`on_input`** — input pipeline hook. Runs when input is materialized for an
-  invocation and can transform/observe the spend-once input before the tool reads
-  it. Used for input-side cosmetic flags (e.g. sink-input `--head`).
-- **`on_output`** — output pipeline hook. Runs per yielded `yielded_event` or
-  `ctx.emit()` chunk, receives the `event` enum, and can transform/drop/buffer
-  chunks. Must be streaming-safe and order-preserving for tools such as `.cli`.
-  Captured buckets and live writers are keyed by `event`.
-- **`on_exit`** — chain-lifecycle cleanup/flush hook, run once per chain
-  (including error/abort paths); ordering relative to descriptor `finalize` hooks
-  to be fixed in P0.3 (proposed: after finalizers).
-- **`on_sink` is removed.** Sinks are ordinary tool invocations under `on_tool`;
-  sink-role behavior comes from context introspection plus `on_input`/`on_output`.
+| Hook | Shape | Runs | Purpose |
+| --- | --- | --- | --- |
+| `on_tool` | `node_task` wrapper | Every invocation, including sinks | Timing/logging/observation, short-circuit, context inspection. Sink behavior comes from context introspection (D15), not a separate hook. |
+| `on_input` | Typed event filter | When input is materialized (`ctx.input()`) | Transform/observe spend-once input; matches `input_event` (future input event types). |
+| `on_output` | Typed event filter | Per yielded/emitted event | Transform/drop/buffer chunks; registered per event type (`out_event`, `err_event`, ...). Streaming-safe and order-preserving. |
+| `on_exit` | Chain lifecycle hook | Once per chain, including error/abort | Cleanup/flush; proposed after descriptor finalizers (fixed in P0.3). |
 
-**Registration and state:** hook definitions are registered with kind, optional
-match criteria (role/tool/channel), deterministic order/priority, and a
-per-invocation state factory when stateful. No global mutable hook state is shared
-across invocations; per-run state is created when a matching invocation starts.
-Descriptor-specific hooks remain separate and keep their existing ordering.
-
-**Continuation layering:** because `Next` is merged into `context`, `on_tool`
-layers need layered single-use continuations. A hook's `co_await ctx.next()`
-advances to the next hook/tool layer; if `ctx.next()` were globally single-use,
-the first hook would consume the chain continuation and the inner tool could not
-continue the chain. `context` therefore maintains an internal continuation
-stack/rebind: each layer gets a move-only single-use continuation representing the
-rest of that layer's pipeline, and the innermost continuation advances the chain.
-Reuse/copy of any layer's continuation must fail loudly. `on_input`/`on_output`
-use their own small emit/feed pipeline (not the execution continuation) so output
-flow and chain continuation stay separate.
-
-Illustrative registration shape (exact API finalized in P1.7):
+**`on_sink` is removed.** Sinks are ordinary invocations under `on_tool`; sink
+behavior comes from context introspection plus typed input/output filters.
 
 ```cpp
-// registered once at startup / tool registration
-register_hook(on_tool,   priority, &my_tool_hook);
-register_hook(on_input,  priority, &my_input_filter);
-register_hook(on_output, priority, &my_output_filter);
-register_hook(on_exit,   priority, &my_exit_hook);
+// Registered once at startup / tool registration (exact API finalized in P1.7)
+register_hook<on_tool>(priority, &my_tool_hook);
+register_hook<on_input,  input_event>(priority, &my_input_filter);
+register_hook<on_output, out_event>(priority,   &head_filter);
+register_hook<on_output, err_event>(priority,   &err_filter);
+register_hook<on_exit>(priority, &my_exit_hook);
 ```
+
+**Typed filter shape** (illustrative; a filter may emit zero or more events):
+
+```cpp
+struct head_filter {
+    struct state { std::size_t remaining; }; // created per invocation
+
+    void operator()(out_event const& e, state& st, auto&& emit) {
+        // transform/drop/buffer; call emit(out_event{...}) for kept chunks
+    }
+    void finish(state& st, auto&& emit) { /* optional flush */ }
+};
+```
+
+**Registration/state rules**
+
+- Register with kind, optional match (tool/role/event type), deterministic
+  priority + stable tie-breaker (e.g. name/id), and a per-invocation state factory
+  when stateful.
+- No global mutable filter state; per-run state is created when a matching
+  invocation starts, so parallel/forked runs stay isolated.
+- Descriptor hooks keep their existing ordering; cross-cutting hooks wrap at
+  execution/input/output/exit boundaries.
+- `on_input`/`on_output` use their own emit/feed pipeline, separate from chain
+  continuation.
+
+**Continuation layering:** because `Next` is merged into `context`, `on_tool`
+layers need layered single-use continuations.
+
+```text
+on_tool hook A  --co_await ctx.next()-->  on_tool hook B  --ctx.next()-->  tool  --ctx.next()-->  rest of chain
+```
+
+A globally single-use `ctx.next()` would be consumed by the first hook, leaving
+the inner tool unable to continue. `context` therefore keeps an internal
+continuation stack/rebind: each layer gets a move-only single-use continuation
+representing the rest of that layer's pipeline; the innermost advances the chain.
+Reuse/copy of any layer's continuation must fail loudly. P0.6 tests this.
 
 ### D14. Universal cosmetic flags (e.g. `--head`)
 
@@ -586,10 +637,10 @@ before the tool/sink node runs:
 - Keep tool-specific flags untouched; unknown flags still reach the tool.
 - Preserve `--head 0` range semantics and the `--` / `.exec --` escape.
 - Role semantics stay explicit:
-  - Normal tool `--head` limits that tool's `event::out` output via an `on_output`
+  - Normal tool `--head` limits that tool's `out_event` output via an `on_output`
     filter.
-  - Sink `--head` limits the sink's chain input via an `on_input` filter (existing
-    behavior), not sink output.
+  - Sink `--head` limits the sink's chain input via an `on_input` filter matching
+    `input_event` (existing behavior), not sink output.
 - During migration, tools that currently parse `--head` themselves need migration
   or a temporary descriptor opt-out so they do not double-parse. Note that current
   semantics differ: `cli --head` limits output, while `note --head` limits embedded
@@ -690,7 +741,7 @@ node_task node(context& ctx) {
         }
     }
 
-    co_yield output;     // event::out; executor captures + streams
+    co_yield output;     // out_event; executor captures + streams
     co_await ctx.next(); // single-use continuation; later nodes see ctx.out()
 }
 ```
@@ -728,7 +779,7 @@ node_task node(context& ctx) {
     proc.timeout(kCliTimeout);
 
     while (auto chunk = proc.read_chunk()) {
-        co_yield *chunk; // event::out; on_output filters (e.g. --head) apply
+        co_yield *chunk; // out_event; on_output filters (e.g. --head) apply
     }
 
     if (proc.exit_code() != 0) {
@@ -964,12 +1015,12 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** High (process/thread interaction).
 - **Type:** Risk-spike/Test.
 
-#### P0.6 Hook layering and `co_yield`/streaming-filter spike
+#### P0.6 Hook layering and typed `co_yield`/streaming-filter spike
 - **Action:** Build a small spike proving layered `ctx.next()` across `on_tool`
-  hooks plus enum-based `co_yield` output and a stateful `on_output` filter:
+  hooks plus typed `co_yield` output and a stateful typed `on_output` filter:
   hook calls `co_await ctx.next()`, inner tool calls `co_await ctx.next()` and
   `co_yield`s chunks, streaming chunks pass through a head limiter without full
-  buffering, `event::err` routes to its own bucket, and `on_input` transforms
+  buffering, `err_event` routes to its own bucket, and typed `on_input` transforms
   spend-once input once. Verify exceptions, short-circuit, chunk lifetime, and
   per-invocation filter state isolation.
 - **Why:** Layered single-use continuations, `co_yield` suspension, and streaming
@@ -979,8 +1030,9 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Depends on:** P0.3, P0.4.
 - **Acceptance criteria:** Spike passes under Debug ASan; each layer's
   `ctx.next()` is single-use; `co_yield`/`ctx.emit` chunks preserve order and
-  limit both captured and streamed output; `event` routing is correct; yielded
-  temporary lifetime is safe; per-invocation state does not leak between runs.
+  limit both captured and streamed output; `out_event`/`err_event` routing is
+  correct; yielded temporary lifetime is safe; per-invocation state does not leak
+  between runs.
 - **Risk:** High (coroutine layering/streaming).
 - **Type:** Risk-spike/Test.
 
@@ -1008,10 +1060,10 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Action:** Define the per-invocation `context` that merges the old `view` read
   fields, `result` write fields, and the single-use continuation (all private,
   exposed via accessors including `ctx.next()`); keep borrowed
-  chain/environment/input state read-only; expose `co_yield` enum-based output
-  events (`event`, `yielded_event`, `out()`/`err()` shortcuts), captured
-  `out()`/`err()` accessors, and the callback bridge `emit(event, chunk)`/`emit(chunk)`;
-  implement an adapter that can invoke
+  chain/environment/input state read-only; expose typed events (`out_event`,
+  `err_event`, `input_event`, `output_event` variant, `out()`/`err()` shortcuts),
+  captured `out()`/`err()` accessors, and callback bridge
+  `emit(out_event{...})`/`emit(chunk)`; implement an adapter that can invoke
   either a `node_task node(context&)` middleware node or an existing `exec_fn`
   (mapping legacy `view`/`result` to/from `context` without duplicating state).
 - **Why:** This is the core seam for `node_task node(context&)` without rewriting
@@ -1181,12 +1233,12 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Type:** Refactor/Test.
 
 #### P2.8 Add registration-time hook registry and input/output pipelines
-- **Action:** Add registration-time hook registration for `on_tool`, `on_input`,
-  `on_output`, and `on_exit` (no `on_sink`); implement layered single-use
-  continuation handling for `on_tool`, per-invocation state factories for
-  stateful filters, input materialization pipeline, enum-based output event
-  pipeline (`co_yield`/`emit` -> `on_output` filters -> captured bucket + live
-  writer keyed by `event`), runtime-owned stream finishing, and chain-exit
+- **Action:** Add a separate registration-time hook registry for `on_tool`,
+  `on_input`, `on_output`, and `on_exit` (no `on_sink`); implement layered
+  single-use continuation handling for `on_tool`, per-invocation state factories
+  for stateful filters, input materialization pipeline, typed output event
+  pipeline (`co_yield`/`emit` -> typed `on_output` filters -> captured bucket +
+  live writer keyed by event type), runtime-owned stream finishing, and chain-exit
   invocation. Define ordering relative to descriptor finalizers.
 - **Why:** Cross-cutting behavior (cosmetic flags, formatting, observation,
   cleanup) must not be reimplemented in every tool or sink.
@@ -1197,10 +1249,10 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Depends on:** P0.6, P1.3, P2.1, P2.7.
 - **Acceptance criteria:** Hooks registered at startup run in deterministic order;
   `on_tool` wraps normal tools and sinks; `on_input` runs once per input
-  materialization; `co_yield`/`emit` events route by `event`, stream chunks, and
-  populate captured buckets consistently; `on_output` filters stream chunks and
-  captured output consistently; `on_exit` runs once per chain on success/error/
-  abort; no global mutable filter state.
+  materialization; `co_yield`/`emit` typed events route to their buckets, stream
+  chunks, and populate captured buckets consistently; `on_output` filters stream
+  chunks and captured output consistently; `on_exit` runs once per chain on
+  success/error/abort; no global mutable filter state.
 - **Risk:** High (lifetime/pipeline ordering).
 - **Type:** Design/Refactor/Test.
 
@@ -1208,9 +1260,10 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Action:** Parse reserved cosmetic flags (initially `--head`) once before
   execution, strip them from `ctx.args()`, expose `ctx.presentation()` /
   `ctx.head_lines()`, and register presentation hooks at registration time:
-  `on_output` head filter for normal-tool `event::out` output and `on_input` head
-  filter for sink chain input. Preserve `--head 0`, `--`/`.exec --`, and
-  tool-specific flag handling; add temporary opt-out for unmigrated tools.
+  `on_output` head filter for normal-tool `out_event` output and `on_input` head
+  filter matching `input_event` for sink chain input. Preserve `--head 0`,
+  `--`/`.exec --`, and tool-specific flag handling; add temporary opt-out for
+  unmigrated tools.
 - **Why:** Cosmetic flags should work on every tool without every tool mentioning
   them.
 - **Files/symbols:** `runtime/chaining.cpp:14-163`, `runtime/sink.cpp:43-102`,
@@ -1330,10 +1383,10 @@ clang-tidy -p build-debug $(git ls-files 'tests/**/*.cpp')
 | --- | --- | --- |
 | `co_task`/`node_task` lifetime | lazy start, move-only, nested `co_await`, exception rethrow, destruction of suspended task, ASan clean | `tests/unit/test_task.cpp` or extend `test_agents.cpp` |
 | `ctx.next()` | single-use, move-only, short-circuit without calling it, invalid reuse rejected | new middleware test |
-| `context` | merged read/write fields preserve env/input; enum-based `co_yield` events route to captured buckets/live writers; `out()`/`err()` shortcuts; borrowed chain state remains read-only; no accidental mutation of dispatcher state | new middleware test |
-| `co_yield` output | `event::out`/`event::err` routing, `out()`/`err()` shortcuts, chunk lifetime for temporaries, streaming order, runtime-owned finish/flush, callback `emit()` bridge parity | new output-event test |
+| `context` | merged read/write fields preserve env/input; typed `co_yield` events route to captured buckets/live writers; `out()`/`err()` shortcuts; borrowed chain state remains read-only; no accidental mutation of dispatcher state | new middleware test |
+| `co_yield` output | `out_event`/`err_event` routing, `out()`/`err()` shortcuts, chunk lifetime for temporaries, streaming order, runtime-owned finish/flush, callback `emit()` bridge parity | new output-event test |
 | Context introspection | previous/next tool name+role, sink adjacency, active sink identity, inside-sink/depth, nested chain contains sinks, argv order in parallel batches | new middleware test |
-| Hooks | registration-time ordering; `on_tool` wraps normal tools and sinks; layered `ctx.next()` single-use per layer; `on_input` once per materialization; `on_output` receives `event` and preserves streaming/captured parity and flush; `on_exit` on success/error/abort | new hook test |
+| Hooks | registration-time ordering; `on_tool` wraps normal tools and sinks; layered `ctx.next()` single-use per layer; `on_input` once per materialization; typed `on_output` preserves streaming/captured parity and flush; `on_exit` on success/error/abort | new hook test |
 | Cosmetic flags | `--head` stripped from args, exposed via presentation options, applied on normal output and sink input, `--head 0`, `--` escape, streaming `.cli`, migration opt-out | new hook/flag test + `test_output.sh` |
 | Adapter parity | `exec_fn` vs middleware produce same outcome fields, errors, partial output, streaming flags, `stdin_consumed` | extend `test_executor.cpp` / new test |
 | `execute_tool` order | unknown/snapshot/availability/capability/authorize/policy/remote/background/schema/truncate short-circuit order | extend `test_executor.cpp`, `test_tool_exec.cpp` |
@@ -1405,7 +1458,7 @@ execution, agent loops, or process-based tools.
   legacy path.
 
 **Why this slice first:** it exercises the real merged `context` contract
-(read/write fields, input, enum-based `co_yield` output, streaming, sink role,
+(read/write fields, input, typed `co_yield` output, streaming, sink role,
 dispatcher barrier) with minimal external I/O and without destabilizing
 concurrency or agent state.
 
