@@ -249,11 +249,11 @@ ctx.emit(out_event{chunk});    // or ctx.emit(chunk)
 ctx.emit(err_event{chunk});
 
 // Registration-time hooks (separate registry from tool_descriptor)
-register_hook<on_tool>(priority, &tool_hook);
-register_hook<on_input,  input_event>(priority, &input_filter);
-register_hook<on_output, out_event>(priority,   &head_filter);
-register_hook<on_output, err_event>(priority,   &err_filter);
-register_hook<on_exit>(priority, &exit_hook);
+register_hook<on_tool>(&tool_hook);
+register_hook<on_input,  input_event>(&input_filter);
+register_hook<on_output, out_event>(&head_filter);
+register_hook<on_output, err_event>(&err_filter);
+register_hook<on_exit>(&exit_hook);
 ```
 
 | ID | One-line decision | Main example/test |
@@ -576,11 +576,11 @@ behavior comes from context introspection plus typed input/output filters.
 
 ```cpp
 // Registered once at startup / tool registration (exact API finalized in P1.7)
-register_hook<on_tool>(priority, &my_tool_hook);
-register_hook<on_input,  input_event>(priority, &my_input_filter);
-register_hook<on_output, out_event>(priority,   &head_filter);
-register_hook<on_output, err_event>(priority,   &err_filter);
-register_hook<on_exit>(priority, &my_exit_hook);
+register_hook<on_tool>(&my_tool_hook);
+register_hook<on_input,  input_event>(&my_input_filter);
+register_hook<on_output, out_event>(&head_filter);
+register_hook<on_output, err_event>(&err_filter);
+register_hook<on_exit>(&my_exit_hook);
 ```
 
 **Typed filter shape** (illustrative; a filter may emit zero or more events):
@@ -598,9 +598,13 @@ struct head_filter {
 
 **Registration/state rules**
 
-- Register with kind, optional match (tool/role/event type), deterministic
-  priority + stable tie-breaker (e.g. name/id), and a per-invocation state factory
-  when stateful.
+- Register with kind, optional match (tool/role/event type), and a
+  per-invocation state factory when stateful. Hooks run in deterministic
+  registration order; register them centrally at startup rather than relying on
+  cross-translation-unit static initialization order. No numeric priority.
+- Ordering semantics: `on_input`/`on_output` run in registration order; for
+  `on_tool`, first registered is outermost (last registered closest to the tool);
+  `on_exit` runs in registration order unless cleanup semantics require LIFO.
 - No global mutable filter state; per-run state is created when a matching
   invocation starts, so parallel/forked runs stay isolated.
 - Descriptor hooks keep their existing ordering; cross-cutting hooks wrap at
@@ -1247,7 +1251,8 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   `runtime/finalize.cpp:11-50`, `app/prompt/main.cpp:303-346`,
   `app/prompt/main.cpp:1132-1600`.
 - **Depends on:** P0.6, P1.3, P2.1, P2.7.
-- **Acceptance criteria:** Hooks registered at startup run in deterministic order;
+- **Acceptance criteria:** Hooks registered at startup run in deterministic
+  registration order (no numeric priority);
   `on_tool` wraps normal tools and sinks; `on_input` runs once per input
   materialization; `co_yield`/`emit` typed events route to their buckets, stream
   chunks, and populate captured buckets consistently; `on_output` filters stream
