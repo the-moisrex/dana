@@ -1,6 +1,6 @@
 ---
 name: coroutine-middleware-migration-plan
-description: Audit-only migration plan for moving dana's synchronous tool/chain/agent execution to a coroutine middleware design (`node_task node(context& ctx)`, where `using node_task = co_task<void>`), with `view`/`result`/`Next` merged into `context`, typed `co_yield` output events, registration-time hooks (`on_tool`/`on_input`/`on_output`/`on_exit`), universal cosmetic flags, and flattened context chain/sink introspection. Use for reviewing sequencing, risks, tests, target tool examples, and the first vertical slice before implementation.
+description: Audit-only migration plan for moving dana's synchronous tool/chain/agent execution to a coroutine middleware design (`node_task node(context& ctx)`, where `using node_task = co_task<void>`), with `view`/`result`/`Next` merged into `context`, typed `co_yield` output events, registration-time hooks (`on_tool`/`on_input`/`on_output`/`on_exit`), direct context operations (`ctx.clear()`) with barrier capabilities replacing the sink role, universal cosmetic flags, and flattened context chain/barrier introspection. Use for reviewing sequencing, risks, tests, target tool examples, and the first vertical slice before implementation.
 ---
 
 # Coroutine Middleware Migration Plan — Audit Only
@@ -104,7 +104,7 @@ state and scheduling complexity without a demonstrated non-linear dependency
 | Tool registry | `runtime/tool_registry.hpp:72-78`, `runtime/tool_registry.hpp:125-222`, `runtime/tool_registry.hpp:256-273` | `tool_descriptor`, synchronous `exec_fn`, hooks (`preflight`, `declare`, `finalize`, guards, after-call/batch), role/flags, capability/remote fields, `DANA_TOOL`. | Adapter seam lives here; existing descriptor fields are the compatibility contract. |
 | Single-call executor | `runtime/tool_exec.hpp:104-154`, `runtime/tool_exec.cpp:193-409`, `runtime/tool_exec.cpp:415-523` | Resolve/snapshot/availability/capability/authorize/policy/remote/argv/background/sub-tool/schema/truncate pipeline; sequential batch runner with policy engine reuse. | Good candidate for composable middleware after the adapter exists; preserve exact step order and error statuses. |
 | Chain state/facts | `runtime/chain_state.hpp:15-24`, `runtime/facts.hpp:158-205`, `app/prompt/main.cpp:1007-1060` | Accumulated text/facts/redaction/incomplete flag; declarations first-writer wins, artifacts last-writer wins. | State ownership and merge timing must remain deterministic; parallel batches currently merge in argv order. |
-| Sink layer | `runtime/sink.hpp:16-44`, `runtime/sink.cpp:43-102`, `app/prompt/main.cpp:1252-1514` | Dispatcher-owned shared flags (`--on-error`, `--with-context`, `--show-context`, `--head`), sink barrier, failure policies, restore/clear/passthrough, `view.chain`. | Keep barrier in dispatcher initially; sink nodes expose the same flags through `context` (`context.clear/restore/silent` etc.). |
+| Sink layer | `runtime/sink.hpp:16-44`, `runtime/sink.cpp:43-102`, `app/prompt/main.cpp:1252-1514` | Dispatcher-owned shared flags (`--on-error`, `--with-context`, `--show-context`, `--head`), sink barrier, failure policies, restore/clear/passthrough, `view.chain`. | Keep step boundary in dispatcher initially; replace `chain_role::sink` with `barrier` capability and direct context operations (`ctx.clear()`, `ctx.replace_context()`, etc.). |
 | Wire / parallel batches | `runtime/wire.hpp:14-30`, `app/prompt/main.cpp:449-540` | Encodes `segment_outcome` for forked children; `run_parallel` forks one child per segment and drains pipes. | Critical fork/thread-safety boundary; do not replace casually with a threaded coroutine scheduler. |
 | Finalizers | `runtime/finalize.cpp:11-50`, `app/prompt/main.cpp:1084-1092`, `app/prompt/main.cpp:1220`, `app/prompt/main.cpp:1587` | Post-chain hooks run once per descriptor in argv order with final facts/text/incomplete. | Must stay after all chain work; middleware must not accidentally finalize per node. |
 | Agent task/controller | `agents/task.hpp:1-220`, `agents/agent.hpp:39-126` | Lazy single-value `task<T>`, `sync_wait`, `agent_request`, `agent::run`. | Reusable primitive candidate, but lacks cancellation/scheduler and currently completes inline. |
@@ -268,7 +268,7 @@ register_hook<on_exit>(&exit_hook);
 | D4 | `context` merges `view` + `result` + continuation; private fields, public accessors. | D4 table, P1.2 |
 | D5 | Preserve exception-based tool errors at the adapter boundary. | P1.2, P2.1 |
 | D6 | Output is typed `co_yield` events (`out_event`, `err_event`, ...) with streaming. | D6 table, P0.6 |
-| D7 | Dispatcher keeps sink barrier ownership initially. | P1.5, P2.5 |
+| D7 | Dispatcher keeps step-boundary/barrier ownership; sink role replaced by barrier capability and direct context operations. | P1.5, P2.5 |
 | D8 | Keep fork-based parallel batches initially; add executor seam. | P0.5, P2.6 |
 | D9 | No workflow/graph layer now. | D9 |
 | D10 | Optional middleware entry; legacy `exec_fn` adapter during migration. | P1.3 |
@@ -276,7 +276,7 @@ register_hook<on_exit>(&exit_hook);
 | D12 | Cancellation later, threaded through context/executor/blocking boundaries. | P3.1 |
 | D13 | Separate registration-time hooks: `on_tool`, typed `on_input`/`on_output`, `on_exit`; no `on_sink`. | D13 |
 | D14 | Universal cosmetic flags parsed once; `--head` is output-only via an `on_output` filter (never input). | D14, P2.9 |
-| D15 | Flattened chain/sink introspection accessors on `context`; no wrapper structs. | D15, P2.7 |
+| D15 | Flattened chain/barrier introspection accessors on `context`; no wrapper structs. | D15, P2.7 |
 
 ### D1. Execution model: cooperative first, no implicit threads
 
@@ -336,8 +336,8 @@ operations:
 | Operation | Runs | Returns to caller |
 | --- | --- | --- |
 | `co_await ctx.next()` | Exactly the next invocation in plan order, with its step boundary | After that one invocation finishes |
-| `co_await ctx.next_sink()` | Subsequent invocations up to **but not including** the next sink point, with their boundaries | Just before the next sink (or after the end if none) |
-| `co_await ctx.next_all()` | All remaining invocations, including sinks, with all boundaries/barriers | After the remaining pipeline finishes |
+| `co_await ctx.next_sink()` | Subsequent invocations up to **but not including** the next barrier/sink point, with their boundaries | Just before the next barrier (or after the end if none) |
+| `co_await ctx.next_all()` | All remaining invocations, including barriers, with all boundaries/barriers | After the remaining pipeline finishes |
 
 ```text
 Chain: A -> B -> .sink1 -> C -> .sink2 -> D
@@ -358,16 +358,18 @@ From A:
   and the dispatcher stops (or applies the relevant policy).
 - `next()` does **not** directly invoke the next tool. It hands control to the
   dispatcher, which owns the step boundary.
-- `next_sink()` stops **before** the next sink; that sink’s barrier has not run
-  until the sink itself runs.
+- `next_sink()` stops **before** the next barrier invocation; that barrier’s
+  boundary work has not run until the barrier itself runs. The name `next_sink()`
+  is retained for the cursor operation; “sink point” now means a descriptor with
+  the barrier capability (D7).
 
 **Step boundary and re-entrancy**
 
 - Before running a requested range, the dispatcher flushes the caller’s current
   output pipeline so the caller’s pre-`next*` chunks are complete before the next
   invocation’s output.
-- Every executed invocation gets: output pipeline flush/finish, sink barrier if
-  it is a sink, facts/chain-state merge.
+- Every executed invocation gets: output pipeline flush/finish, barrier work if
+  its descriptor marks it as a barrier, facts/chain-state merge.
 - The dispatcher must support re-entrant range execution from inside a node (a
   node calls `next*`, the dispatcher runs that range, then returns to the caller).
 - Hooks do not own continuations. `on_tool` hooks run before/after each executed
@@ -391,9 +393,10 @@ streaming tee, result flags) stay enforceable.
 | Read (from `view`) | `name()`, `args()`, `text()`, `index()`, `body()`, `prior()`, `env()`, `input()`, `chain()`, `head()`, `granted()`, `api_mode()` | Borrowed/read-only. `input()` returns spend-once `input_source` (`available()`, `text()`, `spend()`). |
 | Captured output (read-only) | `out()`, `err()`, `diagnostic_buffer()`, `out_streamed()`, `err_streamed()`, `stream()` | Filled by executor from yielded/emitted typed events. Tools normally use `co_yield` (D6). |
 | Callback bridge | `emit(out_event{chunk})`, `emit(chunk)`, `emit(err_event{chunk})` | For tools not yet converted to `co_yield`; feeds the same typed pipeline. |
-| Result mutators | `published()`, `no_clipboard()`/`set_no_clipboard()`, `clear()`/`set_clear()`, `restore()`/`set_restore()`, `silent()`/`set_silent()`, `folded()`/`set_folded()` | Legacy `set_out()`/`set_err()` shims only during transition. |
+| Result mutators | `published()`, `no_clipboard()`/`set_no_clipboard()`, `silent()`/`set_silent()`, `folded()`/`set_folded()` | Legacy `set_out()`/`set_err()` shims only during transition. |
+| Chain context mutation | `clear()`, `replace_context(...)`, `append_context(...)`, `restore(...)` | Direct operations on accumulated chain context; not deferred boolean flags (D7). `clear()` clears chain text/facts/redaction/failure taint, not `ctx.out()` or already-emitted output. |
 | Continuation | `next()`, `next_sink()`, `next_all()` | Private borrowed chain cursor (`plan* + index`); monotonic range operations (D3). |
-| Chain/sink introspection | `previous_tool()`, `next_tool()`, `previous_was_sink()`, `next_is_sink()`, `is_sink()`, `current_sink()`, `is_current_sink()`, `inside_sink()`, `sink_depth()`, `handles_sink_tools()` | Flattened read-only accessors; no wrapper structs (D15). |
+| Chain/barrier introspection | `previous_tool()`, `next_tool()`, `previous_was_barrier()`, `next_is_barrier()`, `is_barrier()`, `current_barrier()`, `is_current_barrier()`, `inside_barrier()`, `barrier_depth()`, `handles_barrier_tools()` | Flattened read-only accessors; no wrapper structs (D15). Legacy sink names may be adapter aliases during migration. |
 | Presentation | `presentation()`, `head_lines()` | Universal cosmetic flags stripped from `args()` (D14). |
 | Later services | cancellation/observer | Added only when lifetime and ownership are proven. |
 
@@ -406,12 +409,14 @@ node_task node(context& ctx) {
 }
 ```
 
-`context` is still **not** a chain-wide god-object: it must not absorb accumulated
-`chain_state`, facts-merge policy, history recording, policy-engine state, agent
-session state, or global configuration. Those stay owned by the dispatcher/agent
-layer. Merging `view` and `result` weakens the old compile-time read-only guarantee,
-so private fields + read-only accessors are the replacement enforcement: tools
-cannot directly mutate borrowed chain state or bypass streaming/result invariants.
+`context` is still **not** a chain-wide god-object: it exposes controlled
+chain-context mutators (`clear()`, `replace_context()`, `append_context()`,
+`restore()`) but must not absorb facts-merge policy, history recording,
+policy-engine state, agent session state, or global configuration. Those stay
+owned by the dispatcher/agent layer. Merging `view` and `result` weakens the old
+compile-time read-only guarantee, so private fields + read-only accessors are the
+replacement enforcement: tools cannot directly mutate borrowed chain state or
+bypass streaming/result invariants.
 
 During transition, the adapter maps a legacy `(view, result)` pair into a
 `context` (or builds legacy `view`/`result` for an unmigrated `exec_fn`); there
@@ -512,32 +517,61 @@ materialized; typed `on_output` filters run on every yielded/emitted event befor
 capture + live writer. Hooks are registered at registration time; stateful filters
 create per-invocation state so parallel/forked runs stay isolated.
 
-### D7. Sink barrier ownership
+### D7. Barrier ownership, direct context operations, and removing the sink role
 
-**Confirmed:** sink barrier state, shared flags, failure policies, restore/clear,
-and `view.chain` are implemented in the dispatcher, not in individual sinks
-(`app/prompt/main.cpp:1384-1514`, `runtime/sink.cpp:43-102`).
+**Confirmed:** barrier state, shared flags, failure policies, restore/clear, and
+`view.chain` are implemented in the dispatcher, not in individual tools
+(`app/prompt/main.cpp:1384-1514`, `runtime/sink.cpp:43-102`). Today the only
+marker is `chain_role::sink` on the descriptor, and `result::clear`/`restore`/
+`silent` are deferred flags interpreted by `update_from_sink`.
 
-**Proposed decision:** keep the dispatcher as the single owner of sink barrier
-state during the first migration. A sink node is adapted behind the middleware
-signature, and its `context` flags (`clear`, `restore`, `silent`, etc.) are still
-interpreted by the existing `update_from_sink` logic. If barrier logic is later
-moved into middleware, first extract it into a pure, unit-tested state machine and
-keep the same policy table.
+**Proposed decision:** remove `chain_role::sink` as the node-facing role. A tool
+that participates in chain context is an ordinary node using direct `context`
+operations; the descriptor carries narrow scheduling/flag capabilities instead:
+
+| Capability | Meaning |
+| --- | --- |
+| `barrier` | Invocation is a chain barrier: runs after the preceding batch, never in a parallel batch, may mutate accumulated chain context, and is the target of `next_sink()`/barrier scope. |
+| `accepts_context_flags` | Dispatcher parses/strips `--on-error`, `--with-context`, `--show-context` before execution. (`--head` is universal output-only, D14.) |
+
+Existing behavior flags such as `stream_output`, `keeps_stdin`, `append_context`,
+and `record` remain descriptor metadata until their behavior moves fully into
+context operations or hooks. The planner uses `barrier` for run partitioning,
+parallel safety, shared-flag parsing, failure policy, and barrier introspection.
+
+**Direct context operations:** replace deferred sink flags with direct methods:
+
+```cpp
+ctx.clear();                    // immediately clear accumulated chain context
+ctx.replace_context(out);       // make this output the new accumulated context
+ctx.append_context(out);        // append to accumulated chain context
+ctx.restore(snapshot);          // restore a saved chain state
+ctx.suppress_output();          // silent tap: keep output out of live emission
+```
+
+`ctx.clear()` clears accumulated chain **context** — text, facts, redaction flag,
+and failure taint — not `ctx.out()`, already-emitted output, or the clipboard.
+It mutates directly rather than setting a boolean for the dispatcher to read.
+
+**Failure/rollback rule:** current `.clear` is ignored if the sink fails. To keep
+that behavior with direct mutation, the dispatcher snapshots chain state around a
+barrier invocation and restores it if the invocation throws/fails; whether direct
+mutations should remain transactional is an explicit decision point in P1.5/P2.5.
 
 **Ordering with `next*` (D3):**
 
-- A sink node sets its context flags before calling any `next*` operation.
-- When a sink calls `next()`, `next_sink()`, or `next_all()`, the dispatcher
-  applies the sink barrier/failure policy/facts at the step boundary **before**
-  running the requested range.
-- If a sink returns without calling any `next*`, the dispatcher still applies the
-  barrier before stopping the chain.
-- Proposed hook order: `on_tool` before hooks -> sink body -> dispatcher barrier
-  -> `on_tool` after hooks -> next step. If the sink calls `next*` inside its body,
-  the barrier runs before that range; the sink body resumes after the range, and
-  after hooks run when the body returns. Code after `next*` must not rely on
-  changing sink flags for steps already executed.
+- A barrier node performs its context operations before calling any `next*`
+  operation.
+- When a barrier calls `next()`, `next_sink()`, or `next_all()`, the dispatcher
+  applies failure policy/facts/flush at the step boundary **before** running the
+  requested range.
+- If a barrier returns without calling any `next*`, the dispatcher still applies
+  the step boundary before stopping the chain.
+- Proposed hook order: `on_tool` before hooks -> barrier body -> dispatcher step
+  boundary -> `on_tool` after hooks -> next step. If the barrier calls `next*`
+  inside its body, the boundary runs before that range; the body resumes after the
+  range, and after hooks run when the body returns. Code after `next*` must not
+  rely on changing context state for steps already executed.
 
 ### D8. Parallel batches and process boundaries
 
@@ -615,13 +649,14 @@ the tool catalog). `on_input`/`on_output` match the typed event model in D6.
 
 | Hook | Shape | Runs | Purpose |
 | --- | --- | --- | --- |
-| `on_tool` | Pre/post invocation hook | Before/after every invocation step, including sinks | Timing/logging/observation, context inspection, optional pre-hook short-circuit. Does **not** own or wrap the chain continuation. Sink behavior comes from context introspection (D15), not a separate hook. |
+| `on_tool` | Pre/post invocation hook | Before/after every invocation step, including barriers | Timing/logging/observation, context inspection, optional pre-hook short-circuit. Does **not** own or wrap the chain continuation. Barrier behavior comes from context introspection (D15), not a separate hook. |
 | `on_input` | Typed event filter | When input is materialized (`ctx.input()`) | Transform/observe spend-once input; matches `input_event` (future input event types). |
 | `on_output` | Typed event filter | Per yielded/emitted event | Transform/drop/buffer chunks; registered per event type (`out_event`, `err_event`, ...). Streaming-safe and order-preserving. |
 | `on_exit` | Chain lifecycle hook | Once per chain, including error/abort | Cleanup/flush; proposed after descriptor finalizers (fixed in P0.3). |
 
-**`on_sink` is removed.** Sinks are ordinary invocations under `on_tool`; sink
-behavior comes from context introspection plus typed input/output filters.
+**`on_sink` is removed.** Barrier invocations are ordinary invocations under
+`on_tool`; barrier behavior comes from the `barrier` capability, direct context
+operations, and context introspection (D7/D15), not a separate hook.
 
 ```cpp
 // Registered once at startup / tool registration (exact API finalized in P1.7)
@@ -656,7 +691,7 @@ struct timing_hook {
 
 **Registration/state rules**
 
-- Register with kind, optional match (tool/role/event type), and a
+- Register with kind, optional match (tool/barrier capability/event type), and a
   per-invocation state factory when stateful. Hooks run in deterministic
   registration order; register them centrally at startup rather than relying on
   cross-translation-unit static initialization order. No numeric priority.
@@ -694,7 +729,7 @@ chain cursor.
 - Parsed once before the invocation, stripped from `ctx.args()`, and exposed via
   `ctx.presentation()` / `ctx.head_lines()`.
 - Applied by a registration-time `on_output` filter on `out_event` for **every**
-  invocation, including sinks.
+  invocation, including barrier invocations.
 - Never applied through `on_input`; sink `--head` limits sink output, not sink
   chain input.
 - Diagnostic `err_event` is unaffected unless explicitly decided otherwise.
@@ -720,39 +755,43 @@ flag. In particular:
 These behavior changes require explicit tests; the presentation/head filter is
 registered at registration time and tools do not mention cosmetic flags.
 
-### D15. Context chain/sink introspection (no new structs)
+### D15. Context chain/barrier introspection (no new structs)
 
 **Confirmed:** chain planning already knows each invocation's descriptor and role
 (`runtime/chaining.hpp:13-47`, `runtime/chaining.cpp:165-192`), and the dispatcher
-owns sink barrier state (`app/prompt/main.cpp:1252-1514`). None of this is exposed
-to tools today.
+owns barrier state (`app/prompt/main.cpp:1252-1514`). None of this is exposed to
+tools today.
 
 **Proposed decision:** add flattened read-only accessors directly on `context`; do
-**not** introduce `invocation_info`, `sink_scope`, or similar wrapper structs:
+**not** introduce `invocation_info`, `barrier_scope`, or similar wrapper structs.
+With the sink role replaced by the `barrier` capability (D7), introspection uses
+barrier terminology; legacy sink-named aliases may exist only during migration:
 
 ```cpp
 // chain neighbors in argv/plan order (not completion order)
 tool_descriptor const* previous_tool() const; // nullptr if none
 tool_descriptor const* next_tool() const;     // nullptr if none
-bool previous_was_sink() const;
-bool next_is_sink() const;
+bool previous_was_barrier() const;
+bool next_is_barrier() const;
 
-// sink state for the current invocation
-bool is_sink() const;                         // current descriptor's role
-tool_descriptor const* current_sink() const;  // active sink owner, or nullptr
-bool is_current_sink() const;                 // current invocation is that sink
-bool inside_sink() const;                     // nested under a sink body/child chain
-std::size_t sink_depth() const;
-bool handles_sink_tools() const;              // nested/body chain contains sinks
+// barrier state for the current invocation
+bool is_barrier() const;                         // current descriptor's barrier capability
+tool_descriptor const* current_barrier() const;  // active barrier owner, or nullptr
+bool is_current_barrier() const;                 // current invocation is that barrier
+bool inside_barrier() const;                     // nested under a barrier body/child chain
+std::size_t barrier_depth() const;
+bool handles_barrier_tools() const;              // nested/body chain contains barriers
 ```
 
 `previous_tool()`/`next_tool()` return existing descriptor pointers (name/role/
 index already live there). In parallel batches they describe planned chain order,
 not completion order; if completion-order tracking is ever needed, add a separate
-accessor rather than overloading these. `current_sink()` identifies which sink
-scope the invocation is in; `is_current_sink()` distinguishes the sink itself from
-tools running inside its body/child chain; `handles_sink_tools()` reports whether
-the current tool's nested execution contains sink invocations.
+accessor rather than overloading these. `current_barrier()` identifies which
+barrier scope the invocation is in; `is_current_barrier()` distinguishes the
+barrier itself from tools running inside its body/child chain;
+`handles_barrier_tools()` reports whether the current tool's nested execution
+contains barrier invocations. The cursor operation `next_sink()` retains its name
+and targets the next barrier invocation.
 
 ### Target tool examples (illustrative end state)
 
@@ -862,12 +901,12 @@ node_task node(context& ctx) {
 }
 ```
 
-#### 3. Silent sink (`clear`)
+#### 3. Silent barrier tool (`clear`)
 
-Sinks still expose their dispatcher flags through `context`; the dispatcher-owned
-barrier wrapper interprets `ctx.clear()`/`ctx.restore()`/`ctx.silent()` before
-continuing (`tools/clear.cpp:11-50`, `app/prompt/main.cpp:1443-1514`). This is the
-first-slice sink.
+Barrier tools use direct `context` operations; the dispatcher still owns the
+step boundary, failure policy, facts merge, and flush
+(`tools/clear.cpp:11-50`, `app/prompt/main.cpp:1443-1514`). This is the
+first-slice barrier tool.
 
 ```cpp
 // tools/clear.cpp — target shape
@@ -877,9 +916,23 @@ node_task node(context& ctx) {
     }
 
     ctx.set_no_clipboard(true);
-    ctx.set_clear(true);
-    co_await ctx.next(); // dispatcher applies sink barrier before next step
+    ctx.clear();         // directly clear accumulated chain context; not ctx.out()/emitted output
+    co_await ctx.next(); // dispatcher applies failure policy/facts/flush before next step
 }
+```
+
+Registration uses the barrier capability instead of `chain_role::sink`:
+
+```cpp
+DANA_TOOL({
+  .name                 = "clear",
+  .summary              = "Reset the accumulated chain context for later prompts and barriers.",
+  .step_fn              = &node,
+  .barrier              = true,
+  .accepts_context_flags = true,
+  .stream_output        = false,
+  .category             = dana::tool_category::core,
+});
 ```
 
 #### 4. Body-taking sink (`.each`)
@@ -1021,9 +1074,9 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   fixtures).
 - **Type:** Test.
 
-#### P0.2 Inventory every descriptor, hook, role, and nested execution path
-- **Action:** Produce a table of all `DANA_TOOL` registrations with `role`,
-  `stream_output`, `keeps_stdin`, `takes_body`, `files`, `sequential`,
+#### P0.2 Inventory every descriptor, hook, capability, and nested execution path
+- **Action:** Produce a table of all `DANA_TOOL` registrations with current
+  `role`/future `barrier` capability, `stream_output`, `keeps_stdin`, `takes_body`, `files`, `sequential`,
   `preflight`/`declare`/`finalize`, guard/after hooks, `remote_exec_fn`, and
   whether execution blocks on process/network/agent work.
 - **Why:** The adapter must cover all descriptor shapes; hidden hooks are the main
@@ -1039,8 +1092,9 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 #### P0.3 Write and approve the design decisions D1–D15
 - **Action:** Review the decisions above, especially task ownership, chain cursor
   range operations (`next()`/`next_sink()`/`next_all()`) and step-boundary
-  semantics, merged `context` shape, hook
-  registration/pipeline behavior, universal cosmetic flags, context chain/sink
+  semantics, merged `context` shape, direct context operations (`ctx.clear()`),
+  barrier capability replacing `chain_role::sink`, hook
+  registration/pipeline behavior, universal cosmetic flags, context chain/barrier
   introspection, error mapping, and keeping the fork boundary. Record accepted
   choices in this skill or a design note.
 - **Why:** Prevents implementation drift and accidental API commitments.
@@ -1106,9 +1160,9 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   `runtime/stage.hpp:32-45`; new test under `tests/unit/`.
 - **Depends on:** P0.3, P0.4.
 - **Acceptance criteria:** Spike passes under Debug ASan; `next()` runs one step,
-  `next_sink()` stops before the next sink, `next_all()` runs the remainder; hooks
+  `next_sink()` stops before the next barrier, `next_all()` runs the remainder; hooks
   cannot consume or break the cursor; dispatcher flushes
-  output and applies sink barrier/facts before the next step; `co_yield`/`ctx.emit`
+  output and applies barrier/facts before the next step; `co_yield`/`ctx.emit`
   chunks preserve order and limit both captured and streamed output;
   `out_event`/`err_event` routing is correct; yielded temporary lifetime is safe;
   per-invocation state does not leak between runs.
@@ -1140,7 +1194,9 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   fields, `result` write fields, and the private borrowed chain cursor (all
   private, exposed via accessors including `ctx.next()`, `ctx.next_sink()`,
   `ctx.next_all()`); keep borrowed
-  chain/environment/input state read-only; expose typed events (`out_event`,
+  chain/environment/input state read-only; expose direct chain-context operations
+  (`ctx.clear()`, `ctx.replace_context()`, `ctx.append_context()`, `ctx.restore()`)
+  rather than deferred clear flags; expose typed events (`out_event`,
   `err_event`, `input_event`, `output_event` variant, `out()`/`err()` shortcuts),
   captured `out()`/`err()` accessors, and callback bridge
   `emit(out_event{...})`/`emit(chunk)`; implement an adapter that can invoke
@@ -1190,17 +1246,23 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** Low.
 - **Type:** Migration/Test.
 
-#### P1.5 Migrate `clear` (silent sink) through middleware while keeping barrier in dispatcher
-- **Action:** Port `execute_clear` to the middleware signature; keep
-  `context.clear` interpretation in `update_from_sink`.
-- **Why:** Proves sink-role adaptation without moving the dispatcher-owned barrier
-  (`tools/clear.cpp:11-50`, `app/prompt/main.cpp:1443-1514`).
+#### P1.5 Migrate `clear` (silent barrier tool) through middleware while keeping step boundary in dispatcher
+- **Action:** Port `execute_clear` to the middleware signature using direct
+  `ctx.clear()` (clears accumulated chain context, not `ctx.out()`/emitted output);
+  keep failure policy/facts/flush and failure-rollback snapshot in the dispatcher.
+  Add the `barrier` descriptor capability and compatibility mapping from legacy
+  `chain_role::sink`.
+- **Why:** Proves barrier-capability adaptation and direct context mutation without
+  moving the dispatcher-owned step boundary (`tools/clear.cpp:11-50`,
+  `app/prompt/main.cpp:1443-1514`).
 - **Files/symbols:** `tools/clear.cpp:11-50`, `app/prompt/main.cpp:1413-1514`,
-  `runtime/sink.cpp:43-102`.
+  `runtime/sink.cpp:43-102`, `runtime/tool_registry.hpp:125-148`.
 - **Depends on:** P1.4.
 - **Acceptance criteria:** `.clear` still clears text/facts/redaction/incomplete and
-  preserves already-emitted output/clipboard; shared sink flags and `--on-error`
-  behavior unchanged; integration `test_clear.sh` passes.
+  preserves already-emitted output/clipboard; a failing barrier invocation does not
+  leave a partial clear (rollback preserved or explicitly changed with a test);
+  shared barrier flags and `--on-error` behavior unchanged; integration
+  `test_clear.sh` passes.
 - **Risk:** Medium (barrier interactions).
 - **Type:** Migration/Test.
 
@@ -1268,10 +1330,12 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** High.
 - **Type:** Migration/Test.
 
-#### P2.5 Extract sink barrier state machine into a testable component
+#### P2.5 Extract barrier/context-boundary state machine into a testable component
 - **Action:** Before any middleware move, extract `current_input`/`update_from_sink`
   policy logic into a pure component with tests for every merge/failure/restore/
-  clear/passthrough case; keep dispatcher as caller.
+  clear/passthrough case; keep dispatcher as caller. Define how direct
+  `ctx.clear()`/`replace_context()`/`append_context()` mutations interact with
+  failure rollback and facts merging.
 - **Why:** The barrier is the most policy-dense dispatcher logic; extracting it
   first makes later middleware migration safe and reviewable.
 - **Files/symbols:** `app/prompt/main.cpp:1384-1514`,
@@ -1297,20 +1361,22 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** High (concurrency semantics).
 - **Type:** Refactor/Test.
 
-#### P2.7 Add context chain/sink introspection accessors
+#### P2.7 Add context chain/barrier introspection accessors
 - **Action:** Expose flattened read-only accessors on `context` (no wrapper
-  structs): `previous_tool()`, `next_tool()`, `previous_was_sink()`,
-  `next_is_sink()`, `is_sink()`, `current_sink()`, `is_current_sink()`,
-  `inside_sink()`, `sink_depth()`, `handles_sink_tools()`. Populate them from
-  chain planning and dispatcher sink scope.
-- **Why:** Hooks and tools need role/scope awareness without a separate `on_sink`
-  hook or new value structs.
+  structs): `previous_tool()`, `next_tool()`, `previous_was_barrier()`,
+  `next_is_barrier()`, `is_barrier()`, `current_barrier()`, `is_current_barrier()`,
+  `inside_barrier()`, `barrier_depth()`, `handles_barrier_tools()`. Populate them
+  from chain planning and dispatcher barrier scope; keep legacy sink-named aliases
+  only if needed during migration.
+- **Why:** Hooks and tools need barrier/scope awareness without a separate
+  `on_sink` hook or new value structs.
 - **Files/symbols:** `runtime/stage.hpp:82-155`, `runtime/chaining.hpp:13-47`,
   `runtime/chaining.cpp:165-192`, `app/prompt/main.cpp:1252-1514`.
 - **Depends on:** P1.2, P2.5.
 - **Acceptance criteria:** Unit tests cover first/last invocation neighbors,
-  normal/sink adjacency, active sink identity, nested sink depth, and nested chain
-  containing sinks; parallel batches report argv order; no new wrapper structs.
+  normal/barrier adjacency, active barrier identity, nested barrier depth, and
+  nested chain containing barriers; parallel batches report argv order; no new
+  wrapper structs.
 - **Risk:** Medium (scope semantics).
 - **Type:** Refactor/Test.
 
@@ -1324,7 +1390,7 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   stream finishing, and chain-exit invocation. Define ordering relative to
   descriptor finalizers.
 - **Why:** Cross-cutting behavior (cosmetic flags, formatting, observation,
-  cleanup) must not be reimplemented in every tool or sink.
+  cleanup) must not be reimplemented in every tool or barrier invocation.
 - **Files/symbols:** `runtime/tool_registry.hpp:125-222`,
   `runtime/stage.hpp:20-155`, `runtime/stage.cpp:10-33`,
   `runtime/finalize.cpp:11-50`, `app/prompt/main.cpp:303-346`,
@@ -1332,7 +1398,7 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Depends on:** P0.6, P1.3, P2.1, P2.7.
 - **Acceptance criteria:** Hooks registered at startup run in deterministic
   registration order (no numeric priority); `on_tool` runs before/after normal
-  tools and sinks without consuming the chain cursor; `on_input` runs once per
+  tools and barriers without consuming the chain cursor; `on_input` runs once per
   input materialization; `co_yield`/`emit` typed events route to their buckets,
   stream chunks, and populate captured buckets consistently; `on_output` filters
   stream chunks and captured output consistently; `on_exit` runs once per chain
@@ -1344,8 +1410,8 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Action:** Parse reserved cosmetic flags (initially `--head`) once before
   execution, strip them from `ctx.args()`, expose `ctx.presentation()` /
   `ctx.head_lines()`, and register a presentation hook at registration time: an
-  `on_output` head filter on `out_event` for every invocation, including sinks.
-  Never apply `--head` through `on_input`. Preserve `--head 0`,
+  `on_output` head filter on `out_event` for every invocation, including barrier
+  invocations. Never apply `--head` through `on_input`. Preserve `--head 0`,
   `--`/`.exec --`, and tool-specific flag handling; add temporary opt-out for
   unmigrated tools.
 - **Why:** Cosmetic flags should work on every tool without every tool mentioning
@@ -1354,11 +1420,11 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   `tools/note.cpp:9-80`, `tools/cli.cpp:116-170`, `app/prompt/main.cpp:865-915`,
   `app/prompt/main.cpp:1384-1514`.
 - **Depends on:** P2.8.
-- **Acceptance criteria:** `--head` works on migrated normal tools, sinks, and
-  streaming tools (`.cli`) without per-tool parsing; `--head` limits `out_event`
-  output for every invocation and never trims sink chain input; existing
-  `test_output.sh`, `test_clear.sh`, and chain tests pass; no double parsing
-  during migration.
+- **Acceptance criteria:** `--head` works on migrated normal tools, barrier
+  invocations, and streaming tools (`.cli`) without per-tool parsing; `--head`
+  limits `out_event` output for every invocation and never trims barrier chain
+  input; existing `test_output.sh`, `test_clear.sh`, and chain tests pass; no
+  double parsing during migration.
 - **Risk:** Medium–high (flag conflicts/semantics).
 - **Type:** Migration/Test.
 
@@ -1467,16 +1533,16 @@ clang-tidy -p build-debug $(git ls-files 'tests/**/*.cpp')
 | Area | Required coverage | Suggested location |
 | --- | --- | --- |
 | `co_task`/`node_task` lifetime | lazy start, move-only, nested `co_await`, exception rethrow, destruction of suspended task, ASan clean | `tests/unit/test_task.cpp` or extend `test_agents.cpp` |
-| Chain cursor | `next()` runs one step, `next_sink()` stops before next sink, `next_all()` runs remainder; monotonic/repeatable; short-circuit without calling; dispatcher flushes output/barrier/facts per step | new middleware test |
-| `context` | merged read/write fields preserve env/input; typed `co_yield` events route to captured buckets/live writers; `out()`/`err()` shortcuts; borrowed chain state remains read-only; no accidental mutation of dispatcher state | new middleware test |
+| Chain cursor | `next()` runs one step, `next_sink()` stops before next barrier, `next_all()` runs remainder; monotonic/repeatable; short-circuit without calling; dispatcher flushes output/barrier/facts per step | new middleware test |
+| `context` | merged read/write fields preserve env/input; typed `co_yield` events route to captured buckets/live writers; `out()`/`err()` shortcuts; borrowed chain state remains read-only; direct `ctx.clear()` clears accumulated chain context but not `ctx.out()`/emitted output; no accidental mutation of dispatcher state | new middleware test |
 | `co_yield` output | `out_event`/`err_event` routing, `out()`/`err()` shortcuts, chunk lifetime for temporaries, streaming order, dispatcher step-boundary finish/flush, callback `emit()` bridge parity | new output-event test |
-| Context introspection | previous/next tool name+role, sink adjacency, active sink identity, inside-sink/depth, nested chain contains sinks, argv order in parallel batches | new middleware test |
-| Hooks | registration-time ordering; `on_tool` pre/post around normal tools and sinks without consuming the chain cursor; `on_input` once per materialization; typed `on_output` preserves streaming/captured parity and flush; `on_exit` on success/error/abort | new hook test |
-| Cosmetic flags | `--head` stripped from args, exposed via presentation options, applied as output-only `on_output` filter for normal tools and sinks (never sink input), `--head 0`, `--` escape, streaming `.cli`, migration opt-out | new hook/flag test + `test_output.sh` |
+| Context introspection | previous/next tool name+capability, barrier adjacency, active barrier identity, inside-barrier/depth, nested chain contains barriers, argv order in parallel batches | new middleware test |
+| Hooks | registration-time ordering; `on_tool` pre/post around normal tools and barriers without consuming the chain cursor; `on_input` once per materialization; typed `on_output` preserves streaming/captured parity and flush; `on_exit` on success/error/abort | new hook test |
+| Cosmetic flags | `--head` stripped from args, exposed via presentation options, applied as output-only `on_output` filter for normal tools and barriers (never barrier input), `--head 0`, `--` escape, streaming `.cli`, migration opt-out | new hook/flag test + `test_output.sh` |
 | Adapter parity | `exec_fn` vs middleware produce same outcome fields, errors, partial output, streaming flags, `stdin_consumed` | extend `test_executor.cpp` / new test |
 | `execute_tool` order | unknown/snapshot/availability/capability/authorize/policy/remote/background/schema/truncate short-circuit order | extend `test_executor.cpp`, `test_tool_exec.cpp` |
 | Batch execution | policy engine reuse, guard, on_start/on_result, deny/cancel abort, max calls, JSON report | extend `test_executor.cpp`, `test_tool_exec.cpp` |
-| Sink barrier | every merge label (`append`/`replace`/`clear`/`passthrough`/`skip`/`abort`), restore, failure taint, stdin pending | new unit test around extracted state machine; `test_chaining.cpp` |
+| Barrier/context boundary | every merge label (`append`/`replace`/`clear`/`passthrough`/`skip`/`abort`), direct `ctx.clear()` semantics, failure rollback, restore, failure taint, stdin pending | new unit test around extracted state machine; `test_chaining.cpp` |
 | Facts/finalize | declarations first-writer, artifacts last-writer, finalizer once in argv order, failure code mapping | `test_facts.cpp`, `test_finalize.cpp` |
 | Agent loop | turn loop, native/text tool callbacks, repeat guard, hooks, verify, cancellation, background injection | `test_agent_loop.cpp`, `test_agents.cpp`, `test_bridge.cpp` |
 
@@ -1505,8 +1571,8 @@ clang-tidy -p build-debug $(git ls-files 'tests/**/*.cpp')
 ## 7. Recommended first vertical slice
 
 **Goal:** Prove the coroutine middleware seam end-to-end for one normal tool and
-one silent sink **without** changing dispatcher barrier ownership, parallel
-execution, agent loops, or process-based tools.
+one silent barrier tool **without** changing dispatcher step-boundary ownership,
+parallel execution, agent loops, or process-based tools.
 
 **Slice contents**
 
@@ -1515,19 +1581,21 @@ execution, agent loops, or process-based tools.
    tests.
 2. **P1.2** Add merged `context` (old `view` read side + `result` write side +
    monotonic chain cursor, all private behind accessors including `ctx.next()`/
-   `ctx.next_sink()`/`ctx.next_all()`) and the `exec_fn` adapter.
+   `ctx.next_sink()`/`ctx.next_all()`, plus direct `ctx.clear()`/context operations)
+   and the `exec_fn` adapter.
 3. **P1.3** Add optional middleware entry to `tool_descriptor` and route
    `run_prompt` + `run_sub_tool_text` through one invocation helper.
 4. **P1.4** Migrate `tools/note.cpp:9-80` to the middleware signature; keep
    existing behavior and tests.
-5. **P1.5** Migrate `tools/clear.cpp:11-50` to the middleware signature; keep
-   `ctx.clear()` handling in `app/prompt/main.cpp:1443-1514`.
+5. **P1.5** Migrate `tools/clear.cpp:11-50` to the middleware signature using
+   direct `ctx.clear()`, while the dispatcher keeps failure policy/facts/flush and
+   failure-rollback handling in `app/prompt/main.cpp:1443-1514`.
 
 **Explicit non-goals for the slice**
 
 - No `execute_tool` pipeline decomposition yet.
 - No `run_tool_calls` or agent loop conversion.
-- No sink barrier move out of the dispatcher.
+- No step-boundary/barrier policy move out of the dispatcher.
 - No thread pool, no in-process parallel coroutine scheduler, no fork replacement.
 - No graph/workflow abstraction.
 
@@ -1537,14 +1605,15 @@ execution, agent loops, or process-based tools.
 - New tests prove: middleware node executes through both top-level and
   `run_sub_tool_text`; `next()`/`next_sink()`/`next_all()` advance monotonically;
   error/partial-output/streaming/input flags match legacy behavior; `.clear` still
-  clears state and respects failure policies.
+  clears accumulated context via direct `ctx.clear()` and respects failure
+  policies/rollback.
 - ASan clean; clang-format/clang-tidy clean for touched files.
 - Rollback is simply clearing the optional middleware field/using the adapter's
   legacy path.
 
 **Why this slice first:** it exercises the real merged `context` contract
-(read/write fields, input, typed `co_yield` output, streaming, sink role,
-dispatcher barrier) with minimal external I/O and without destabilizing
+(read/write fields, input, typed `co_yield` output, streaming, barrier capability,
+dispatcher step boundary) with minimal external I/O and without destabilizing
 concurrency or agent state.
 
 ---
@@ -1580,9 +1649,10 @@ batches in the first phases.
 3. P1 vertical slice (`note` + `clear`) passes full Debug `ctest`, ASan,
    clang-format, and clang-tidy.
 4. Design decisions D1–D15 have explicit accepted answers for task ownership,
-   chain cursor range operations and step-boundary semantics, `context` shape, hook
-   registration/pipelines, universal cosmetic flags, context introspection, error
-   mapping, and barrier ownership.
+   chain cursor range operations and step-boundary semantics, `context` shape,
+   direct `ctx.clear()`/context operations, barrier capability replacing the sink
+   role, hook registration/pipelines, universal cosmetic flags, context
+   introspection, error mapping, and barrier ownership.
 
 **Revisit triggers:**
 
@@ -1598,12 +1668,13 @@ batches in the first phases.
 ## Top next actions (dependency order)
 
 1. **Review/approve D1–D15** (especially chain cursor `next()`/`next_sink()`/
-   `next_all()` and dispatcher step-boundary semantics, merged `context`, hook
+   `next_all()` and dispatcher step-boundary semantics, merged `context`, direct
+   `ctx.clear()`/context operations, barrier capability replacing sink role, hook
    registration/pipelines, universal cosmetic flags, context introspection,
    inline executor, keep dispatcher barrier/fork initially).
 2. **Add characterization tests** for chain ordering, sink policies, facts,
    finalizers, input, streaming (P0.1).
-3. **Inventory all descriptors/hooks/roles/nested paths** (P0.2).
+3. **Inventory all descriptors/hooks/capabilities/nested paths** (P0.2).
 4. **Run coroutine lifetime/exception/continuation spike** under Debug ASan (P0.4).
 5. **Run fork/thread-safety spike** and document the parallel-batch invariant
    (P0.5).
