@@ -1,6 +1,6 @@
 ---
 name: coroutine-middleware-migration-plan
-description: Audit-only migration plan for moving dana's synchronous tool/chain/agent execution to a coroutine middleware design (`node_task node(context& ctx)`, where `using node_task = co_task<void>`), with `view`/`result`/`Next` merged into `context`, typed `co_yield` output events, registration-time hooks (`on_tool`/`on_input`/`on_output`/`on_exit`), direct context operations (`ctx.clear()`) with barrier capabilities replacing the sink role, universal cosmetic flags, and flattened context chain/barrier introspection. Use for reviewing sequencing, risks, tests, target tool examples, and the first vertical slice before implementation.
+description: Audit-only migration plan for moving dana's synchronous tool/chain/agent execution to a coroutine middleware design (`node_task node(context& ctx)`, where `using node_task = co_task<void>`), with `view`/`result`/`Next` merged into `context`, typed `co_yield` output events, registration-time hooks (`on_tool`/`on_input`/`on_output`/`on_exit`), direct context operations (`ctx.clear()`) with barrier capabilities replacing the sink role, agents as barrier node functions (no agent class/spec/config/runtime), universal cosmetic flags, and flattened context chain/barrier introspection. Use for reviewing sequencing, risks, tests, target tool/agent examples, and the first vertical slice before implementation.
 ---
 
 # Coroutine Middleware Migration Plan — Audit Only
@@ -107,11 +107,11 @@ state and scheduling complexity without a demonstrated non-linear dependency
 | Sink layer | `runtime/sink.hpp:16-44`, `runtime/sink.cpp:43-102`, `app/prompt/main.cpp:1252-1514` | Dispatcher-owned shared flags (`--on-error`, `--with-context`, `--show-context`, `--head`), sink barrier, failure policies, restore/clear/passthrough, `view.chain`. | Keep step boundary in dispatcher initially; replace `chain_role::sink` with `barrier` capability and direct context operations (`ctx.clear()`, `ctx.replace_context()`, etc.). |
 | Wire / parallel batches | `runtime/wire.hpp:14-30`, `app/prompt/main.cpp:449-540` | Encodes `segment_outcome` for forked children; `run_parallel` forks one child per segment and drains pipes. | Critical fork/thread-safety boundary; do not replace casually with a threaded coroutine scheduler. |
 | Finalizers | `runtime/finalize.cpp:11-50`, `app/prompt/main.cpp:1084-1092`, `app/prompt/main.cpp:1220`, `app/prompt/main.cpp:1587` | Post-chain hooks run once per descriptor in argv order with final facts/text/incomplete. | Must stay after all chain work; middleware must not accidentally finalize per node. |
-| Agent task/controller | `agents/task.hpp:1-220`, `agents/agent.hpp:39-126` | Lazy single-value `task<T>`, `sync_wait`, `agent_request`, `agent::run`. | Reusable primitive candidate, but lacks cancellation/scheduler and currently completes inline. |
-| Agent loop | `agents/loop.cpp:187-471`, `agents/turn_driver.cpp:128-248`, `agents/bridge.hpp:41-59` | Synchronous bridge `send`, turn loop, callbacks (`io.turn`, `io.run_tools`, `io.run_native_tools`), background polling, compaction, save. | Later migration target; callbacks are the current async seam. |
+| Agent task/controller | `agents/task.hpp:1-220`, `agents/agent.hpp:39-126` | Lazy single-value `task<T>`, `sync_wait`, `agent_request`, `agent::run`. | Promote task to runtime `co_task`; agent classes are replaced by barrier node functions (D16). |
+| Agent loop | `agents/loop.cpp:187-471`, `agents/turn_driver.cpp:128-248`, `agents/bridge.hpp:41-59` | Synchronous bridge `send`, turn loop, callbacks (`io.turn`, `io.run_tools`, `io.run_native_tools`), background polling, compaction, save. | Turn mechanics become `ai::session::turn`; agent nodes own loops; optional `standard_loop` helper; no config/spec (D16). |
 | Tool-call batch in agents | `agents/tool_batch_runner.cpp:116-304` | Sequential `run_tool_calls`, repeat guard, policy/permission wiring, after-call/batch hooks, verify command. | Preserve per-turn state and hook ordering when converting to awaitables. |
 | Nested execution tools | `tools/each.cpp:405-600`, `tools/each.cpp:652-860`, `tools/exec.cpp:132-232`, `tools/subagent.cpp:34-36`, `tools/subagent.cpp:77-157` | `.each` fork/exec with poll/timeout/jobs; `.exec` child command/prompt; `subagent` in-process child agent with `thread_local` depth cap. | Confirms process-level fan-out and thread-local assumptions; do not migrate to threads without redesigning these. |
-| AI sink/agent entry | `tools/ai.cpp:956-1228`, `tools/ai.cpp:1937-1945` | Builds `agent_request`, opens transport, calls `sync_wait(agent->run(request))`, maps result to `result`/facts. | Bridge between dispatcher and agent layer; target sink node writes `context.out`/`context.published` and awaits the agent task. |
+| AI sink/agent entry | `tools/ai.cpp:956-1228`, `tools/ai.cpp:1937-1945` | Builds `agent_request`, opens transport, calls `sync_wait(agent->run(request))`, maps result to `result`/facts. | Replace with agent barrier nodes that open `ai::session`, run node-owned loops, yield answer, and write `context` (D16). |
 | ACP/MCP servers | `acp/agent.cpp:2061-2076`, `acp/agent.cpp:2393-2471`, `mcp/server.cpp:206-262` | ACP chain mode spawns a child `prompt` chain with callbacks/cancel polling; MCP stdio server handles synchronous tool calls in a loop. | Existing external protocols are synchronous; keep compatibility and test them at integration level. |
 | Tests | `tests/CMakeLists.txt:1-120`, `tests/unit/*.cpp`, `tests/integration/*.sh` | Unit tests link `dana_lib`; integration scripts exercise CLI, sinks, history, MCP/ACP, file filters, etc. | Baseline safety net; add characterization/differential tests before changing execution. |
 
@@ -277,6 +277,7 @@ register_hook<on_exit>(&exit_hook);
 | D13 | Separate registration-time hooks: `on_tool`, typed `on_input`/`on_output`, `on_exit`; no `on_sink`. | D13 |
 | D14 | Universal cosmetic flags parsed once; `--head` is output-only via an `on_output` filter (never input). | D14, P2.9 |
 | D15 | Flattened chain/barrier introspection accessors on `context`; no wrapper structs. | D15, P2.7 |
+| D16 | Agents are barrier node functions; no agent class/spec/config/runtime/loop engine; node-owned loops + optional `standard_loop` helper. | D16, P2.11 |
 
 ### D1. Execution model: cooperative first, no implicit threads
 
@@ -793,6 +794,127 @@ barrier itself from tools running inside its body/child chain;
 contains barrier invocations. The cursor operation `next_sink()` retains its name
 and targets the next barrier invocation.
 
+### D16. Agents are barrier nodes, not an agent framework
+
+**Confirmed:** today an agent is a virtual class returning `task<agent_result>`
+through `agent_request` (`agents/agent.hpp:70-126`). `plain`/`plan`/`build`/
+`explore` only fill a `loop_spec` (`agents/plain.cpp:20-24`,
+`agents/plan.cpp:85-90`, `agents/build.cpp:131-134`,
+`agents/explore.cpp:35-40`), and all behavior lives in `run_agent_loop` reading
+`agent_config`/`agent_request`/`agent_display` (`agents/loop.cpp:187-471`).
+`tools/ai.cpp` parses one shared `loop_cli` and calls
+`sync_wait(agent->run(request))` (`tools/ai.cpp:956-1228`). Policy is scattered
+across data bags; the agent itself is not visible in its own file.
+
+**Proposed decision:** an agent is an ordinary barrier node function
+(`node_task <name>(context& ctx)` with `.barrier = true`). There is **no** `agent`
+class, `agent_spec`, `agent_config`, `agent_request`, `agent_runtime`,
+`agent_display`, `agent_result`, `loop_spec`, or `run_agent_loop` engine. Policy
+(flags, project-aware toolset, instructions, permissions, turn loop, chain
+mapping) is code in the node. Shared mechanics are awaitable primitives.
+
+| Today | New home |
+| --- | --- |
+| `agent` virtual class, `create_agent`, `DANA_AGENT` | gone; the node function is the agent |
+| `loop_spec` (tools, instructions, permission, granted, single_turn, fallback, policy) | code inside the node |
+| `agent_config` (flags parsed once in `tools/ai.cpp`) | node parses its own flags via `parse_agent_flags(ctx.args())` |
+| `agent_request` (chain, input, config, aliases, display, session, provider, transport, open_transport) | `context&` + the live `ai::session` the node opened |
+| `agent_display` callbacks | `ctx.emit(...)` / `co_yield` typed events |
+| `agent_result` | node writes answer to `ctx` (`co_yield`, `ctx.replace_context`, `ctx.published`) |
+| `agent_failure` | `tool_error` / `usage_error` |
+| `run_agent_loop` monolith | node's own loop + optional `standard_loop` helper |
+| `effective_toolset` / prompt builders taking `agent_config` | helpers taking explicit args (`project`, `tools`, `instructions`, `session`) |
+| `session_ops` virtual interface | live `ai::session` + narrow free functions |
+
+**Shared primitives (explicit args, never config bags):**
+
+| Primitive | Replaces / notes |
+| --- | --- |
+| `co_await ai::open_session(ctx, provider, model)` → `ai::session` | transport open/provider resolve/session resume; picks chat vs API transport from provider info |
+| `co_await session.turn(prompt)` → `turn_result` | send path + turn driver; streams prose to `ctx`, saves session, handles context-limit retry/compaction |
+| `co_await run_tool_calls(ctx, calls, tools, permission)` → blocks | `tool_batch_runner` + `tool_exec`; call-local context, no outer cursor |
+| `workspace::detect(ctx.env())` → project facts | new; repo root, language/build system, instruction files, VCS |
+| `project_tools(project, access)` → `toolset` | replaces config-driven `effective_toolset`; visible tools computed from the project |
+| `parse_agent_flags(ctx.args())` | replaces `parse_loop_args`; returns plain values |
+| `prompt::initial(...)`, `prompt::tool_results(...)` | prompt builders with explicit args |
+| `permission::ask_writes()`, `permission::read_only()` | existing permission machinery |
+| `session.compact()`, `session.save()` | mechanical session ops |
+
+**Layering:** nodes own the loop by default; `standard_loop` is optional sugar
+over the same primitives, never an interface or config type:
+
+```cpp
+// agents/standard_loop.hpp — optional helper, not an engine
+struct loop_outcome {
+    std::string answer;
+    std::string transcript;
+    int         turns     = 0;
+    bool        exhausted = false;
+    bool        cancelled = false;
+};
+
+co_task<loop_outcome> standard_loop(
+    context&         ctx,
+    ai::session&     session,
+    agents::toolset  tools,
+    permission_gate  permission,
+    std::string      instructions,
+    int              max_turns      = 0,
+    std::string_view fallback_model = {});
+```
+
+`standard_loop` owns mechanics + common policy (initial/resume prompt, turn loop,
+tool calls, max turns, fallback model, refusal nudge/`DONE`). It does **not** open
+the session, choose tools/instructions/permission, handle `--print-prompt`, or
+write chain context — the node does those, so the chain contract stays visible.
+
+**Repo/project awareness:** `workspace::detect(ctx.env())` returns project facts;
+the node computes its visible toolset from them and may change it mid-run because
+`tools` is a local value:
+
+```cpp
+auto project = workspace::detect(ctx.env());
+auto tools   = project_tools(project, access::all);
+if (project.has_file("package.json")) {
+    tools.exclude(find_tool("cargo"));
+}
+```
+
+**Chat, API, build, plan, `chat.build`:** all are descriptors pointing at nodes.
+Provider/transport (chat site vs native API) is chosen inside `ai::open_session`
+from provider info; role (build/plan/explore/plain) is the node function; name
+(`.ai.gap.build`, `.chat.gap.build`, `.chat.gap.plan`) is a generated descriptor.
+If two variants need different loop bodies they are two node functions sharing
+primitives; if only transport differs, one node suffices. No class hierarchy.
+
+**Subagent unification:** a call-local context with an exhausted cursor runs the
+same agent node; `co_await ctx.next()` returns immediately, and the caller reads
+the captured output. One node function serves both the chain barrier and the
+`subagent` tool.
+
+**End-of-chain example (`.note "hello" .ai.gap`):** plan is
+`[note (normal), ai.gap (barrier)]`. `note` yields `"hello"` and appends it to
+chain context; the dispatcher flushes at the step boundary. `ai.gap` runs as a
+barrier, reads `ctx.text()` = `"hello"`, yields its answer, calls
+`ctx.replace_context(answer)`, publishes facts, then `co_await ctx.next()`.
+Because the cursor is past the end, `next()` returns immediately (defined no-op);
+the dispatcher still applies the barrier step boundary (flush/finish output, facts
+merge, failure policy) before the node returns and the chain finishes. If a
+`.save` followed, `next()` would run it with the answer as `ctx.text()`.
+
+**Rules that keep it honest:**
+
+- `standard_loop` never grows a config type; new knobs are explicit parameters or
+  the node writes its own loop.
+- The node is the composition root: it opens the session, computes the
+  project-aware toolset, picks instructions/permission, and maps the outcome to
+  chain context.
+- The primitives are public and sufficient; the helper can be deleted without
+  losing capability.
+- Chat vs API stays inside `session`; transport-specific turn mechanics live in
+  `session.turn`, not in agent nodes or the helper.
+- Subagent reuses the node via a call-local context.
+
 ### Target tool examples (illustrative end state)
 
 These snippets show how different tool types are expected to look after the
@@ -999,45 +1121,163 @@ co_task<tool_result> tool_call_node(tool_call::call call,
 }
 ```
 
-#### 6. Agent-backed AI sink (`.ai.*`)
+#### 6. Agent barrier nodes (`.ai.*`, `.chat.*`, `chat.build`, ...)
 
-The AI sink builds an `agent_request`, awaits the agent task instead of calling
-`sync_wait` (`tools/ai.cpp:956-1228`, `tools/ai.cpp:1195-1198`), then maps the
-result into `context` and continues. Until P2.4 the agent loop may still complete
-inline inside that task; the call site is nevertheless awaitable.
+Agents are barrier nodes (D16). Each node owns its flags, project-aware toolset,
+instructions, permission, session, and chain mapping. `standard_loop` is optional
+sugar over the same primitives; the node may always write its own loop instead.
+
+**`build` using `standard_loop`:**
 
 ```cpp
-// tools/ai.cpp — target shape (agent loop still synchronous until P2.4)
-node_task node(context& ctx) {
-    loop_cli cli = parse_loop_args(ctx, parsed);
-    auto     agent = agents::create_agent(cli.agent);
-    if (agent == nullptr) {
-        throw usage_error{"ai.agent: unknown agent '" + cli.agent + "'\n"};
+// agents/build.cpp — target shape
+node_task build(context& ctx) {
+    auto opts    = parse_agent_flags(ctx.args());
+    auto project = workspace::detect(ctx.env());
+
+    auto session = co_await ai::open_session(ctx, opts.provider, opts.model);
+    auto tools   = project_tools(project, access::all);
+    auto perm    = permission::ask_writes();
+
+    if (opts.print_prompt) {
+        auto prompt = prompt::initial(ctx, session, tools, build_instructions(), project);
+        co_yield prompt;
+        ctx.replace_context(prompt);
+        co_await ctx.next();
+        co_return;
     }
 
-    // ... provider/session/display setup as in tools/ai.cpp:973-1193 ...
-    agents::agent_request request{
-      .chain   = &ctx, // or a narrow view adapter; exact shape finalized in P1.2
-      .input   = ctx.text(),
-      .config  = cli.config,
-      // ...
-    };
+    auto out = co_await agents::standard_loop(
+      ctx, session, std::move(tools), perm, build_instructions(),
+      opts.max_turns, opts.fallback_model);
 
-    agents::agent_result result = co_await agent->run(request);
-
-    if (result.cancelled) [[unlikely]] {
-        throw tool_error{130, "ai.agent: cancelled\n", ctx.out(), ctx.no_clipboard(), ctx.input()->available()};
+    if (out.cancelled) [[unlikely]] {
+        throw tool_error{130, "ai.agent: cancelled\n", ctx.out(),
+                         ctx.no_clipboard(), ctx.input()->available()};
     }
-    co_yield aliases.reveal(cli.config.loop.transcript ? result.transcript : result.answer);
-    ctx.published().set(fact_keys::ai_provider, provider);
-    ctx.published().set(fact_keys::agent, cli.agent);
-    if (!ctx.out().empty()) {
-        ctx.published().set(fact_keys::ai_answer, ctx.out());
+    if (out.exhausted) {
+        ctx.emit(err_event{"! stopped after " + std::to_string(out.turns) +
+                           " turns while the model was still calling tools\n"});
     }
 
+    std::string answer = session.reveal(
+      opts.transcript ? out.transcript : out.answer);
+    co_yield answer;
+    ctx.replace_context(answer);
+    ctx.published().set(fact_keys::ai_provider, opts.provider);
+    ctx.published().set(fact_keys::agent, "build");
+    if (!answer.empty()) {
+        ctx.published().set(fact_keys::ai_answer, answer);
+    }
     co_await ctx.next();
 }
 ```
+
+**`plan` (same shape with read-only tools/permission/instructions):**
+
+```cpp
+// agents/plan.cpp — target shape
+node_task plan(context& ctx) {
+    auto opts    = parse_agent_flags(ctx.args());
+    auto project = workspace::detect(ctx.env());
+    auto session = co_await ai::open_session(ctx, opts.provider, opts.model);
+    auto tools   = project_tools(project, read_only_access(access::question | access::todo));
+    auto perm    = permission::read_only();
+
+    auto out = co_await agents::standard_loop(
+      ctx, session, std::move(tools), perm, plan_instructions(),
+      opts.max_turns, opts.fallback_model);
+
+    std::string answer = session.reveal(out.answer);
+    co_yield answer;
+    ctx.replace_context(answer);
+    ctx.published().set(fact_keys::agent, "plan");
+    co_await ctx.next();
+}
+```
+
+**`plain` (one turn, no loop):**
+
+```cpp
+// agents/plain.cpp — target shape
+node_task plain(context& ctx) {
+    auto opts    = parse_agent_flags(ctx.args());
+    auto session = co_await ai::open_session(ctx, opts.provider, opts.model);
+    auto reply   = co_await session.turn(ctx.text());
+    co_yield reply.answer;
+    ctx.replace_context(reply.answer);
+    co_await ctx.next();
+}
+```
+
+**Custom agent writing its own loop (two-phase, dynamic toolset):**
+
+```cpp
+// agents/refactor.cpp — target shape; not limited to standard_loop
+node_task refactor(context& ctx) {
+    auto opts    = parse_agent_flags(ctx.args());
+    auto project = workspace::detect(ctx.env());
+    auto session = co_await ai::open_session(ctx, opts.provider, opts.model);
+
+    // Phase 1: read-only exploration
+    auto read_tools = project_tools(project, read_only_access());
+    auto reply = co_await session.turn(
+      prompt::initial(ctx, session, read_tools, refactor_scan_instructions(), project));
+    reply = co_await run_one_tool_round(ctx, session, reply, read_tools,
+                                        permission::read_only());
+
+    // Phase 2: switch to write tools
+    auto write_tools = project_tools(project, access::all);
+    auto out = co_await agents::standard_loop(
+      ctx, session, std::move(write_tools), permission::ask_writes(),
+      refactor_edit_instructions(), opts.max_turns, opts.fallback_model);
+
+    co_yield out.answer;
+    ctx.replace_context(out.answer);
+    co_await ctx.next();
+}
+```
+
+**`subagent` reuses the same agent node via a call-local context:**
+
+```cpp
+// tools/subagent.cpp — tool-call face (target shape)
+co_task<tool_result> subagent_call(tool_call::call const& call, context& ctx) {
+    auto child = call_local_context(ctx, call.input);   // exhausted chain cursor
+    co_await invoke_node(find_tool(call.agent), child); // same agent node function
+    co_return tool_result::ok(child.out());
+}
+```
+
+**Registration is an ordinary barrier descriptor:**
+
+```cpp
+DANA_TOOL({
+  .name                  = "ai.gap.build",
+  .summary               = "Run the build agent with the gap provider.",
+  .step_fn               = &build,
+  .barrier               = true,
+  .accepts_context_flags = true,
+  .stream_output         = true,
+  .category              = dana::tool_category::ai,
+});
+```
+
+**End-of-chain trace (`.note "hello" .ai.gap`):** plan is
+`[note (normal), ai.gap (barrier)]`. `note` yields `"hello"` and appends it to
+chain context; the dispatcher flushes at the step boundary. `ai.gap` runs as a
+barrier, reads `ctx.text()` = `"hello"`, yields its answer,
+`ctx.replace_context(answer)`, publishes facts, then `co_await ctx.next()`.
+Because the cursor is past the end, `next()` returns immediately (defined no-op);
+the dispatcher still applies the barrier step boundary (flush/finish output, facts
+merge, failure policy) before the node returns and the chain finishes. If a
+`.save` followed, `next()` would run it with the answer as `ctx.text()`.
+
+**What disappears:** `agent` virtual class, `create_agent`, `DANA_AGENT`,
+`agent_info`, `agent_config`, `agent_request`, `agent_display`, `agent_result`,
+`agent_failure`, `loop_spec`, `run_agent_loop`, `standard_turn_policy`,
+`session_ops`, `sync_wait` loop plumbing in `tools/ai.cpp`, and the per-agent
+classes in `plain.cpp`/`plan.cpp`/`build.cpp`/`explore.cpp`.
 
 **Example takeaway:** all tool types converge on one `node_task node(context&)`
 shape (where `using node_task = co_task<void>;`), but the migration order is
@@ -1089,14 +1329,15 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** Low.
 - **Type:** Design/Inventory.
 
-#### P0.3 Write and approve the design decisions D1–D15
+#### P0.3 Write and approve the design decisions D1–D16
 - **Action:** Review the decisions above, especially task ownership, chain cursor
   range operations (`next()`/`next_sink()`/`next_all()`) and step-boundary
   semantics, merged `context` shape, direct context operations (`ctx.clear()`),
   barrier capability replacing `chain_role::sink`, hook
   registration/pipeline behavior, universal cosmetic flags, context chain/barrier
-  introspection, error mapping, and keeping the fork boundary. Record accepted
-  choices in this skill or a design note.
+  introspection, agents as barrier node functions with no agent
+  class/spec/config/runtime/loop engine, error mapping, and keeping the fork
+  boundary. Record accepted choices in this skill or a design note.
 - **Why:** Prevents implementation drift and accidental API commitments.
 - **Files/symbols:** this skill; relevant contracts in `runtime/stage.hpp`,
   `runtime/tool_registry.hpp`, `agents/task.hpp`.
@@ -1312,21 +1553,25 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** High.
 - **Type:** Migration/Test.
 
-#### P2.4 Convert agent loop/turn driver/tool batch runner to awaitables
-- **Action:** Make `run_agent_loop`, `run_turn_driver`, and
-  `tool_batch_runner::execute_batch` await tasks instead of synchronous callbacks,
-  preserving display callbacks, background polling, repeat detection, hooks,
-  verify command, compaction, and bridge save semantics.
-- **Why:** `agent::run` already returns `co_task<agent_result>` (via the
-  `agents::task` alias) but completes inline; this makes the agent layer genuinely
-  coroutine-driven and removes callback plumbing.
-- **Files/symbols:** `agents/agent.hpp:112-126`, `agents/loop.cpp:187-471`,
-  `agents/turn_driver.cpp:128-248`, `agents/tool_batch_runner.cpp:116-304`,
-  `agents/bridge.hpp:41-59`, `tools/ai.cpp:1195-1228`.
+#### P2.4 Extract awaitable session/tool primitives from the agent loop
+- **Action:** Make `run_turn_driver` and `tool_batch_runner::execute_batch` await
+  tasks instead of synchronous callbacks, and extract the shared primitives agent
+  nodes call directly: `ai::open_session(ctx, provider, model)` → `ai::session`,
+  `co_await session.turn(prompt)`, `co_await run_tool_calls(ctx, calls, tools,
+  permission)`, `session.compact()`, `session.save()`. Preserve background
+  polling, repeat detection, hooks, verify command, compaction, and bridge save
+  semantics. Do **not** keep `run_agent_loop`/`agent_config`/`agent_request` as
+  the target interface (D16).
+- **Why:** Agent nodes own their loops (D16); they need awaitable mechanics, not a
+  config-driven engine. This is the prerequisite for P2.11.
+- **Files/symbols:** `agents/loop.cpp:187-471`, `agents/turn_driver.cpp:128-248`,
+  `agents/tool_batch_runner.cpp:116-304`, `agents/bridge.hpp:41-59`,
+  `tools/ai.cpp:1195-1228`.
 - **Depends on:** P1.1, P2.3.
 - **Acceptance criteria:** `test_agent_loop`, `test_agents`, `test_bridge`,
   `test_context_policy`, `test_compaction`, and AI integration tests pass; no
-  change to repeat guard, hook order, or cancellation result mapping.
+  change to repeat guard, hook order, or cancellation result mapping; primitives
+  are callable without `agent_config`/`agent_request`/`agent_display`.
 - **Risk:** High.
 - **Type:** Migration/Test.
 
@@ -1446,6 +1691,38 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** High (process/API refactor).
 - **Type:** Migration/Test.
 
+#### P2.11 Collapse the agent layer into barrier node functions (D16)
+- **Action:** Delete `agent`, `agent_info`, `agent_config`, `agent_request`,
+  `agent_display`, `agent_result`, `agent_failure`, `loop_spec`, `run_agent_loop`,
+  `standard_turn_policy`, `session_ops`, `create_agent`, `DANA_AGENT`, and the
+  per-agent classes. Port `plain`, `plan`, `build`, `explore` to
+  `node_task <name>(context& ctx)` functions that parse their own flags
+  (`parse_agent_flags`), detect the workspace (`workspace::detect(ctx.env())`),
+  compute `project_tools(project, access)`, open `ai::session`, and either run
+  `standard_loop` or write their own loop with the primitives. Add the optional
+  `standard_loop` helper (explicit live args, no config type). Make `subagent`
+  invoke the same agent node through a call-local context with an exhausted
+  cursor. Point generated `.ai.*`/`.chat.*` descriptors at node functions with
+  `.barrier = true`.
+- **Why:** Policy must live in the agent node, not in data bags threaded through
+  an engine; agents must be able to compute repo-aware toolsets and custom loops
+  without framework changes.
+- **Files/symbols:** `agents/agent.hpp`, `agents/loop.hpp`, `agents/loop.cpp`,
+  `agents/request.hpp`, `agents/plain.cpp`, `agents/plan.cpp`, `agents/build.cpp`,
+  `agents/explore.cpp`, `agents/naming.cpp`, `agents/registry.cpp`,
+  `agents/session.cpp`, `agents/prompt_builder.*`, `agents/toolset.*`,
+  `tools/ai.cpp`, `tools/subagent.cpp`, `runtime/tool_registry.hpp`.
+- **Depends on:** P1.3, P2.3, P2.4.
+- **Acceptance criteria:** No `agent_config`/`agent_request`/`agent_runtime`/
+  `loop_spec`/`run_agent_loop` symbols remain; `plain`/`plan`/`build`/`explore`
+  are node functions; repo-aware `project_tools` test passes; a custom two-phase
+  node test passes; `subagent` runs the same node via call-local context; `.note
+  ... .ai.gap` end-of-chain trace matches baseline; `test_agent_loop`,
+  `test_agents`, `test_bridge`, `test_context_policy`, `test_compaction`, and AI
+  integration tests pass.
+- **Risk:** High.
+- **Type:** Migration/Test/Refactor.
+
 ### Phase 3 — Async/cancellation/cleanup
 
 #### P3.1 Add explicit cancellation propagation
@@ -1545,6 +1822,7 @@ clang-tidy -p build-debug $(git ls-files 'tests/**/*.cpp')
 | Barrier/context boundary | every merge label (`append`/`replace`/`clear`/`passthrough`/`skip`/`abort`), direct `ctx.clear()` semantics, failure rollback, restore, failure taint, stdin pending | new unit test around extracted state machine; `test_chaining.cpp` |
 | Facts/finalize | declarations first-writer, artifacts last-writer, finalizer once in argv order, failure code mapping | `test_facts.cpp`, `test_finalize.cpp` |
 | Agent loop | turn loop, native/text tool callbacks, repeat guard, hooks, verify, cancellation, background injection | `test_agent_loop.cpp`, `test_agents.cpp`, `test_bridge.cpp` |
+| Agent nodes (D16) | `plain`/`plan`/`build`/`explore` node functions, `standard_loop` explicit args, custom two-phase loop, `workspace::detect`/`project_tools` repo-aware toolset, `subagent` call-local context reusing the node, `.note ... .ai.gap` end-of-chain past-end `next()` no-op, no agent class/spec/config symbols | new `test_agent_nodes.cpp`; extend `test_agents.cpp`, `test_agent_loop.cpp` |
 
 ### 6.3 Integration/differential tests
 
@@ -1562,7 +1840,8 @@ clang-tidy -p build-debug $(git ls-files 'tests/**/*.cpp')
   - sink failure policies, `--with-context`, `--show-context`, `--head`,
     `.clear`, `.stash`, `.save`;
   - `.each` with multiple jobs and timeout, `.exec` child prompt chain;
-  - agent `--print-prompt` and a mocked/short agent turn if available.
+  - agent `--print-prompt`, a mocked/short agent turn if available, repo-aware
+    toolset selection, and `.note ... .ai.gap` end-of-chain behavior.
 - Keep timing assertions out of unit tests; use deterministic inline executor for
   ordering tests and reserve fork/process tests for integration.
 
@@ -1648,11 +1927,12 @@ batches in the first phases.
    pass.
 3. P1 vertical slice (`note` + `clear`) passes full Debug `ctest`, ASan,
    clang-format, and clang-tidy.
-4. Design decisions D1–D15 have explicit accepted answers for task ownership,
+4. Design decisions D1–D16 have explicit accepted answers for task ownership,
    chain cursor range operations and step-boundary semantics, `context` shape,
    direct `ctx.clear()`/context operations, barrier capability replacing the sink
    role, hook registration/pipelines, universal cosmetic flags, context
-   introspection, error mapping, and barrier ownership.
+   introspection, error mapping, barrier ownership, and agents as barrier node
+   functions with no agent class/spec/config/runtime/loop engine.
 
 **Revisit triggers:**
 
@@ -1667,11 +1947,12 @@ batches in the first phases.
 
 ## Top next actions (dependency order)
 
-1. **Review/approve D1–D15** (especially chain cursor `next()`/`next_sink()`/
+1. **Review/approve D1–D16** (especially chain cursor `next()`/`next_sink()`/
    `next_all()` and dispatcher step-boundary semantics, merged `context`, direct
    `ctx.clear()`/context operations, barrier capability replacing sink role, hook
    registration/pipelines, universal cosmetic flags, context introspection,
-   inline executor, keep dispatcher barrier/fork initially).
+   agents as barrier node functions with no agent class/spec/config/runtime/loop
+   engine, inline executor, keep dispatcher barrier/fork initially).
 2. **Add characterization tests** for chain ordering, sink policies, facts,
    finalizers, input, streaming (P0.1).
 3. **Inventory all descriptors/hooks/capabilities/nested paths** (P0.2).
@@ -1690,3 +1971,7 @@ batches in the first phases.
     pipeline, `run_tool_calls`, context introspection, hook registry,
     universal cosmetic flags, and callback-to-`co_yield` conversion) with
     P2.2/P2.3/P2.7–P2.10.
+12. **Collapse the agent layer into barrier node functions** after P2.3/P2.4:
+    delete agent class/spec/config/request/runtime/loop engine and port
+    `plain`/`plan`/`build`/`explore` to nodes with optional `standard_loop`
+    (P2.11, D16).
