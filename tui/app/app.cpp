@@ -88,7 +88,7 @@ namespace dana::tui {
             auto const  end = label.find_first_of(" \t");
             std::string out(label.substr(0, end));
             for (char& character : out) {
-                character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+                character = static_cast<char>(std::tolower(static_cast<std::uint8_t>(character)));
             }
             return out;
         }
@@ -98,7 +98,7 @@ namespace dana::tui {
         std::string capitalize_first(std::string_view text) {
             std::string out(text);
             if (!out.empty()) {
-                out.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(out.front())));
+                out.front() = static_cast<char>(std::toupper(static_cast<std::uint8_t>(out.front())));
             }
             return out;
         }
@@ -271,7 +271,7 @@ namespace dana::tui {
 
         // Clip a styled line to `columns` display columns while keeping each
         // span's style, appending an ellipsis when anything was dropped. Unlike
-        // flattening to one plain span this preserves the agent badge colour.
+        // flattening to one plain span this preserves the agent badge color.
         styled_line clip_styled_line(styled_line const& line, int columns) {
             styled_line out;
             if (columns <= 0) {
@@ -441,7 +441,7 @@ namespace dana::tui {
                     have      = true;
                     continue;
                 }
-                if (!in_single && !in_double && std::isspace(static_cast<unsigned char>(character)) != 0) {
+                if (!in_single && !in_double && std::isspace(static_cast<std::uint8_t>(character)) != 0) {
                     flush();
                     continue;
                 }
@@ -496,7 +496,7 @@ namespace dana::tui {
                     quoted    = true;
                     continue;
                 }
-                if (!in_single && !in_double && std::isspace(static_cast<unsigned char>(character)) != 0) {
+                if (!in_single && !in_double && std::isspace(static_cast<std::uint8_t>(character)) != 0) {
                     flush();
                     continue;
                 }
@@ -715,10 +715,10 @@ namespace dana::tui {
         };
 
         // A stable mid-tone derived from the agent name. `salt` lets the caller
-        // probe for an unused colour when two names collide.
-        [[nodiscard]] color hashed_agent_color(std::string_view name, std::uint32_t salt) {
+        // probe for an unused color when two names collide.
+        [[nodiscard]] color hashed_agent_color(std::string_view const name, std::uint32_t const salt) noexcept {
             // FNV-1a, fixed here rather than `std::hash` so a name maps to the
-            // same colour across builds and standard libraries.
+            // same color across builds and standard libraries.
             constexpr std::uint32_t kFnvOffsetBasis = 2'166'136'261U;
             constexpr std::uint32_t kFnvPrime       = 16'777'619U;
             constexpr std::uint8_t  kChannelFloor   = 96U;
@@ -738,7 +738,7 @@ namespace dana::tui {
             return color::rgb(channel(0U), channel(kChannelShift), channel(2U * kChannelShift));
         }
 
-        // A stable colour for a tool name in script text. A distinct salt keeps
+        // A stable color for a tool name in script text. A distinct salt keeps
         // it from mirroring the agent badge palette.
         [[nodiscard]] color tool_color_for(std::string_view name) {
             return hashed_agent_color(name, 1U);
@@ -780,7 +780,7 @@ namespace dana::tui {
                     ++index;
                     continue;
                 }
-                if (!in_single && !in_double && std::isspace(static_cast<unsigned char>(character)) != 0) {
+                if (!in_single && !in_double && std::isspace(static_cast<std::uint8_t>(character)) != 0) {
                     token_start = true;
                     ++index;
                     continue;
@@ -789,7 +789,7 @@ namespace dana::tui {
                     std::size_t end = index + 1;
                     while (end < text.size()) {
                         char const next = text.at(end);
-                        if (std::isspace(static_cast<unsigned char>(next)) != 0 || next == '\'' || next == '"') {
+                        if (std::isspace(static_cast<std::uint8_t>(next)) != 0 || next == '\'' || next == '"') {
                             break;
                         }
                         ++end;
@@ -811,10 +811,10 @@ namespace dana::tui {
             return out;
         }
 
-        // The badge colour for an agent. Presentation lives in the client, so the
-        // registry carries no style token: the built-ins get a hand-picked colour
+        // The badge color for an agent. Presentation lives in the client, so the
+        // registry carries no style token: the built-ins get a hand-picked color
         // and anything else gets a stable mid-tone derived from its name.
-        [[nodiscard]] color agent_color_for(std::string_view name) {
+        [[nodiscard]] color agent_color_for(std::string_view const name) noexcept {
             for (auto const& item : kAgentPalette) {
                 if (item.name == name) {
                     return color::rgb(item.red, item.green, item.blue);
@@ -823,7 +823,7 @@ namespace dana::tui {
             return hashed_agent_color(name, 0U);
         }
 
-        // Derive a colour that is not already in `used`, probing with a salt so
+        // Derive a color that is not already in `used`, probing with a salt so
         // every advertised agent gets a distinct badge.
         [[nodiscard]] color unique_agent_color(std::string_view name, std::vector<color> const& used) {
             for (std::uint32_t salt = 0; salt < 1024U; ++salt) {
@@ -837,7 +837,7 @@ namespace dana::tui {
 
         // Slice a UTF-8 string by display columns: [start, end). A wide glyph is
         // kept when any of its cells falls inside the range.
-        std::string slice_columns(std::string_view text, int start_column, int end_column) {
+        std::string slice_columns(std::string_view const text, int const start_column, int const end_column) {
             std::string out;
             int         column = 0;
             for (char32_t const codepoint : decode_utf8(text)) {
@@ -853,7 +853,7 @@ namespace dana::tui {
             return out;
         }
 
-        std::string pad_to_width(std::string const& text, int columns) {
+        std::string pad_to_width(std::string const& text, int const columns) {
             int const width = visible_width(text);
             if (width >= columns) {
                 return text;
@@ -864,19 +864,21 @@ namespace dana::tui {
         // A `.read` listing is a header followed by `N: content` rows. Markdown
         // would join those rows into one paragraph, so detect the shape and
         // render the body preformatted instead.
-        bool is_numbered_line(std::string_view line) {
+        bool is_numbered_line(std::string_view const line) noexcept try {
             std::size_t index = 0;
             while (index < line.size() && line.at(index) == ' ') {
                 ++index;
             }
             std::size_t const digits = index;
-            while (index < line.size() && std::isdigit(static_cast<unsigned char>(line.at(index))) != 0) {
+            while (index < line.size() && std::isdigit(static_cast<std::uint8_t>(line.at(index))) != 0) {
                 ++index;
             }
             return index > digits && index < line.size() && line.at(index) == ':';
+        } catch (...) {
+            return false;
         }
 
-        bool is_numbered_listing(std::vector<std::string> const& raw) {
+        bool is_numbered_listing(std::vector<std::string> const& raw) noexcept try {
             std::size_t numbered = 0;
             std::size_t nonblank = 0;
             for (auto const& line : raw) {
@@ -895,12 +897,14 @@ namespace dana::tui {
                 }
             }
             return numbered >= 2 && numbered * 2 >= nonblank;
+        } catch (...) {
+            return false;
         }
 
         // A `.read` listing starts with a "Read file …" or "Read directory …"
         // line. That header is the fold target: the body folds, the surrounding
         // header stays visible.
-        bool is_read_header(std::string_view line) {
+        bool is_read_header(std::string_view const line) noexcept {
             std::string_view const trimmed = trim_view(line);
             return trimmed.starts_with("Read file ") || trimmed.starts_with("Read directory ") ||
                    trimmed.starts_with("<file ") || trimmed.starts_with("<directory ");
@@ -960,7 +964,8 @@ namespace dana::tui {
         // Fold a rendered output body to its preview when the tool asked for it
         // (`.read`, `.skill`, read-only `.cli`). A listing that already folded
         // itself keeps its own header target.
-        output_render apply_output_fold(output_render out, bool folded, bool expanded, markdown_theme const& markdown) {
+        output_render
+        apply_output_fold(output_render out, bool const folded, bool const expanded, markdown_theme const& markdown) {
             if (!folded || out.foldable || out.lines.empty() || out.lines.size() <= kOutputFoldPreview) {
                 return out;
             }
@@ -976,10 +981,9 @@ namespace dana::tui {
             return out;
         }
 
-        // Command output (`.list`, `.cli`, ...) is not AI prose. Tab-separated
-        // rows (what `prompt list` prints when piped) become a two-column table
-        // with wrapped descriptions; a numbered listing keeps its line breaks;
-        // anything else is rendered as Markdown.
+        /// Command output (`.list`, `.cli`, ...) is not AI prose.
+        /// Tab-separated rows (what `prompt list` prints when piped) become a two-column table
+        /// with wrapped descriptions; a numbered listing keeps its line breaks; anything else is rendered as Markdown.
         output_render render_output(
           std::string const&    text,
           int                   width,
@@ -2930,7 +2934,7 @@ namespace dana::tui {
     }
 
     void app::open_rename() {
-        if (session_id_.empty()) {
+        if (session_id_.empty()) [[unlikely]] {
             status_ = "no session to rename";
             return;
         }
@@ -3423,7 +3427,7 @@ namespace dana::tui {
             used.push_back(color::rgb(item.red, item.green, item.blue));
         }
 
-        // Hand-picked colours first, so a custom agent cannot claim one before
+        // Hand-picked colors first, so a custom agent cannot claim one before
         // the built-in it belongs to is seen.
         for (auto const& agent : agents_) {
             for (auto const& item : kAgentPalette) {
@@ -3758,7 +3762,7 @@ namespace dana::tui {
             styled_line line;
             style const dim = theme_.dim().with_bg(theme_.panel);
             line.append("  ", dim);
-            // The agent badge is painted in the agent's own colour so the
+            // The agent badge is painted in the agent's own color so the
             // active controller is obvious at a glance.
             line.append(agent_label(), style{.fg = agent_color(), .bg = theme_.panel, .attrs = attr_bold});
             line.append("  /" + model_, dim);
@@ -3899,7 +3903,7 @@ namespace dana::tui {
             line.append(" working", style{.fg = theme_.accent, .bg = theme_.panel});
             line.append(" · ", dim);
         }
-        // The agent badge keeps its own colour in the status bar too, so the
+        // The agent badge keeps its own color in the status bar too, so the
         // active controller is visible even in chain mode (no model line).
         if (!agent_.empty()) {
             line.append(agent_label(), style{.fg = agent_color(), .bg = theme_.panel, .attrs = attr_bold});
@@ -3949,7 +3953,7 @@ namespace dana::tui {
 
         int const available = std::max(0, inner - static_cast<int>(right.size()));
         if (line.width() > available) {
-            // Clip span-by-span so the agent badge keeps its colour even when
+            // Clip span-by-span so the agent badge keeps its color even when
             // the working directory and git details overflow the row.
             line = clip_styled_line(line, available);
         }
@@ -4029,7 +4033,7 @@ namespace dana::tui {
                 std::string preview;
                 bool        pending_space = false;
                 for (char const character : *note) {
-                    if (std::isspace(static_cast<unsigned char>(character)) != 0) {
+                    if (std::isspace(static_cast<std::uint8_t>(character)) != 0) {
                         pending_space = true;
                         continue;
                     }

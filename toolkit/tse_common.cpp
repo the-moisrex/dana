@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <cstdint>
 
 namespace dana::toolkit::tse {
 
@@ -29,18 +30,18 @@ namespace dana::toolkit::tse {
         using dana::text::trim;
 
         [[nodiscard]] bool ws_at(std::string_view text, std::size_t pos, std::size_t& len) noexcept {
-            auto const c = static_cast<unsigned char>(text[pos]);
+            auto const c = static_cast<std::uint8_t>(text[pos]);
             if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v') {
                 len = 1;
                 return true;
             }
-            if (c == 0xC2 && pos + 1 < text.size() && static_cast<unsigned char>(text[pos + 1]) == 0xA0) {
+            if (c == 0xC2 && pos + 1 < text.size() && static_cast<std::uint8_t>(text[pos + 1]) == 0xA0) {
                 len = 2;
                 return true;
             }
             if (c == 0xE2 && pos + 2 < text.size()) {
-                auto const d = static_cast<unsigned char>(text[pos + 1]);
-                auto const e = static_cast<unsigned char>(text[pos + 2]);
+                auto const d = static_cast<std::uint8_t>(text[pos + 1]);
+                auto const e = static_cast<std::uint8_t>(text[pos + 2]);
                 if (d == 0x80 && ((e >= 0x80 && e <= 0x8A) || e == 0xAF || e == 0xA8 || e == 0xA9)) {
                     len = 3;
                     return true;
@@ -50,8 +51,8 @@ namespace dana::toolkit::tse {
                     return true;
                 }
             }
-            if (c == 0xE3 && pos + 2 < text.size() && static_cast<unsigned char>(text[pos + 1]) == 0x80 &&
-                static_cast<unsigned char>(text[pos + 2]) == 0x80)
+            if (c == 0xE3 && pos + 2 < text.size() && static_cast<std::uint8_t>(text[pos + 1]) == 0x80 &&
+                static_cast<std::uint8_t>(text[pos + 2]) == 0x80)
             {
                 len = 3;
                 return true;
@@ -169,9 +170,9 @@ namespace dana::toolkit::tse {
         std::string out;
         out.reserve(text.size());
         for (std::size_t i = 0; i < text.size();) {
-            auto const c = static_cast<unsigned char>(text[i]);
+            auto const c = static_cast<std::uint8_t>(text[i]);
             if (c == 0xDB && i + 1 < text.size()) {
-                auto const d = static_cast<unsigned char>(text[i + 1]);
+                auto const d = static_cast<std::uint8_t>(text[i + 1]);
                 if (d >= 0xB0 && d <= 0xB9) {
                     out.push_back(static_cast<char>('0' + (d - 0xB0)));
                     i += 2;
@@ -179,7 +180,7 @@ namespace dana::toolkit::tse {
                 }
             }
             if (c == 0xD9 && i + 1 < text.size()) {
-                auto const d = static_cast<unsigned char>(text[i + 1]);
+                auto const d = static_cast<std::uint8_t>(text[i + 1]);
                 if (d >= 0xA0 && d <= 0xA9) {
                     out.push_back(static_cast<char>('0' + (d - 0xA0)));
                     i += 2;
@@ -196,8 +197,8 @@ namespace dana::toolkit::tse {
                     continue;
                 }
             }
-            if (c == 0xE2 && i + 2 < text.size() && static_cast<unsigned char>(text[i + 1]) == 0x80 &&
-                static_cast<unsigned char>(text[i + 2]) == 0x8C)
+            if (c == 0xE2 && i + 2 < text.size() && static_cast<std::uint8_t>(text[i + 1]) == 0x80 &&
+                static_cast<std::uint8_t>(text[i + 2]) == 0x8C)
             {
                 out.push_back(' ');
                 i += 3;
@@ -263,8 +264,8 @@ namespace dana::toolkit::tse {
         std::string stripped;
         stripped.reserve(cleaned.size());
         for (std::size_t i = 0; i < cleaned.size();) {
-            if (static_cast<unsigned char>(cleaned[i]) == 0xD9 && i + 1 < cleaned.size() &&
-                static_cast<unsigned char>(cleaned[i + 1]) == 0xAC)
+            if (static_cast<std::uint8_t>(cleaned[i]) == 0xD9 && i + 1 < cleaned.size() &&
+                static_cast<std::uint8_t>(cleaned[i + 1]) == 0xAC)
             {
                 i += 2;
                 continue;
@@ -640,7 +641,7 @@ namespace dana::toolkit::tse {
         if (std::regex_search(text, match, easytrader)) {
             auto out = match[1].str();
             for (char& c : out) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
             return out;
         }
@@ -653,7 +654,7 @@ namespace dana::toolkit::tse {
         if (std::regex_match(text, bare)) {
             auto out = text;
             for (char& c : out) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
             return out;
         }
@@ -678,7 +679,7 @@ namespace dana::toolkit::tse {
             auto const candidate = normal(scalar_text(pick(row, {"insID", "instrumentID"})));
             auto       upper     = candidate;
             for (char& c : upper) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
             if (upper != isin) {
                 continue;
@@ -799,7 +800,7 @@ namespace dana::toolkit::tse {
         static constexpr char hex[] = "0123456789ABCDEF";
         std::string           out;
         out.reserve(text.size());
-        for (unsigned char const c : text) {
+        for (std::uint8_t const c : text) {
             if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' ||
                 c == '.' || c == '~')
             {

@@ -78,7 +78,7 @@ namespace dana {
         std::string safe_stem(std::string_view raw) {
             std::string out;
             for (char const ch : raw) {
-                auto const c    = static_cast<unsigned char>(ch);
+                auto const c    = static_cast<std::uint8_t>(ch);
                 bool const keep = c >= 0x80U || std::isalnum(c) != 0 || c == '-' || c == '_' || c == '.';
                 if (keep) {
                     out.push_back(static_cast<char>(c));

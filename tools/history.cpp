@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 using dana::result;
 using dana::usage_error;
@@ -274,7 +275,7 @@ namespace {
 
         std::string out;
         for (char const ch : stem) {
-            auto const c = static_cast<unsigned char>(ch);
+            auto const c = static_cast<std::uint8_t>(ch);
             if (std::isalnum(c) != 0 || c >= 0x80U || ch == '-' || ch == '_' || ch == '.') {
                 out.push_back(ch);
             } else if (!out.empty() && out.back() != '-') {

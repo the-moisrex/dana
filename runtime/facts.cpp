@@ -6,6 +6,7 @@
 #include <array>
 #include <stdexcept>
 #include <utility>
+#include <cstdint>
 
 namespace dana {
     namespace {

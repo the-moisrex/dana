@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <cstdint>
 
 namespace dana::ai {
 
@@ -59,9 +60,9 @@ namespace dana::ai {
         out.reserve(((data.size() + 2) / 3) * 4);
         std::size_t i = 0;
         while (i + 2 < data.size()) {
-            auto const a = static_cast<unsigned>(static_cast<unsigned char>(data[i]));
-            auto const b = static_cast<unsigned>(static_cast<unsigned char>(data[i + 1]));
-            auto const c = static_cast<unsigned>(static_cast<unsigned char>(data[i + 2]));
+            auto const a = static_cast<unsigned>(static_cast<std::uint8_t>(data[i]));
+            auto const b = static_cast<unsigned>(static_cast<std::uint8_t>(data[i + 1]));
+            auto const c = static_cast<unsigned>(static_cast<std::uint8_t>(data[i + 2]));
             out.push_back(kAlphabet[a >> 2U]);
             out.push_back(kAlphabet[((a & 0x03U) << 4U) | (b >> 4U)]);
             out.push_back(kAlphabet[((b & 0x0FU) << 2U) | (c >> 6U)]);
@@ -69,8 +70,8 @@ namespace dana::ai {
             i += 3;
         }
         if (i < data.size()) {
-            auto const a = static_cast<unsigned>(static_cast<unsigned char>(data[i]));
-            auto const b = i + 1 < data.size() ? static_cast<unsigned>(static_cast<unsigned char>(data[i + 1])) : 0U;
+            auto const a = static_cast<unsigned>(static_cast<std::uint8_t>(data[i]));
+            auto const b = i + 1 < data.size() ? static_cast<unsigned>(static_cast<std::uint8_t>(data[i + 1])) : 0U;
             out.push_back(kAlphabet[a >> 2U]);
             out.push_back(kAlphabet[((a & 0x03U) << 4U) | (b >> 4U)]);
             out.push_back(i + 1 < data.size() ? kAlphabet[(b & 0x0FU) << 2U] : '=');

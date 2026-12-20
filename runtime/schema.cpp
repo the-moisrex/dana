@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::schema {
 
@@ -31,7 +32,7 @@ namespace dana::schema {
             std::string                       upper;
             upper.reserve(name.size());
             for (char const ch : name) {
-                upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+                upper.push_back(static_cast<char>(std::toupper(static_cast<std::uint8_t>(ch))));
             }
             return kInt.contains(upper) || upper == "N";
         }
@@ -46,7 +47,7 @@ namespace dana::schema {
                 return true;
             }
             for (char const ch : word) {
-                if (std::isupper(static_cast<unsigned char>(ch)) != 0) {
+                if (std::isupper(static_cast<std::uint8_t>(ch)) != 0) {
                     return true;
                 }
             }

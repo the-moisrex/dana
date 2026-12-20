@@ -1,4 +1,5 @@
 #include "../runtime/errors.hpp"
+#include "../runtime/invoke.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_registry.hpp"
 
@@ -71,7 +72,7 @@ namespace dana {
           .env_   = &env_of(v),
           .in_    = &in_of(v),
         };
-        desc->execute_fn(child, r);
+        invoke_tool(*desc, child, r);
     }
 
     static void render_help_reply(std::ostream& os) {

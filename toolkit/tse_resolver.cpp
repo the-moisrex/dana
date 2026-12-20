@@ -22,6 +22,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <cstdint>
 
 namespace dana::toolkit::tse {
 
@@ -79,7 +80,7 @@ namespace dana::toolkit::tse {
 
         [[nodiscard]] bool persian(std::string_view text) {
             for (std::size_t i = 0; i + 1 < text.size(); ++i) {
-                auto const c = static_cast<unsigned char>(text[i]);
+                auto const c = static_cast<std::uint8_t>(text[i]);
                 if (c == 0xD8 || c == 0xD9 || c == 0xDA || c == 0xDB) {
                     return true;
                 }
@@ -94,7 +95,7 @@ namespace dana::toolkit::tse {
             std::string cleaned;
             cleaned.reserve(text.size());
             for (char const raw : text) {
-                auto const c = static_cast<unsigned char>(raw);
+                auto const c = static_cast<std::uint8_t>(raw);
                 if (c >= 'A' && c <= 'Z') {
                     cleaned.push_back(static_cast<char>(c - 'A' + 'a'));
                 } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
@@ -145,7 +146,7 @@ namespace dana::toolkit::tse {
                 std::vector<std::string> tokens;
                 std::string              current;
                 for (char const raw_char : raw) {
-                    auto const c = static_cast<unsigned char>(raw_char);
+                    auto const c = static_cast<std::uint8_t>(raw_char);
                     if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
                         current.push_back(static_cast<char>(c));
                     } else if (!current.empty()) {
@@ -254,7 +255,7 @@ namespace dana::toolkit::tse {
             if (std::regex_search(normalized, match, isin_re)) {
                 auto value = match.str();
                 for (char& c : value) {
-                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                    c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
                 }
                 return {"isin", value};
             }
@@ -283,7 +284,7 @@ namespace dana::toolkit::tse {
             }
             auto code = isin_value.is_string() ? isin_value.get<std::string>() : std::string{};
             for (char& c : code) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
             if (code.starts_with("IRO7")) {
                 return 2.0;
@@ -305,7 +306,7 @@ namespace dana::toolkit::tse {
         [[nodiscard]] double board_rank(json const& board_code) {
             auto code = board_code.is_string() ? board_code.get<std::string>() : std::string{};
             for (char& c : code) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
             return (code == "P1" || code == "P2" || code == "C1" || code == "L1") ? 1.0 : 0.0;
         }
@@ -355,7 +356,7 @@ namespace dana::toolkit::tse {
             };
             auto upper = std::string(code);
             for (char& c : upper) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
             auto const it = titles.find(upper);
             return it != titles.end() ? it->second : std::string{};
@@ -388,7 +389,7 @@ namespace dana::toolkit::tse {
             if (!isin.is_null()) {
                 auto upper = as_string(isin);
                 for (char& c : upper) {
-                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                    c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
                 }
                 static std::regex const isin_re(R"(IR[A-Z0-9]{10})");
                 if (!std::regex_match(upper, isin_re)) {
@@ -1029,7 +1030,7 @@ namespace dana::toolkit::tse {
             std::unordered_set<std::string> wanted;
             for (auto item : options.types) {
                 for (char& c : item) {
-                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    c = static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
                 }
                 auto const it = aliases.find(item);
                 wanted.insert(it != aliases.end() ? it->second : item);
@@ -1062,7 +1063,7 @@ namespace dana::toolkit::tse {
             std::unordered_set<long long> wanted_flows;
             for (auto item : options.markets) {
                 for (char& c : item) {
-                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    c = static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
                 }
                 auto const it = aliases.find(item);
                 if (it != aliases.end()) {
@@ -1084,13 +1085,13 @@ namespace dana::toolkit::tse {
             auto const key   = kind == "isin" ? "isin" : "ins_code";
             auto       upper = value;
             for (char& c : upper) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
             std::vector<json> matches;
             for (auto const& inst : instruments) {
                 auto candidate = field_text(inst, key);
                 for (char& c : candidate) {
-                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                    c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
                 }
                 if (candidate == upper) {
                     matches.push_back(inst);
@@ -1192,7 +1193,7 @@ namespace dana::toolkit::tse {
 
         auto upper_of = [](std::string text) {
             for (char& c : text) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
             return text;
         };
@@ -1204,7 +1205,7 @@ namespace dana::toolkit::tse {
         } else {
             auto const raw   = prefix.substr(first, prefix.find_last_not_of(" \t\n\r\f\v") - first + 1);
             bool const ascii = std::all_of(raw.begin(), raw.end(), [](char c) {
-                return static_cast<unsigned char>(c) < 0x80;
+                return static_cast<std::uint8_t>(c) < 0x80;
             });
             if (ascii) {
                 auto const upper = upper_of(raw);

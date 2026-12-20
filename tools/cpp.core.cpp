@@ -21,6 +21,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -66,11 +67,11 @@ namespace dana {
             std::vector<std::string_view> result;
             std::size_t                   pos = 0;
             while (pos < text.size()) {
-                while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos])) != 0) {
+                while (pos < text.size() && std::isspace(static_cast<std::uint8_t>(text[pos])) != 0) {
                     ++pos;
                 }
                 auto const begin = pos;
-                while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos])) == 0) {
+                while (pos < text.size() && std::isspace(static_cast<std::uint8_t>(text[pos])) == 0) {
                     ++pos;
                 }
                 if (begin != pos) {

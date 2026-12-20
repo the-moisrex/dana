@@ -1,0 +1,330 @@
+#pragma once
+
+#include "cancel.hpp"
+#include "chain_state.hpp"
+#include "chaining.hpp"
+#include "errors.hpp"
+#include "events.hpp"
+#include "hook_registry.hpp"
+#include "stage.hpp"
+
+#include <coroutine>
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace dana {
+
+    struct tool_descriptor;
+    class executor;
+
+    // The dispatcher-owned, borrowed cursor into a linear invocation plan.
+    // `index` is the next unexecuted invocation; `advance()` runs the requested
+    // number of steps through `run_step`, which owns the step boundary. A null
+    // cursor (or a past-end cursor) makes `next*()` a defined no-op.
+    struct [[nodiscard]] chain_cursor {
+        std::span<tool_descriptor const*> plan{};
+        std::size_t                       index = 0;
+        std::size_t                       end   = 0;
+        std::function<void(std::size_t)>  run_step{};
+
+        // Optional body sub-plan (D18): a body-taking node's invocation body is
+        // its own linear plan with an explicit `.end` boundary.
+        std::span<prompt_invocation const> body_plan{};
+        std::span<tool_descriptor const*>  body_descs{};
+        std::size_t                        body_index = 0;
+        std::size_t                        body_end   = 0;
+
+        [[nodiscard]] std::size_t remaining() const noexcept {
+            return index < end ? end - index : 0;
+        }
+
+        [[nodiscard]] std::size_t body_remaining() const noexcept {
+            return body_index < body_end ? body_end - body_index : 0;
+        }
+
+        void advance(std::size_t count) {
+            while (count > 0 && index < end) {
+                --count;
+                std::size_t const i = index++;
+                if (run_step) {
+                    run_step(i);
+                }
+            }
+        }
+    };
+
+    struct [[nodiscard]] presentation_options {
+        std::optional<std::size_t> head_lines;
+    };
+
+    struct [[nodiscard]] invocation_options {
+        chain_state*               chain      = nullptr;
+        chain_cursor*              cursor     = nullptr;
+        std::optional<std::size_t> head_lines = std::nullopt;
+        cancel_token               cancel{};
+        executor*                  exec = nullptr;
+    };
+
+    /**
+     * The merged per-invocation contract: read side (old `view`), write side
+     * (old `result`), typed output events, direct chain-context operations, and
+     * the borrowed continuation cursor. All fields are private; tools use
+     * accessors/mutators so borrowing, streaming, and cursor invariants stay
+     * enforceable. The legacy `view`/`result` adapter builds temporary DTOs at
+     * the boundary, but the context owns the invocation state.
+     */
+    struct [[nodiscard]] basic_context {
+        basic_context(view const& input, invocation_options options = {});
+
+        basic_context(basic_context const&)            = delete;
+        basic_context& operator=(basic_context const&) = delete;
+
+        // Read accessors (borrowed/read-only).
+        [[nodiscard]] std::string_view name() const noexcept {
+            return m_name;
+        }
+
+        [[nodiscard]] text::string_views args() const noexcept {
+            return text::string_views(m_args);
+        }
+
+        [[nodiscard]] std::string_view text() const noexcept {
+            return m_text;
+        }
+
+        [[nodiscard]] std::size_t index() const noexcept {
+            return m_index;
+        }
+
+        [[nodiscard]] text::string_views body() const noexcept {
+            return m_body;
+        }
+
+        [[nodiscard]] facts const& prior() const noexcept {
+            return *m_prior;
+        }
+
+        [[nodiscard]] environment const& env() const noexcept {
+            return *m_env;
+        }
+
+        [[nodiscard]] stdin_source& input() const noexcept {
+            return *m_in;
+        }
+
+        [[nodiscard]] chain_state const* chain() const noexcept {
+            return m_chain != nullptr ? m_chain : m_view_chain;
+        }
+
+        [[nodiscard]] std::optional<std::size_t> head() const noexcept {
+            return m_head;
+        }
+
+        [[nodiscard]] access granted() const noexcept {
+            return m_granted;
+        }
+
+        [[nodiscard]] bool api_mode() const noexcept {
+            return m_api_mode;
+        }
+
+        [[nodiscard]] cancel_token cancellation() const noexcept {
+            return m_cancel;
+        }
+
+        void set_cancel_token(cancel_token token) noexcept {
+            m_cancel = std::move(token);
+        }
+
+        void check_cancelled() const {
+            m_cancel.throw_if_cancelled();
+        }
+
+        [[nodiscard]] executor* exec() const noexcept {
+            return m_executor;
+        }
+
+        void set_executor(executor* value) noexcept {
+            m_executor = value;
+        }
+
+        // Captured output (read-only).
+        [[nodiscard]] std::string_view out() const noexcept {
+            return m_out;
+        }
+
+        [[nodiscard]] std::string_view err() const noexcept {
+            return m_stderr_buffer;
+        }
+
+        [[nodiscard]] std::string_view diagnostic_buffer() const noexcept {
+            return m_err;
+        }
+
+        [[nodiscard]] bool out_streamed() const noexcept {
+            return m_stdout_streamed;
+        }
+
+        [[nodiscard]] bool err_streamed() const noexcept {
+            return m_stderr_streamed;
+        }
+
+        [[nodiscard]] stream_config const& stream() const noexcept {
+            return m_stream;
+        }
+
+        void set_stream(stream_config stream) {
+            m_stream = std::move(stream);
+        }
+
+        // Result mutators.
+        [[nodiscard]] facts& published() noexcept {
+            return m_published;
+        }
+
+        [[nodiscard]] bool no_clipboard() const noexcept {
+            return m_no_clipboard;
+        }
+
+        void set_no_clipboard(bool const value) noexcept {
+            m_no_clipboard = value;
+        }
+
+        [[nodiscard]] bool silent() const noexcept {
+            return m_silent;
+        }
+
+        void set_silent(bool const value) noexcept {
+            m_silent = value;
+        }
+
+        [[nodiscard]] bool folded() const noexcept {
+            return m_folded;
+        }
+
+        void set_folded(bool const value) noexcept {
+            m_folded = value;
+        }
+
+        // Typed output pipeline. `emit(out_event)` appends to the captured out
+        // buffer and tees to the live writer; `err_event` goes to stderr.
+        void emit(output_event event);
+        void emit(out_event event);
+        void emit(err_event event);
+        void emit(std::string_view chunk);
+
+        // Apply the registered typed output pipeline to one chunk. Used by the
+        // legacy adapter so `execute_fn` tools share the same filters.
+        void apply_output_filter(output_stream stream, std::string& chunk);
+
+        // Direct chain-context operations: immediate and non-transactional.
+        // Tools must do fallible work before mutating.
+        void clear();
+        void replace_context(std::string_view text);
+        void append_context(std::string_view text, bool redacted = false);
+        void restore(chain_state const& snapshot);
+        void suppress_output();
+
+        // Legacy adapter boundary: fold a legacy `result` into this context and
+        // release the context's owned output as a legacy `result`.
+        void adopt_result(result&& legacy);
+        [[nodiscard]] result release_result();
+
+        // Continuation: run the next invocation or all remaining through the
+        // dispatcher step loop. Past-end is a defined no-op.
+        class next_awaiter {
+          public:
+            next_awaiter(chain_cursor* cursor, bool all, cancel_token cancel) noexcept
+              : m_cursor(cursor),
+                m_all(all),
+                m_cancel(std::move(cancel)) {}
+
+            [[nodiscard]] bool await_ready() const noexcept {
+                return true;
+            }
+
+            void await_suspend(std::coroutine_handle<>) const noexcept {}
+
+            void await_resume() const {
+                m_cancel.throw_if_cancelled();
+                if (m_cursor != nullptr) {
+                    m_cursor->advance(m_all ? m_cursor->remaining() : 1);
+                }
+                m_cancel.throw_if_cancelled();
+            }
+
+          private:
+            chain_cursor* m_cursor;
+            bool          m_all;
+            cancel_token  m_cancel;
+        };
+
+        [[nodiscard]] next_awaiter next() const noexcept {
+            return {m_cursor, false, m_cancel};
+        }
+
+        [[nodiscard]] next_awaiter next_all() const noexcept {
+            return {m_cursor, true, m_cancel};
+        }
+
+        // Plan/cursor introspection (flattened accessors, no wrapper structs).
+        [[nodiscard]] tool_descriptor const*             previous_tool() const noexcept;
+        [[nodiscard]] tool_descriptor const*             next_tool() const noexcept;
+        [[nodiscard]] bool                               at_end() const noexcept;
+        [[nodiscard]] bool                               at_body_end() const noexcept;
+        [[nodiscard]] std::span<prompt_invocation const> body_plan() const noexcept;
+
+        // Presentation options stripped from `args()`.
+        [[nodiscard]] presentation_options const& presentation() const noexcept {
+            return m_presentation;
+        }
+
+        [[nodiscard]] std::optional<std::size_t> head_lines() const noexcept {
+            return m_presentation.head_lines;
+        }
+
+      private:
+        // Read side (absorbed from `view`).
+        std::string_view      m_name;
+        std::string_view      m_text;
+        std::size_t           m_index  = 0;
+        text::string_views    m_body{};
+        facts const*          m_prior  = nullptr;
+        environment const*    m_env    = nullptr;
+        stdin_source*         m_in     = nullptr;
+        chain_state const*    m_view_chain = nullptr;
+        std::optional<std::size_t> m_head = std::nullopt;
+        access                m_granted = access::all;
+        bool                  m_api_mode = false;
+
+        // Write side (absorbed from `result`).
+        std::string           m_out;
+        std::string           m_err;
+        std::string           m_stderr_buffer;
+        facts                 m_published;
+        bool                  m_no_clipboard    = false;
+        bool                  m_clear           = false;
+        std::optional<chain_state> m_restore;
+        bool                  m_restore_append  = false;
+        bool                  m_silent          = false;
+        bool                  m_folded          = false;
+        bool                  m_stdout_streamed = false;
+        bool                  m_stderr_streamed = false;
+        stream_config         m_stream{};
+
+        // Invocation wiring.
+        chain_state*                      m_chain    = nullptr;
+        chain_cursor*                     m_cursor   = nullptr;
+        cancel_token                      m_cancel{};
+        executor*                         m_executor = nullptr;
+        presentation_options              m_presentation;
+        std::vector<std::string_view>     m_args;
+        std::unique_ptr<invocation_hooks> m_hooks;
+    };
+
+} // namespace dana

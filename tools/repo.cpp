@@ -37,7 +37,7 @@ namespace dana {
 
         // Port of `git ls-files [-- DIR] | tree [-L depth] --fromfile`. The file
         // list comes from libgit2; `tree` still renders it from stdin exactly like
-        // the script (its colour/summary output depends on how it is invoked).
+        // the script (its color/summary output depends on how it is invoked).
         std::string run_tree(text::string_views ls_dirs, text::string_views tree_args) {
             std::string              listing;
             std::vector<std::string> dirs(ls_dirs.begin(), ls_dirs.end());

@@ -14,13 +14,14 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::agent {
 
     namespace {
 
         bool plain_char(char c) {
-            auto const uc = static_cast<unsigned char>(c);
+            auto const uc = static_cast<std::uint8_t>(c);
             if (std::isalnum(uc) != 0) {
                 return true;
             }
@@ -169,7 +170,7 @@ namespace dana::agent {
                 in_word  = true;
                 continue;
             }
-            if (std::isspace(static_cast<unsigned char>(c)) != 0) {
+            if (std::isspace(static_cast<std::uint8_t>(c)) != 0) {
                 if (in_word) {
                     words.push_back(current);
                     current.clear();

@@ -270,7 +270,7 @@ namespace dana {
         }
 
         std::size_t skip_ws(std::string_view text, std::size_t index) {
-            while (index < text.size() && std::isspace(static_cast<unsigned char>(text[index])) != 0) {
+            while (index < text.size() && std::isspace(static_cast<std::uint8_t>(text[index])) != 0) {
                 ++index;
             }
             return index;

@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 #include <string>
 #include <system_error>
+#include <cstdint>
 
 namespace dana::stash {
 
@@ -228,7 +229,7 @@ namespace dana::stash {
             return false;
         }
         return std::ranges::all_of(name, [](char const ch) {
-            auto const c = static_cast<unsigned char>(ch);
+            auto const c = static_cast<std::uint8_t>(ch);
             return c >= 0x20U && c != 0x7fU && ch != '/' && ch != '\\';
         });
     }

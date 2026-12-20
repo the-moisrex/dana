@@ -95,7 +95,7 @@ namespace dana {
         bool should_translate_to_english(std::string_view content) {
             std::size_t i = 0;
             while (i < content.size()) {
-                auto          lead = static_cast<unsigned char>(content[i]);
+                auto          lead = static_cast<std::uint8_t>(content[i]);
                 std::uint32_t cp   = 0;
                 std::size_t   len  = 1;
                 if (lead < 0x80U) {
@@ -118,7 +118,7 @@ namespace dana {
                 }
                 bool valid = true;
                 for (std::size_t k = 1; k < len; ++k) {
-                    auto cont = static_cast<unsigned char>(content[i + k]);
+                    auto cont = static_cast<std::uint8_t>(content[i + k]);
                     if ((cont & 0xC0U) != 0x80U) {
                         valid = false;
                         break;

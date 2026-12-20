@@ -2,13 +2,14 @@
 
 #include <cctype>
 #include <string_view>
+#include <cstdint>
 
 namespace dana::tui {
 
     namespace {
 
         char fold(char value) {
-            return static_cast<char>(std::tolower(static_cast<unsigned char>(value)));
+            return static_cast<char>(std::tolower(static_cast<std::uint8_t>(value)));
         }
 
     } // namespace

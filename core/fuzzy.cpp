@@ -1,6 +1,7 @@
 #include "fuzzy.hpp"
 
 #include <string>
+#include <cstdint>
 
 namespace dana::fuzzy {
 
@@ -12,9 +13,9 @@ namespace dana::fuzzy {
             result.reserve(text.size());
 
             for (char const raw : text) {
-                auto character = static_cast<unsigned char>(raw);
+                auto character = static_cast<std::uint8_t>(raw);
                 if (character >= 'A' && character <= 'Z') {
-                    character = static_cast<unsigned char>(character + ('a' - 'A'));
+                    character = static_cast<std::uint8_t>(character + ('a' - 'A'));
                 }
                 result.push_back(static_cast<char>(character));
             }

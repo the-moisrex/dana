@@ -14,10 +14,13 @@ namespace dana {
         std::string_view name;
         // Arguments before the body (a body-taking prompt's flags and selector).
         std::vector<std::string_view> args;
+        // todo: don't we have a proper history tracking? What is this? Where are the facts? Why are we storing raw strings?
         // The raw tokens between the body opener and its matching `.end`, kept
-        // verbatim so a loop body is an ordinary chain the child parses itself.
-        // Empty for every prompt that does not take a body.
+        // verbatim for legacy consumers and diagnostics.
         std::vector<std::string_view> body;
+        // Structured body sub-plan (D18): the body parsed as its own linear
+        // chain with an explicit `.end` boundary. Empty for non-body prompts.
+        std::vector<prompt_invocation> body_invocations{};
     };
 
     struct [[nodiscard]] chain_result {

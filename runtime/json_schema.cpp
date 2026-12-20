@@ -210,11 +210,11 @@ namespace dana::json_schema {
         // Count Unicode code points, not UTF-8 bytes: a continuation byte
         // (10xxxxxx) is not the start of a character.
         std::size_t utf8_length(std::string_view text) {
-            constexpr unsigned char continuation_mask = 0xC0U;
-            constexpr unsigned char continuation_bits = 0x80U;
+            constexpr std::uint8_t continuation_mask = 0xC0U;
+            constexpr std::uint8_t continuation_bits = 0x80U;
             std::size_t             count             = 0;
             for (char const code_unit : text) {
-                if ((static_cast<unsigned char>(code_unit) & continuation_mask) != continuation_bits) {
+                if ((static_cast<std::uint8_t>(code_unit) & continuation_mask) != continuation_bits) {
                     ++count;
                 }
             }

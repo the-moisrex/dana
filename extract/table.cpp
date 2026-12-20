@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::extract {
 
@@ -18,7 +19,7 @@ namespace dana::extract {
             std::string out;
             out.reserve(text.size());
             for (char const c : text) {
-                out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+                out.push_back(static_cast<char>(std::tolower(static_cast<std::uint8_t>(c))));
             }
             return out;
         }

@@ -23,13 +23,14 @@ namespace dana::tui::acp {
         std::int64_t completion_tokens = 0;
         std::int64_t total_tokens      = 0;
 
+        // todo: this can be a free function
         [[nodiscard]] bool empty() const {
             return prompt_tokens == 0 && completion_tokens == 0 && total_tokens == 0;
         }
     };
 
     struct [[nodiscard]] update {
-        std::string  kind;
+        std::string  kind; // todo: can this be an enum?
         std::string  text;
         std::string  message_id;
         std::string  tool_call_id;
@@ -51,9 +52,9 @@ namespace dana::tui::acp {
         nlohmann::json raw            = nlohmann::json::object();
     };
 
-    // One selectable agent, as advertised by the ACP `initialize` response.
-    // Presentation is the client's concern: the TUI derives the badge color from
-    // the name, so the wire format stays purely descriptive.
+    /// One selectable agent, as advertised by the ACP `initialize` response.
+    /// Presentation is the client's concern: the TUI derives the badge color from the name,
+    /// so the wire format stays purely descriptive.
     struct [[nodiscard]] agent_entry {
         std::string name;
         std::string title;

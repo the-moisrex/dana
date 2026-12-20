@@ -1,3 +1,4 @@
+#include "../runtime/basic_context.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_registry.hpp"
 
@@ -8,15 +9,17 @@ namespace dana {
 
     static void render_help_clear(std::ostream& os);
 
-    static void execute_clear(view const& v, result& r) {
-        if (!v.args.empty()) [[unlikely]] {
+    static node_task clear_node(basic_context& ctx) {
+        if (!ctx.args().empty()) [[unlikely]] {
             throw usage_error{"prompt clear: does not take arguments\n" + help_text(render_help_clear)};
         }
 
-        // A silent passthrough-like sink: it emits nothing, and only asks the
-        // dispatcher to drop the chain state later segments would inherit.
-        r.no_clipboard = true;
-        r.clear        = true;
+        // A silent passthrough-like sink: it emits nothing and clears the
+        // accumulated chain context immediately. Already-emitted output and the
+        // clipboard are untouched.
+        ctx.set_no_clipboard(true);
+        ctx.clear();
+        co_await ctx.next();
     }
 
     static void render_help_clear(std::ostream& os) {
@@ -40,10 +43,10 @@ Examples:
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
-      .name       = "clear",
-      .summary    = "Reset the accumulated chain context so later prompts and sinks start a new, independent section.",
-      .execute_fn = &execute_clear,
+      .name    = "clear",
+      .summary = "Reset the accumulated chain context so later prompts and sinks start a new, independent section.",
       .render_help_fn = &render_help_clear,
+      .step_fn        = &clear_node,
       .role           = chain_role::sink,
       .stream_output  = false,
       .category       = dana::tool_category::core,

@@ -129,9 +129,13 @@ add_library(dana_lib SHARED
         runtime/chain_state.cpp
         runtime/chaining.cpp
         runtime/background.cpp
+        runtime/batch_executor.cpp
+        runtime/async_process.cpp
         runtime/completion.cpp
+        runtime/basic_context.cpp
         runtime/diagnostics.cpp
         runtime/embed.cpp
+        runtime/executor.cpp
         runtime/extract.cpp
         runtime/facts.cpp
         runtime/file_filter.cpp
@@ -139,6 +143,8 @@ add_library(dana_lib SHARED
         runtime/finalize.cpp
         runtime/function.cpp
         runtime/history.cpp
+        runtime/hook_registry.cpp
+        runtime/invoke.cpp
         runtime/json_schema.cpp
         runtime/line_completion.cpp
         runtime/permission.cpp
@@ -152,6 +158,7 @@ add_library(dana_lib SHARED
         runtime/signals.cpp
         runtime/sink.cpp
         runtime/stage.cpp
+        runtime/step_boundary.cpp
         runtime/stash.cpp
         runtime/terminal.cpp
         runtime/tool_call.cpp

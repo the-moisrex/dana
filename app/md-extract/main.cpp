@@ -33,6 +33,7 @@
 #include <string_view>
 #include <unistd.h>
 #include <vector>
+#include <cstdint>
 
 namespace {
 
@@ -388,7 +389,7 @@ namespace {
         std::string out;
         bool        pending_dash = false;
         for (char const c : name) {
-            auto const uc   = static_cast<unsigned char>(c);
+            auto const uc   = static_cast<std::uint8_t>(c);
             bool const word = std::isalnum(uc) != 0 || c == '_' || uc >= 0x80;
             if (word || c == '.' || c == '@' || c == '+' || c == '-') {
                 if (pending_dash && !out.empty()) {

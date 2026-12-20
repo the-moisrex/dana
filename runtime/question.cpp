@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::question {
 
@@ -19,10 +20,10 @@ namespace dana::question {
         std::string trim(std::string_view text) {
             std::size_t begin = 0;
             std::size_t end   = text.size();
-            while (begin < end && std::isspace(static_cast<unsigned char>(text[begin])) != 0) {
+            while (begin < end && std::isspace(static_cast<std::uint8_t>(text[begin])) != 0) {
                 ++begin;
             }
-            while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
+            while (end > begin && std::isspace(static_cast<std::uint8_t>(text[end - 1])) != 0) {
                 --end;
             }
             return std::string{text.substr(begin, end - begin)};

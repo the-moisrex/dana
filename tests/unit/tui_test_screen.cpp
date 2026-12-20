@@ -193,24 +193,24 @@ namespace {
         check(list_text.find("• one") != std::string::npos, "unordered list gets a bullet");
         check(list_text.find("1. three") != std::string::npos, "ordered list keeps its number");
         check(list_text.find("☑ done") != std::string::npos, "task list gets a checkbox");
-        check(any_span(lists, th.accent), "list markers are accent coloured");
+        check(any_span(lists, th.accent), "list markers are accent colored");
 
         auto const code      = render_markdown("```cpp\nint main() {}\n```", 40, md);
         auto const code_text = plain_text(code);
         check(code_text.find("cpp") != std::string::npos, "fence shows the language");
         check(code_text.find("int main() {}") != std::string::npos, "code line is preserved");
-        check(any_span(code, th.code_fg), "code block uses the code colour");
+        check(any_span(code, th.code_fg), "code block uses the code color");
 
         auto const quote      = render_markdown("> quoted **text**", 40, md);
         auto const quote_text = plain_text(quote);
         check(quote_text.find("│ quoted") != std::string::npos, "blockquote gets a bar");
-        check(any_span(quote, th.quote), "blockquote uses the quote colour");
+        check(any_span(quote, th.quote), "blockquote uses the quote color");
 
         auto const link      = render_markdown("see [docs](https://example.com)", 40, md);
         auto const link_text = plain_text(link);
         check(link_text.find("docs") != std::string::npos, "link label is rendered");
         check(link_text.find("https://example.com") != std::string::npos, "link target is shown");
-        check(any_span(link, th.link), "link uses the link colour");
+        check(any_span(link, th.link), "link uses the link color");
 
         auto const rule = render_markdown("---", 20, md);
         check(plain_text(rule).find("─") != std::string::npos, "horizontal rule is drawn");
@@ -274,7 +274,7 @@ namespace {
                 }
             }
         }
-        check(saw_success_badge, "badge uses its requested colour");
+        check(saw_success_badge, "badge uses its requested color");
 
         auto const error_badge = render_inline("<badge color='error'>failed</badge>", 40, md, th.base());
         check(any_span_bg(error_badge, th.error), "inline renderer supports badges");

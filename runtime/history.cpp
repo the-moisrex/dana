@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <unistd.h>
+#include <cstdint>
 
 namespace dana {
 
@@ -186,7 +187,7 @@ namespace dana {
             return true;
         }
         std::string value(raw);
-        std::ranges::transform(value, value.begin(), [](unsigned char c) {
+        std::ranges::transform(value, value.begin(), [](std::uint8_t c) {
             return static_cast<char>(std::tolower(c));
         });
         return !(value.empty() || value == "0" || value == "off" || value == "false" || value == "no");
@@ -198,7 +199,7 @@ namespace dana {
             return true;
         }
         std::string value(raw);
-        std::ranges::transform(value, value.begin(), [](unsigned char c) {
+        std::ranges::transform(value, value.begin(), [](std::uint8_t c) {
             return static_cast<char>(std::tolower(c));
         });
         return !(value == "0" || value == "off" || value == "false" || value == "no");
@@ -339,7 +340,7 @@ namespace dana {
         }
         std::size_t   i     = 0;
         std::uint64_t value = 0;
-        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i])) != 0) {
+        while (i < text.size() && std::isdigit(static_cast<std::uint8_t>(text[i])) != 0) {
             value = (value * 10) + static_cast<std::uint64_t>(text[i] - '0');
             ++i;
         }
@@ -347,7 +348,7 @@ namespace dana {
             return std::nullopt;
         }
         std::string unit(text.substr(i));
-        std::ranges::transform(unit, unit.begin(), [](unsigned char c) {
+        std::ranges::transform(unit, unit.begin(), [](std::uint8_t c) {
             return static_cast<char>(std::tolower(c));
         });
         std::uint64_t multiplier = 86'400; // a bare number is days
@@ -373,7 +374,7 @@ namespace dana {
         }
         std::size_t    i     = 0;
         std::uintmax_t value = 0;
-        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i])) != 0) {
+        while (i < text.size() && std::isdigit(static_cast<std::uint8_t>(text[i])) != 0) {
             value = (value * 10) + static_cast<std::uintmax_t>(text[i] - '0');
             ++i;
         }
@@ -381,7 +382,7 @@ namespace dana {
             return std::nullopt;
         }
         std::string unit(text.substr(i));
-        std::ranges::transform(unit, unit.begin(), [](unsigned char c) {
+        std::ranges::transform(unit, unit.begin(), [](std::uint8_t c) {
             return static_cast<char>(std::tolower(c));
         });
         if (!unit.empty() && unit.ends_with('b')) {
@@ -432,7 +433,7 @@ namespace dana {
             return true;
         }
         std::string value(raw);
-        std::ranges::transform(value, value.begin(), [](unsigned char c) {
+        std::ranges::transform(value, value.begin(), [](std::uint8_t c) {
             return static_cast<char>(std::tolower(c));
         });
         return !(value == "0" || value == "off" || value == "false" || value == "no");

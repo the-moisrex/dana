@@ -41,7 +41,7 @@ namespace dana::ai {
         using dana::text::lstrip_view;
 
         bool is_alnum(char value) {
-            return std::isalnum(static_cast<unsigned char>(value)) != 0;
+            return std::isalnum(static_cast<std::uint8_t>(value)) != 0;
         }
 
         using dana::text::is_space;
@@ -59,7 +59,7 @@ namespace dana::ai {
             return std::format("{:.1f}M", static_cast<double>(value) / static_cast<double>(kMillion));
         }
 
-        enum struct [[nodiscard]] inline_style : unsigned char {
+        enum struct [[nodiscard]] inline_style : std::uint8_t {
             bold,
             italic,
             strike
@@ -380,7 +380,7 @@ namespace dana::ai {
             marker = 2;
         } else {
             std::size_t digits = 0;
-            while (digits < trimmed.size() && std::isdigit(static_cast<unsigned char>(trimmed[digits])) != 0) {
+            while (digits < trimmed.size() && std::isdigit(static_cast<std::uint8_t>(trimmed[digits])) != 0) {
                 ++digits;
             }
             if (digits > 0 && digits + 1 < trimmed.size() && trimmed[digits] == '.' && trimmed[digits + 1] == ' ') {

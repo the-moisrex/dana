@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -67,10 +68,10 @@ namespace dana {
         // goes through the extractor. Only a `prompt` command is recognised this way:
         // one line of prose must never become one.
         [[nodiscard]] std::optional<std::string> direct_prompt_command(std::string_view text, view const& v) {
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
+            while (!text.empty() && std::isspace(static_cast<std::uint8_t>(text.front())) != 0) {
                 text.remove_prefix(1);
             }
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
+            while (!text.empty() && std::isspace(static_cast<std::uint8_t>(text.back())) != 0) {
                 text.remove_suffix(1);
             }
             if (text.empty()) {
@@ -80,7 +81,7 @@ namespace dana {
             std::string_view const first   = newline == std::string_view::npos ? text : text.substr(0, newline);
             if (newline != std::string_view::npos) {
                 std::string_view rest = text.substr(newline + 1);
-                while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.front())) != 0) {
+                while (!rest.empty() && std::isspace(static_cast<std::uint8_t>(rest.front())) != 0) {
                     rest.remove_prefix(1);
                 }
                 if (!rest.empty()) {

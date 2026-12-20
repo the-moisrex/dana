@@ -57,7 +57,7 @@ namespace dana {
                     ignore_case = true;
                 } else if (arg == "--include") {
                     includes.push_back(value());
-                } else if (arg == "--head" || (arg == "--offset" && target == "read")) {
+                } else if ((arg == "--head" || arg == "--input-head") || (arg == "--offset" && target == "read")) {
                     // Only route options here; the target owns their validation and semantics.
                     forwarded.emplace_back(arg);
                     forwarded.push_back(value());

@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::extract {
 
@@ -51,7 +52,7 @@ namespace dana::extract {
                         token = token.substr(1, token.size() - 2);
                     }
                     bool const digits = !token.empty() && std::ranges::all_of(token, [](char c) {
-                        return std::isdigit(static_cast<unsigned char>(c)) != 0;
+                        return std::isdigit(static_cast<std::uint8_t>(c)) != 0;
                     });
                     try {
                         if (digits) {

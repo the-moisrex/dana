@@ -13,12 +13,13 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::toolkit {
 
     namespace {
 
-        enum struct [[nodiscard]] resolve_mode : unsigned char {
+        enum struct [[nodiscard]] resolve_mode : std::uint8_t {
             automatic,
             strip,
             keep

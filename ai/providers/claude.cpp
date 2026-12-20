@@ -16,6 +16,7 @@
 #include <string_view>
 #include <unistd.h>
 #include <vector>
+#include <cstdint>
 
 namespace dana::ai {
 
@@ -106,7 +107,7 @@ namespace dana::ai {
 
         std::string friendly(std::string_view message) {
             std::string lowered = std::string(message);
-            std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](unsigned char c) {
+            std::transform(lowered.begin(), lowered.end(), lowered.begin(), [](std::uint8_t c) {
                 return static_cast<char>(std::tolower(c));
             });
             if (lowered.contains("model_not_available") || lowered.contains("model not available")) [[unlikely]] {

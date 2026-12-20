@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdint>
 
 namespace dana::text {
 
@@ -80,7 +81,7 @@ namespace dana::text {
     std::string lower(std::string_view s) {
         std::string out(s);
         for (char& c : out) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            c = static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
         }
         return out;
     }
@@ -105,11 +106,11 @@ namespace dana::text {
         std::size_t              pos     = 0;
         bool                     started = false;
         while (pos < text.size()) {
-            while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos])) != 0) {
+            while (pos < text.size() && std::isspace(static_cast<std::uint8_t>(text[pos])) != 0) {
                 ++pos;
             }
             std::size_t const begin = pos;
-            while (pos < text.size() && std::isspace(static_cast<unsigned char>(text[pos])) == 0) {
+            while (pos < text.size() && std::isspace(static_cast<std::uint8_t>(text[pos])) == 0) {
                 ++pos;
             }
             if (begin == pos) {

@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -116,7 +117,7 @@ namespace dana {
             }
             auto const* it =
               std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end(), [](char a, char b) {
-                  return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+                  return std::tolower(static_cast<std::uint8_t>(a)) == std::tolower(static_cast<std::uint8_t>(b));
               });
             return it != haystack.end();
         }

@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
+#include <cstdint>
 
 namespace dana::policy {
 
@@ -108,11 +109,11 @@ namespace dana::policy {
             std::vector<std::string> words;
             std::size_t              i = 0;
             while (i < line.size()) {
-                while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i])) != 0) {
+                while (i < line.size() && std::isspace(static_cast<std::uint8_t>(line[i])) != 0) {
                     ++i;
                 }
                 std::size_t const begin = i;
-                while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i])) == 0) {
+                while (i < line.size() && std::isspace(static_cast<std::uint8_t>(line[i])) == 0) {
                     ++i;
                 }
                 if (i > begin) {
@@ -534,7 +535,7 @@ namespace dana::policy {
                 return false;
             }
             return std::ranges::none_of(token, [](char const c) {
-                return std::isspace(static_cast<unsigned char>(c)) != 0 || c == ';' || c == '|' || c == '&' ||
+                return std::isspace(static_cast<std::uint8_t>(c)) != 0 || c == ';' || c == '|' || c == '&' ||
                        c == '$' || c == '`' || c == '<' || c == '>' || c == '(' || c == ')' || c == '{' || c == '}' ||
                        c == '*' || c == '?' || c == '[' || c == ']' || c == '~' || c == '\'' || c == '"' || c == '\\' ||
                        c == '!' || c == '#';
@@ -925,7 +926,7 @@ namespace dana::policy {
         if (verdict.verdict == action::deny) {
             deny_command(display, deny_detail(verdict));
         }
-        if (yes_ || std::getenv("PROMPT_INNER_YES") != nullptr) {
+        if (yes_ || std::getenv("PROMPT_INNER_YES") != nullptr || std::getenv("DANA_YES") != nullptr) {
             return;
         }
 
@@ -962,7 +963,7 @@ namespace dana::policy {
             throw soft_error{"prompt: command cancelled: " + display + "\n"};
         }
 
-        char const answer = static_cast<char>(std::tolower(static_cast<unsigned char>(line[0])));
+        char const answer = static_cast<char>(std::tolower(static_cast<std::uint8_t>(line[0])));
         if (answer == 'y') {
             return;
         }

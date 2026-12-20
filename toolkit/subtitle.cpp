@@ -15,6 +15,7 @@
 #include <string_view>
 #include <unistd.h>
 #include <vector>
+#include <cstdint>
 
 namespace dana::toolkit {
 
@@ -97,7 +98,7 @@ namespace dana::toolkit {
             std::string           out;
             bool                  pending_space = false;
             for (char const character : text) {
-                if (std::isspace(static_cast<unsigned char>(character)) != 0) {
+                if (std::isspace(static_cast<std::uint8_t>(character)) != 0) {
                     pending_space = !out.empty();
                     continue;
                 }

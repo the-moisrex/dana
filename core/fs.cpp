@@ -8,6 +8,7 @@
 #include <string_view>
 #include <system_error>
 #include <unistd.h>
+#include <cstdint>
 
 #if defined(_WIN32)
 #    include <filesystem>
@@ -252,7 +253,7 @@ namespace dana::fs {
         // Adjusts index forward so we never slice in the middle of a UTF-8 multi-byte sequence
         // (UTF-8 continuation bytes have bits: 10xxxxxx)
         constexpr std::size_t align_utf8(std::string_view s, std::size_t idx) noexcept {
-            while (idx < s.size() && (static_cast<unsigned char>(s[idx]) & 0xC0) == 0x80) {
+            while (idx < s.size() && (static_cast<std::uint8_t>(s[idx]) & 0xC0) == 0x80) {
                 ++idx;
             }
             return idx;

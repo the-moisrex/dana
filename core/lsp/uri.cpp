@@ -9,7 +9,7 @@ namespace dana::lsp {
 
     namespace {
 
-        [[nodiscard]] bool is_unreserved(unsigned char c) {
+        [[nodiscard]] bool is_unreserved(std::uint8_t c) {
             return std::isalnum(c) != 0 || c == '-' || c == '.' || c == '_' || c == '~';
         }
 
@@ -33,7 +33,7 @@ namespace dana::lsp {
         std::string           out;
         out.reserve(text.size());
         for (char const ch : text) {
-            auto const c = static_cast<unsigned char>(ch);
+            auto const c = static_cast<std::uint8_t>(ch);
             if (is_unreserved(c) || c == '/' || c == ':') {
                 out.push_back(ch);
             } else {

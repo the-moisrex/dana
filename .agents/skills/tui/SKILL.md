@@ -186,7 +186,7 @@ entry.
   `make_markdown_theme(theme, base)` maps the palette (headings use `accent`,
   links use `link`, quotes use `quote`, code uses `code_fg`/`code_bg`).
   Inline `<badge color="success">label</badge>` tags render as padded,
-  bold-on-colour badges (`success`, `error`, `warning`, `info`/`accent`,
+  bold-on-color badges (`success`, `error`, `warning`, `info`/`accent`,
   `neutral`/`muted`, `tool`; aliases like `danger`/`warn`/`red`/`green` work
   too, unknown colors fall back to `neutral`). Malformed tags stay literal.
   Table cells parse inline Markdown/badges, keep escaped pipes (`\|`) and pipes
@@ -354,7 +354,7 @@ single turn with no tools, `plan` is read-only, and `build` has the full catalog
 `Shift+Tab` (a bare `backtab` key with `mods == 0`) cycles the active agent;
 `Ctrl+Shift+Tab` still means previous tab, so the two never collide. Each tab
 remembers its agent (`app::tab::agent`) and the header/status bar paint an agent
-badge in an agent-specific colour. Presentation lives in the TUI, not the
+badge in an agent-specific color. Presentation lives in the TUI, not the
 registry: `agent_color_for` maps `plain`/`plan`/`build` to palette entries and
 derives a stable mid-tone from a fixed FNV-1a hash of any other name. The badge
 label is capitalized (`Build`, not `build`) and the status bar does not repeat

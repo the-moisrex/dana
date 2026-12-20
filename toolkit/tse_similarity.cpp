@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,7 +17,7 @@ namespace dana::toolkit::tse {
             u32 out;
             out.reserve(text.size());
             for (std::size_t i = 0; i < text.size();) {
-                auto const  c     = static_cast<unsigned char>(text[i]);
+                auto const  c     = static_cast<std::uint8_t>(text[i]);
                 char32_t    value = 0;
                 std::size_t extra = 0;
                 if (c < 0x80) {
@@ -41,7 +42,7 @@ namespace dana::toolkit::tse {
                     continue;
                 }
                 for (std::size_t j = 1; j <= extra; ++j) {
-                    value = (value << 6U) | static_cast<char32_t>(static_cast<unsigned char>(text[i + j]) & 0x3FU);
+                    value = (value << 6U) | static_cast<char32_t>(static_cast<std::uint8_t>(text[i + j]) & 0x3FU);
                 }
                 out.push_back(value);
                 i += extra + 1;

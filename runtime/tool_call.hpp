@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::schema {
 
@@ -52,7 +53,7 @@ namespace dana::tool_call {
 
     // Where a call came from. The transport only changes how the call arrives;
     // every source resolves to the same `call` and the same `tool_result`.
-    enum struct [[nodiscard]] call_source : unsigned char {
+    enum struct [[nodiscard]] call_source : std::uint8_t {
         native,     // provider structured tool_calls
         text_json,  // bare JSON / {"calls": [...]}
         text_dsml,  // DeepSeek/Anthropic inline markup

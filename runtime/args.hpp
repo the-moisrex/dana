@@ -24,6 +24,13 @@ namespace dana {
     // strict = false to mirror them (a non-numeric value becomes 0).
     std::string parse_head_option(text::string_views args, std::optional<std::size_t>& head_lines, bool strict = true);
 
+    // Tool-specific input/embedded-content cap (`--input-head N`): the target
+    // contract reserves `--head` for universal output-only presentation. Same
+    // validation and messages as parse_head_option, with the flag spelling
+    // replaced by `--input-head`.
+    std::string parse_input_head_option(text::string_views args, std::optional<std::size_t>& head_lines, bool strict = true);
+    std::optional<std::size_t> input_head_lines_or_throw(view const& in, bool strict = true);
+
     // parse_head_option plus the `throw usage_error{...}` that opens most prompts
     // (the three-line preamble those prompts repeat). Returns the cap, or throws
     // the exact message parse_head_option produced. `strict = false` mirrors the
@@ -44,14 +51,14 @@ namespace dana {
     // kNumberFlags.
     bool is_number_flag(std::string_view arg);
 
-    // The file prompts' whole CLI: `--head N` (validated like parse_head_option)
-    // plus the value-less `--num`/`--numbered`. Throws usage_error on a bad --head
-    // value, exactly like head_lines_or_throw.
+    // The file prompts' whole CLI: `--input-head N` (validated like
+    // parse_head_option) plus the value-less `--num`/`--numbered`. Throws
+    // usage_error on a bad --input-head value.
     file_options file_options_or_throw(view const& in, bool strict = true);
 
     // The two usage lines shared by the file prompts:
-    //   Usage: prompt <name> <prefix>[--head N] [--num]<tail>
-    //          <pipe> | prompt <name> <prefix>[--head N] [--num]<tail>
+    //   Usage: prompt <name> <prefix>[--input-head N] [--num]<tail>
+    //          <pipe> | prompt <name> <prefix>[--input-head N] [--num]<tail>
     // `prefix` goes before the flags (e.g. "<name>" for skill), `tail` after them
     // (default "[FILE...]"; pass "" for the prompts that take no files).
     std::string file_usage_help(
@@ -65,10 +72,10 @@ namespace dana {
     // the standard `-h, --help` line.
     std::string file_options_help(std::string_view what, bool show_help = false);
 
-    // The arguments with the `--head <value>` pair and the value-less
-    // --num/--numbered removed: the filter loop the prompts run before treating
-    // each remaining token as a path. The strings are owned copies (callers build
-    // argv vectors and concatenate them).
+    // The arguments with the `--head`/`--input-head <value>` pairs and the
+    // value-less --num/--numbered removed: the filter loop the prompts run before
+    // treating each remaining token as a path. The strings are owned copies
+    // (callers build argv vectors and concatenate them).
     std::vector<std::string> positional_args(text::string_views args);
     std::vector<std::string> positional_args(view const& in);
 

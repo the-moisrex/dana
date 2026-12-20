@@ -33,7 +33,7 @@ namespace dana::cpp_core {
         [[nodiscard]] bool valid_utf8(std::string_view text) {
             std::size_t i = 0;
             while (i < text.size()) {
-                auto const lead = static_cast<unsigned char>(text[i]);
+                auto const lead = static_cast<std::uint8_t>(text[i]);
                 if (lead < 0x80) {
                     ++i;
                     continue;
@@ -58,7 +58,7 @@ namespace dana::cpp_core {
                     return false;
                 }
                 for (std::size_t k = 1; k < length; ++k) {
-                    auto const next = static_cast<unsigned char>(text[i + k]);
+                    auto const next = static_cast<std::uint8_t>(text[i + k]);
                     if ((next & 0xC0) != 0x80) {
                         return false;
                     }
@@ -78,7 +78,7 @@ namespace dana::cpp_core {
         [[nodiscard]] std::uint64_t fingerprint(std::string_view text) {
             std::uint64_t hash = 14'695'981'039'346'656'037ULL;
             for (char const c : text) {
-                hash ^= static_cast<unsigned char>(c);
+                hash ^= static_cast<std::uint8_t>(c);
                 hash *= 1'099'511'628'211ULL;
             }
             return hash;
@@ -326,9 +326,9 @@ namespace dana::cpp_core {
         std::string out;
         bool        gap = false;
         for (char const raw : text) {
-            auto c = static_cast<unsigned char>(raw);
+            auto c = static_cast<std::uint8_t>(raw);
             if (c >= 'A' && c <= 'Z') {
-                c = static_cast<unsigned char>(c - 'A' + 'a');
+                c = static_cast<std::uint8_t>(c - 'A' + 'a');
             }
             if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
                 if (gap && !out.empty()) {

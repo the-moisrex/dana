@@ -28,6 +28,7 @@
 #include <system_error>
 #include <unistd.h>
 #include <vector>
+#include <cstdint>
 
 namespace dana::tse_data {
 
@@ -114,7 +115,7 @@ namespace dana::tse_data {
         bool has_letter = false;
         bool all_digits = true;
         for (char raw : token) {
-            auto const c = static_cast<unsigned char>(raw);
+            auto const c = static_cast<std::uint8_t>(raw);
             // Bytes >= 0x80 cover Persian/Arabic letters: names are accepted even
             // though std::isalpha is locale-dependent.
             if (c >= 0x80U || std::isalpha(c) != 0) {

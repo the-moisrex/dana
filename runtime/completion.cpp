@@ -16,6 +16,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -106,10 +107,10 @@ namespace dana {
             std::string_view const     usage = help.substr(0, gap);
             constexpr std::string_view kFile = "FILE";
             for (auto pos = usage.find(kFile); pos != std::string_view::npos; pos = usage.find(kFile, pos + 1)) {
-                bool const before_ok = pos == 0 || std::isalnum(static_cast<unsigned char>(usage.at(pos - 1))) == 0;
+                bool const before_ok = pos == 0 || std::isalnum(static_cast<std::uint8_t>(usage.at(pos - 1))) == 0;
                 auto const after     = pos + kFile.size();
                 bool const after_ok =
-                  after >= usage.size() || std::isalnum(static_cast<unsigned char>(usage.at(after))) == 0;
+                  after >= usage.size() || std::isalnum(static_cast<std::uint8_t>(usage.at(after))) == 0;
                 if (before_ok && after_ok) {
                     return true;
                 }

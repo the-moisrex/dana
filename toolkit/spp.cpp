@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <unordered_set>
 #include <vector>
+#include <cstdint>
 
 namespace dana::toolkit {
 
@@ -252,7 +253,7 @@ namespace dana::toolkit {
         }
 
         [[nodiscard]] bool is_word_char(char c) noexcept {
-            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+            return std::isalnum(static_cast<std::uint8_t>(c)) != 0 || c == '_';
         }
 
         // The 1-based line of `function`'s declaration in `file`. The scanner is the

@@ -83,13 +83,11 @@ set_clipboard 'SENTINEL'
 "$prompt" .note COPYME .c.c >/dev/null 2>&1
 grep -qx 'COPYME' "$store" || fail ".c.c did not copy the chain context"
 
-# ...caps it with the dispatcher-owned --head...
+# ...and --head is output-only: it never trims the context copied to the clipboard.
 set_clipboard 'SENTINEL'
 "$prompt" .note one .note two .c.c --head 1 >/dev/null 2>&1
-grep -qx 'one' "$store" || fail ".c.c --head did not cap the context"
-if grep -q 'two' "$store"; then
-    fail ".c.c --head left the tail in place"
-fi
+grep -qx 'one' "$store" || fail ".c.c --head lost the first context line"
+grep -qx 'two' "$store" || fail ".c.c --head trimmed the copied context"
 
 # ...and is a passthrough: a later sink still sees the same context.
 "$prompt" .note KEEPME .c.c .save "$tmp/keep.md" >/dev/null 2>&1

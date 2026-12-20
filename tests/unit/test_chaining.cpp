@@ -125,7 +125,7 @@ namespace {
         auto const* summarize = find_tool("summarize");
         if (summarize != nullptr) {
             check(!summarize->summary.empty(), "summarize has a help summary");
-            check(summarize->execute_fn != nullptr, "summarize has an executor");
+            check(summarize->execute_fn != nullptr || summarize->step_fn != nullptr, "summarize has an executor");
         }
 
         // The whole catalog (75 prompts today) is registered natively.
@@ -138,7 +138,7 @@ namespace {
         for (auto const& desc : all_tools()) {
             std::string exec_msg    = "prompt has an executor: " + std::string(desc.name);
             std::string summary_msg = "prompt has a summary: " + std::string(desc.name);
-            check(desc.execute_fn != nullptr, exec_msg.c_str());
+            check(desc.execute_fn != nullptr || desc.step_fn != nullptr, exec_msg.c_str());
             check(!desc.summary.empty(), summary_msg.c_str());
         }
 

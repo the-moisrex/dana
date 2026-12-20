@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include <unordered_set>
 #include <vector>
+#include <cstdint>
 
 namespace dana::toolkit {
 
@@ -42,7 +43,7 @@ namespace dana::toolkit {
         using dana::text::is_space;
 
         [[nodiscard]] bool is_name_char(char const byte) noexcept {
-            return std::isalnum(static_cast<unsigned char>(byte)) != 0 || byte == '-' || byte == '_' || byte == ':';
+            return std::isalnum(static_cast<std::uint8_t>(byte)) != 0 || byte == '-' || byte == '_' || byte == ':';
         }
 
         using dana::text::lower;
@@ -221,7 +222,7 @@ namespace dana::toolkit {
             }
         }
 
-        enum struct [[nodiscard]] item_type : unsigned char {
+        enum struct [[nodiscard]] item_type : std::uint8_t {
             heading,
             definition,
             algorithm,
@@ -401,7 +402,7 @@ namespace dana::toolkit {
                     return line.size() > 1 && is_space(line.at(1));
                 }
                 std::size_t const initial_size = line.size();
-                while (!line.empty() && std::isdigit(static_cast<unsigned char>(line.front())) != 0) {
+                while (!line.empty() && std::isdigit(static_cast<std::uint8_t>(line.front())) != 0) {
                     line.remove_prefix(1);
                 }
                 return line.size() < initial_size && line.size() > 1 && line.front() == '.' && is_space(line.at(1));

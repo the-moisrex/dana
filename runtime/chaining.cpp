@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -40,11 +41,23 @@ namespace dana {
             // Only save when a prompt name was actually matched; unmatched
             // leading tokens stay in current_args and go to the auto fallback.
             if (pending_name) {
-                result.invocations.push_back(prompt_invocation{
+                prompt_invocation invocation{
                   .name = pending,
                   .args = std::move(current_args),
                   .body = std::move(current_body),
-                });
+                };
+                if (auto const* desc = find(pending); desc != nullptr && desc->takes_body && !invocation.body.empty()) {
+                    std::vector<std::string_view> sub_argv;
+                    sub_argv.reserve(invocation.body.size() + 1);
+                    sub_argv.push_back("prompt");
+                    sub_argv.insert(sub_argv.end(), invocation.body.begin(), invocation.body.end());
+                    auto sub = parse_chain(sub_argv, registry);
+                    if (!sub.error.empty() && result.error.empty()) {
+                        result.error = std::move(sub.error);
+                    }
+                    invocation.body_invocations = std::move(sub.invocations);
+                }
+                result.invocations.push_back(std::move(invocation));
                 current_args.clear();
                 current_body.clear();
                 pending_name  = false;
@@ -80,8 +93,9 @@ namespace dana {
                 // The body starts at the first dot token; everything before it is
                 // the loop's own flags and selector.
                 if (arg == ".end") {
-                    result.error = "prompt: unexpected .end";
-                    return result;
+                    // An empty body (e.g. `.each --list .end`) closes here.
+                    save_current();
+                    continue;
                 }
                 if (arg.starts_with('.') && arg.size() > 1) {
                     in_body    = true;
@@ -110,11 +124,11 @@ namespace dana {
             std::string_view prompt_name;
             bool             shorthand = false;
             if (arg.starts_with('.') || (arg.starts_with('-') && arg.size() > 1 && !arg.starts_with("--") &&
-                                         (std::isalnum(static_cast<unsigned char>(arg[1])) != 0)))
+                                         (std::isalnum(static_cast<std::uint8_t>(arg[1])) != 0)))
             {
                 prompt_name = arg.substr(1);
                 shorthand   = true;
-            } else if (matched_names == 0 && !arg.empty() && std::isalnum(static_cast<unsigned char>(arg[0])) != 0) {
+            } else if (matched_names == 0 && !arg.empty() && std::isalnum(static_cast<std::uint8_t>(arg[0])) != 0) {
                 // Only the first bare token can name a prompt; later bare words
                 // are arguments.
                 prompt_name = arg;

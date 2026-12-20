@@ -13,6 +13,8 @@
 
 namespace dana {
 
+    // todo: finalizers are no longer needed, remove them completely; we can easily replace it with `ctx.post_next_sink()`; allowing the tool to `co_await` on it, and then do whatever they need to after that which would essentially be the same as finalizers.
+
     // One segment that may have a post-chain hook: its descriptor and the args
     // that prompt actually saw (a sink's shared flags already stripped).
     struct [[nodiscard]] finalize_target {

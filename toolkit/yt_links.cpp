@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::toolkit {
 
@@ -232,7 +233,7 @@ namespace dana::toolkit {
             return out;
         }
 
-        enum struct [[nodiscard]] check_state : unsigned char {
+        enum struct [[nodiscard]] check_state : std::uint8_t {
             exists,
             not_found,
             unchecked

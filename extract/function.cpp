@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::extract {
 
@@ -40,7 +41,7 @@ namespace dana::extract {
         }
 
         bool is_word_char(char c) {
-            auto const uc = static_cast<unsigned char>(c);
+            auto const uc = static_cast<std::uint8_t>(c);
             return std::isalnum(uc) != 0 || c == '_';
         }
 
@@ -58,12 +59,12 @@ namespace dana::extract {
                     continue;
                 }
                 auto j = end;
-                while (j < line.size() && std::isspace(static_cast<unsigned char>(line[j])) != 0) {
+                while (j < line.size() && std::isspace(static_cast<std::uint8_t>(line[j])) != 0) {
                     ++j;
                 }
                 if (j < line.size() && line[j] == '=') {
                     ++j;
-                    while (j < line.size() && std::isspace(static_cast<unsigned char>(line[j])) != 0) {
+                    while (j < line.size() && std::isspace(static_cast<std::uint8_t>(line[j])) != 0) {
                         ++j;
                     }
                 }

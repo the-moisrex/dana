@@ -17,7 +17,7 @@ namespace {
     constexpr std::uint64_t pack(std::string_view const src) noexcept try {
         std::uint64_t key = 0;
         for (std::size_t i = 0; i < src.size(); ++i) {
-            key |= static_cast<std::uint64_t>(static_cast<unsigned char>(src.at(i))) << (CHAR_BIT * i);
+            key |= static_cast<std::uint64_t>(static_cast<std::uint8_t>(src.at(i))) << (CHAR_BIT * i);
         }
         return key;
     } catch (...) {

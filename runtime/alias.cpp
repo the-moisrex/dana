@@ -16,7 +16,7 @@ namespace dana::alias {
     namespace {
 
         bool is_path_char(char c) {
-            auto const byte = static_cast<unsigned char>(c);
+            auto const byte = static_cast<std::uint8_t>(c);
             return std::isalnum(byte) != 0 || c == '_' || c == '-' || c == '.' || c == '/' || c == '~';
         }
 
@@ -41,7 +41,7 @@ namespace dana::alias {
         std::uint64_t fnv1a(std::string_view text) {
             std::uint64_t hash = 1'469'598'103'934'665'603ULL;
             for (char const c : text) {
-                hash ^= static_cast<unsigned char>(c);
+                hash ^= static_cast<std::uint8_t>(c);
                 hash *= 1'099'511'628'211ULL;
             }
             return hash;

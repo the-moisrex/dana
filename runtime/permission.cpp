@@ -18,6 +18,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::permission {
 
@@ -70,7 +71,7 @@ namespace dana::permission {
 
         char fold(char value, bool path) {
             if (path && case_insensitive_paths()) {
-                return static_cast<char>(std::tolower(static_cast<unsigned char>(value)));
+                return static_cast<char>(std::tolower(static_cast<std::uint8_t>(value)));
             }
             return value;
         }
@@ -163,7 +164,7 @@ namespace dana::permission {
                     }
                     continue;
                 }
-                if (std::isspace(static_cast<unsigned char>(value)) != 0 || value == ';' || value == '|' ||
+                if (std::isspace(static_cast<std::uint8_t>(value)) != 0 || value == ';' || value == '|' ||
                     value == '&' || value == '(' || value == ')' || value == '<' || value == '>')
                 {
                     flush();
@@ -183,7 +184,7 @@ namespace dana::permission {
             std::vector<std::string> words;
             std::string              current;
             for (char const value : command) {
-                if (std::isspace(static_cast<unsigned char>(value)) != 0) {
+                if (std::isspace(static_cast<std::uint8_t>(value)) != 0) {
                     if (!current.empty()) {
                         words.push_back(std::move(current));
                         current.clear();
@@ -836,7 +837,7 @@ namespace dana::permission {
         if (!read) {
             return {reply_kind::reject, "tool call cancelled\n"};
         }
-        char const answer = static_cast<char>(std::tolower(static_cast<unsigned char>(line[0])));
+        char const answer = static_cast<char>(std::tolower(static_cast<std::uint8_t>(line[0])));
         if (answer == 'y') {
             return {reply_kind::once, {}};
         }

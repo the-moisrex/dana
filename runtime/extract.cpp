@@ -14,6 +14,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::extract {
 
@@ -35,7 +36,7 @@ namespace dana::extract {
                 return false;
             }
             return std::ranges::all_of(text.substr(i), [](char c) {
-                return std::isdigit(static_cast<unsigned char>(c)) != 0;
+                return std::isdigit(static_cast<std::uint8_t>(c)) != 0;
             });
         }
 
@@ -45,12 +46,12 @@ namespace dana::extract {
             if (name.empty()) {
                 return false;
             }
-            auto const first = static_cast<unsigned char>(name.front());
+            auto const first = static_cast<std::uint8_t>(name.front());
             if (std::isalpha(first) == 0 && name.front() != '_') {
                 return false;
             }
             return std::ranges::all_of(name, [](char c) {
-                auto const uc = static_cast<unsigned char>(c);
+                auto const uc = static_cast<std::uint8_t>(c);
                 return std::isalnum(uc) != 0 || c == '_' || c == '.' || c == '-';
             });
         }

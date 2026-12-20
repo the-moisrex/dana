@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <cstdint>
 
 namespace dana::tui {
 
@@ -169,7 +170,7 @@ namespace dana::tui {
             }
 
             std::size_t digits = 0;
-            while (digits < text.size() && std::isdigit(static_cast<unsigned char>(text[digits])) != 0) {
+            while (digits < text.size() && std::isdigit(static_cast<std::uint8_t>(text[digits])) != 0) {
                 ++digits;
             }
             if (digits > 0 && digits < text.size() && (text[digits] == '.' || text[digits] == ')') &&
@@ -271,7 +272,7 @@ namespace dana::tui {
             return true;
         }
 
-        enum struct [[nodiscard]] align : unsigned char {
+        enum struct [[nodiscard]] align : std::uint8_t {
             left,
             center,
             right
@@ -307,7 +308,7 @@ namespace dana::tui {
             std::string out;
             out.reserve(text.size());
             for (char const c : text) {
-                out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                out += static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
             }
             return out;
         }
@@ -500,10 +501,10 @@ namespace dana::tui {
                     }
                 }
                 if (current == '_') {
-                    bool const left_ok = index == 0 || std::isalnum(static_cast<unsigned char>(text[index - 1])) == 0;
+                    bool const left_ok = index == 0 || std::isalnum(static_cast<std::uint8_t>(text[index - 1])) == 0;
                     auto const close   = text.find('_', index + 1);
                     if (left_ok && close != std::string_view::npos && close > index + 1 &&
-                        (close + 1 >= text.size() || std::isalnum(static_cast<unsigned char>(text[close + 1])) == 0))
+                        (close + 1 >= text.size() || std::isalnum(static_cast<std::uint8_t>(text[close + 1])) == 0))
                     {
                         flush();
                         out.append(text.substr(index + 1, close - index - 1), base.with_attrs(attr_italic));

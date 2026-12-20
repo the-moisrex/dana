@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <cstdint>
 
 namespace dana::compress {
 
@@ -28,7 +29,7 @@ namespace dana::compress {
             // The info string may carry extra attributes ("cpp title=…"): keep the first
             // word and lower-case it, mapping the C++ spellings to "cpp".
             std::size_t end = 0;
-            while (end < info.size() && std::isspace(static_cast<unsigned char>(info[end])) == 0 && info[end] != ',') {
+            while (end < info.size() && std::isspace(static_cast<std::uint8_t>(info[end])) == 0 && info[end] != ',') {
                 ++end;
             }
             std::string out;
@@ -102,7 +103,7 @@ namespace dana::compress {
             while (colon != std::string_view::npos) {
                 std::string_view const tail    = entry.substr(colon + 1);
                 bool const             numeric = !tail.empty() && std::ranges::all_of(tail, [](char c) {
-                    return std::isdigit(static_cast<unsigned char>(c)) != 0;
+                    return std::isdigit(static_cast<std::uint8_t>(c)) != 0;
                 });
                 if (!numeric) {
                     break;
@@ -123,7 +124,7 @@ namespace dana::compress {
             }
             std::string_view const ext = s.substr(dot + 1);
             return !ext.empty() && std::ranges::all_of(ext, [](char c) {
-                return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '+' || c == '#';
+                return std::isalnum(static_cast<std::uint8_t>(c)) != 0 || c == '+' || c == '#';
             });
         }
 
@@ -321,7 +322,7 @@ namespace dana::compress {
         std::string out;
         bool        pending_space = false;
         for (char const c : text) {
-            if (std::isspace(static_cast<unsigned char>(c)) != 0) {
+            if (std::isspace(static_cast<std::uint8_t>(c)) != 0) {
                 pending_space = !out.empty();
                 continue;
             }

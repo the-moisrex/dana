@@ -19,6 +19,7 @@
 #include <tuple>
 #include <unistd.h>
 #include <vector>
+#include <cstdint>
 
 using namespace dana::tui;
 
@@ -568,7 +569,7 @@ namespace {
                 }
             }
         }
-        check(found, "markdown code block keeps its background colour");
+        check(found, "markdown code block keeps its background color");
     }
 
     void test_badge_renders_in_transcript() {
@@ -600,7 +601,7 @@ namespace {
                 }
             }
         }
-        check(found, "badge paints its background colour in the transcript");
+        check(found, "badge paints its background color in the transcript");
     }
 
     void test_chain_output_is_visible() {
@@ -934,10 +935,10 @@ namespace {
         if (dot.first >= 0) {
             read_color = frame.at(dot.first, dot.second).st.fg;
             base_color = frame.at(dot.first + 6, dot.second).st.fg;
-            check(read_color != base_color, "a tool token uses a distinct colour from plain text");
+            check(read_color != base_color, "a tool token uses a distinct color from plain text");
             check((frame.at(dot.first, dot.second).st.attrs & attr_bold) != 0, "a tool token is bold");
             auto const again = render_frame(ui);
-            check(again.at(dot.first, dot.second).st.fg == read_color, "a tool colour is stable across renders");
+            check(again.at(dot.first, dot.second).st.fg == read_color, "a tool color is stable across renders");
         }
 
         app cli_ui(term, client, options);
@@ -950,8 +951,8 @@ namespace {
         color cli_color{};
         if (cli_dot.first >= 0) {
             cli_color = cli_frame.at(cli_dot.first, cli_dot.second).st.fg;
-            check(cli_color != read_color, "different tools get different colours");
-            check(cli_color != base_color, "the second tool token is also coloured");
+            check(cli_color != read_color, "different tools get different colors");
+            check(cli_color != base_color, "the second tool token is also colored");
         }
 
         app         script_ui(term, client, options);
@@ -965,9 +966,9 @@ namespace {
         check(script_read.first >= 0 && script_cli.first >= 0, "the script panel renders both tool tokens");
         if (script_read.first >= 0 && script_cli.first >= 0) {
             check(script_frame.at(script_read.first, script_read.second).st.fg == read_color,
-                  "the script panel reuses the tool colour");
+                  "the script panel reuses the tool color");
             check(script_frame.at(script_cli.first, script_cli.second).st.fg == cli_color,
-                  "the script panel keeps tool colours distinct");
+                  "the script panel keeps tool colors distinct");
         }
 
         ::setenv("PATH", saved.c_str(), 1);
@@ -1933,15 +1934,15 @@ namespace {
         std::vector<color> seen;
         for (int i = 0; i < 3; ++i) {
             color const value = badge_color();
-            check(std::ranges::find(seen, value) == seen.end(), "each agent has a unique badge colour");
-            check(composer_bar_color() == value, "the composer accent bar uses the active agent colour");
-            check(status_bar_color() == value, "the status bar accent bar uses the active agent colour");
+            check(std::ranges::find(seen, value) == seen.end(), "each agent has a unique badge color");
+            check(composer_bar_color() == value, "the composer accent bar uses the active agent color");
+            check(status_bar_color() == value, "the status bar accent bar uses the active agent color");
             seen.push_back(value);
             ui.handle_key(special(key_kind::backtab));
         }
 
         // A long cwd overflows the status row; clipping must keep the badge
-        // colour instead of flattening the whole line to dim text.
+        // color instead of flattening the whole line to dim text.
         terminal_session narrow_term;
         narrow_term.set_size(60, 24);
         app_options narrow_options;
@@ -1956,9 +1957,9 @@ namespace {
         narrow_ui.render(narrow_frame, cursor_x, cursor_y, cursor_visible);
         check(narrow_frame.at(3, 22).ch == U'B', "the badge stays visible when the status row overflows");
         check(narrow_frame.at(3, 22).st.fg == seen.front(),
-              "the badge keeps its agent colour when the status row overflows");
+              "the badge keeps its agent color when the status row overflows");
         check(narrow_frame.at(3, 22).st.fg == badge_color(),
-              "the overflowing status row uses the same badge colour as the wide one");
+              "the overflowing status row uses the same badge color as the wide one");
     }
 
     void test_status_bar_is_a_block_without_duplicates() {

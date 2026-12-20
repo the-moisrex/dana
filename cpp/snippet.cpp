@@ -30,7 +30,7 @@ namespace dana::cpp_core {
 
         [[nodiscard]] bool is_word(char const c) noexcept {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
-                   static_cast<unsigned char>(c) >= 128;
+                   static_cast<std::uint8_t>(c) >= 128;
         }
 
         [[nodiscard]] std::vector<std::string_view> split_lines(std::string_view text) {

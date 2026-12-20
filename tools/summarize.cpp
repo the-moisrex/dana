@@ -9,6 +9,7 @@
 #include <cctype>
 #include <string>
 #include <string_view>
+#include <cstdint>
 
 namespace dana {
 
@@ -39,7 +40,7 @@ namespace dana {
                 return false; // the + needs at least one character
             }
             return std::ranges::all_of(rest, [](char c) {
-                return std::isspace(static_cast<unsigned char>(c)) == 0;
+                return std::isspace(static_cast<std::uint8_t>(c)) == 0;
             });
         }
 

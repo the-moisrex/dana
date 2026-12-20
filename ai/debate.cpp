@@ -23,6 +23,7 @@
 #include <unistd.h>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::ai {
 
@@ -56,7 +57,7 @@ namespace dana::ai {
         }
 
         bool is_word_char(char value) {
-            return std::isalnum(static_cast<unsigned char>(value)) != 0 || value == '_';
+            return std::isalnum(static_cast<std::uint8_t>(value)) != 0 || value == '_';
         }
 
         bool equals_ignore_case(std::string_view left, std::string_view right) {
@@ -64,8 +65,8 @@ namespace dana::ai {
                 return false;
             }
             for (std::size_t i = 0; i < left.size(); ++i) {
-                if (std::tolower(static_cast<unsigned char>(left[i])) !=
-                    std::tolower(static_cast<unsigned char>(right[i])))
+                if (std::tolower(static_cast<std::uint8_t>(left[i])) !=
+                    std::tolower(static_cast<std::uint8_t>(right[i])))
                 {
                     return false;
                 }
@@ -97,14 +98,14 @@ namespace dana::ai {
                 }
                 auto const  line  = answer.substr(position, end - position);
                 std::size_t start = 0;
-                while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start])) != 0) {
+                while (start < line.size() && std::isspace(static_cast<std::uint8_t>(line[start])) != 0) {
                     ++start;
                 }
                 auto const                 rest   = line.substr(start);
                 constexpr std::string_view prefix = "verdict:";
                 if (rest.size() >= prefix.size() && equals_ignore_case(rest.substr(0, prefix.size()), prefix)) {
                     std::size_t value_at = prefix.size();
-                    while (value_at < rest.size() && std::isspace(static_cast<unsigned char>(rest[value_at])) != 0) {
+                    while (value_at < rest.size() && std::isspace(static_cast<std::uint8_t>(rest[value_at])) != 0) {
                         ++value_at;
                     }
                     std::string_view const value = rest.substr(value_at);

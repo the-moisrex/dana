@@ -173,7 +173,7 @@ Options:
       .files             = file_effect::embeds,
       .input             = schema::make_input(
         {
-          schema::int_flag("head", "Keep only the first N lines of each embedded file"),
+          schema::int_flag("input-head", "Keep only the first N lines of each embedded file"),
           schema::bool_flag("num", "Number the lines"),
         },
         {

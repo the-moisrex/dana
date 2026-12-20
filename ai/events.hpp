@@ -9,10 +9,11 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <cstdint>
 
 namespace dana::ai {
 
-    enum struct [[nodiscard]] event_kind : unsigned char {
+    enum struct [[nodiscard]] event_kind : std::uint8_t {
         thinking,        // reasoning text (DeepSeek reasoning_content, ChatGPT thoughts, …)
         text,            // the visible answer
         tool_call,       // a tool the *site* is running; display only
@@ -26,7 +27,7 @@ namespace dana::ai {
     // A coarse failure class carried from provider adapters to the agent loop.
     // Agent policies react only to `context_limit` (for a fresh-chat retry);
     // everything else is surfaced as a normal failure.
-    enum struct [[nodiscard]] turn_failure : unsigned char {
+    enum struct [[nodiscard]] turn_failure : std::uint8_t {
         none,
         context_limit,
         other,

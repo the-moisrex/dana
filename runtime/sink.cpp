@@ -106,7 +106,7 @@ namespace dana {
                "  --on-error MODE   abort (default), continue, or skip if the batch feeding this sink failed\n"
                "  --with-context    keep the pre-sink context for later prompts as well as this answer\n"
                "  --show-context    also print the source prompts in the final output\n"
-               "  --head N          keep only the first N lines of the context\n";
+               "  --head N          keep only the first N lines of this sink's output\n";
     }
 
     std::string_view trim_context_lines(std::string_view text, std::size_t limit) {

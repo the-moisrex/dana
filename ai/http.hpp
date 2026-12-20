@@ -6,6 +6,8 @@
 // system libcurl otherwise.
 
 #include "../core/strings.hpp"
+#include "../runtime/cancel.hpp"
+#include "../runtime/co_task.hpp"
 
 #include <functional>
 #include <nlohmann/json.hpp>
@@ -15,6 +17,10 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+namespace dana {
+    class executor;
+}
 
 namespace dana::ai {
 
@@ -91,6 +97,22 @@ namespace dana::ai {
 
     // Non-streaming requests.
     http_response  perform(http_request const& request);
+
+    // Async variants driven by the single-threaded event loop (libcurl multi
+    // integrated through CURLMOPT_SOCKETFUNCTION/CURLMOPT_TIMERFUNCTION).
+    // Retries use executor timers; cancellation removes the multi handle.
+    [[nodiscard]] co_task<http_response>
+    perform_async(executor& exec, http_request const& request, cancel_token cancel = {});
+    [[nodiscard]] co_task<http_response> stream_chunks_async(
+      executor&            exec,
+      http_request const&  request,
+      chunk_callback const& on_chunk,
+      cancel_token         cancel = {});
+    [[nodiscard]] co_task<http_response> stream_lines_async(
+      executor&           exec,
+      http_request const& request,
+      line_callback const& on_line,
+      cancel_token        cancel = {});
     nlohmann::json request_json(http_request const& request);
     std::string    request_text(http_request const& request);
 

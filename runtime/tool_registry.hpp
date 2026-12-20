@@ -1,6 +1,7 @@
 #pragma once
 
 #include "catalog_context.hpp"
+#include "co_task.hpp"
 #include "completion.hpp"
 #include "errors.hpp"
 #include "schema.hpp"
@@ -23,7 +24,8 @@ namespace dana::json_schema {
 
 namespace dana {
 
-    // Forward declarations for the MCP executor hook on `tool_descriptor`.
+    // Forward declarations for the MCP executor hook and middleware nodes.
+    struct basic_context;
     struct tool_result;
     struct tool_batch_result;
 
@@ -73,6 +75,7 @@ namespace dana {
     // the descriptor, not a different function type. The dispatcher owns the
     // barrier, the shared flags and the scheduling.
     using exec_fn      = void (*)(view const&, result&);
+    using node_fn      = node_task (*)(basic_context&);
     using preflight_fn = void (*)(view const&);
     using declare_fn   = void (*)(declaration&);
     using finalize_fn  = void (*)(finalize_view const&);
@@ -135,6 +138,9 @@ namespace dana {
         // sink is a role in the descriptor, not a different function type.
         exec_fn execute_fn                    = nullptr;
         void (*render_help_fn)(std::ostream&) = nullptr;
+        // Optional middleware entry (D10). When present the dispatcher runs this
+        // node instead of the legacy `execute_fn`.
+        node_fn step_fn                       = nullptr;
 
         chain_role role = chain_role::normal;
 

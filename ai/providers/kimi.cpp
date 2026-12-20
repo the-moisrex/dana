@@ -625,12 +625,12 @@ namespace dana::ai {
                     }
                     buffer.append(chunk);
                     while (buffer.size() >= 5) {
-                        auto const flag = static_cast<unsigned char>(buffer[0]);
+                        auto const flag = static_cast<std::uint8_t>(buffer[0]);
                         auto const length =
-                          (static_cast<std::uint32_t>(static_cast<unsigned char>(buffer[1])) << 24U) |
-                          (static_cast<std::uint32_t>(static_cast<unsigned char>(buffer[2])) << 16U) |
-                          (static_cast<std::uint32_t>(static_cast<unsigned char>(buffer[3])) << 8U) |
-                          static_cast<std::uint32_t>(static_cast<unsigned char>(buffer[4]));
+                          (static_cast<std::uint32_t>(static_cast<std::uint8_t>(buffer[1])) << 24U) |
+                          (static_cast<std::uint32_t>(static_cast<std::uint8_t>(buffer[2])) << 16U) |
+                          (static_cast<std::uint32_t>(static_cast<std::uint8_t>(buffer[3])) << 8U) |
+                          static_cast<std::uint32_t>(static_cast<std::uint8_t>(buffer[4]));
                         if (buffer.size() < 5 + length) {
                             break;
                         }

@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace dana::process {
@@ -83,6 +84,39 @@ namespace dana::process {
         bool                      m_discard_stdout{false};
         chunk_callback            m_stdout_callback;
         chunk_callback            m_stderr_callback;
+    };
+
+    // Incremental pull-based process stream for coroutine tools that want to
+    // `co_yield` chunks as they arrive. Calls still block between yields; this is
+    // the P2.10 bridge until the async event-loop executor (P3.5/P3.6).
+    class [[nodiscard]] process_stream {
+      public:
+        process_stream(
+          std::vector<std::string>  argv,
+          std::string               stdin_data = {},
+          std::chrono::milliseconds timeout    = {},
+          stderr_mode               stderr     = stderr_mode::inherit);
+        process_stream(process_stream const&)            = delete;
+        process_stream& operator=(process_stream const&) = delete;
+        ~process_stream();
+
+        // Blocks until the next stdout chunk, EOF, or timeout. Returns nullopt on
+        // EOF/timeout/failure.
+        [[nodiscard]] std::optional<std::string> read_stdout();
+
+        // Reaps the child. Safe to call after read_stdout() returns nullopt.
+        command_result wait();
+
+        void kill(int sig = 9);
+
+      private:
+        pid_t                                  m_pid = -1;
+        int                                    m_out_fd = -1;
+        std::chrono::milliseconds              m_timeout{};
+        std::chrono::steady_clock::time_point  m_deadline{};
+        bool                                   m_timed_out = false;
+        bool                                   m_waited    = false;
+        std::thread                            m_writer;
     };
 
     // Runs a bash script snippet (`/bin/bash -c <script>`), with "extras..." passed

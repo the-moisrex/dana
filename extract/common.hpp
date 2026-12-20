@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::extract {
 
@@ -77,7 +78,7 @@ namespace dana::extract {
         auto const wanted = [&] {
             std::string out(label);
             for (char& c : out) {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                c = static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
             }
             return out;
         }();
@@ -90,7 +91,7 @@ namespace dana::extract {
             std::string_view line = text.substr(begin, (end == std::string_view::npos ? text.size() : end) - begin);
             line                  = trim_view(line);
             if (line.size() >= 2 && (line.front() == '-' || line.front() == '*') &&
-                std::isspace(static_cast<unsigned char>(line[1])) != 0)
+                std::isspace(static_cast<std::uint8_t>(line[1])) != 0)
             {
                 line = trim_view(line.substr(2));
             }
@@ -106,7 +107,7 @@ namespace dana::extract {
                 if (plain) {
                     std::string lowered(name);
                     for (char& c : lowered) {
-                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                        c = static_cast<char>(std::tolower(static_cast<std::uint8_t>(c)));
                     }
                     if (lowered == wanted) {
                         auto value = clean_field_value(line.substr(sep + 1));

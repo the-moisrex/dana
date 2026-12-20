@@ -32,7 +32,7 @@ namespace dana::lsp {
         };
 
         [[nodiscard]] decoded decode_utf8(std::string_view text, std::size_t pos) {
-            auto const lead = static_cast<unsigned char>(text[pos]);
+            auto const lead = static_cast<std::uint8_t>(text[pos]);
             if (lead < 0x80U) {
                 return {.cp = lead, .length = 1};
             }
@@ -54,7 +54,7 @@ namespace dana::lsp {
                 return {.cp = lead, .length = 1};
             }
             for (std::size_t i = 1; i < length; ++i) {
-                auto const continuation = static_cast<unsigned char>(text[pos + i]);
+                auto const continuation = static_cast<std::uint8_t>(text[pos + i]);
                 if ((continuation & 0xC0U) != 0x80U) {
                     return {.cp = lead, .length = 1};
                 }

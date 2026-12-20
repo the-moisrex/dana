@@ -1,17 +1,20 @@
 #include "tool_exec.hpp"
 
 #include "background.hpp"
+#include "co_task.hpp"
 #include "errors.hpp"
 #include "json_schema.hpp"
 #include "policy.hpp"
 #include "tool_registry.hpp"
 
+#include <array>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -72,13 +75,13 @@ namespace dana {
         // Keep the model-facing content bounded. Back off to a UTF-8 boundary so
         // a multi-byte character is never split.
         std::string truncate_content(std::string content, std::size_t max_bytes) {
-            constexpr unsigned char continuation_mask = 0xC0U;
-            constexpr unsigned char continuation_bits = 0x80U;
+            constexpr std::uint8_t continuation_mask = 0xC0U;
+            constexpr std::uint8_t continuation_bits = 0x80U;
             if (max_bytes == 0 || content.size() <= max_bytes) {
                 return content;
             }
             std::size_t cut = max_bytes;
-            while (cut > 0 && (static_cast<unsigned char>(content.at(cut)) & continuation_mask) == continuation_bits) {
+            while (cut > 0 && (static_cast<std::uint8_t>(content.at(cut)) & continuation_mask) == continuation_bits) {
                 --cut;
             }
             content.resize(cut);
@@ -190,101 +193,131 @@ namespace dana {
 
     } // namespace
 
-    tool_result execute_tool(
-      view const&                 current,
-      tool_call::call const&      call,
-      catalog_context const&      ctx,
-      tool_execute_options const& opts) {
-        tool_result out;
-        out.call_id = call.id;
-        out.name    = call.name;
+    namespace {
 
-        // 1. Resolve the descriptor.
-        tool_descriptor const* desc = find_tool(call.name);
-        if (desc == nullptr) {
-            // If the tool was advertised this turn, it disappeared mid-turn: that
-            // is a stale catalog, not an unknown name.
-            if (opts.snapshot != nullptr && opts.snapshot->contains(call.name)) {
-                out.status        = tool_status::unavailable;
-                out.error_message = "'" + call.name + "' disappeared since the catalog snapshot\n";
-            } else {
-                out.status        = tool_status::unknown_tool;
-                out.error_message = "unknown tool '" + call.name + "'\n";
+        // The fixed per-call pipeline as ordered step functions. Each step
+        // returns false when it has produced a final result (or short-circuited
+        // on an error); the order below is the security/authorization contract.
+        struct exec_pipeline {
+            view const*                 current = nullptr;
+            tool_call::call const*      call    = nullptr;
+            catalog_context const*      ctx     = nullptr;
+            tool_execute_options const* opts    = nullptr;
+            tool_result*                out     = nullptr;
+
+            tool_descriptor const*          desc = nullptr;
+            std::unique_ptr<policy::engine> owned_engine;
+            policy::engine*                 engine = nullptr;
+            std::vector<std::string>        argv;
+        };
+
+        policy::engine& ensure_engine(exec_pipeline& state) {
+            if (state.engine == nullptr) {
+                state.owned_engine = std::make_unique<policy::engine>(env_of(*state.current));
+                state.engine       = state.owned_engine.get();
             }
-            out.content = out.error_message;
-            return out;
+            return *state.engine;
         }
 
-        // 1b. A tool that was advertised must still match the frozen snapshot.
-        // A tool that was never advertised is not rejected here: catalog
-        // omission is not authorization, so it still goes through policy.
-        if (opts.snapshot != nullptr) {
+        bool step_resolve(exec_pipeline& state) {
+            auto const& opts = *state.opts;
+            auto const& call = *state.call;
+            auto&       out  = *state.out;
+            state.desc       = find_tool(call.name);
+            if (state.desc == nullptr) {
+                if (opts.snapshot != nullptr && opts.snapshot->contains(call.name)) {
+                    out.status        = tool_status::unavailable;
+                    out.error_message = "'" + call.name + "' disappeared since the catalog snapshot\n";
+                } else {
+                    out.status        = tool_status::unknown_tool;
+                    out.error_message = "unknown tool '" + call.name + "'\n";
+                }
+                out.content = out.error_message;
+                return false;
+            }
+            return true;
+        }
+
+        bool step_snapshot(exec_pipeline& state) {
+            auto const& opts = *state.opts;
+            auto const& call = *state.call;
+            auto&       out  = *state.out;
+            if (opts.snapshot == nullptr) {
+                return true;
+            }
             if (auto const* entry = opts.snapshot->find(call.name);
-                entry != nullptr && tool_schema_fingerprint(*desc) != entry->fingerprint)
+                entry != nullptr && tool_schema_fingerprint(*state.desc) != entry->fingerprint)
             {
                 out.status        = tool_status::unavailable;
                 out.error_message = "'" + call.name + "' changed since the catalog snapshot\n";
                 out.content       = out.error_message;
-                return out;
+                return false;
             }
+            return true;
         }
 
-        // 2. Availability (not authorization).
-        if (desc->tool_available_fn != nullptr && !desc->tool_available_fn(ctx)) {
-            out.status        = tool_status::unavailable;
-            out.error_message = "'" + call.name + "' is not available in this session\n";
-            out.content       = out.error_message;
-            return out;
+        bool step_availability(exec_pipeline& state) {
+            auto const& call = *state.call;
+            auto&       out  = *state.out;
+            if (state.desc->tool_available_fn != nullptr && !state.desc->tool_available_fn(*state.ctx)) {
+                out.status        = tool_status::unavailable;
+                out.error_message = "'" + call.name + "' is not available in this session\n";
+                out.content       = out.error_message;
+                return false;
+            }
+            return true;
         }
 
-        // 2a. Capability enforcement. The run's grant must cover every bit the
-        // descriptor requires, including call-dependent bits; catalog omission
-        // is not authorization, so this runs before agent policy and user
-        // approval.
-        {
-            access const granted  = current.granted & ctx.granted;
-            access const required = required_for_call(*desc, call);
+        bool step_capability(exec_pipeline& state) {
+            auto const& call = *state.call;
+            auto&       out  = *state.out;
+            access const granted  = state.current->granted & state.ctx->granted;
+            access const required = required_for_call(*state.desc, call);
             if (!covers(granted, required)) {
                 access const missing = required & ~granted;
                 out.status           = tool_status::permission_denied;
                 out.error_message    = "'" + call.name + "' requires capability '" + to_string(required) +
                                        "' (missing capability: " + to_string(missing) + ")\n";
                 out.content          = out.error_message;
-                return out;
+                return false;
             }
+            return true;
         }
 
-        // 2b. Agent authorization. This is the agent's own execution boundary
-        // (e.g. a plan agent denying edit/write), checked before policy.
-        if (opts.authorize) {
+        bool step_authorize_agent(exec_pipeline& state) {
+            auto const& opts = *state.opts;
+            auto const& call = *state.call;
+            auto&       out  = *state.out;
+            if (!opts.authorize) {
+                return true;
+            }
             std::string reason;
             if (!opts.authorize(call, reason)) {
                 out.status        = tool_status::permission_denied;
                 out.error_message = reason.empty() ? "tool call denied by the agent\n" : reason;
                 out.content       = out.error_message;
-                return out;
+                return false;
             }
+            return true;
         }
 
-        // 3b. MCP-backed tools take the raw JSON input: there is no local argv
-        // contract to validate, and the call runs over the connection that
-        // discovered it. Authorization still happens here, before the remote
-        // request, using the tool name plus its arguments as the policy subject.
-        if (desc->remote_exec_fn != nullptr) {
-            std::unique_ptr<policy::engine> owned_engine;
-            policy::engine*                 engine = opts.engine;
-            if (engine == nullptr) {
-                owned_engine = std::make_unique<policy::engine>(env_of(current));
-                engine       = owned_engine.get();
+        bool step_remote(exec_pipeline& state) {
+            auto const& opts = *state.opts;
+            auto const& call = *state.call;
+            auto&       out  = *state.out;
+            if (state.desc->remote_exec_fn == nullptr) {
+                return true;
             }
+            auto& engine = ensure_engine(state);
             std::vector<std::string> const policy_argv = remote_policy_argv(call.input);
             if (!opts.authorized) {
-                if (auto denied = authorize_call(call, *desc, opts, *engine, policy_argv, env_of(current))) {
-                    return *denied;
+                if (auto denied = authorize_call(call, *state.desc, opts, engine, policy_argv, env_of(*state.current))) {
+                    out = std::move(*denied);
+                    return false;
                 }
             }
             try {
-                out = desc->remote_exec_fn(call, ctx);
+                out = state.desc->remote_exec_fn(call, *state.ctx);
             } catch (tool_error const& err) {
                 out.status        = is_timeout(err.what()) ? tool_status::timeout : tool_status::internal_error;
                 out.error_message = err.what();
@@ -297,43 +330,49 @@ namespace dana {
             out.call_id = call.id;
             out.name    = call.name;
             out.content = truncate_content(std::move(out.content), opts.max_content_bytes);
-            return out;
+            return false;
         }
 
-        // 4. Validate the arguments and turn them into argv.
-        std::vector<std::string> argv;
-        try {
-            argv = tool_call::to_argv(call);
-        } catch (tool_error const& err) {
-            out.status        = tool_status::invalid_arguments;
-            out.error_message = err.what();
-            out.content       = body_of(err);
-            return out;
-        }
-
-        // 5. Authorization. Read-only tools reach `allow` through the policy
-        // engine (see `decide_tool`), not an unprotected bypass. Reuse the
-        // caller's per-turn engine when given one, so approvals persist.
-        std::unique_ptr<policy::engine> owned_engine;
-        policy::engine*                 engine = opts.engine;
-        if (engine == nullptr) {
-            owned_engine = std::make_unique<policy::engine>(env_of(current));
-            engine       = owned_engine.get();
-        }
-        if (!opts.authorized) {
-            if (auto denied = authorize_call(call, *desc, opts, *engine, argv, env_of(current))) {
-                return *denied;
+        bool step_argv(exec_pipeline& state) {
+            auto const& call = *state.call;
+            auto&       out  = *state.out;
+            try {
+                state.argv = tool_call::to_argv(call);
+            } catch (tool_error const& err) {
+                out.status        = tool_status::invalid_arguments;
+                out.error_message = err.what();
+                out.content       = body_of(err);
+                return false;
             }
+            return true;
         }
 
-        // 5b. A background shell starts the job and returns immediately. The
-        // loop polls `background::poll` at the next step and injects the result.
-        if (opts.background) {
+        bool step_policy(exec_pipeline& state) {
+            auto const& opts = *state.opts;
+            auto const& call = *state.call;
+            auto&       out  = *state.out;
+            auto&       engine = ensure_engine(state);
+            if (!opts.authorized) {
+                if (auto denied = authorize_call(call, *state.desc, opts, engine, state.argv, env_of(*state.current))) {
+                    out = std::move(*denied);
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        bool step_background(exec_pipeline& state) {
+            auto const& opts = *state.opts;
+            auto const& call = *state.call;
+            auto&       out  = *state.out;
+            if (!opts.background) {
+                return true;
+            }
             if (call.name != "cli" && call.name != "shell") {
                 out.status        = tool_status::unavailable;
                 out.error_message = "background execution is only available for `cli`\n";
                 out.content       = out.error_message;
-                return out;
+                return false;
             }
             std::string command;
             for (char const* key : {"COMMAND", "command"}) {
@@ -347,9 +386,9 @@ namespace dana {
                 out.status        = tool_status::invalid_arguments;
                 out.error_message = "cli: a background command needs a non-empty COMMAND\n";
                 out.content       = out.error_message;
-                return out;
+                return false;
             }
-            std::string workdir = env_of(current).working_dir.string();
+            std::string workdir = env_of(*state.current).working_dir.string();
             if (auto const it = call.input.find("workdir"); it != call.input.end() && it->is_string()) {
                 workdir = it->get<std::string>();
             }
@@ -359,7 +398,7 @@ namespace dana {
                 out.status        = tool_status::internal_error;
                 out.error_message = std::move(error);
                 out.content       = out.error_message;
-                return out;
+                return false;
             }
             out.status = tool_status::running;
             out.value  = {
@@ -367,44 +406,91 @@ namespace dana {
             };
             out.content =
               "started background shell " + id + "; its output will arrive as a <background-result> when it finishes\n";
-            return out;
+            return false;
         }
 
-        // 6. Execute in-process.
-        try {
-            result const res = run_sub_tool(current, call.name, argv, std::nullopt, nullptr, false);
-            out.content      = body_of(res);
-            out.folded       = res.folded;
+        bool step_execute(exec_pipeline& state) {
+            auto const& opts = *state.opts;
+            auto const& call = *state.call;
+            auto&       out  = *state.out;
+            try {
+                result const res = run_sub_tool(*state.current, call.name, state.argv, std::nullopt, nullptr, false);
+                out.content      = body_of(res);
+                out.folded       = res.folded;
 
-            // 7. Validate structured output when the tool declares a schema.
-            if (desc->output_schema != nullptr && opts.validate_output) {
-                try {
-                    nlohmann::json const parsed = nlohmann::json::parse(res.out);
-                    if (desc->compiled_output_schema != nullptr) {
-                        desc->compiled_output_schema->validate(parsed);
-                    } else {
-                        json_schema::Schema::parse_literal(desc->output_schema).validate(parsed);
+                if (state.desc->output_schema != nullptr && opts.validate_output) {
+                    try {
+                        nlohmann::json const parsed = nlohmann::json::parse(res.out);
+                        if (state.desc->compiled_output_schema != nullptr) {
+                            state.desc->compiled_output_schema->validate(parsed);
+                        } else {
+                            json_schema::Schema::parse_literal(state.desc->output_schema).validate(parsed);
+                        }
+                        out.value = parsed;
+                    } catch (std::exception const& err) {
+                        out.status         = tool_status::invalid_structured_output;
+                        out.error_message  = err.what();
+                        out.content       += "\n[tool output did not match its schema: ";
+                        out.content       += err.what();
+                        out.content       += "]\n";
                     }
-                    out.value = parsed;
-                } catch (std::exception const& err) {
-                    out.status         = tool_status::invalid_structured_output;
-                    out.error_message  = err.what();
-                    out.content       += "\n[tool output did not match its schema: ";
-                    out.content       += err.what();
-                    out.content       += "]\n";
                 }
+            } catch (usage_error const& err) {
+                out.status        = tool_status::invalid_arguments;
+                out.error_message = err.what();
+                out.content       = body_of(err);
+            } catch (tool_error const& err) {
+                out.status        = is_timeout(err.what()) ? tool_status::timeout : tool_status::internal_error;
+                out.error_message = err.what();
+                out.content       = body_of(err);
             }
-        } catch (usage_error const& err) {
-            out.status        = tool_status::invalid_arguments;
-            out.error_message = err.what();
-            out.content       = body_of(err);
-        } catch (tool_error const& err) {
-            out.status        = is_timeout(err.what()) ? tool_status::timeout : tool_status::internal_error;
-            out.error_message = err.what();
-            out.content       = body_of(err);
+            return true;
         }
 
-        out.content = truncate_content(std::move(out.content), opts.max_content_bytes);
+        bool step_truncate(exec_pipeline& state) {
+            auto& out   = *state.out;
+            out.content = truncate_content(std::move(out.content), state.opts->max_content_bytes);
+            return false;
+        }
+
+        using pipeline_step = bool (*)(exec_pipeline&);
+
+        constexpr std::array<pipeline_step, 11> kExecPipeline{
+          &step_resolve,
+          &step_snapshot,
+          &step_availability,
+          &step_capability,
+          &step_authorize_agent,
+          &step_remote,
+          &step_argv,
+          &step_policy,
+          &step_background,
+          &step_execute,
+          &step_truncate,
+        };
+
+    } // namespace
+
+    tool_result execute_tool(
+      view const&                 current,
+      tool_call::call const&      call,
+      catalog_context const&      ctx,
+      tool_execute_options const& opts) {
+        tool_result out;
+        out.call_id = call.id;
+        out.name    = call.name;
+
+        exec_pipeline state;
+        state.current = &current;
+        state.call    = &call;
+        state.ctx     = &ctx;
+        state.opts    = &opts;
+        state.out     = &out;
+        for (auto const step : kExecPipeline) {
+            if (!step(state)) {
+                break;
+            }
+        }
         return out;
     }
 
@@ -412,114 +498,126 @@ namespace dana {
         return run_tool_calls(current, tool_call::extract(text), opts);
     }
 
-    tool_batch_result
-    run_tool_calls(view const& current, std::vector<tool_call::call> calls, tool_batch_options const& opts) {
-        tool_batch_result out;
-        out.calls = std::move(calls);
-        if (out.calls.empty()) {
-            return out;
+    namespace {
+
+        co_task<tool_result> execute_call_task(
+          view const&                 current,
+          tool_call::call const&      call,
+          catalog_context const&      ctx,
+          tool_execute_options const& run_opts) {
+            co_return execute_tool(current, call, ctx, run_opts);
         }
 
-        std::string dropped_note;
-        if (opts.max_calls != 0 && out.calls.size() > opts.max_calls) {
-            std::size_t const dropped = out.calls.size() - opts.max_calls;
-            // Name the calls that did not run, so the model resends exactly those
-            // instead of guessing or re-deriving the whole batch.
-            std::string names;
-            for (std::size_t index = opts.max_calls; index < out.calls.size(); ++index) {
-                names += "  - ";
-                names += tool_call::describe(out.calls.at(index));
-                names += '\n';
+        co_task<tool_batch_result> run_tool_calls_task(
+          view const&                 current,
+          std::vector<tool_call::call> calls,
+          tool_batch_options          opts) {
+            tool_batch_result out;
+            out.calls = std::move(calls);
+            if (out.calls.empty()) {
+                co_return out;
             }
-            out.calls.resize(opts.max_calls);
-            dropped_note = "[dropped " + std::to_string(dropped) + " call(s); the per-turn limit is " +
-                           std::to_string(opts.max_calls) + ". Resend only these next turn:\n" + names + "]\n";
-        }
 
-        catalog_context const ctx{
-          .session_id   = {},
-          .workspace    = env_of(current).working_dir.string(),
-          .prior        = &prior_of(current),
-          .chain        = &current,
-          .ask_question = opts.ask_question ? &opts.ask_question : nullptr,
-          .granted      = current.granted,
-        };
-
-        // One engine for the whole turn: `[a]lways`/`[d]eny` answers and the
-        // loaded policy files persist across the calls below.
-        policy::engine engine(env_of(current));
-        engine.set_yes(opts.yes);
-
-        nlohmann::ordered_json report = nlohmann::ordered_json::array();
-        std::string            blocks;
-
-        for (auto const& call : out.calls) {
-            if (opts.on_start) {
-                opts.on_start(call);
+            std::string dropped_note;
+            if (opts.max_calls != 0 && out.calls.size() > opts.max_calls) {
+                std::size_t const dropped = out.calls.size() - opts.max_calls;
+                std::string       names;
+                for (std::size_t index = opts.max_calls; index < out.calls.size(); ++index) {
+                    names += "  - ";
+                    names += tool_call::describe(out.calls.at(index));
+                    names += '\n';
+                }
+                out.calls.resize(opts.max_calls);
+                dropped_note = "[dropped " + std::to_string(dropped) + " call(s); the per-turn limit is " +
+                               std::to_string(opts.max_calls) + ". Resend only these next turn:\n" + names + "]\n";
             }
-            // The session guard runs before authorization and execution.
-            if (opts.guard) {
-                std::string reason;
-                if (!opts.guard(call, reason)) {
-                    if (reason.empty()) {
-                        reason = "tool call rejected by the session guard\n";
+
+            catalog_context const ctx{
+              .session_id   = {},
+              .workspace    = env_of(current).working_dir.string(),
+              .prior        = &prior_of(current),
+              .chain        = &current,
+              .ask_question = opts.ask_question ? &opts.ask_question : nullptr,
+              .granted      = current.granted,
+            };
+
+            policy::engine engine(env_of(current));
+            engine.set_yes(opts.yes);
+
+            nlohmann::ordered_json report = nlohmann::ordered_json::array();
+            std::string            blocks;
+
+            for (auto const& call : out.calls) {
+                if (opts.on_start) {
+                    opts.on_start(call);
+                }
+                if (opts.guard) {
+                    std::string reason;
+                    if (!opts.guard(call, reason)) {
+                        if (reason.empty()) {
+                            reason = "tool call rejected by the session guard\n";
+                        }
+                        blocks +=
+                          tool_call::format_result(call, reason, to_exit_code(tool_status::permission_denied), false);
+                        out.failed_calls.push_back(call.name);
+                        record(out, report, call, reason, tool_status::permission_denied);
+                        if (opts.on_result) {
+                            tool_result rejected;
+                            rejected.content = reason;
+                            rejected.status  = tool_status::permission_denied;
+                            opts.on_result(call, rejected);
+                        }
+                        if (opts.abort_on_error) {
+                            throw tool_error{to_exit_code(tool_status::permission_denied), reason, blocks};
+                        }
+                        continue;
                     }
-                    blocks +=
-                      tool_call::format_result(call, reason, to_exit_code(tool_status::permission_denied), false);
+                }
+
+                tool_execute_options run_opts;
+                run_opts.yes               = opts.yes;
+                run_opts.engine            = &engine;
+                run_opts.snapshot          = opts.snapshot;
+                run_opts.authorize         = opts.authorize;
+                run_opts.permission_policy = opts.permission_policy;
+                run_opts.ask               = opts.ask;
+                run_opts.on_always         = opts.on_always;
+                run_opts.ask_question      = opts.ask_question;
+                run_opts.background        = call.input.is_object() && call.input.value("background", false);
+                tool_result const res      = co_await execute_call_task(current, call, ctx, run_opts);
+                bool const        succeeded = ok(res);
+                if (opts.on_result) {
+                    opts.on_result(call, res);
+                }
+
+                blocks += tool_call::format_result(call, res.content, to_exit_code(res.status), succeeded);
+                record(out, report, call, res.content, res.status);
+                if (!succeeded) {
                     out.failed_calls.push_back(call.name);
-                    record(out, report, call, reason, tool_status::permission_denied);
-                    if (opts.on_result) {
-                        tool_result rejected;
-                        rejected.content = reason;
-                        rejected.status  = tool_status::permission_denied;
-                        opts.on_result(call, rejected);
+                    if (res.status == tool_status::permission_denied || res.status == tool_status::cancelled) {
+                        throw tool_error{to_exit_code(res.status), failure_message(res), blocks};
                     }
                     if (opts.abort_on_error) {
-                        throw tool_error{to_exit_code(tool_status::permission_denied), reason, blocks};
+                        throw tool_error{to_exit_code(res.status), failure_message(res), blocks};
                     }
-                    continue;
                 }
             }
 
-            tool_execute_options run_opts;
-            run_opts.yes                = opts.yes;
-            run_opts.engine             = &engine;
-            run_opts.snapshot           = opts.snapshot;
-            run_opts.authorize          = opts.authorize;
-            run_opts.permission_policy  = opts.permission_policy;
-            run_opts.ask                = opts.ask;
-            run_opts.on_always          = opts.on_always;
-            run_opts.ask_question       = opts.ask_question;
-            run_opts.background         = call.input.is_object() && call.input.value("background", false);
-            tool_result const res       = execute_tool(current, call, ctx, run_opts);
-            bool const        succeeded = ok(res);
-            if (opts.on_result) {
-                opts.on_result(call, res);
+            out.blocks = std::move(blocks);
+            if (!dropped_note.empty()) {
+                out.blocks += dropped_note;
             }
-
-            blocks += tool_call::format_result(call, res.content, to_exit_code(res.status), succeeded);
-            record(out, report, call, res.content, res.status);
-            if (!succeeded) {
-                out.failed_calls.push_back(call.name);
-                // A deny or a cancelled approval always aborts: that is the user
-                // saying no, whatever `abort_on_error` says.
-                if (res.status == tool_status::permission_denied || res.status == tool_status::cancelled) {
-                    throw tool_error{to_exit_code(res.status), failure_message(res), blocks};
-                }
-                if (opts.abort_on_error) {
-                    throw tool_error{to_exit_code(res.status), failure_message(res), blocks};
-                }
+            if (opts.json) {
+                out.json_report = report.dump(2) + "\n";
             }
+            co_return out;
         }
 
-        out.blocks = std::move(blocks);
-        if (!dropped_note.empty()) {
-            out.blocks += dropped_note;
-        }
-        if (opts.json) {
-            out.json_report = report.dump(2) + "\n";
-        }
-        return out;
+    } // namespace
+
+    tool_batch_result
+    run_tool_calls(view const& current, std::vector<tool_call::call> calls, tool_batch_options const& opts) {
+        return sync_wait(run_tool_calls_task(current, std::move(calls), opts));
     }
 
 } // namespace dana

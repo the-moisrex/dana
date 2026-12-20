@@ -22,6 +22,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::ai {
 
@@ -58,7 +59,7 @@ namespace dana::ai {
         std::size_t codepoint_length(std::string_view text) {
             std::size_t count = 0;
             for (char byte : text) {
-                if ((static_cast<unsigned char>(byte) & 0xC0U) != 0x80U) {
+                if ((static_cast<std::uint8_t>(byte) & 0xC0U) != 0x80U) {
                     ++count;
                 }
             }
@@ -73,7 +74,7 @@ namespace dana::ai {
             std::size_t seen  = 0;
             while (index < text.size() && seen < limit) {
                 ++index;
-                while (index < text.size() && (static_cast<unsigned char>(text[index]) & 0xC0U) == 0x80U) {
+                while (index < text.size() && (static_cast<std::uint8_t>(text[index]) & 0xC0U) == 0x80U) {
                     ++index;
                 }
                 ++seen;
@@ -84,7 +85,7 @@ namespace dana::ai {
         bool is_valid_utf8(std::string_view text) {
             std::size_t index = 0;
             while (index < text.size()) {
-                auto const  lead  = static_cast<unsigned char>(text[index]);
+                auto const  lead  = static_cast<std::uint8_t>(text[index]);
                 std::size_t extra = 0;
                 if (lead < 0x80U) {
                     extra = 0;
@@ -101,7 +102,7 @@ namespace dana::ai {
                     return false;
                 }
                 for (std::size_t offset = 1; offset <= extra; ++offset) {
-                    if ((static_cast<unsigned char>(text[index + offset]) & 0xC0U) != 0x80U) {
+                    if ((static_cast<std::uint8_t>(text[index + offset]) & 0xC0U) != 0x80U) {
                         return false;
                     }
                 }
@@ -115,7 +116,7 @@ namespace dana::ai {
             std::size_t seen  = 0;
             while (index < text.size() && seen < count) {
                 ++index;
-                while (index < text.size() && (static_cast<unsigned char>(text[index]) & 0xC0U) == 0x80U) {
+                while (index < text.size() && (static_cast<std::uint8_t>(text[index]) & 0xC0U) == 0x80U) {
                     ++index;
                 }
                 ++seen;
@@ -206,7 +207,7 @@ namespace dana::ai {
         std::string alias_model(std::string_view requested) {
             std::string key   = trim(requested);
             std::string upper = key;
-            std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) {
+            std::transform(upper.begin(), upper.end(), upper.begin(), [](std::uint8_t c) {
                 return static_cast<char>(std::toupper(c));
             });
             if (upper.starts_with("A-")) {

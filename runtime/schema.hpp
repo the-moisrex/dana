@@ -26,6 +26,7 @@
 #include <vector>
 
 namespace dana::schema {
+    // todo: schema are deprecated and stupid and not compatible with the current design. Must be removed, and redesigned.
 
     // The parameter types the CLI can express. Strings and value flags dominate;
     // booleans are value-less flags.

@@ -11,6 +11,7 @@
 #include <optional>
 #include <sstream>
 #include <utility>
+#include <cstdint>
 
 namespace dana {
     namespace {
@@ -23,7 +24,7 @@ namespace dana {
 
         bool name_is_valid(std::string_view name) {
             return !name.empty() && std::ranges::all_of(name, [](char c) {
-                return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '.' || c == '-';
+                return std::isalnum(static_cast<std::uint8_t>(c)) != 0 || c == '_' || c == '.' || c == '-';
             });
         }
 
@@ -34,7 +35,7 @@ namespace dana {
                 return token.substr(1);
             }
             if (token.size() > 1 && token.front() == '-' && token[1] != '-' &&
-                std::isalnum(static_cast<unsigned char>(token[1])) != 0)
+                std::isalnum(static_cast<std::uint8_t>(token[1])) != 0)
             {
                 return token.substr(1);
             }
@@ -234,7 +235,7 @@ namespace dana {
                     } else if (!name.empty() &&
                                std::ranges::all_of(name,
                                                    [](char c) {
-                                                       return std::isdigit(static_cast<unsigned char>(c)) != 0;
+                                                       return std::isdigit(static_cast<std::uint8_t>(c)) != 0;
                                                    }))
                     {
                         std::size_t index = 0;
@@ -335,7 +336,7 @@ namespace dana {
                 std::optional<std::string_view> call;
                 if (token.size() > 1 && token.front() == '.') {
                     call = std::string_view(token).substr(1);
-                } else if (at_start && !token.empty() && std::isalnum(static_cast<unsigned char>(token.front())) != 0) {
+                } else if (at_start && !token.empty() && std::isalnum(static_cast<std::uint8_t>(token.front())) != 0) {
                     call = token;
                 }
 

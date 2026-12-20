@@ -19,6 +19,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::ai {
 
@@ -42,7 +43,7 @@ namespace dana::ai {
 
         std::string upper(std::string value) {
             for (char& c : value) {
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
             return value;
         }
@@ -115,7 +116,7 @@ namespace dana::ai {
             std::string        out;
             out.reserve(value.size());
             for (char c : value) {
-                auto const byte = static_cast<unsigned char>(c);
+                auto const byte = static_cast<std::uint8_t>(c);
                 if ((byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9') ||
                     c == '_' || c == '.' || c == '-' || c == '~')
                 {
@@ -175,7 +176,7 @@ namespace dana::ai {
         // One UTF-8 code point's byte length and UTF-16 code-unit length (Google's
         // frame lengths count UTF-16 units, so astral characters count as two).
         utf8_unit decode_unit(std::string_view buffer, std::size_t index) {
-            auto const   byte  = static_cast<unsigned char>(buffer[index]);
+            auto const   byte  = static_cast<std::uint8_t>(buffer[index]);
             std::size_t  need  = 0;
             std::int64_t units = 1;
             if (byte < 0x80) {
@@ -222,7 +223,7 @@ namespace dana::ai {
                         lstrip(buffer_);
                         std::size_t digits = 0;
                         while (
-                          digits < buffer_.size() && std::isdigit(static_cast<unsigned char>(buffer_[digits])) != 0)
+                          digits < buffer_.size() && std::isdigit(static_cast<std::uint8_t>(buffer_[digits])) != 0)
                         {
                             ++digits;
                         }

@@ -1,21 +1,24 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 
 namespace dana {
+
+    // todo: this sink design are a bunch of hacks, and this file and their usages should be removed entirely
 
     // A chain segment is either an ordinary prompt or a sink. Sinks run at a
     // barrier: after every prompt before them, with the accumulated chain text as
     // their input, and their answer becomes the text later tools/sinks see.
     // Contiguous sinks chain in argv order (each answer feeds the next).
-    enum struct [[nodiscard]] chain_role : unsigned char {
+    enum struct [[nodiscard]] chain_role : std::uint8_t {
         normal,
         sink,
     };
 
     // What a sink does when the batch feeding it failed.
-    enum struct [[nodiscard]] sink_failure : unsigned char {
+    enum struct [[nodiscard]] sink_failure : std::uint8_t {
         abort,   // stop before running this sink
         proceed, // run with the partial context
         skip,    // skip this sink and keep the prior context

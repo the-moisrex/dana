@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <unistd.h>
+#include <cstdint>
 
 namespace dana::tui {
 
@@ -50,7 +51,7 @@ namespace dana::tui {
         }
 
         int nearest_ansi256(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept {
-            // 6x6x6 colour cube (16..231) plus the 24-step grey ramp (232..255).
+            // 6x6x6 color cube (16..231) plus the 24-step grey ramp (232..255).
             auto const to_cube = [](std::uint8_t value) {
                 return static_cast<int>((static_cast<int>(value) * 5 + 127) / 255);
             };

@@ -8,13 +8,14 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::compress::cpp {
 
     namespace {
 
         bool is_word_char(char c) {
-            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+            return std::isalnum(static_cast<std::uint8_t>(c)) != 0 || c == '_';
         }
 
         using dana::text::trim_view;
@@ -71,7 +72,7 @@ namespace dana::compress::cpp {
         // read from `struct [[nodiscard]] Foo` rather than from the attribute.
         std::size_t skip_attributes(std::string_view sig, std::size_t pos) {
             while (true) {
-                while (pos < sig.size() && std::isspace(static_cast<unsigned char>(sig[pos])) != 0) {
+                while (pos < sig.size() && std::isspace(static_cast<std::uint8_t>(sig[pos])) != 0) {
                     ++pos;
                 }
                 if (pos + 1 >= sig.size() || sig[pos] != '[' || sig[pos + 1] != '[') {
@@ -144,7 +145,7 @@ namespace dana::compress::cpp {
             if (i < s.size() && is_word_char(s[i])) {
                 return s;
             }
-            while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i])) != 0) {
+            while (i < s.size() && std::isspace(static_cast<std::uint8_t>(s[i])) != 0) {
                 ++i;
             }
             if (i >= s.size() || s[i] != '<') {
@@ -275,7 +276,7 @@ namespace dana::compress::cpp {
                 std::size_t const newline = index == 0 ? std::string_view::npos : text.rfind('\n', index - 1);
                 std::size_t const start   = newline == std::string_view::npos ? 0 : newline + 1;
                 for (std::size_t k = start; k < index; ++k) {
-                    if (std::isspace(static_cast<unsigned char>(text[k])) == 0) {
+                    if (std::isspace(static_cast<std::uint8_t>(text[k])) == 0) {
                         return true;
                     }
                 }
@@ -475,7 +476,7 @@ namespace dana::compress::cpp {
         while (i < code.size()) {
             char const c = code[i];
             if (!in_stmt) {
-                if (std::isspace(static_cast<unsigned char>(c)) != 0) {
+                if (std::isspace(static_cast<std::uint8_t>(c)) != 0) {
                     ++i;
                     continue;
                 }
@@ -576,7 +577,7 @@ namespace dana::compress::cpp {
                 classify(sym, true);
                 if (sym.kind == "enum") {
                     std::size_t end = skip_brace(code, i);
-                    while (end < code.size() && std::isspace(static_cast<unsigned char>(code[end])) != 0) {
+                    while (end < code.size() && std::isspace(static_cast<std::uint8_t>(code[end])) != 0) {
                         ++end;
                     }
                     if (end < code.size() && code[end] == ';') {
@@ -631,7 +632,7 @@ namespace dana::compress::cpp {
             return false;
         }
         pos += std::string_view("#include").size();
-        while (pos < include_line.size() && std::isspace(static_cast<unsigned char>(include_line[pos])) != 0) {
+        while (pos < include_line.size() && std::isspace(static_cast<std::uint8_t>(include_line[pos])) != 0) {
             ++pos;
         }
         return pos < include_line.size() && include_line[pos] == '<';

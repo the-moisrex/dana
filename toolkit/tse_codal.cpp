@@ -238,7 +238,7 @@ namespace dana::toolkit::tse {
             out.reserve(normalized.size());
             bool pending_dash = false;
             for (std::size_t i = 0; i < normalized.size();) {
-                auto const  c      = static_cast<unsigned char>(normalized[i]);
+                auto const  c      = static_cast<std::uint8_t>(normalized[i]);
                 char32_t    value  = c;
                 std::size_t length = 1;
                 if (c >= 0xF0 && i + 3 < normalized.size()) {
@@ -253,7 +253,7 @@ namespace dana::toolkit::tse {
                 }
                 for (std::size_t j = 1; j < length; ++j) {
                     value =
-                      (value << 6U) | static_cast<char32_t>(static_cast<unsigned char>(normalized[i + j]) & 0x3FU);
+                      (value << 6U) | static_cast<char32_t>(static_cast<std::uint8_t>(normalized[i + j]) & 0x3FU);
                 }
                 if (is_word_codepoint(value)) {
                     if (pending_dash && !out.empty()) {
@@ -602,10 +602,10 @@ namespace dana::toolkit::tse {
                 return false;
             }
             auto const tail = text.substr(text.size() - 6);
-            return (tail[0] == '+' || tail[0] == '-') && std::isdigit(static_cast<unsigned char>(tail[1])) != 0 &&
-                   std::isdigit(static_cast<unsigned char>(tail[2])) != 0 && tail[3] == ':' &&
-                   std::isdigit(static_cast<unsigned char>(tail[4])) != 0 &&
-                   std::isdigit(static_cast<unsigned char>(tail[5])) != 0;
+            return (tail[0] == '+' || tail[0] == '-') && std::isdigit(static_cast<std::uint8_t>(tail[1])) != 0 &&
+                   std::isdigit(static_cast<std::uint8_t>(tail[2])) != 0 && tail[3] == ':' &&
+                   std::isdigit(static_cast<std::uint8_t>(tail[4])) != 0 &&
+                   std::isdigit(static_cast<std::uint8_t>(tail[5])) != 0;
         }
 
         [[nodiscard]] std::optional<double> cache_age(json const& entry) {

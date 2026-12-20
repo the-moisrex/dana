@@ -20,6 +20,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <cstdint>
 
 #ifdef PROMPT_HAVE_CURL_IMPERSONATE
 extern "C" CURLcode curl_easy_impersonate(CURL* curl, char const* target, int default_headers);
@@ -214,7 +215,7 @@ namespace dana::ai {
                         if (space != std::string::npos) {
                             int         parsed = 0;
                             std::size_t index  = space + 1;
-                            while (index < line.size() && std::isdigit(static_cast<unsigned char>(line[index])) != 0) {
+                            while (index < line.size() && std::isdigit(static_cast<std::uint8_t>(line[index])) != 0) {
                                 parsed = (parsed * 10) + (line[index] - '0');
                                 ++index;
                             }
@@ -436,7 +437,7 @@ namespace dana::ai {
             curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, &progress_callback);
 
             std::string method = request.method;
-            std::transform(method.begin(), method.end(), method.begin(), [](unsigned char c) {
+            std::transform(method.begin(), method.end(), method.begin(), [](std::uint8_t c) {
                 return static_cast<char>(std::toupper(c));
             });
 

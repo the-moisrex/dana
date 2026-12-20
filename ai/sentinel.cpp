@@ -202,7 +202,7 @@ namespace dana::ai::sentinel {
         struct value;
 
         struct value {
-            enum struct [[nodiscard]] kind : unsigned char {
+            enum struct [[nodiscard]] kind : std::uint8_t {
                 none,
                 boolean,
                 integer,
@@ -499,8 +499,8 @@ namespace dana::ai::sentinel {
             }
             std::string out(text);
             for (std::size_t index = 0; index < out.size(); ++index) {
-                auto const byte = static_cast<unsigned char>(out[index]);
-                auto const mask = static_cast<unsigned char>(key[index % key.size()]);
+                auto const byte = static_cast<std::uint8_t>(out[index]);
+                auto const mask = static_cast<std::uint8_t>(key[index % key.size()]);
                 out[index]      = static_cast<char>(byte ^ mask);
             }
             return out;
@@ -842,7 +842,7 @@ namespace dana::ai::sentinel {
         std::uint32_t value = 2'166'136'261U;
         std::size_t   index = 0;
         while (index < text.size()) {
-            auto const    byte      = static_cast<unsigned char>(text[index]);
+            auto const    byte      = static_cast<std::uint8_t>(text[index]);
             std::uint32_t codepoint = byte;
             std::size_t   length    = 1;
             if ((byte & 0x80U) != 0) {
@@ -855,7 +855,7 @@ namespace dana::ai::sentinel {
                 if (extra != 0 && index + extra < text.size()) {
                     codepoint = byte & (0x3FU >> extra);
                     for (std::size_t offset = 1; offset <= extra; ++offset) {
-                        auto const next = static_cast<unsigned char>(text[index + offset]);
+                        auto const next = static_cast<std::uint8_t>(text[index + offset]);
                         codepoint       = (codepoint << 6U) | (next & 0x3FU);
                     }
                     length = extra + 1;
@@ -925,9 +925,9 @@ namespace dana::ai::sentinel {
         out.reserve(((data.size() + 2) / 3) * 4);
         std::size_t index = 0;
         while (index + 2 < data.size()) {
-            auto const a = static_cast<unsigned>(static_cast<unsigned char>(data[index]));
-            auto const b = static_cast<unsigned>(static_cast<unsigned char>(data[index + 1]));
-            auto const c = static_cast<unsigned>(static_cast<unsigned char>(data[index + 2]));
+            auto const a = static_cast<unsigned>(static_cast<std::uint8_t>(data[index]));
+            auto const b = static_cast<unsigned>(static_cast<std::uint8_t>(data[index + 1]));
+            auto const c = static_cast<unsigned>(static_cast<std::uint8_t>(data[index + 2]));
             out.push_back(kAlphabet[a >> 2U]);
             out.push_back(kAlphabet[((a & 0x03U) << 4U) | (b >> 4U)]);
             out.push_back(kAlphabet[((b & 0x0FU) << 2U) | (c >> 6U)]);
@@ -935,9 +935,9 @@ namespace dana::ai::sentinel {
             index += 3;
         }
         if (index < data.size()) {
-            auto const a = static_cast<unsigned>(static_cast<unsigned char>(data[index]));
+            auto const a = static_cast<unsigned>(static_cast<std::uint8_t>(data[index]));
             auto const b =
-              index + 1 < data.size() ? static_cast<unsigned>(static_cast<unsigned char>(data[index + 1])) : 0U;
+              index + 1 < data.size() ? static_cast<unsigned>(static_cast<std::uint8_t>(data[index + 1])) : 0U;
             out.push_back(kAlphabet[a >> 2U]);
             out.push_back(kAlphabet[((a & 0x03U) << 4U) | (b >> 4U)]);
             out.push_back(index + 1 < data.size() ? kAlphabet[(b & 0x0FU) << 2U] : '=');

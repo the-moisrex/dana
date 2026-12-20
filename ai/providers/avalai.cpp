@@ -65,8 +65,8 @@ namespace dana::ai {
         constexpr unsigned                  kNibbleMask         = 0xFU;
         constexpr double                    kDefaultTemperature = 0.7;
 
-        constexpr unsigned char kUtf8ContinuationMask = 0xC0U;
-        constexpr unsigned char kUtf8Continuation     = 0x80U;
+        constexpr std::uint8_t kUtf8ContinuationMask = 0xC0U;
+        constexpr std::uint8_t kUtf8Continuation     = 0x80U;
 
         constexpr std::array<char, 16>
           kHexLower{'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
@@ -84,7 +84,7 @@ namespace dana::ai {
         std::string head_codepoints(std::string_view text, std::size_t limit) {
             std::size_t count = 0;
             for (char const byte : text) {
-                if ((static_cast<unsigned char>(byte) & kUtf8ContinuationMask) != kUtf8Continuation) {
+                if ((static_cast<std::uint8_t>(byte) & kUtf8ContinuationMask) != kUtf8Continuation) {
                     ++count;
                 }
             }
@@ -95,7 +95,7 @@ namespace dana::ai {
             std::size_t seen  = 0;
             while (index < text.size() && seen < limit) {
                 ++index;
-                while (index < text.size() && (static_cast<unsigned char>(text.substr(index, 1).front()) &
+                while (index < text.size() && (static_cast<std::uint8_t>(text.substr(index, 1).front()) &
                                                kUtf8ContinuationMask) == kUtf8Continuation)
                 {
                     ++index;
@@ -110,7 +110,7 @@ namespace dana::ai {
             std::string out;
             out.reserve(value.size());
             for (char const character : value) {
-                auto const byte = static_cast<unsigned char>(character);
+                auto const byte = static_cast<std::uint8_t>(character);
                 if ((byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9') ||
                     character == '-' || character == '_' || character == '.' || character == '!' || character == '~' ||
                     character == '*' || character == '\'' || character == '(' || character == ')')
@@ -227,7 +227,7 @@ namespace dana::ai {
         }
 
         std::string md5_hex(std::string_view data) {
-            std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
+            std::array<std::uint8_t, EVP_MAX_MD_SIZE> digest{};
             unsigned int                               length = 0;
             EVP_MD_CTX*                                ctx    = EVP_MD_CTX_new();
             if (ctx == nullptr) {

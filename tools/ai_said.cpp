@@ -12,6 +12,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -62,7 +63,7 @@ namespace dana {
 
         bool only_whitespace(std::string_view s) {
             return std::ranges::all_of(s, [](char c) {
-                return std::isspace(static_cast<unsigned char>(c)) != 0;
+                return std::isspace(static_cast<std::uint8_t>(c)) != 0;
             });
         }
 
@@ -118,7 +119,7 @@ namespace dana {
                 return false;
             }
             std::size_t i = 0;
-            while (i < s.size() && (std::isdigit(static_cast<unsigned char>(s[i])) != 0)) {
+            while (i < s.size() && (std::isdigit(static_cast<std::uint8_t>(s[i])) != 0)) {
                 ++i;
             }
             if (i == 0) {
@@ -130,7 +131,7 @@ namespace dana {
                 }
                 ++i;
                 auto const frac = i;
-                while (i < s.size() && (std::isdigit(static_cast<unsigned char>(s[i])) != 0)) {
+                while (i < s.size() && (std::isdigit(static_cast<std::uint8_t>(s[i])) != 0)) {
                     ++i;
                 }
                 if (i == frac) {

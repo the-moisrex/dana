@@ -20,7 +20,7 @@ namespace dana::toolkit {
             std::vector<cp> out;
             out.reserve(text.size());
             for (std::size_t i = 0; i < text.size();) {
-                auto const  c     = static_cast<unsigned>(static_cast<unsigned char>(text[i]));
+                auto const  c     = static_cast<unsigned>(static_cast<std::uint8_t>(text[i]));
                 cp          value = 0;
                 std::size_t extra = 0;
                 if (c < 0x80) {
@@ -45,7 +45,7 @@ namespace dana::toolkit {
                     continue;
                 }
                 for (std::size_t j = 1; j <= extra; ++j) {
-                    value = (value << 6U) | (static_cast<unsigned>(static_cast<unsigned char>(text[i + j])) & 0x3FU);
+                    value = (value << 6U) | (static_cast<unsigned>(static_cast<std::uint8_t>(text[i + j])) & 0x3FU);
                 }
                 out.push_back(value);
                 i += extra + 1;
@@ -480,7 +480,7 @@ namespace dana::toolkit {
                 return false;
             }
             for (std::size_t j = 0; j < key.size(); ++j) {
-                if (lower[pos + j] != static_cast<cp>(static_cast<unsigned char>(key[j]))) {
+                if (lower[pos + j] != static_cast<cp>(static_cast<std::uint8_t>(key[j]))) {
                     return false;
                 }
             }

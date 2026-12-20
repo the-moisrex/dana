@@ -11,13 +11,14 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
     namespace {
 
         struct [[nodiscard]] mcp_options {
-            enum struct [[nodiscard]] mode : unsigned char {
+            enum struct [[nodiscard]] mode : std::uint8_t {
                 connect,
                 list,
                 call,

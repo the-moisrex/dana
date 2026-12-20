@@ -98,12 +98,10 @@ printf 'piped\n' | "$prompt" .save "$tmp/stdin.md" .chat.dseek --print-prompt >"
 grep -qx 'piped' "$tmp/stdin.md" || fail "save did not include piped stdin"
 grep -q 'piped' "$tmp/stdin.ai" || fail "save spent the stdin pipe"
 
-# Shared --head trims the saved context.
+# Shared --head is output-only: it never trims the saved context.
 "$prompt" .note one .note two .save "$tmp/head.md" --head 1 >/dev/null 2>&1
-grep -qx 'one' "$tmp/head.md" || fail "--head did not keep the first line"
-if grep -q 'two' "$tmp/head.md"; then
-    fail "--head left later lines in the file"
-fi
+grep -qx 'one' "$tmp/head.md" || fail "--head lost the first saved line"
+grep -qx 'two' "$tmp/head.md" || fail "--head trimmed the saved context"
 
 # Empty contexts are rejected unless requested.
 if "$prompt" .save "$tmp/empty.md" >/dev/null 2>&1; then

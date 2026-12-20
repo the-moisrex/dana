@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::policy {
 
@@ -43,7 +44,7 @@ namespace dana::policy {
     // yet) still asks when it first exists.
     class engine {
       public:
-        enum struct [[nodiscard]] action : unsigned char {
+        enum struct [[nodiscard]] action : std::uint8_t {
             allow,
             ask,
             deny,

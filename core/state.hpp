@@ -115,7 +115,7 @@ namespace dana::state {
     };
 
     struct [[nodiscard]] session_summary {
-        std::string  id;
+        std::string  id; // todo: does this need to be a string?
         std::string  kind;
         std::string  directory;
         std::string  title;

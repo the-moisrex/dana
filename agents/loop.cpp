@@ -20,6 +20,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::agents {
 
@@ -55,7 +56,7 @@ namespace dana::agents {
                     continue;
                 }
                 char const character = answer[i++];
-                lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
+                lower.push_back(static_cast<char>(std::tolower(static_cast<std::uint8_t>(character))));
             }
             constexpr std::array<std::string_view, 14> negations{
               "can't",

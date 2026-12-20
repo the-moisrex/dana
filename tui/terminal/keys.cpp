@@ -73,7 +73,7 @@ namespace dana::tui {
             if (offset >= text.size()) {
                 return 0;
             }
-            unsigned char const lead = static_cast<unsigned char>(text[offset]);
+            std::uint8_t const lead = static_cast<std::uint8_t>(text[offset]);
             if (lead < 0x80U) {
                 length = 1;
                 return lead;
@@ -97,7 +97,7 @@ namespace dana::tui {
                 return 0;
             }
             for (std::size_t index = 1; index < count; ++index) {
-                unsigned char const next = static_cast<unsigned char>(text[offset + index]);
+                std::uint8_t const next = static_cast<std::uint8_t>(text[offset + index]);
                 if ((next & 0xC0U) != 0x80U) {
                     length = 1;
                     return U'\uFFFD';
@@ -196,7 +196,7 @@ namespace dana::tui {
         std::vector<key_event> events;
         // Only a lone ESC is deferred; an incomplete CSI/SS3 or a paste body
         // stays buffered until the rest of its bytes arrive.
-        if (pasting_ || buffer_.size() != 1 || static_cast<unsigned char>(buffer_[0]) != 0x1BU) {
+        if (pasting_ || buffer_.size() != 1 || static_cast<std::uint8_t>(buffer_[0]) != 0x1BU) {
             return events;
         }
         buffer_.clear();
@@ -211,7 +211,7 @@ namespace dana::tui {
     }
 
     bool key_decoder::pending_escape() const {
-        return !pasting_ && buffer_.size() == 1 && static_cast<unsigned char>(buffer_[0]) == 0x1BU;
+        return !pasting_ && buffer_.size() == 1 && static_cast<std::uint8_t>(buffer_[0]) == 0x1BU;
     }
 
     bool key_decoder::parse_one(std::size_t& consumed, key_event& event) {
@@ -236,7 +236,7 @@ namespace dana::tui {
             return true;
         }
 
-        unsigned char const first = static_cast<unsigned char>(buffer_[0]);
+        std::uint8_t const first = static_cast<std::uint8_t>(buffer_[0]);
 
         if (first == 0x1B) {
             if (buffer_.size() == 1) {
@@ -259,7 +259,7 @@ namespace dana::tui {
                 // CSI: parameters then a final byte in 0x40..0x7E.
                 std::size_t final_index = 2;
                 while (final_index < buffer_.size()) {
-                    unsigned char const byte = static_cast<unsigned char>(buffer_[final_index]);
+                    std::uint8_t const byte = static_cast<std::uint8_t>(buffer_[final_index]);
                     if (byte >= 0x40U && byte <= 0x7EU) {
                         break;
                     }

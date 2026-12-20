@@ -12,6 +12,7 @@
 #include <vector>
 
 namespace dana {
+    // todo: remove run_sink_tool; and remove this file and sink.cpp entirely. These are hacks.
 
     // A sink invocation after the shared flags have been removed. `rest` is what
     // the sink's own implementation (or the tool it calls) should see.

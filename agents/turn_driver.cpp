@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <cstdint>
 
 namespace dana::agents {
 
@@ -15,8 +16,8 @@ namespace dana::agents {
 
         // UTF-8 continuation bytes are 10xxxxxx; the mask isolates the two high
         // bits so a byte cap can back off to a code-point boundary.
-        constexpr unsigned char kUtf8ContinuationMask = 0xC0U;
-        constexpr unsigned char kUtf8ContinuationBits = 0x80U;
+        constexpr std::uint8_t kUtf8ContinuationMask = 0xC0U;
+        constexpr std::uint8_t kUtf8ContinuationBits = 0x80U;
         // Snap to a newline only when it is within the last fifth of the prefix.
         constexpr std::size_t kNewlineSnapNumerator   = 4U;
         constexpr std::size_t kNewlineSnapDenominator = 5U;
@@ -44,7 +45,7 @@ namespace dana::agents {
             // continuation byte (10xxxxxx) means the lead byte is just before
             // it, so back off until the prefix ends on a code-point boundary.
             while (
-              cut > 0 && (static_cast<unsigned char>(kept.at(cut)) & kUtf8ContinuationMask) == kUtf8ContinuationBits)
+              cut > 0 && (static_cast<std::uint8_t>(kept.at(cut)) & kUtf8ContinuationMask) == kUtf8ContinuationBits)
             {
                 --cut;
             }

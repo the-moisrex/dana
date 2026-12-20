@@ -4,10 +4,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <cstdint>
 
 namespace dana::toolkit {
 
-    enum struct [[nodiscard]] yt_method : unsigned char {
+    enum struct [[nodiscard]] yt_method : std::uint8_t {
         file,       // filename only
         meta,       // ffprobe metadata only
         both,       // filename first, then metadata

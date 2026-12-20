@@ -1,11 +1,16 @@
 #include "../extract/render.hpp"
 #include "../runtime/agent.hpp"
+#include "../runtime/basic_context.hpp"
+#include "../runtime/chaining.hpp"
+#include "../runtime/co_task.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/extract.hpp"
 #include "../runtime/facts.hpp"
+#include "../runtime/invoke.hpp"
 #include "../runtime/policy.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/step_boundary.hpp"
 #include "../runtime/tool_registry.hpp"
 
 #include <algorithm>
@@ -30,6 +35,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -140,9 +146,9 @@ namespace dana {
                 return false;
             }
             auto const valid = [](char character) {
-                return std::isalnum(static_cast<unsigned char>(character)) != 0 || character == '_' || character == '-';
+                return std::isalnum(static_cast<std::uint8_t>(character)) != 0 || character == '_' || character == '-';
             };
-            if (std::isdigit(static_cast<unsigned char>(name.front())) != 0) {
+            if (std::isdigit(static_cast<std::uint8_t>(name.front())) != 0) {
                 return false;
             }
             return std::ranges::all_of(name, valid);
@@ -322,281 +328,257 @@ namespace dana {
             bool                  keep_ = false;
         };
 
-        struct job_result {
+        struct item_result {
             int         exit_code = 0;
             bool        timed_out = false;
             std::string out;
             std::string err;
         };
 
-        void set_nonblocking(int fd) {
-            int const flags = ::fcntl(fd, F_GETFL, 0);
-            if (flags >= 0) {
-                auto const combined =
-                  static_cast<int>(static_cast<unsigned int>(flags) | static_cast<unsigned int>(O_NONBLOCK));
-                ::fcntl(fd, F_SETFL, combined);
+        struct resolved_invocation {
+            std::string                      name;
+            std::vector<std::string>         args;
+            std::vector<std::string>         body;
+            std::vector<resolved_invocation> body_invocations;
+        };
+
+        thread_local int g_each_depth = 0;
+
+        [[nodiscard]] resolved_invocation resolve_invocation(
+          prompt_invocation const&      source,
+          nlohmann::ordered_json const& item,
+          std::size_t                   index,
+          std::size_t                   total,
+          std::string_view              file) {
+            resolved_invocation out;
+            out.name = std::string(source.name);
+            out.args.reserve(source.args.size());
+            for (auto const token : source.args) {
+                out.args.push_back(substitute(token, item, index, total, file));
             }
+            out.body.reserve(source.body.size());
+            for (auto const token : source.body) {
+                out.body.push_back(substitute(token, item, index, total, file));
+            }
+            out.body_invocations.reserve(source.body_invocations.size());
+            for (auto const& child : source.body_invocations) {
+                out.body_invocations.push_back(resolve_invocation(child, item, index, total, file));
+            }
+            return out;
         }
 
-        void drain_fd(int& fd, bool& done, std::string& text) {
-            if (done || fd < 0) {
+        [[nodiscard]] prompt_invocation to_prompt_invocation(resolved_invocation const& source) {
+            prompt_invocation out;
+            out.name = source.name;
+            out.args.reserve(source.args.size());
+            for (auto const& arg : source.args) {
+                out.args.push_back(arg);
+            }
+            out.body.reserve(source.body.size());
+            for (auto const& token : source.body) {
+                out.body.push_back(token);
+            }
+            out.body_invocations.reserve(source.body_invocations.size());
+            for (auto const& child : source.body_invocations) {
+                out.body_invocations.push_back(to_prompt_invocation(child));
+            }
+            return out;
+        }
+
+        void run_invocation_list(
+          view const&                             parent,
+          std::vector<resolved_invocation> const& invocations,
+          std::string_view                        stdin_text,
+          bool                                    feed_stdin,
+          std::chrono::steady_clock::time_point   deadline,
+          item_result&                            result) {
+            if (invocations.empty()) {
                 return;
             }
-            std::array<char, 65'536> buffer{};
-            for (;;) {
-                ssize_t const count = ::read(fd, buffer.data(), buffer.size());
-                if (count > 0) {
-                    text.append(buffer.data(), static_cast<std::size_t>(count));
-                    continue;
-                }
-                if (count == 0) {
-                    done = true;
-                    ::close(fd);
-                    fd = -1;
-                    return;
-                }
-                if (errno == EINTR) {
-                    continue;
-                }
-                if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    return;
-                }
-                done = true;
-                ::close(fd);
-                fd = -1;
-                return;
-            }
-        }
-
-        [[nodiscard]] std::filesystem::path temp_base() {
-            if (char const* tmp = std::getenv("TMPDIR"); tmp != nullptr && *tmp != '\0') {
-                return tmp;
-            }
-            return std::filesystem::temp_directory_path();
-        }
-
-        [[nodiscard]] int make_stdin_file(std::string_view text) {
-            auto const        pattern = (temp_base() / "prompt-each-stdin-XXXXXX").string();
-            std::vector<char> buffer(pattern.begin(), pattern.end());
-            buffer.push_back('\0');
-            int const fd = ::mkstemp(buffer.data());
-            if (fd < 0) {
-                throw soft_error{std::format("prompt each: mkstemp failed: {}\n", std::strerror(errno))};
-            }
-            ::unlink(buffer.data());
-            std::size_t offset = 0;
-            while (offset < text.size()) {
-                ssize_t const count = ::write(fd, text.data() + offset, text.size() - offset);
-                if (count < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    ::close(fd);
-                    throw soft_error{std::format("prompt each: cannot write item stdin: {}\n", std::strerror(errno))};
-                }
-                offset += static_cast<std::size_t>(count);
-            }
-            ::lseek(fd, 0, SEEK_SET);
-            return fd;
-        }
-
-        [[nodiscard]] pid_t launch_job(
-          text::string_views argv,
-          std::string_view   executable,
-          text::string_views extra_env,
-          std::string_view   stdin_text,
-          bool               feed_stdin,
-          int&               out_fd,
-          int&               err_fd) {
-            std::array<int, 2> out_pipe{-1, -1};
-            std::array<int, 2> err_pipe{-1, -1};
-            if (::pipe(out_pipe.data()) != 0) {
-                throw soft_error{std::format("prompt each: pipe failed: {}\n", std::strerror(errno))};
-            }
-            if (::pipe(err_pipe.data()) != 0) {
-                ::close(out_pipe[0]);
-                ::close(out_pipe[1]);
-                throw soft_error{std::format("prompt each: pipe failed: {}\n", std::strerror(errno))};
-            }
-
-            int stdin_fd = -1;
+            chain_state state;
+            stdin_source in;
+            bool stdin_pending = feed_stdin;
             if (feed_stdin) {
-                try {
-                    stdin_fd = make_stdin_file(stdin_text);
-                } catch (...) {
-                    ::close(out_pipe[0]);
-                    ::close(out_pipe[1]);
-                    ::close(err_pipe[0]);
-                    ::close(err_pipe[1]);
-                    throw;
-                }
+                in.load(std::string(stdin_text));
+            }
+            step_boundary boundary(state, stdin_pending);
+
+            std::vector<tool_descriptor const*> descs;
+            descs.reserve(invocations.size());
+            for (auto const& inv : invocations) {
+                descs.push_back(find_tool(inv.name));
             }
 
-            pid_t const pid = ::fork();
-            if (pid < 0) {
-                ::close(out_pipe[0]);
-                ::close(out_pipe[1]);
-                ::close(err_pipe[0]);
-                ::close(err_pipe[1]);
-                if (stdin_fd >= 0) {
-                    ::close(stdin_fd);
+            std::vector<bool> done(invocations.size(), false);
+            chain_cursor cursor;
+            cursor.plan = descs;
+            cursor.end  = invocations.size();
+            std::function<void(std::size_t)> run_one;
+            std::function<void()>            flush_current;
+            cursor.run_step = [&](std::size_t const j) {
+                if (flush_current) {
+                    flush_current();
                 }
-                throw soft_error{std::format("prompt each: fork failed: {}\n", std::strerror(errno))};
-            }
+                run_one(j);
+            };
+            bool stop_item = false;
+            run_one = [&](std::size_t const j) {
+                if (j >= invocations.size() || done.at(j) || stop_item) {
+                    return;
+                }
+                done.at(j) = true;
+                if (std::chrono::steady_clock::now() >= deadline) {
+                    result.timed_out = true;
+                    stop_item        = true;
+                    return;
+                }
+                auto const& inv  = invocations.at(j);
+                auto const* desc = descs.at(j);
+                if (desc == nullptr) {
+                    result.err += "prompt: prompt '" + inv.name + "' not found\n";
+                    if (result.exit_code == 0) {
+                        result.exit_code = 3;
+                    }
+                    return;
+                }
+                cursor.index = std::max(cursor.index, j + 1);
 
-            if (pid == 0) {
-                ::dup2(out_pipe[1], STDOUT_FILENO);
-                ::dup2(err_pipe[1], STDERR_FILENO);
-                if (stdin_fd >= 0) {
-                    ::dup2(stdin_fd, STDIN_FILENO);
+                std::vector<std::string_view> args;
+                args.reserve(inv.args.size());
+                for (auto const& arg : inv.args) {
+                    args.push_back(arg);
+                }
+                std::vector<std::string_view> body;
+                body.reserve(inv.body.size());
+                for (auto const& token : inv.body) {
+                    body.push_back(token);
+                }
+
+                facts prior = prior_of(parent);
+                prior.merge(state.known, true);
+
+                bool const  is_sink = desc->role == chain_role::sink;
+                std::string input_text;
+                if (is_sink) {
+                    step_input request;
+                    request.stdin_text    = in.text();
+                    request.stdin_pending = stdin_pending;
+                    request.keeps_stdin   = desc->keeps_stdin;
+                    request.stream_output = desc->stream_output;
+                    request.inner_process = true;
+                    request.options       = {};
+                    input_text            = boundary.materialize_input(request);
                 } else {
-                    int const devnull = ::open("/dev/null", O_RDONLY);
-                    if (devnull >= 0) {
-                        ::dup2(devnull, STDIN_FILENO);
+                    input_text = state.text;
+                }
+
+                view const child{
+                  .name     = desc->name,
+                  .args     = text::string_views(args),
+                  .text     = input_text,
+                  .index    = j,
+                  .body     = text::string_views(body),
+                  .prior_   = &prior,
+                  .env_     = &env_of(parent),
+                  .in_      = &in,
+                  .chain    = &state,
+                  .granted  = parent.granted,
+                  .api_mode = parent.api_mode,
+                };
+
+                std::vector<prompt_invocation> nested_plan;
+                nested_plan.reserve(inv.body_invocations.size());
+                for (auto const& nested : inv.body_invocations) {
+                    nested_plan.push_back(to_prompt_invocation(nested));
+                }
+                std::vector<tool_descriptor const*> nested_descs;
+                nested_descs.reserve(nested_plan.size());
+                for (auto const& nested : nested_plan) {
+                    nested_descs.push_back(find_tool(nested.name));
+                }
+                cursor.body_plan  = nested_plan;
+                cursor.body_descs = nested_descs;
+                cursor.body_index = 0;
+                cursor.body_end   = nested_plan.size();
+
+                dana::basic_context ctx(child, invocation_options{.chain = &state, .cursor = &cursor});
+                bool         failed       = false;
+                int          failure_code = 0;
+                std::size_t  applied      = 0;
+                auto         previous_flush = std::move(flush_current);
+                flush_current = [&] {
+                    if (!failed && !is_sink && ctx.out().size() > applied) {
+                        append(state, ctx.out().substr(applied), false);
+                        applied = ctx.out().size();
+                    }
+                };
+                try {
+                    invoke_tool(*desc, ctx);
+                } catch (tool_error const& err) {
+                    failed        = true;
+                    failure_code  = err.exit_code();
+                    result.out   += err.partial_output();
+                    result.err   += err.what();
+                }
+                flush_current = std::move(previous_flush);
+                dana::result child_out = ctx.release_result();
+                cursor.body_plan  = {};
+                cursor.body_descs = {};
+
+                if (!failed) {
+                    result.out += child_out.out;
+                    result.err += child_out.stderr_buffer;
+                    if (!child_out.err.empty()) {
+                        result.err += child_out.err;
                     }
                 }
-                ::close(out_pipe[0]);
-                ::close(out_pipe[1]);
-                ::close(err_pipe[0]);
-                ::close(err_pipe[1]);
-                if (stdin_fd >= 0) {
-                    ::close(stdin_fd);
+                if (failed && result.exit_code == 0) {
+                    result.exit_code = failure_code != 0 ? failure_code : 1;
                 }
 
-                for (auto const& entry : extra_env) {
-                    auto const equals = entry.find('=');
-                    if (equals == std::string::npos) {
-                        continue;
+                segment_outcome outcome;
+                outcome.out             = std::move(child_out.out);
+                outcome.redacted        = false;
+                outcome.no_clipboard    = child_out.no_clipboard;
+                outcome.clear           = child_out.clear;
+                outcome.err             = std::move(child_out.err);
+                outcome.stderr_buffer   = std::move(child_out.stderr_buffer);
+                outcome.published       = std::move(child_out.published);
+                outcome.restore         = std::move(child_out.restore);
+                outcome.restore_append  = child_out.restore_append;
+                outcome.silent          = child_out.silent;
+                outcome.folded          = child_out.folded;
+                outcome.stdout_streamed = child_out.stdout_streamed;
+                outcome.stderr_streamed = child_out.stderr_streamed;
+                outcome.failed          = failed;
+                outcome.exit_code       = failure_code;
+
+                if (is_sink) {
+                    sink_options options;
+                    if (auto parsed = parse_sink_args(text::string_views(args)); parsed.error.empty()) {
+                        options = parsed.options;
                     }
-                    auto const key   = entry.substr(0, equals);
-                    auto const value = entry.substr(equals + 1);
-                    ::setenv(key.data(), value.data(), 1);
-                }
-
-                std::vector<char*> raw;
-                raw.reserve(argv.size() + 1);
-                for (auto const& arg : argv) {
-                    raw.push_back(const_cast<char*>(arg.data()));
-                }
-                raw.push_back(nullptr);
-                ::execv(executable.data(), raw.data());
-                ::_exit(127);
-            }
-
-            ::close(out_pipe[1]);
-            ::close(err_pipe[1]);
-            if (stdin_fd >= 0) {
-                ::close(stdin_fd);
-            }
-            set_nonblocking(out_pipe[0]);
-            set_nonblocking(err_pipe[0]);
-            out_fd = out_pipe[0];
-            err_fd = err_pipe[0];
-            return pid;
-        }
-
-        [[nodiscard]] std::vector<job_result> run_jobs(
-          std::vector<std::vector<std::string>> const& argvs,
-          std::string_view                             executable,
-          std::size_t                                  jobs,
-          std::chrono::seconds                         timeout,
-          text::string_views                           extra_env,
-          std::vector<std::string> const*              stdin_texts) {
-            std::vector<job_result> results(argvs.size());
-            if (argvs.empty()) {
-                return results;
-            }
-            jobs = std::clamp<std::size_t>(jobs == 0 ? 1 : jobs, 1, argvs.size());
-
-            struct running_job {
-                pid_t                                 pid    = -1;
-                int                                   out_fd = -1;
-                int                                   err_fd = -1;
-                std::string                           out;
-                std::string                           err;
-                bool                                  out_done  = false;
-                bool                                  err_done  = false;
-                bool                                  timed_out = false;
-                std::chrono::steady_clock::time_point started;
-                std::size_t                           index = 0;
-            };
-
-            std::vector<running_job> active;
-            active.reserve(jobs);
-            std::size_t next = 0;
-
-            auto launch = [&](std::size_t index) {
-                int                    out_fd = -1;
-                int                    err_fd = -1;
-                std::string_view const stdin_text =
-                  stdin_texts == nullptr ? std::string_view{} : std::string_view((*stdin_texts)[index]);
-                pid_t const pid =
-                  launch_job(argvs[index], executable, extra_env, stdin_text, stdin_texts != nullptr, out_fd, err_fd);
-                active.push_back(running_job{
-                  .pid     = pid,
-                  .out_fd  = out_fd,
-                  .err_fd  = err_fd,
-                  .out     = {},
-                  .err     = {},
-                  .started = std::chrono::steady_clock::now(),
-                  .index   = index,
-                });
-            };
-
-            while (next < argvs.size() || !active.empty()) {
-                while (active.size() < jobs && next < argvs.size()) {
-                    launch(next++);
-                }
-
-                std::vector<pollfd> fds;
-                fds.reserve(active.size() * 2);
-                for (auto const& job : active) {
-                    if (!job.out_done) {
-                        fds.push_back(pollfd{.fd = job.out_fd, .events = POLLIN, .revents = 0});
+                    bool const append_context = desc->append_context;
+                    auto const update         = boundary.apply(outcome, options, append_context);
+                    if (update.abort) {
+                        stop_item = true;
                     }
-                    if (!job.err_done) {
-                        fds.push_back(pollfd{.fd = job.err_fd, .events = POLLIN, .revents = 0});
-                    }
-                }
-                if (!fds.empty()) {
-                    ::poll(fds.data(), static_cast<nfds_t>(fds.size()), 100);
-                }
-
-                for (auto& job : active) {
-                    drain_fd(job.out_fd, job.out_done, job.out);
-                    drain_fd(job.err_fd, job.err_done, job.err);
-                }
-
-                auto const now = std::chrono::steady_clock::now();
-                for (auto& job : active) {
-                    if (!job.timed_out && now - job.started >= timeout) {
-                        ::kill(job.pid, SIGKILL);
-                        job.timed_out = true;
-                    }
-                }
-
-                for (auto it = active.begin(); it != active.end();) {
-                    if (it->out_done && it->err_done) {
-                        int status = 0;
-                        while (::waitpid(it->pid, &status, 0) < 0 && errno == EINTR) {}
-                        int code = 0;
-                        if (WIFEXITED(status)) {
-                            code = WEXITSTATUS(status);
-                        } else if (WIFSIGNALED(status)) {
-                            code = 128 + WTERMSIG(status);
+                } else {
+                    if (!failed) {
+                        state.known.merge(outcome.published, true);
+                        if (applied < outcome.out.size()) {
+                            append(state,
+                                   std::string_view(outcome.out).substr(applied),
+                                   outcome.redacted);
                         }
-                        job_result& result = results[it->index];
-                        result.exit_code   = code;
-                        result.timed_out   = it->timed_out;
-                        result.out         = std::move(it->out);
-                        result.err         = std::move(it->err);
-                        it                 = active.erase(it);
                     } else {
-                        ++it;
+                        state.incomplete = true;
                     }
                 }
+            };
+            for (std::size_t j = 0; j < invocations.size() && !stop_item; ++j) {
+                run_one(j);
             }
-            return results;
         }
 
         [[nodiscard]] std::string item_text(nlohmann::ordered_json const& item) {
@@ -612,73 +594,36 @@ namespace dana {
             return item.dump();
         }
 
-        [[nodiscard]] int current_depth() {
-            char const* value = std::getenv("PROMPT_INNER_DEPTH");
-            if (value == nullptr) {
-                return 0;
-            }
-            int         parsed = 0;
-            auto const* end    = value + std::strlen(value);
-            auto [ptr, ec]     = std::from_chars(value, end, parsed);
-            return ec == std::errc{} && ptr == end ? parsed : 0;
-        }
-
-        [[nodiscard]] std::vector<std::string> inherited_grants() {
-            std::vector<std::string> grants;
-            char const*              value = std::getenv("PROMPT_INNER_ALLOW");
-            if (value == nullptr) {
-                return grants;
-            }
-            std::string_view text(value);
-            while (!text.empty()) {
-                auto const       comma = text.find(',');
-                std::string_view part  = text.substr(0, comma);
-                text                   = comma == std::string_view::npos ? std::string_view{} : text.substr(comma + 1);
-                while (!part.empty() && part.front() == ' ') {
-                    part.remove_prefix(1);
-                }
-                while (!part.empty() && part.back() == ' ') {
-                    part.remove_suffix(1);
-                }
-                if (!part.empty()) {
-                    grants.emplace_back(part);
-                }
-            }
-            return grants;
-        }
-
     } // namespace
 
-    static void execute_each(view const& v, result& r) {
-        auto const opts  = parse_each_args(v.args);
-        int const  depth = current_depth();
-        if (depth >= 2) {
+    static node_task execute_each(basic_context& ctx) {
+        auto const opts = parse_each_args(ctx.args());
+        if (g_each_depth >= 2) {
             throw usage_error{"prompt each: loops nested more than 2 deep (max 2)\n"};
         }
 
-        if (v.body.empty() && !opts.list) {
+        auto const body_plan = ctx.body_plan();
+        if (ctx.body().empty() && !opts.list) {
             throw usage_error{"prompt each: a body is required (end it with .end)\n" + help_text(render_help_each)};
         }
-        if (v.body.empty() && opts.print_only) {
+        if (ctx.body().empty() && opts.print_only) {
             throw usage_error{"prompt each: --print needs a body\n" + help_text(render_help_each)};
         }
 
         std::optional<extract::selection> sel;
         if (!opts.selector.empty()) {
             sel = extract::parse_selection(opts.selector);
-        } else if (auto expected = prior_of(v).get(fact_keys::expect)) {
+        } else if (auto expected = ctx.prior().get(fact_keys::expect)) {
             sel = extract::primary(*expected);
         }
-        // `--list` is the inventory path: show every candidate instead of making
-        // the ambiguous `auto` choice.
         if (!sel.has_value()) {
             sel = extract::parse_selection(opts.list ? "any" : "auto");
         }
-        if (v.text.empty()) {
+        if (ctx.text().empty()) {
             throw soft_error{"prompt each: no accumulated context to take items from\n"};
         }
 
-        auto const             matches = extract::run(v.text, *sel);
+        auto const             matches = extract::run(ctx.text(), *sel);
         nlohmann::ordered_json items   = extract::items_to_json(matches, false);
         if (opts.limit != 0 && items.size() > opts.limit) {
             items.erase(items.begin() + static_cast<nlohmann::ordered_json::difference_type>(opts.limit), items.end());
@@ -690,22 +635,21 @@ namespace dana {
         }
 
         if (opts.list) {
-            r.err += std::format("{}\n", total == 1 ? "1 item:" : std::format("{} items:", total));
+            std::string listing = std::format("{}\n", total == 1 ? "1 item:" : std::format("{} items:", total));
             for (std::size_t i = 0; i < total; ++i) {
-                r.err += std::format("{:>3}  {}\n", i + 1, label_for(items[i], i + 1));
+                listing += std::format("{:>3}  {}\n", i + 1, label_for(items[i], i + 1));
             }
-            r.no_clipboard = true;
-            return;
+            ctx.set_no_clipboard(true);
+            co_yield err(listing);
+            co_return;
         }
 
         std::vector<std::string> body_tokens;
-        body_tokens.reserve(v.body.size());
-        for (auto token : v.body) {
+        body_tokens.reserve(ctx.body().size());
+        for (auto token : ctx.body()) {
             body_tokens.emplace_back(token);
         }
 
-        // Reject a malformed `.exec` before any child runs. A `{field}` program is
-        // allowed but stays dynamic: the child's policy checks the resolved value.
         agent::validate_exec_template(body_tokens);
 
         bool const needs_file = std::ranges::any_of(body_tokens, [](std::string_view token) {
@@ -723,13 +667,13 @@ namespace dana {
                 files[i] = workspace.write(item_text(items[i]), i + 1);
             }
             if (opts.keep_files) {
-                r.err += std::format("prompt each: kept item files in {}\n", workspace.directory().string());
+                ctx.emit(err(std::format("prompt each: kept item files in {}\n", workspace.directory().string())));
             }
         }
 
-        std::vector<std::string> grants = inherited_grants();
+        std::vector<std::string> grants;
         if (!opts.print_only) {
-            policy::engine policy_engine(env_of(v));
+            policy::engine policy_engine(ctx.env());
             policy_engine.set_yes(opts.yes);
             for (auto const& command : agent::static_exec_commands(body_tokens)) {
                 if (command.empty() || command.front().contains('{')) {
@@ -747,7 +691,7 @@ namespace dana {
         for (std::size_t i = 0; i < total; ++i) {
             std::vector<std::string> argv;
             argv.reserve(body_tokens.size() + 1);
-            argv.push_back(env_of(v).exe_path.string());
+            argv.push_back(ctx.env().exe_path.string());
             for (auto const& token : body_tokens) {
                 argv.push_back(substitute(token, items[i], i + 1, total, files[i]));
             }
@@ -755,48 +699,85 @@ namespace dana {
         }
 
         if (opts.print_only) {
+            std::string printed;
             for (auto const& argv : argvs) {
                 std::vector<std::string> display(argv.begin() + 1, argv.end());
-                r.out += "prompt ";
-                r.out += agent::join_argv(display);
-                r.out += '\n';
+                printed += "prompt ";
+                printed += agent::join_argv(display);
+                printed += '\n';
             }
-            return;
+            co_yield printed;
+            co_await ctx.next();
+            co_return;
         }
 
-        std::vector<std::string> stdin_texts;
-        if (opts.stdin_item) {
-            stdin_texts.reserve(total);
-            for (std::size_t i = 0; i < total; ++i) {
-                stdin_texts.push_back(item_text(items[i]));
-            }
+        // Temporarily expose the parent's pre-approvals to in-process body tools
+        // through the ordinary policy environment (no child process env).
+        std::optional<std::string> old_policy_allow;
+        if (char const* previous = std::getenv("PROMPT_INNER_ALLOW"); previous != nullptr) {
+            old_policy_allow = previous;
         }
-
-        std::vector<std::string> child_env{
-          "PROMPT_INNER=1",
-          std::format("PROMPT_INNER_DEPTH={}", depth + 1),
-        };
+        std::optional<std::string> old_yes;
+        if (char const* previous = std::getenv("PROMPT_INNER_YES"); previous != nullptr) {
+            old_yes = previous;
+        }
         if (!grants.empty()) {
-            child_env.push_back("PROMPT_INNER_ALLOW=" + join_strings(grants, ","));
+            ::setenv("PROMPT_INNER_ALLOW", join_strings(grants, ",").c_str(), 1);
         }
         if (opts.yes) {
-            child_env.emplace_back("PROMPT_INNER_YES=1");
+            ::setenv("PROMPT_INNER_YES", "1", 1);
         }
-        // Tag every child run with the parent's history id, so `.history.list` can
-        // show which invocation a loop item belongs to.
-        if (char const* current = std::getenv("PROMPT_HISTORY_CURRENT"); current != nullptr && *current != '\0') {
-            child_env.push_back(std::format("PROMPT_HISTORY_PARENT={}", current));
-        }
+        struct env_restore {
+            std::optional<std::string> allow;
+            std::optional<std::string> yes;
+            ~env_restore() {
+                if (allow) {
+                    ::setenv("PROMPT_INNER_ALLOW", allow->c_str(), 1);
+                } else {
+                    ::unsetenv("PROMPT_INNER_ALLOW");
+                }
+                if (yes) {
+                    ::setenv("PROMPT_INNER_YES", yes->c_str(), 1);
+                } else {
+                    ::unsetenv("PROMPT_INNER_YES");
+                }
+            }
+        } restore{std::move(old_policy_allow), std::move(old_yes)};
 
-        std::size_t const jobs =
-          std::min<std::size_t>(opts.jobs != 0 ? opts.jobs : std::min<std::size_t>(total, 8), 64);
-        auto const results = run_jobs(
-          argvs,
-          env_of(v).exe_path.string(),
-          jobs,
-          opts.timeout,
-          child_env,
-          opts.stdin_item ? &stdin_texts : nullptr);
+        view const parent_view{
+          .name     = ctx.name(),
+          .args     = ctx.args(),
+          .text     = ctx.text(),
+          .index    = ctx.index(),
+          .body     = ctx.body(),
+          .prior_   = &ctx.prior(),
+          .env_     = &ctx.env(),
+          .in_      = &ctx.input(),
+          .chain    = ctx.chain(),
+          .granted  = ctx.granted(),
+          .api_mode = ctx.api_mode(),
+        };
+
+        std::vector<item_result> results(total);
+        auto const               deadline = std::chrono::steady_clock::now() + opts.timeout;
+        ++g_each_depth;
+        try {
+            for (std::size_t i = 0; i < total; ++i) {
+                std::vector<resolved_invocation> body;
+                body.reserve(body_plan.size());
+                for (auto const& inv : body_plan) {
+                    body.push_back(resolve_invocation(inv, items[i], i + 1, total, files[i]));
+                }
+                run_invocation_list(parent_view, body, item_text(items[i]), opts.stdin_item, deadline, results[i]);
+                if (results[i].timed_out) {
+                    results[i].exit_code = 124;
+                }
+            }
+        } catch (...) {
+            --g_each_depth;
+            throw;
+        }
+        --g_each_depth;
 
         bool        failed = false;
         std::string failure;
@@ -825,13 +806,17 @@ namespace dana {
                   {   "stderr",       results[i].err},
                 });
             }
-            r.out = array.dump(2) + "\n";
+            std::string json_out = array.dump(2) + "\n";
             if (failed) {
-                throw tool_error{failure_code, failure, r.out};
+                throw tool_error{failure_code, failure, json_out};
             }
-            return;
+            co_yield json_out;
+            co_await ctx.next();
+            co_return;
         }
 
+        std::string out;
+        std::string err_text;
         for (std::size_t i = 0; i < total; ++i) {
             bool const        bad = results[i].timed_out || results[i].exit_code != 0;
             std::string const note =
@@ -839,22 +824,22 @@ namespace dana {
                 ? std::format("prompt each: item {} timed out after {}s\n", i + 1, opts.timeout.count())
                 : std::format("prompt each: item {} failed with exit {}\n", i + 1, results[i].exit_code);
             if (bad && opts.on_error == "skip") {
-                r.err += note;
+                err_text += note;
                 continue;
             }
 
             if (total > 1 && !opts.no_header) {
-                if (!r.out.empty()) {
-                    r.out += "\n\n";
+                if (!out.empty()) {
+                    out += "\n\n";
                 }
-                r.out += std::format("## {}\n\n", label_for(items[i], i + 1));
-            } else if (!r.out.empty()) {
-                r.out += "\n\n";
+                out += std::format("## {}\n\n", label_for(items[i], i + 1));
+            } else if (!out.empty()) {
+                out += "\n\n";
             }
-            r.out += results[i].out;
-            r.err += results[i].err;
+            out += results[i].out;
+            err_text += results[i].err;
             if (bad) {
-                r.err += note;
+                err_text += note;
             }
             if (bad && opts.on_error == "stop") {
                 failed       = true;
@@ -864,9 +849,14 @@ namespace dana {
             }
         }
 
-        if (failed) {
-            throw tool_error{failure_code, failure, r.out};
+        if (!err_text.empty()) {
+            ctx.emit(err(err_text));
         }
+        if (failed) {
+            throw tool_error{failure_code, failure, out};
+        }
+        co_yield out;
+        co_await ctx.next();
     }
 
     static void render_help_each(std::ostream& os) {
@@ -922,8 +912,8 @@ Examples:
       .summary =
         "Loop a chain body over the rows of a table, code block or section, running each item as a child prompt in "
         "parallel.",
-      .execute_fn     = &execute_each,
       .render_help_fn = &render_help_each,
+      .step_fn        = &execute_each,
       .role           = chain_role::sink,
       .complete_fn    = &extract::complete_selector,
       .takes_body     = true,

@@ -361,6 +361,200 @@ namespace dana::process {
         return result;
     }
 
+    process_stream::process_stream(
+      std::vector<std::string>  argv,
+      std::string               stdin_data,
+      std::chrono::milliseconds const timeout,
+      stderr_mode const         stderr)
+      : m_timeout(timeout) {
+        if (timeout.count() > 0) {
+            m_deadline = std::chrono::steady_clock::now() + timeout;
+        }
+        if (argv.empty()) {
+            return;
+        }
+        std::array<int, 2> in_pipe{};
+        std::array<int, 2> out_pipe{};
+        if (::pipe(in_pipe.data()) != 0 || ::pipe(out_pipe.data()) != 0) {
+            return;
+        }
+        std::vector<char*> argv_c;
+        argv_c.reserve(argv.size() + 1);
+        for (auto& item : argv) {
+            argv_c.push_back(item.data());
+        }
+        argv_c.push_back(nullptr);
+        std::vector<char*> envp;
+        for (char** e = ::environ; *e != nullptr; ++e) {
+            envp.push_back(*e);
+        }
+        envp.push_back(nullptr);
+
+        pid_t const pid = ::fork();
+        if (pid < 0) {
+            ::close(in_pipe.at(0));
+            ::close(in_pipe.at(1));
+            ::close(out_pipe.at(0));
+            ::close(out_pipe.at(1));
+            return;
+        }
+        if (pid == 0) {
+            ::dup2(in_pipe.at(0), STDIN_FILENO);
+            ::dup2(out_pipe.at(1), STDOUT_FILENO);
+            if (stderr == stderr_mode::to_stdout) {
+                ::dup2(STDOUT_FILENO, STDERR_FILENO);
+            } else if (stderr == stderr_mode::discard) {
+                int const null_fd = ::open("/dev/null", O_WRONLY);
+                if (null_fd >= 0) {
+                    ::dup2(null_fd, STDERR_FILENO);
+                    ::close(null_fd);
+                }
+            }
+            ::close(in_pipe.at(1));
+            ::close(out_pipe.at(0));
+            ::execvpe(argv_c.at(0), argv_c.data(), envp.data());
+            _exit(127);
+        }
+        m_pid = pid;
+        ::close(in_pipe.at(0));
+        ::close(out_pipe.at(1));
+        m_out_fd = out_pipe.at(0);
+        if (stdin_data.empty()) {
+            ::close(in_pipe.at(1));
+        } else {
+            int const write_fd = in_pipe.at(1);
+            m_writer           = std::thread([write_fd, data = std::move(stdin_data)] {
+                std::size_t off = 0;
+                while (off < data.size()) {
+                    auto const n = ::write(write_fd, data.data() + off, data.size() - off);
+                    if (n <= 0) {
+                        if (n < 0 && errno == EINTR) {
+                            continue;
+                        }
+                        break;
+                    }
+                    off += static_cast<std::size_t>(n);
+                }
+                ::close(write_fd);
+            });
+        }
+    }
+
+    process_stream::~process_stream() {
+        if (m_pid > 0 && !m_waited) {
+            kill();
+            if (m_writer.joinable()) {
+                m_writer.join();
+            }
+            int status = 0;
+            ::waitpid(m_pid, &status, 0);
+            m_waited = true;
+        }
+        if (m_out_fd >= 0) {
+            ::close(m_out_fd);
+            m_out_fd = -1;
+        }
+    }
+
+    std::optional<std::string> process_stream::read_stdout() {
+        if (m_out_fd < 0 || m_timed_out) {
+            return std::nullopt;
+        }
+        for (;;) {
+            int wait_ms = -1;
+            if (m_timeout.count() > 0) {
+                auto const remaining =
+                  std::chrono::duration_cast<std::chrono::milliseconds>(m_deadline - std::chrono::steady_clock::now())
+                    .count();
+                if (remaining <= 0) {
+                    m_timed_out = true;
+                    kill();
+                    return std::nullopt;
+                }
+                wait_ms = remaining > 2'147'483'647LL ? 2'147'483'647 : static_cast<int>(remaining);
+            }
+            pollfd fd{.fd = m_out_fd, .events = POLLIN, .revents = 0};
+            int const ready = ::poll(&fd, 1, wait_ms);
+            if (ready < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                return std::nullopt;
+            }
+            if (ready == 0) {
+                m_timed_out = true;
+                kill();
+                return std::nullopt;
+            }
+            std::array<char, 8192> buffer{};
+            auto const n = ::read(m_out_fd, buffer.data(), buffer.size());
+            if (n > 0) {
+                return std::string(buffer.data(), static_cast<std::size_t>(n));
+            }
+            if (n == 0 || errno != EINTR) {
+                ::close(m_out_fd);
+                m_out_fd = -1;
+                return std::nullopt;
+            }
+        }
+    }
+
+    command_result process_stream::wait() {
+        command_result result;
+        if (m_out_fd >= 0) {
+            ::close(m_out_fd);
+            m_out_fd = -1;
+        }
+        if (m_pid <= 0 || m_waited) {
+            result.timed_out = m_timed_out;
+            result.exit_code = m_timed_out ? -1 : 0;
+            return result;
+        }
+        if (m_timed_out) {
+            kill();
+        }
+        if (m_writer.joinable()) {
+            m_writer.join();
+        }
+        int status = 0;
+        if (m_timeout.count() > 0 && !m_timed_out) {
+            for (;;) {
+                pid_t const reaped = ::waitpid(m_pid, &status, WNOHANG);
+                if (reaped == m_pid) {
+                    break;
+                }
+                if (reaped < 0) {
+                    status = -1;
+                    break;
+                }
+                if (std::chrono::steady_clock::now() >= m_deadline) {
+                    m_timed_out = true;
+                    kill();
+                    ::waitpid(m_pid, &status, 0);
+                    status = -1;
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        } else if (::waitpid(m_pid, &status, 0) < 0) {
+            status = -1;
+        }
+        m_waited         = true;
+        result.timed_out = m_timed_out;
+        if (m_timed_out) {
+            result.exit_code = -1;
+        } else if (status > 0) {
+            result.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        }
+        return result;
+    }
+
+    void process_stream::kill(int const sig) {
+        if (m_pid > 0 && !m_waited) {
+            ::kill(m_pid, sig);
+        }
+    }
+
     command_result run_script(
       std::string_view          script,
       text::string_views        extras,

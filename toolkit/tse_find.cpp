@@ -550,7 +550,7 @@ namespace dana::toolkit::tse {
             }
             double factor = 1.0;
             if (pos < trimmed.size()) {
-                char const suffix = static_cast<char>(static_cast<unsigned char>(trimmed[pos]) | 0x20U);
+                char const suffix = static_cast<char>(static_cast<std::uint8_t>(trimmed[pos]) | 0x20U);
                 switch (suffix) {
                     case 'k': factor = 1e3; break;
                     case 'm': factor = 1e6; break;
@@ -1899,7 +1899,7 @@ namespace dana::toolkit::tse {
         [[nodiscard]] std::size_t display_width(std::string_view text) noexcept {
             std::size_t count = 0;
             for (char const raw : text) {
-                auto const c = static_cast<unsigned char>(raw);
+                auto const c = static_cast<std::uint8_t>(raw);
                 if ((c & 0xC0U) != 0x80U) {
                     ++count;
                 }
@@ -2304,7 +2304,7 @@ namespace dana::toolkit::tse {
             }
             bool safe = true;
             for (char const raw : text) {
-                auto const c = static_cast<unsigned char>(raw);
+                auto const c = static_cast<std::uint8_t>(raw);
                 bool const plain =
                   (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '@' ||
                   c == '%' || c == '+' || c == '=' || c == ':' || c == ',' || c == '.' || c == '/' || c == '-';

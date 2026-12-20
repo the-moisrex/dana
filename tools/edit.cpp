@@ -72,7 +72,7 @@ namespace dana {
             std::vector<std::size_t> offsets;
         };
 
-        [[nodiscard]] constexpr bool is_utf8_continuation(unsigned char c) noexcept {
+        [[nodiscard]] constexpr bool is_utf8_continuation(std::uint8_t c) noexcept {
             return (c & 0xC0u) == 0x80u;
         }
 
@@ -84,7 +84,7 @@ namespace dana {
             for (std::size_t i = 0; i < s.size();) {
                 out.offsets.push_back(i);
 
-                auto const  lead = static_cast<unsigned char>(s[i]);
+                auto const  lead = static_cast<std::uint8_t>(s[i]);
                 char32_t    cp{};
                 std::size_t length{};
 
@@ -110,7 +110,7 @@ namespace dana {
 
                 bool valid = true;
                 for (std::size_t k = 1; k < length; ++k) {
-                    auto const continuation = static_cast<unsigned char>(s[i + k]);
+                    auto const continuation = static_cast<std::uint8_t>(s[i + k]);
                     if (!is_utf8_continuation(continuation)) [[unlikely]] {
                         valid = false;
                         break;
@@ -685,7 +685,7 @@ namespace dana {
 
             auto distinct = [](std::string_view line) {
                 for (char ch : line) {
-                    auto const c = static_cast<unsigned char>(ch);
+                    auto const c = static_cast<std::uint8_t>(ch);
                     if (std::isalnum(c) != 0 || (c & 0x80u) != 0) {
                         return true;
                     }
@@ -1041,7 +1041,7 @@ namespace dana {
 
     static void execute_edit(view const& v, result& r) {
         // Validates --head and accepts --num/--numbered for consistency with the
-        // other file prompts; --head doubles as the scan limit below.
+        // other file prompts; --input-head doubles as the scan limit below.
         auto const opts = file_options_or_throw(v);
 
         std::string                path;
@@ -1066,7 +1066,7 @@ namespace dana {
         while (i < v.args.size()) {
             auto const arg = v.args[i];
 
-            if (arg == "--head") {
+            if ((arg == "--head" || arg == "--input-head")) {
                 i += 2;
                 continue;
             }
@@ -1476,7 +1476,7 @@ Options:
   --all, --replace-all     Replace every occurrence, not just a unique one.
   --diff                   Also print a unified diff of the change.
   --dry-run                Scan and report, but do not write the file.
-)EOF" << file_options_help("the scan region (--head limits how many lines are searched)");
+)EOF" << file_options_help("the scan region (--input-head limits how many lines are searched)");
     }
 
     namespace {
@@ -1542,7 +1542,7 @@ Options:
           schema::bool_flag("all", "Replace every occurrence, not just a unique one."),
           schema::bool_flag("diff", "Also print a unified diff of the change."),
           schema::bool_flag("dry-run", "Scan and report, but do not write the file."),
-          schema::int_flag("head", "Only search the first N lines."),
+          schema::int_flag("input-head", "Only search the first N lines."),
         },
         {schema::argument("path", "The file to edit.", true)}),
       .guidance_fn = &edit_guidance,

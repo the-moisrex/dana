@@ -20,6 +20,7 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -204,9 +205,9 @@ namespace dana {
                     continue;
                 }
                 std::string key = raw.substr(0, colon);
-                bool        ok  = (std::isalnum(static_cast<unsigned char>(key[0])) != 0) || key[0] == '_';
+                bool        ok  = (std::isalnum(static_cast<std::uint8_t>(key[0])) != 0) || key[0] == '_';
                 for (char c : key) {
-                    if (std::isalnum(static_cast<unsigned char>(c)) == 0 && c != '_' && c != '-') {
+                    if (std::isalnum(static_cast<std::uint8_t>(c)) == 0 && c != '_' && c != '-') {
                         ok = false;
                     }
                 }

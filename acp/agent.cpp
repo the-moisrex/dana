@@ -499,7 +499,7 @@ namespace dana::acp {
                     have      = true;
                     continue;
                 }
-                if (!in_single && !in_double && std::isspace(static_cast<unsigned char>(c)) != 0) {
+                if (!in_single && !in_double && std::isspace(static_cast<std::uint8_t>(c)) != 0) {
                     if (have) {
                         tokens.push_back(std::move(current));
                         current.clear();
@@ -523,7 +523,7 @@ namespace dana::acp {
         [[nodiscard]] std::string quote_token(std::string const& token, bool quote_dot = false) {
             bool needs_quotes = token.empty() || (quote_dot && token.front() == '.');
             for (char const c : token) {
-                if (std::isspace(static_cast<unsigned char>(c)) != 0 || c == '"') {
+                if (std::isspace(static_cast<std::uint8_t>(c)) != 0 || c == '"') {
                     needs_quotes = true;
                     break;
                 }
@@ -1100,7 +1100,7 @@ namespace dana::acp {
             (void) save(session.record, ignored);
         }
 
-        enum struct permission_result : unsigned char {
+        enum struct permission_result : std::uint8_t {
             allow_once,
             allow_always,
             reject,

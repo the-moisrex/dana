@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::extract {
 
@@ -211,8 +212,8 @@ namespace dana::extract {
                 return false;
             }
             for (std::size_t i = 0; i < prefix.size(); ++i) {
-                if (std::tolower(static_cast<unsigned char>(text[i])) !=
-                    std::tolower(static_cast<unsigned char>(prefix[i])))
+                if (std::tolower(static_cast<std::uint8_t>(text[i])) !=
+                    std::tolower(static_cast<std::uint8_t>(prefix[i])))
                 {
                     return false;
                 }
@@ -645,7 +646,7 @@ namespace dana::extract {
                           if (!l.starts_with("@@ -")) {
                               return false;
                           }
-                          return !l.empty() && l.size() > 4 && std::isdigit(static_cast<unsigned char>(l[4])) != 0;
+                          return !l.empty() && l.size() > 4 && std::isdigit(static_cast<std::uint8_t>(l[4])) != 0;
                       }) &&
              any_line(head,
                       [](std::string_view l) {
@@ -706,7 +707,7 @@ namespace dana::extract {
                          }
                          auto rest = trim_view(l.substr(8));
                          return !rest.empty() && std::ranges::all_of(rest, [](char c) {
-                             auto const uc = static_cast<unsigned char>(c);
+                             auto const uc = static_cast<std::uint8_t>(c);
                              return std::isalnum(uc) != 0 || c == '/' || c == '_';
                          });
                      }) &&

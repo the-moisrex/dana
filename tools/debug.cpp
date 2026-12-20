@@ -20,7 +20,7 @@ namespace dana {
             std::vector<std::string> files;
             for (std::size_t i = 0; i < args.size(); ++i) {
                 std::string_view const arg = args[i];
-                if (arg == "--head") {
+                if ((arg == "--head" || arg == "--input-head")) {
                     ++i;
                 } else if (is_number_flag(arg) || (arg.size() > 1 && arg.front() == '-')) {
                     continue;

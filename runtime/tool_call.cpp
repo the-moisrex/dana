@@ -357,10 +357,10 @@ namespace dana::tool_call {
                         break;
                     case 'u': {
                         bool const hex =
-                          i + 5 < text.size() && std::isxdigit(static_cast<unsigned char>(text[i + 2])) != 0 &&
-                          std::isxdigit(static_cast<unsigned char>(text[i + 3])) != 0 &&
-                          std::isxdigit(static_cast<unsigned char>(text[i + 4])) != 0 &&
-                          std::isxdigit(static_cast<unsigned char>(text[i + 5])) != 0;
+                          i + 5 < text.size() && std::isxdigit(static_cast<std::uint8_t>(text[i + 2])) != 0 &&
+                          std::isxdigit(static_cast<std::uint8_t>(text[i + 3])) != 0 &&
+                          std::isxdigit(static_cast<std::uint8_t>(text[i + 4])) != 0 &&
+                          std::isxdigit(static_cast<std::uint8_t>(text[i + 5])) != 0;
                         if (hex) {
                             out += c;
                             out += next;
@@ -507,7 +507,7 @@ namespace dana::tool_call {
                 }
                 // Drop whitespace and the dialect token before the tag name.
                 for (;;) {
-                    if (i < text.size() && std::isspace(static_cast<unsigned char>(text[i])) != 0) {
+                    if (i < text.size() && std::isspace(static_cast<std::uint8_t>(text[i])) != 0) {
                         ++i;
                         continue;
                     }
@@ -828,7 +828,7 @@ namespace dana::tool_call {
                             break;
                         }
                         for (std::size_t k = cursor; k < range.begin; ++k) {
-                            if (std::isspace(static_cast<unsigned char>(normalized[k])) == 0) {
+                            if (std::isspace(static_cast<std::uint8_t>(normalized[k])) == 0) {
                                 only_calls = false;
                                 break;
                             }
@@ -841,7 +841,7 @@ namespace dana::tool_call {
                     }
                     if (only_calls && has_invoke) {
                         for (std::size_t k = cursor; k < close_at; ++k) {
-                            if (std::isspace(static_cast<unsigned char>(normalized[k])) == 0) {
+                            if (std::isspace(static_cast<std::uint8_t>(normalized[k])) == 0) {
                                 only_calls = false;
                                 break;
                             }

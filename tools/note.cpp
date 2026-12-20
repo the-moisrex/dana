@@ -1,4 +1,5 @@
 #include "../core/strings.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
@@ -6,52 +7,47 @@
 
 namespace dana {
 
-    static void execute_note(view const& v, result& r) {
-        std::optional<std::size_t>    head_lines;
+    static node_task note(basic_context& ctx) {
         bool                          prepend = false;
         std::vector<std::string_view> notes;
 
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            if (v.args[i] == "--head") {
-                // note.sh's own parser rejects a missing --head value with exit 2
-                // (unlike its value, which it never validates or reads).
-                if (i + 1 >= v.args.size()) {
-                    throw usage_error{"Missing value for --head\n"};
-                }
-                head_lines = dana::text::to_size(v.args[++i], 0);
-            } else if (v.args[i] == "--prepend" || v.args[i] == "-p") {
+        auto const args = ctx.args();
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (args[i] == "--prepend" || args[i] == "-p") {
                 prepend = true;
             } else {
-                notes.push_back(v.args[i]);
+                notes.push_back(args[i]);
             }
         }
 
         std::string output;
+        auto&       in = ctx.input();
 
         if (prepend) {
-            for (auto note : notes) {
-                output += std::string(note) + "\n\n";
+            for (auto note_text : notes) {
+                output += std::string(note_text) + "\n\n";
             }
             // bash's `embed_stdin || true` prints a blank block for an empty
             // (but piped) stdin too — note.sh relies on that separator.
-            if (in_of(v).piped()) {
-                output += embed_stdin(in_of(v).text(), head_lines);
+            if (in.piped()) {
+                output += embed_stdin(in.text(), std::nullopt);
             }
         } else {
             // bash's `embed_stdin || true` prints a blank block for an empty
             // (but piped) stdin too — note.sh relies on that separator.
-            if (in_of(v).piped()) {
-                output += embed_stdin(in_of(v).text(), head_lines);
+            if (in.piped()) {
+                output += embed_stdin(in.text(), std::nullopt);
             }
             if (!notes.empty()) {
                 output += '\n';
             }
-            for (auto note : notes) {
-                output += std::string(note) + "\n\n";
+            for (auto note_text : notes) {
+                output += std::string(note_text) + "\n\n";
             }
         }
 
-        r.out = std::move(output);
+        ctx.emit(output);
+        co_await ctx.next();
     }
 
     static void render_help_note(std::ostream& os) {
@@ -64,7 +60,7 @@ The note is placed after the embedded context by default; use --prepend
 to place it before everything.
 
 Options:
-  --head N      Keep only the first N lines of the embedded context
+  --head N      Keep only the first N lines of the output
   --prepend|-p  Add before everything
 )EOF";
     }
@@ -74,8 +70,8 @@ Options:
     DANA_TOOL({
       .name           = "note",
       .summary        = "Add a note to the prompt.",
-      .execute_fn     = &execute_note,
       .render_help_fn = &render_help_note,
+      .step_fn        = &note,
       .category       = dana::tool_category::core,
     });
 

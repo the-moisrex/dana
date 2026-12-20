@@ -20,9 +20,10 @@ namespace dana::ai {
     inline constexpr std::string_view kToolCall   = "tool_call";
     inline constexpr std::string_view kAttachment = "attachment";
 
+    // todo: add docstring
     struct [[nodiscard]] message {
         std::string role;
-        std::string kind = std::string(kText);
+        std::string kind = std::string(kText); // todo: ehhh, why is this not enum, or at least string_view?
         std::string text;
         std::string name;
         std::string status;
@@ -30,6 +31,7 @@ namespace dana::ai {
         std::string created;
     };
 
+    // todo: add docstring
     struct [[nodiscard]] chat {
         std::string          id;
         std::string          title;
@@ -40,6 +42,7 @@ namespace dana::ai {
         std::string          provider;
     };
 
+    // todo: add docstring
     struct [[nodiscard]] chat_summary {
         std::string id;
         std::string title;

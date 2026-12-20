@@ -1,5 +1,6 @@
 #include "stage.hpp"
 
+#include "invoke.hpp"
 #include "tool_registry.hpp"
 #include "tool_result.hpp"
 
@@ -8,17 +9,31 @@
 namespace dana {
 
     void result::write_stdout(std::string_view const chunk) {
-        out.append(chunk);
+        std::string filtered(chunk);
+        if (output_filter) {
+            output_filter(0, filtered);
+        }
+        if (filtered.empty()) {
+            return;
+        }
+        out.append(filtered);
         if (stream.stream_stdout && stream.stdout_writer) {
-            stream.stdout_writer(chunk);
+            stream.stdout_writer(filtered);
             stdout_streamed = true;
         }
     }
 
     void result::write_stderr(std::string_view const chunk) {
-        stderr_buffer.append(chunk);
+        std::string filtered(chunk);
+        if (output_filter) {
+            output_filter(1, filtered);
+        }
+        if (filtered.empty()) {
+            return;
+        }
+        stderr_buffer.append(filtered);
         if (stream.stream_stderr && stream.stderr_writer) {
-            stream.stderr_writer(chunk);
+            stream.stderr_writer(filtered);
             stderr_streamed = true;
         }
     }
@@ -110,7 +125,7 @@ namespace dana {
               .granted  = parent.granted,
               .api_mode = parent.api_mode,
             };
-            desc->execute_fn(child, out);
+            invoke_tool(*desc, child, out);
         } catch (tool_error const& err) {
             // The child's own stdin source is gone with the frame; report whether
             // it was spent so `auto` can mark the chain's pipe consumed.

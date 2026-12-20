@@ -11,6 +11,8 @@
 
 namespace dana::stash {
 
+    // todo: move stashes to sqlite database, and re-design it. some of the functions here can be put inside the implementation and are not being used anywhere else; some others must be removed after the sqlite update.
+
     // A saved chain snapshot: the accumulated text, the effective facts, the
     // redaction/failure flags and the provenance needed to explain it later. The
     // store is the unified dana.db (core/state), one row per stash.

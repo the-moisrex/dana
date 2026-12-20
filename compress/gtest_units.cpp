@@ -11,13 +11,14 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::compress {
 
     namespace {
 
         bool word_char(char c) {
-            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+            return std::isalnum(static_cast<std::uint8_t>(c)) != 0 || c == '_';
         }
 
         std::string_view last_identifier(std::string_view s) {
@@ -102,7 +103,7 @@ namespace dana::compress {
                 }
 
                 std::size_t k = close_paren;
-                while (k < code.size() && std::isspace(static_cast<unsigned char>(code[k])) != 0) {
+                while (k < code.size() && std::isspace(static_cast<std::uint8_t>(code[k])) != 0) {
                     ++k;
                 }
                 if (k >= code.size() || code[k] != '{') {

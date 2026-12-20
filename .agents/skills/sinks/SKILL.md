@@ -41,7 +41,7 @@ and let its answer become the context later segments see.
   immediately. `run_sink_tool(v, r, argv, stdin, timeout)` wires both to
   `process::command`'s `on_stdout`/`on_stderr` tee callbacks.
 - **Terminal rendering:** a tool-backed sink's stdout is a pipe, so a tool that
-  checks `isatty()` would drop its colour/Markdown. Pass its force-terminal flag
+  checks `isatty()` would drop its color/Markdown. Pass its force-terminal flag
   when `isatty(STDOUT_FILENO)`, keep the styled bytes display-only, and take the
   chain context from a plain side channel (a `--context-file` read back into
   `r.out`), so rich frames never reach the clipboard or the next tool. Forward

@@ -14,6 +14,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <cstdint>
 
 namespace dana::ai::keys {
 
@@ -102,7 +103,7 @@ namespace dana::ai::keys {
                 }
                 bool valid = true;
                 for (char c : name) {
-                    if (std::isalnum(static_cast<unsigned char>(c)) == 0 && c != '_') {
+                    if (std::isalnum(static_cast<std::uint8_t>(c)) == 0 && c != '_') {
                         valid = false;
                     }
                 }

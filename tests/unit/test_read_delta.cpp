@@ -130,7 +130,7 @@ namespace {
         check_not_contains(files_out, "File ", "api files: inner header omitted");
         check_contains(files_out, "alpha", "api files: body kept");
 
-        std::vector<std::string> const head_args{path.string(), "--head", "1"};
+        std::vector<std::string> const head_args{path.string(), "--input-head", "1"};
         auto const                     files_head =
           run_sub_tool(files_view, "files", text::string_views(head_args), std::nullopt, nullptr, false).out;
         check_contains(files_head, "lines=\"1-1\">", "api files --head: lines attribute");
@@ -154,7 +154,7 @@ namespace {
         fixture ctx;
 
         // Read the first two lines, then a wider window: only the tail is new.
-        auto const head = read_path(ctx, path, {"--head", "2"});
+        auto const head = read_path(ctx, path, {"--input-head", "2"});
         check_contains(head, "2: two", "partial read: first window");
 
         auto const tail = read_path(ctx, path, {"--offset", "2"});
@@ -177,7 +177,7 @@ namespace {
         check_contains(wide, "6: f", "reset: the wide read covers the old file");
 
         write_file(path, "one\ntwo\nthree\nfour\n");
-        auto const narrow = read_path(ctx, path, {"--head", "2"});
+        auto const narrow = read_path(ctx, path, {"--input-head", "2"});
         check_contains(narrow, "2: two", "reset: the narrow read covers the new head");
 
         auto const again = read_path(ctx, path);

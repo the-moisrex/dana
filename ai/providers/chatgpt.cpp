@@ -19,6 +19,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::ai {
 

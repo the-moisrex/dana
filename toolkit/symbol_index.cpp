@@ -46,7 +46,7 @@ namespace dana::toolkit {
           {"*.c", "*.h", "*.cc", "*.cpp", "*.cxx", "*.c++", "*.hpp", "*.hh", "*.hxx", "*.ixx", "*.inl"};
 
         [[nodiscard]] bool is_word_char(char c) noexcept {
-            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+            return std::isalnum(static_cast<std::uint8_t>(c)) != 0 || c == '_';
         }
 
         using dana::text::lower;

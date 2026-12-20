@@ -1,5 +1,6 @@
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/permission.hpp"
 #include "../runtime/tool_call.hpp"
@@ -7,6 +8,7 @@
 
 #include <array>
 #include <chrono>
+#include <format>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <string>
@@ -19,48 +21,6 @@ namespace dana {
 
     namespace {
         constexpr auto kCliTimeout = std::chrono::seconds{30};
-
-        // Stream at most the first `limit` lines; `--head 0` keeps one line, the
-        // same range rule trim_context_nl applies to the captured output.
-        class head_limiter {
-          public:
-            explicit head_limiter(std::optional<std::size_t> head) {
-                if (head) {
-                    m_limit = *head == 0 ? std::size_t{1} : *head;
-                }
-            }
-
-            template <typename Emit>
-            void feed(std::string_view chunk, Emit const& emit) {
-                if (!m_limit) {
-                    emit(chunk);
-                    return;
-                }
-                if (m_done) {
-                    return;
-                }
-                std::size_t pos = 0;
-                while (pos < chunk.size() && m_lines < *m_limit) {
-                    auto const newline_pos = chunk.find('\n', pos);
-                    if (newline_pos == std::string_view::npos) {
-                        emit(chunk.substr(pos));
-                        return;
-                    }
-                    emit(chunk.substr(pos, newline_pos - pos + 1));
-                    pos = newline_pos + 1;
-                    ++m_lines;
-                    if (m_lines == *m_limit) {
-                        m_done = true;
-                        return;
-                    }
-                }
-            }
-
-          private:
-            std::optional<std::size_t> m_limit;
-            std::size_t                m_lines = 0;
-            bool                       m_done  = false;
-        };
 
         // Streaming equivalent of trim_context_nl: hold trailing newlines until
         // more content proves they are interior, then end with exactly one.
@@ -113,13 +73,23 @@ namespace dana {
         };
     } // namespace
 
-    static void execute_cli(view const& v, result& r) {
-        auto head_lines = head_lines_or_throw(v);
+    static node_task execute_cli(basic_context& ctx) {
+        auto const               args = ctx.args();
+        std::vector<std::string> cmd_args;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            // todo: replace with cosmetic version of this.
+            if (args[i] == "--head") {
+                ++i;
+                continue;
+            }
+            if (is_number_flag(args[i]) || args[i] == kNoDedupFlag) {
+                continue;
+            }
+            cmd_args.emplace_back(args[i]);
+        }
 
-        auto cmd_args = positional_args(v);
-
-        if (cmd_args.empty()) {
-            std::string help_os = help_text(render_help_cli);
+        if (cmd_args.empty()) [[unlikely]] {
+            auto const help_os = help_text(render_help_cli);
             throw soft_error{"prompt cli: no command provided\n" + help_os};
         }
 
@@ -135,38 +105,40 @@ namespace dana {
 
         // Only read-only commands fold their output in the TUI; a build or test
         // run stays expanded so its progress is visible.
-        r.folded = permission::shell_input_is_read_only(nlohmann::json{
+        ctx.set_folded(permission::shell_input_is_read_only(nlohmann::json{
           {"command", command},
-        });
+        }));
 
-        // `process::command` takes string views, so the argv must not be a
-        // null-terminated `char const*` vector: the trailing nullptr would be
-        // turned into a `string_view` (and crash in strlen).
-        std::array<std::string_view, 4> const argv{"bash", "-c", "eval \"$0\" 2>&1", command};
-        process::command                      cmd{argv};
-        cmd.stdin_data(std::string(in_of(v).text()));
-        cmd.timeout(kCliTimeout);
+        std::vector<std::string> const argv{"bash", "-c", "eval \"$0\" 2>&1", command};
+        process::process_stream        stream(argv, std::string(ctx.input().text()), kCliTimeout);
 
-        head_limiter      limiter{head_lines};
         output_normalizer normalizer;
-        cmd.on_stdout([&](std::string_view chunk) {
-            limiter.feed(chunk, [&](std::string_view part) {
-                normalizer.feed(part, [&](std::string_view text) {
-                    r.write_stdout(text);
-                });
+        while (auto chunk = stream.read_stdout()) {
+            std::vector<std::string> parts;
+            normalizer.feed(*chunk, [&](std::string_view text) {
+                parts.emplace_back(text);
             });
-        });
-        auto const res = cmd.run();
-        normalizer.finish([&](std::string_view text) {
-            r.write_stdout(text);
-        });
-
-        if (res.exit_code != 0) {
-            if (!r.out.empty() && !r.out.ends_with('\n')) {
-                r.write_stdout("\n");
+            for (auto const& part : parts) {
+                co_yield std::string_view(part);
             }
-            r.write_stdout(std::format("(Exited with status: {})\n", res.exit_code));
         }
+        std::vector<std::string> tail;
+        normalizer.finish([&](std::string_view text) {
+            tail.emplace_back(text);
+        });
+        for (auto const& part : tail) {
+            co_yield std::string_view(part);
+        }
+
+        auto const res = stream.wait();
+        if (res.exit_code != 0) {
+            if (!ctx.out().empty() && !ctx.out().ends_with('\n')) {
+                co_yield std::string_view("\n");
+            }
+            std::string const message = std::format("(Exited with status: {})\n", res.exit_code);
+            co_yield std::string_view(message);
+        }
+        co_await ctx.next();
     }
 
     static void render_help_cli(std::ostream& os) {
@@ -202,8 +174,8 @@ Options:
       .name              = "cli",
       .summary           = "Executes the given CLI command and appends its output. Useful for "
                            "appending the output of arbitrary commands to your prompt chain.",
-      .execute_fn        = &execute_cli,
       .render_help_fn    = &render_help_cli,
+      .step_fn           = &execute_cli,
       .permission_action = "shell",
       .input             = schema::make_input(
         {

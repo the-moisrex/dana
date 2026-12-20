@@ -32,8 +32,9 @@ namespace dana::tui {
         bool                     yes = false;
     };
 
+    // todo: this is almost pretty much `session_summary`.
     struct [[nodiscard]] session_entry {
-        std::string id;
+        std::string id; // todo: does this need to be a string?
         std::string cwd;
         std::string model;
         std::string provider;
@@ -51,8 +52,7 @@ namespace dana::tui {
         std::string subject;
     };
 
-    class app {
-      public:
+    struct [[nodiscard]] app {
         app(terminal_session& term, acp::client& client, app_options options);
 
         bool start(std::string& error);
@@ -85,7 +85,7 @@ namespace dana::tui {
         void shutdown();
 
       private:
-        enum struct [[nodiscard]] overlay : unsigned char {
+        enum struct [[nodiscard]] overlay : std::uint8_t {
             none,
             palette,
             help,
@@ -97,7 +97,7 @@ namespace dana::tui {
             history,
             rename,
         };
-        enum struct [[nodiscard]] entry_kind : unsigned char {
+        enum struct [[nodiscard]] entry_kind : std::uint8_t {
             user,
             assistant,
             output,
@@ -162,7 +162,7 @@ namespace dana::tui {
             std::function<void()> action;
         };
 
-        enum struct [[nodiscard]] completion_source : unsigned char {
+        enum struct [[nodiscard]] completion_source : std::uint8_t {
             none,
             command,
             file,
@@ -209,7 +209,7 @@ namespace dana::tui {
         void                             refresh_models();
 
         // Agents: the ACP advertises them in `initialize`; Shift+Tab cycles the
-        // active one and the header paints its badge in the agent's colour.
+        // active one and the header paints its badge in the agent's color.
         void                                  refresh_agents();
         void                                  assign_agent_colors();
         void                                  cycle_agent();
@@ -356,7 +356,7 @@ namespace dana::tui {
         std::string provider_;
         std::string model_;
         std::string script_;
-        std::string agent_ = "build";
+        std::string agent_ = "build"; // todo: I don't like that this is a string
         std::string history_query_;
 
         // Cumulative token usage and latest context reading for the active tab.

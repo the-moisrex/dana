@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <cstdint>
 
 namespace dana::toolkit {
 
@@ -34,7 +35,7 @@ namespace dana::toolkit {
             static constexpr char hex[] = "0123456789ABCDEF";
             std::string           out;
             out.reserve(text.size() * 3);
-            for (unsigned char const c : text) {
+            for (std::uint8_t const c : text) {
                 if (std::isalnum(c) != 0 || c == '-' || c == '_' || c == '.' || c == '~') {
                     out.push_back(static_cast<char>(c));
                 } else {
@@ -52,7 +53,7 @@ namespace dana::toolkit {
             std::vector<std::string> tokens;
             std::string              current;
             for (char const c : lower(query)) {
-                if (std::isalnum(static_cast<unsigned char>(c)) != 0) {
+                if (std::isalnum(static_cast<std::uint8_t>(c)) != 0) {
                     current.push_back(c);
                 } else if (!current.empty()) {
                     tokens.push_back(std::move(current));
@@ -68,7 +69,7 @@ namespace dana::toolkit {
         [[nodiscard]] std::string normalize_name(std::string_view name) {
             std::string out;
             for (char const c : lower(name)) {
-                if (std::isalnum(static_cast<unsigned char>(c)) != 0) {
+                if (std::isalnum(static_cast<std::uint8_t>(c)) != 0) {
                     out.push_back(c);
                 }
             }

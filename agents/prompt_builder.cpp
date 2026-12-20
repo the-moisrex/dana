@@ -114,7 +114,7 @@ namespace dana::agents {
     std::string catalog_fingerprint(std::string_view catalog) {
         std::uint64_t hash = 1'469'598'103'934'665'603ULL;
         for (char const byte : catalog) {
-            hash ^= static_cast<unsigned char>(byte);
+            hash ^= static_cast<std::uint8_t>(byte);
             hash *= 1'099'511'628'211ULL;
         }
         return std::format("{:016x}", hash);
@@ -126,7 +126,7 @@ namespace dana::agents {
             std::string lower;
             lower.reserve(model.size());
             for (char const value : model) {
-                lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(value))));
+                lower.push_back(static_cast<char>(std::tolower(static_cast<std::uint8_t>(value))));
             }
             return lower.contains(needle);
         }

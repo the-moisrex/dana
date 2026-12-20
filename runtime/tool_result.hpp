@@ -18,13 +18,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <cstdint>
 
 namespace dana {
 
     // The single outcome of a call: success, a background job that started, or
     // one typed failure. A caller switches on this, not on an exit code or a
     // message substring.
-    enum struct [[nodiscard]] tool_status : unsigned char {
+    enum struct [[nodiscard]] tool_status : std::uint8_t {
         ok,                        // completed without a typed error
         running,                   // a background job started; value/metadata carry the handle
         invalid_arguments,         // fix the call; not retryable

@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 #include <zlib.h>
+#include <cstdint>
 
 namespace dana::toolkit {
 
@@ -35,7 +36,7 @@ namespace dana::toolkit {
         namespace fs = std::filesystem;
 
         [[nodiscard]] constexpr unsigned byte_of(char value) noexcept {
-            return static_cast<unsigned>(static_cast<unsigned char>(value));
+            return static_cast<unsigned>(static_cast<std::uint8_t>(value));
         }
 
         // ---------------------------------------------------------------- strings
@@ -414,7 +415,7 @@ namespace dana::toolkit {
                 tokens.push_back(std::move(current));
             }
             for (auto it = tokens.rbegin(); it != tokens.rend(); ++it) {
-                if (!it->empty() && std::isdigit(static_cast<unsigned char>(it->front())) != 0) {
+                if (!it->empty() && std::isdigit(static_cast<std::uint8_t>(it->front())) != 0) {
                     std::string out = *it;
                     while (!out.empty() && (out.front() == '(' || out.back() == ')')) {
                         if (out.front() == '(') {
@@ -620,7 +621,7 @@ namespace dana::toolkit {
                 if (name.empty() || !std::all_of(name.begin(),
                                                  name.end(),
                                                  [](char c) {
-                                                     return std::isdigit(static_cast<unsigned char>(c)) != 0;
+                                                     return std::isdigit(static_cast<std::uint8_t>(c)) != 0;
                                                  }))
                 {
                     continue;
@@ -761,7 +762,7 @@ namespace dana::toolkit {
                 if (c == ' ' || c == '_') {
                     out.push_back('-');
                 } else {
-                    out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+                    out.push_back(static_cast<char>(std::tolower(static_cast<std::uint8_t>(c))));
                 }
             }
             return out;
@@ -943,8 +944,8 @@ namespace dana::toolkit {
         // ---------------------------------------------------------------- crypto
 
         [[nodiscard]] std::string aes_cbc_decrypt(
-          std::span<unsigned char const> key,
-          std::span<unsigned char const> iv,
+          std::span<std::uint8_t const> key,
+          std::span<std::uint8_t const> iv,
           std::string const&             ciphertext) {
             if (ciphertext.empty()) {
                 return {};
@@ -960,11 +961,11 @@ namespace dana::toolkit {
               EVP_DecryptInit_ex(ctx, EVP_aes_128_cbc(), nullptr, key.data(), iv.data()) == 1 &&
               EVP_DecryptUpdate(
                 ctx,
-                reinterpret_cast<unsigned char*>(plain.data()),
+                reinterpret_cast<std::uint8_t*>(plain.data()),
                 &out_len,
-                reinterpret_cast<unsigned char const*>(ciphertext.data()),
+                reinterpret_cast<std::uint8_t const*>(ciphertext.data()),
                 static_cast<int>(ciphertext.size())) == 1 &&
-              EVP_DecryptFinal_ex(ctx, reinterpret_cast<unsigned char*>(plain.data()) + out_len, &final_len) == 1;
+              EVP_DecryptFinal_ex(ctx, reinterpret_cast<std::uint8_t*>(plain.data()) + out_len, &final_len) == 1;
             EVP_CIPHER_CTX_free(ctx);
             if (!ok) {
                 return {};
@@ -989,7 +990,7 @@ namespace dana::toolkit {
             return data;
         }
 
-        [[nodiscard]] std::array<unsigned char, 16> chromium_key(std::string const& app_id) {
+        [[nodiscard]] std::array<std::uint8_t, 16> chromium_key(std::string const& app_id) {
             std::string secret;
             if (process::tool_exists("secret-tool")) {
                 auto const result =
@@ -1005,11 +1006,11 @@ namespace dana::toolkit {
             if (secret.empty()) {
                 secret = "peanuts";
             }
-            std::array<unsigned char, 16> key{};
+            std::array<std::uint8_t, 16> key{};
             PKCS5_PBKDF2_HMAC(
               secret.c_str(),
               static_cast<int>(secret.size()),
-              reinterpret_cast<unsigned char const*>("saltysalt"),
+              reinterpret_cast<std::uint8_t const*>("saltysalt"),
               9,
               1,
               EVP_sha1(),
@@ -1061,7 +1062,7 @@ namespace dana::toolkit {
             return plain;
         }
 
-        [[nodiscard]] std::string decrypt_chromium(std::string const& blob, std::array<unsigned char, 16> const& key) {
+        [[nodiscard]] std::string decrypt_chromium(std::string const& blob, std::array<std::uint8_t, 16> const& key) {
             if (blob.empty()) {
                 return {};
             }
@@ -1072,7 +1073,7 @@ namespace dana::toolkit {
                 if (ct.empty()) {
                     return {};
                 }
-                std::array<unsigned char, 16> const
+                std::array<std::uint8_t, 16> const
                   iv{' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
                 return decode_chromium_plain(unpad(aes_cbc_decrypt(key, iv, ct)));
             }
@@ -1491,7 +1492,7 @@ namespace dana::toolkit {
             return entries;
         }
 
-        [[nodiscard]] std::string decode_storage_string(unsigned char marker, std::string const& raw) {
+        [[nodiscard]] std::string decode_storage_string(std::uint8_t marker, std::string const& raw) {
             if (marker == 0) {
                 std::string out;
                 out.reserve(raw.size() / 2);
@@ -1542,7 +1543,7 @@ namespace dana::toolkit {
                     std::all_of(port_text.begin(),
                                 port_text.end(),
                                 [](char c) {
-                                    return std::isdigit(static_cast<unsigned char>(c)) != 0;
+                                    return std::isdigit(static_cast<std::uint8_t>(c)) != 0;
                                 }))
                 {
                     int port_value = 0;
@@ -1602,10 +1603,10 @@ namespace dana::toolkit {
                 }
                 browser_storage_entry entry;
                 entry.origin = origin;
-                entry.key    = decode_storage_string(static_cast<unsigned char>(byte_of(tail[0])), tail.substr(1));
+                entry.key    = decode_storage_string(static_cast<std::uint8_t>(byte_of(tail[0])), tail.substr(1));
                 entry.value =
                   value.empty() ? std::string{}
-                                : decode_storage_string(static_cast<unsigned char>(byte_of(value[0])), value.substr(1));
+                                : decode_storage_string(static_cast<std::uint8_t>(byte_of(value[0])), value.substr(1));
                 entry.kind = std::string(kind);
                 out.push_back(std::move(entry));
             }
@@ -1636,7 +1637,7 @@ namespace dana::toolkit {
                 if (!port.empty() && std::all_of(port.begin(),
                                                  port.end(),
                                                  [](char c) {
-                                                     return std::isdigit(static_cast<unsigned char>(c)) != 0;
+                                                     return std::isdigit(static_cast<std::uint8_t>(c)) != 0;
                                                  }))
                 {
                     return scheme + "://" + rest.substr(0, colon) + ":" + port;

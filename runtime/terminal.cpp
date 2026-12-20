@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <unistd.h>
+#include <cstdint>
 
 namespace dana::terminal {
 
@@ -138,7 +139,7 @@ namespace dana::terminal {
                 if (out.size() >= max_length) {
                     break;
                 }
-                auto const c    = static_cast<unsigned char>(ch);
+                auto const c    = static_cast<std::uint8_t>(ch);
                 bool const safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
                                   c == '.' || c == '_' || c == '-';
                 out.push_back(safe ? ch : '-');

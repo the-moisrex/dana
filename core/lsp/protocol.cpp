@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <cstdint>
 
 namespace dana::lsp {
 
@@ -19,8 +20,8 @@ namespace dana::lsp {
                 return false;
             }
             for (std::size_t i = 0; i < left.size(); ++i) {
-                auto const a = static_cast<unsigned char>(left[i]);
-                auto const b = static_cast<unsigned char>(right[i]);
+                auto const a = static_cast<std::uint8_t>(left[i]);
+                auto const b = static_cast<std::uint8_t>(right[i]);
                 if (std::tolower(a) != std::tolower(b)) {
                     return false;
                 }

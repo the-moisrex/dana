@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -18,7 +19,7 @@ TECHNIQUES:
 - Small enum/bool switch → array indexed by value. const T table[] = {...}; result = table[expr];
 - Bool condition → 2-element table. table[(bool)cond] gives one of two precomputed values.
 - Integer range mapping → direct-index array. table[value] precomputed for every possible input.
-- Character classification → 256-byte bitmap. unsigned char table[256] = {...}; flag = table[(unsigned char)c];
+- Character classification → 256-byte bitmap. std::uint8_t table[256] = {...}; flag = table[(std::uint8_t)c];
 - Arithmetic expression with limited inputs → precomputed result array.
 - Nested ternary chains → flat table. Replace chain of ?: with table[condition].
 - Function with few discrete return paths → table of return values indexed by path selector.
@@ -31,7 +32,7 @@ RULES:
 - Only convert branches where the input domain is small and bounded.
 - Do NOT create a table for a continuous range (e.g. every int) — it wastes memory.
 - Prefer constexpr tables so the compiler can fold them at compile time.
-- Ensure the table index cannot be out-of-bounds — use safe casts (e.g. unsigned char for char).
+- Ensure the table index cannot be out-of-bounds — use safe casts (e.g. std::uint8_t for char).
 - Keep the original logic as a comment if the table is non-obvious.
 - Preserve correctness exactly.
 - Prefer readability: a well-named constexpr table is clearer than a chain of ifs.

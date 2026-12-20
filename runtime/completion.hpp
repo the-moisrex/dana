@@ -151,6 +151,7 @@ namespace dana {
 
     // A name to offer in the line mode: a prompt or a function visible at this
     // point in the chain, with the description shown beside it.
+    // todo: this looks like a hack? What's going on?
     struct [[nodiscard]] name_candidate {
         std::string name;
         std::string description;

@@ -252,7 +252,7 @@ namespace dana {
         std::optional<parsed_number> parse_number(std::string_view token, length_unit default_unit) {
             std::size_t pos   = 0;
             std::size_t value = 0;
-            while (pos < token.size() && std::isdigit(static_cast<unsigned char>(token[pos])) != 0) {
+            while (pos < token.size() && std::isdigit(static_cast<std::uint8_t>(token[pos])) != 0) {
                 auto const digit = static_cast<std::size_t>(token[pos] - '0');
                 if (value > (std::numeric_limits<std::size_t>::max() - digit) / 10) {
                     return std::nullopt;
@@ -415,7 +415,7 @@ namespace dana {
         std::vector<std::string> tokens;
         for (std::string_view arg : v.args) {
             for (auto& word : dana::text::words(arg)) {
-                std::ranges::transform(word, word.begin(), [](unsigned char c) {
+                std::ranges::transform(word, word.begin(), [](std::uint8_t c) {
                     return static_cast<char>(std::tolower(c));
                 });
                 tokens.push_back(std::move(word));
@@ -500,7 +500,7 @@ namespace dana {
                 }
             }
 
-            if (!token.empty() && std::isdigit(static_cast<unsigned char>(token.front())) != 0) {
+            if (!token.empty() && std::isdigit(static_cast<std::uint8_t>(token.front())) != 0) {
                 auto const number = parse_number(token, length_unit::words);
                 if (!number) {
                     throw usage_error{"prompt length: invalid length: " + std::string(token) + "\n"};

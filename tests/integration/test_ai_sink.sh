@@ -31,7 +31,7 @@ prompt=$tmp/prompt
 export PROMPT_AI_TOOL=1
 
 # The stub answers with a "styled" line on stdout and the bare answer through
-# --context-file, like bin/ai --tty does: colour only when --tty was passed.
+# --context-file, like bin/ai --tty does: color only when --tty was passed.
 make_stub() {
     cat >"$tmp/$1" <<'STUB'
 #!/bin/sh

@@ -4,6 +4,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana::tui {
 
@@ -11,7 +12,7 @@ namespace dana::tui {
 
         constexpr char32_t kReplacement = U'\uFFFD';
 
-        bool is_continuation(unsigned char byte) {
+        bool is_continuation(std::uint8_t byte) {
             return (byte & 0xC0U) == 0x80U;
         }
 
@@ -46,7 +47,7 @@ namespace dana::tui {
         out.reserve(text.size());
         std::size_t index = 0;
         while (index < text.size()) {
-            unsigned char const lead   = static_cast<unsigned char>(text[index]);
+            std::uint8_t const lead   = static_cast<std::uint8_t>(text[index]);
             std::size_t         length = 0;
             char32_t            cp     = kReplacement;
             if (lead < 0x80U) {
@@ -73,7 +74,7 @@ namespace dana::tui {
             }
             bool valid = true;
             for (std::size_t offset = 1; offset < length; ++offset) {
-                unsigned char const next = static_cast<unsigned char>(text[index + offset]);
+                std::uint8_t const next = static_cast<std::uint8_t>(text[index + offset]);
                 if (!is_continuation(next)) {
                     valid = false;
                     break;
@@ -115,7 +116,7 @@ namespace dana::tui {
             return 0;
         }
         std::size_t index = offset - 1;
-        while (index > 0 && is_continuation(static_cast<unsigned char>(text[index]))) {
+        while (index > 0 && is_continuation(static_cast<std::uint8_t>(text[index]))) {
             --index;
         }
         return index;
@@ -126,7 +127,7 @@ namespace dana::tui {
             return text.size();
         }
         std::size_t index = offset + 1;
-        while (index < text.size() && is_continuation(static_cast<unsigned char>(text[index]))) {
+        while (index < text.size() && is_continuation(static_cast<std::uint8_t>(text[index]))) {
             ++index;
         }
         return index;

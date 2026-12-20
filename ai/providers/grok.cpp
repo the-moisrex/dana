@@ -18,6 +18,7 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+#include <cstdint>
 
 namespace dana::ai {
 
@@ -36,8 +37,8 @@ namespace dana::ai {
         constexpr std::size_t   kInlineLimit                    = 64UL * 1024UL;
         constexpr std::int64_t  kUploadTimeoutSeconds           = 300;
         constexpr std::size_t   kUidMarkerLength                = 5;
-        constexpr unsigned char kUtf8ContinuationMask           = 0xC0U;
-        constexpr unsigned char kUtf8Continuation               = 0x80U;
+        constexpr std::uint8_t kUtf8ContinuationMask           = 0xC0U;
+        constexpr std::uint8_t kUtf8Continuation               = 0x80U;
         // A healthy answer can be silent for a while; only a dead socket should
         // end the turn. Ping after this many idle seconds and give up after a few
         // unanswered pings.
@@ -54,7 +55,7 @@ namespace dana::ai {
         std::size_t codepoint_length(std::string_view text) {
             std::size_t count = 0;
             for (char const byte : text) {
-                if ((static_cast<unsigned char>(byte) & kUtf8ContinuationMask) != kUtf8Continuation) {
+                if ((static_cast<std::uint8_t>(byte) & kUtf8ContinuationMask) != kUtf8Continuation) {
                     ++count;
                 }
             }
@@ -71,7 +72,7 @@ namespace dana::ai {
             std::size_t seen  = 0;
             while (index < text.size() && seen < limit) {
                 ++index;
-                while (index < text.size() && (static_cast<unsigned char>(text.substr(index, 1).front()) &
+                while (index < text.size() && (static_cast<std::uint8_t>(text.substr(index, 1).front()) &
                                                kUtf8ContinuationMask) == kUtf8Continuation)
                 {
                     ++index;

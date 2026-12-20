@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
@@ -64,10 +65,10 @@ namespace dana {
         }
 
         std::string_view trim(std::string_view text) {
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())) != 0) {
+            while (!text.empty() && std::isspace(static_cast<std::uint8_t>(text.front())) != 0) {
                 text.remove_prefix(1);
             }
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())) != 0) {
+            while (!text.empty() && std::isspace(static_cast<std::uint8_t>(text.back())) != 0) {
                 text.remove_suffix(1);
             }
             return text;

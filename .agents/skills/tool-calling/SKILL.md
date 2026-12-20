@@ -191,7 +191,7 @@ child tool whose context starts empty.
 `call` extends the original `{name, input, block}` with identity and origin:
 
 ```cpp
-enum struct call_source : unsigned char {
+enum struct call_source : std::uint8_t {
     native, text_json, text_dsml, text_fence, tools_run,
 };
 
@@ -220,12 +220,12 @@ one-line progress label; `format_result(call, output, exit, ok)` is the compact
 free functions `dana::ok(result)` and `dana::running(result)`.
 
 ```cpp
-enum struct error_kind : unsigned char {
+enum struct error_kind : std::uint8_t {
     none, invalid_arguments, unknown_tool, permission_denied, cancelled,
     timeout, transient_failure, invalid_structured_output,
     resource_exhausted, internal_error, unavailable,
 };
-enum struct execution_state : unsigned char { completed, running };
+enum struct execution_state : std::uint8_t { completed, running };
 
 struct tool_result {
     execution_state state = execution_state::completed;

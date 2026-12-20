@@ -194,7 +194,7 @@ namespace dana {
             for (std::size_t i = 0; i < args.size(); ++i) {
                 std::string_view const arg = args[i];
 
-                if (arg == "--head" || arg == "--offset") {
+                if ((arg == "--head" || arg == "--input-head") || arg == "--offset") {
                     ++i;
                 } else if (is_number_flag(arg) || arg == kNoDedupFlag || arg == "--force") {
                     continue;
@@ -642,7 +642,7 @@ namespace dana {
         os << file_usage_help("read", "[--offset N] [FILE...]") << R"EOF(
 Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line number. Downloads are cached under the user's cache directory.
 
-Directory entries are returned one per line. Use --offset to start at line or entry N and --head to limit how many lines or entries are read (default 2000). Files excluded by `.files.exclude` (or outside `.files.only`) are skipped, and a relative path is resolved against `.files.scope` first when that step set one.
+Directory entries are returned one per line. Use --offset to start at line or entry N and --input-head to limit how many lines or entries are read (default 2000); --head limits the printed output. Files excluded by `.files.exclude` (or outside `.files.only`) are skipped, and a relative path is resolved against `.files.scope` first when that step set one.
 
 Re-reading an unchanged file (same size and mtime) prints a one-line note instead of the body again, so an agent loop does not re-send what it already saw; pass --force to get the full body anyway.
 
@@ -668,7 +668,7 @@ Options:
         {
           schema::int_flag("offset", "Start reading from line or entry N (1-based, default 1)"),
           schema::with_input_alias(
-            schema::int_flag("head", "Keep only the first N lines or entries (input alias: limit)"),
+            schema::int_flag("input-head", "Keep only the first N lines or entries read (input alias: limit)"),
             "limit"),
           schema::bool_flag("num", "Number the lines"),
           schema::bool_flag("force", "Re-read the full body even if an unchanged note was shown."),

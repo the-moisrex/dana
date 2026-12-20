@@ -12,11 +12,14 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <cstdint>
 
 namespace dana {
 
+
     // Process-wide, built once at startup and never written again: where the repo
     // is, where this executable lives, and the clipboard/file-picker services.
+    // todo: I hate that we have this environment thing; whoever needs these, can just simply call the functions that get them.
     struct [[nodiscard]] environment {
         std::filesystem::path git_root;
         // The directory the dispatcher was started in, captured once so every
@@ -81,6 +84,7 @@ namespace dana {
 
     // Everything a segment may read. All views point into dispatcher-owned storage
     // that outlives the call; a segment never mutates chain state.
+    // todo: must be removed and merged into context
     struct [[nodiscard]] view {
         std::string_view   name;
         text::string_views args;
@@ -121,6 +125,7 @@ namespace dana {
 
     // Everything a segment may produce. The dispatcher sanitizes `out`, merges
     // `published`, prints `err`/`stderr_buffer`, and applies the flags.
+    // todo: must be removed and merged into context
     struct [[nodiscard]] result {
         std::string out;
         std::string err;
@@ -148,6 +153,10 @@ namespace dana {
         // through write_stdout/write_stderr, which always accumulate and tee to
         // the live writer when one is installed.
         stream_config stream{};
+        // Per-invocation typed output filter installed by the adapter for
+        // legacy `execute_fn` tools. Middleware nodes route through
+        // `context::emit`, which applies the same pipeline directly.
+        std::function<void(std::uint8_t, std::string&)> output_filter{};
 
         void write_stdout(std::string_view chunk);
         void write_stderr(std::string_view chunk);

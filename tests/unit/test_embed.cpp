@@ -84,10 +84,10 @@ namespace {
             check(!opts.head_lines.has_value(), "--num alone leaves --head unset");
         }
         {
-            auto ctx  = make_ctx({"--numbered", "--head", "5"});
+            auto ctx  = make_ctx({"--numbered", "--input-head", "5"});
             auto opts = file_options_or_throw(ctx.make());
             check(opts.numbered, "--numbered sets numbered");
-            check(opts.head_lines == 5, "--head keeps its value");
+            check(opts.head_lines == 5, "--input-head keeps its value");
         }
         {
             auto ctx  = make_ctx({"file.cpp", "--num"});
@@ -107,8 +107,8 @@ namespace {
                   check_eq(e.what(), want, what);
               }
           };
-        expect_message({"--head", "abc"}, "--head requires a non-negative integer\n", "a bad --head is a usage error");
-        expect_message({"--head"}, "Missing value for --head\n", "a dangling --head is a usage error");
+        expect_message({"--input-head", "abc"}, "--input-head requires a non-negative integer\n", "a bad --input-head is a usage error");
+        expect_message({"--input-head"}, "Missing value for --input-head\n", "a dangling --input-head is a usage error");
     }
 
     void test_is_number_flag() {
@@ -121,7 +121,7 @@ namespace {
     // The FILE-argument helpers drop --head's value and the number flags, so a
     // prompt never treats them as paths.
     void test_argument_filtering() {
-        auto ctx  = make_ctx({"--num", "a.cpp", "--head", "3", "--numbered", "b.cpp"});
+        auto ctx  = make_ctx({"--num", "a.cpp", "--input-head", "3", "--numbered", "b.cpp"});
         auto args = positional_args(ctx.make());
         check(args.size() == 2 && args[0] == "a.cpp" && args[1] == "b.cpp", "positional_args drops the flags");
 
@@ -135,23 +135,23 @@ namespace {
     // identical.
     void test_help_helpers() {
         check_eq(file_usage_help("fix"),
-                 "Usage: prompt fix [--head N] [--num] [FILE...]\n"
-                 "       some-command | prompt fix [--head N] [--num] [FILE...]\n",
+                 "Usage: prompt fix [--input-head N] [--num] [FILE...]\n"
+                 "       some-command | prompt fix [--input-head N] [--num] [FILE...]\n",
                  "default usage lines");
         check_eq(file_usage_help("ci", "", "echo \"task description\""),
-                 "Usage: prompt ci [--head N] [--num]\n"
-                 "       echo \"task description\" | prompt ci [--head N] [--num]\n",
+                 "Usage: prompt ci [--input-head N] [--num]\n"
+                 "       echo \"task description\" | prompt ci [--input-head N] [--num]\n",
                  "custom pipe and empty tail");
         check_eq(file_usage_help("skill", "[FILE...]", "some-command", "<name>"),
-                 "Usage: prompt skill <name> [--head N] [--num] [FILE...]\n"
-                 "       some-command | prompt skill <name> [--head N] [--num] [FILE...]\n",
+                 "Usage: prompt skill <name> [--input-head N] [--num] [FILE...]\n"
+                 "       some-command | prompt skill <name> [--input-head N] [--num] [FILE...]\n",
                  "prefix goes before the flags");
         check_eq(file_usage_help("cmake", "[--exclude PATTERN]", ""),
-                 "Usage: prompt cmake [--head N] [--num] [--exclude PATTERN]\n",
+                 "Usage: prompt cmake [--input-head N] [--num] [--exclude PATTERN]\n",
                  "an empty pipe drops the second line");
 
         check_eq(file_options_help("the embedded context"),
-                 "  --head N   Keep only the first N lines of the embedded context\n"
+                 "  --input-head N   Keep only the first N lines of the embedded context\n"
                  "  --num      Prefix each embedded line with its line number (alias: --numbered)\n"
                  "  --no-dedup Embed a file even when an earlier prompt already emitted it\n",
                  "the shared Options block");

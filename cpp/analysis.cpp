@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <cstdint>
 
 namespace dana::cpp_core {
 
@@ -23,19 +24,19 @@ namespace dana::cpp_core {
             if (text.empty()) {
                 return false;
             }
-            auto const first = static_cast<unsigned char>(text.front());
+            auto const first = static_cast<std::uint8_t>(text.front());
             if (std::isalpha(first) == 0 && first != '_' && first < 128) {
                 return false;
             }
             return std::ranges::all_of(text, [](char const c) {
-                auto const value = static_cast<unsigned char>(c);
+                auto const value = static_cast<std::uint8_t>(c);
                 return std::isalnum(value) != 0 || c == '_' || value >= 128;
             });
         }
 
         [[nodiscard]] bool is_punctuation(std::string_view text) {
             return std::ranges::none_of(text, [](char const c) {
-                auto const value = static_cast<unsigned char>(c);
+                auto const value = static_cast<std::uint8_t>(c);
                 return std::isalnum(value) != 0 || c == '_' || value >= 128;
             });
         }
@@ -216,7 +217,7 @@ namespace dana::cpp_core {
             bool has_alpha     = false;
             bool has_non_alnum = false;
             for (char const c : span) {
-                auto const value = static_cast<unsigned char>(c);
+                auto const value = static_cast<std::uint8_t>(c);
                 if (std::isalpha(value) != 0) {
                     has_alpha = true;
                 } else if (std::isdigit(value) == 0 && c != '_') {
@@ -234,12 +235,12 @@ namespace dana::cpp_core {
             // `const`, `const&`, `const T`, `virtual`, and so on.
             std::size_t begin = 0;
             while (
-              begin < span.size() && (std::isalnum(static_cast<unsigned char>(span[begin])) == 0 && span[begin] != '_'))
+              begin < span.size() && (std::isalnum(static_cast<std::uint8_t>(span[begin])) == 0 && span[begin] != '_'))
             {
                 ++begin;
             }
             std::size_t end = begin;
-            while (end < span.size() && (std::isalnum(static_cast<unsigned char>(span[end])) != 0 || span[end] == '_'))
+            while (end < span.size() && (std::isalnum(static_cast<std::uint8_t>(span[end])) != 0 || span[end] == '_'))
             {
                 ++end;
             }
@@ -280,11 +281,11 @@ namespace dana::cpp_core {
 
             std::size_t i = 0;
             while (i < span.size()) {
-                while (i < span.size() && std::isalnum(static_cast<unsigned char>(span[i])) == 0 && span[i] != '_') {
+                while (i < span.size() && std::isalnum(static_cast<std::uint8_t>(span[i])) == 0 && span[i] != '_') {
                     ++i;
                 }
                 auto const start = i;
-                while (i < span.size() && (std::isalnum(static_cast<unsigned char>(span[i])) != 0 || span[i] == '_')) {
+                while (i < span.size() && (std::isalnum(static_cast<std::uint8_t>(span[i])) != 0 || span[i] == '_')) {
                     ++i;
                 }
                 if (start == i) {
@@ -292,7 +293,7 @@ namespace dana::cpp_core {
                 }
                 auto       word      = std::string(span.substr(start, i - start));
                 auto const has_alpha = std::ranges::any_of(word, [](char const c) {
-                    return std::isalpha(static_cast<unsigned char>(c)) != 0;
+                    return std::isalpha(static_cast<std::uint8_t>(c)) != 0;
                 });
                 if (has_alpha && word.size() >= 2) {
                     words.push_back(std::move(word));

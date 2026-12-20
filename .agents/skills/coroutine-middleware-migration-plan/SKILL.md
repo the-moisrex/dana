@@ -1618,6 +1618,233 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** Medium (context interactions).
 - **Type:** Migration/Test.
 
+### First-slice concrete implementation spec (P1.1–P1.5)
+
+This section records the exact current contracts and the concrete file/API plan
+for the first slice so implementation can resume after compaction without
+re-reading the tree.
+
+**Confirmed current contracts**
+
+- `runtime/stage.hpp:84-120` `view`: public aggregate fields `name`, `args`
+  (`text::string_views`), `text`, `index`, `body`, `prior_` (`facts const*`),
+  `env_` (`environment const*`), `in_` (`stdin_source*`), `chain`
+  (`chain_state const*`), `head` (`std::optional<std::size_t>`), `granted`,
+  `api_mode`. Free helpers `prior_of`, `env_of`, `in_of`, `access_of`.
+- `runtime/stage.hpp:124-155` `result`: public fields `out`, `err`,
+  `stderr_buffer`, `published`, `no_clipboard`, `clear`, `restore`,
+  `restore_append`, `silent`, `folded`, `stdout_streamed`, `stderr_streamed`,
+  `stream` (`stream_config`); methods `write_stdout(chunk)` (append + optional
+  live tee + set `stdout_streamed`), `write_stderr(chunk)` (append to
+  `stderr_buffer` + optional live tee), `finish_streams()`.
+- `runtime/chain_state.hpp:15-24`: `chain_state{text, known, redacted,
+  incomplete}`; `append(chain_state&, block, redacted)` and `clear(chain_state&)`
+  in `runtime/chain_state.cpp`.
+- `runtime/tool_registry.hpp:75`: `using exec_fn = void (*)(view const&, result&);`
+  `tool_descriptor` has `execute_fn`, `render_help_fn`, `role`, hooks, flags,
+  `category`, `required`. `register_tool` (`runtime/tool_registry.cpp:161-164`)
+  currently aborts unless `name` non-empty and `execute_fn != nullptr`.
+- Only two production call sites invoke `execute_fn`:
+  `app/prompt/main.cpp:309` (`run_prompt`) and `runtime/stage.cpp:113`
+  (`run_sub_tool_text`).
+- `run_prompt` (`app/prompt/main.cpp:303-346`): constructs `result`, moves
+  `stream_config` into it, calls `execute_fn`, `finish_streams()`, sanitizes
+  `out`, copies fields into `segment_outcome`, catches `tool_error` preserving
+  partial output/error/exit code, sets `stdin_consumed = in_of(input).piped()`.
+- `run_sub_tool_text` (`runtime/stage.cpp:67-124`): resolves descriptor, checks
+  capability, merges prior facts, creates child `stdin_source`, builds child
+  `view`, calls `execute_fn`, maps `tool_error` with `in.spent()`.
+- `agents/task.hpp`: namespace `dana::agents`, lazy move-only `task<T>` with
+  `task<void>` specialization, `sync_wait`; used by `agents/plan.cpp`,
+  `agents/build.cpp`, `agents/explore.cpp`, `agents/agent.hpp`, `tools/ai.cpp`,
+  `tests/unit/test_agents.cpp`.
+- `tools/note.cpp:9-80`: parses `--head N` (validates missing value only),
+  `--prepend`/`-p`, other args as notes; reads `in_of(v).piped()/text()`; uses
+  `embed_stdin(text, head_lines)` (note: `embed.cpp:379-381` ignores
+  `head_lines`); sets `r.out`; help mentions `--head` as embedded-context trim.
+- `tools/clear.cpp:11-50`: rejects any args with
+  `usage_error{"prompt clear: does not take arguments\n" + help_text(...)}`;
+  sets `r.no_clipboard = true; r.clear = true`; registered `.role =
+  chain_role::sink`, `.stream_output = false`.
+- Sink path in `app/prompt/main.cpp`: `run_sink` (`:1413-1430`) builds view with
+  `in_view.chain = &state` and calls `run_prompt`; `update_from_sink`
+  (`:1443-1514`) interprets `outcome.clear` by calling `clear(state)` and records
+  merge `"clear"`. `run_sink` is the only place that has mutable `state`.
+- `tests/CMakeLists.txt` globs `tests/unit/test_*.cpp`; only 11 integration
+  scripts are registered with `add_test` (`ai_native`, `mcp`, `acp`, `tse_cache`,
+  `lsp`, `skill`, `commit_apply`, `file_filter`, `file_framing`,
+  `change_filters`, `exec_help`, `yt`, `cpp_core`, `catalog`). Other scripts such
+  as `test_clear.sh`/`test_output.sh`/`test_save.sh` must be run manually against
+  `build-debug/prompt` (or via a new `add_test` if desired).
+
+**P1.1 `runtime/co_task.hpp`**
+
+- Move `agents/task.hpp` logic to `dana::co_task<T>` in
+  `runtime/co_task.hpp` (header-only). Keep `detail::co_task_promise<T>` and
+  `co_task_promise<void>` with lazy `initial_suspend`, one stored value/exception,
+  continuation resume in `final_suspend`, move-only handle ownership, exception
+  rethrow in `await_resume`.
+- Add `template <class T> using node_task = co_task<void>;` directly in `dana`.
+- Add `dana::sync_wait(co_task<T>)`; keep `dana::agents::sync_wait` via
+  `using dana::sync_wait;`.
+- `agents/task.hpp` becomes a compatibility shim:
+  `template <class T> using task = dana::co_task<T>;` plus
+  `using dana::sync_wait;` in `dana::agents`.
+- Add typed yield support to `co_task_promise<void>` (and driver accessors on
+  `co_task<T>`): include `runtime/events.hpp`; store
+  `std::optional<output_event> yielded`; `yield_value(std::string_view)` ->
+  `out_event`, `yield_value(out_event)`, `yield_value(err_event)` return
+  `std::suspend_always`; expose `bool done()`, `void resume()`,
+  `std::optional<output_event> take_yielded()` (void-only via `if constexpr`).
+  No scheduler, no threads. Chunk lifetime rule: yielded `string_view` must stay
+  valid until the coroutine resumes (named locals in frame are safe; callers
+  should not pass dangling temporaries).
+
+**P1.2 `runtime/events.hpp`, `runtime/context.hpp`, `runtime/context.cpp`**
+
+- `runtime/events.hpp`: `struct out_event{std::string_view text;};`,
+  `struct err_event{...};`, `struct input_event{...};`,
+  `using output_event = std::variant<out_event, err_event>;`,
+  `inline out_event out(std::string_view)`, `inline err_event err(...)`.
+- `context` is a class with **all fields private**. During transition it wraps
+  the existing per-invocation `view const*` and `result*` (one source of truth;
+  no duplicated state) plus optional `chain_state*` and `chain_cursor*`:
+  - Read accessors: `name()`, `args()`, `text()`, `index()`, `body()`,
+    `prior()`, `env()`, `input()` (`stdin_source&`), `chain()`, `head()`,
+    `granted()`, `api_mode()`.
+  - Captured output: `out()` (`result.out`), `err()` (`result.stderr_buffer`),
+    `diagnostic_buffer()` (`result.err`), `out_streamed()`, `err_streamed()`,
+    `stream()`.
+  - Result mutators: `published()` (`facts&`), `no_clipboard()`/
+    `set_no_clipboard()`, `silent()`/`set_silent()`, `folded()`/`set_folded()`.
+  - Typed output: `emit(output_event)`, `emit(out_event)`, `emit(err_event)`,
+    `emit(std::string_view)` (out shorthand). `out_event` appends via
+    `result::write_stdout` (captured + optional live tee); `err_event` via
+    `result::write_stderr`. No `co_yield` driver requirement for note/clear in
+    the slice, but the adapter drives yielded events identically.
+  - Presentation: parse `--head N`/`--head=N` from `view.args` in the context
+    constructor for **middleware nodes only** (legacy `exec_fn` tools keep their
+    own parsing until P2.9). Stop at `--` and keep it in `args()`. Validation:
+    missing value -> `usage_error{"Missing value for --head\n"}`; bad value ->
+    `usage_error{"--head requires a non-negative integer\n"}`. Store stripped
+    args in context-owned `std::vector<std::string_view>`; `args()` returns that
+    span/view. `head_lines()`/`presentation()` expose the parsed value. Apply a
+    streaming-safe head limiter to `out_event` before `write_stdout` (first N
+    lines including newline; N=0 drops all; no trailing-newline partial line is
+    kept when under limit). `--head` never trims input.
+  - Direct chain-context operations (immediate, non-transactional; no dispatcher
+    snapshot/rollback): `clear()` calls `dana::clear(*chain)` when chain is
+    non-null and also sets `result.clear = true` so the legacy dispatcher still
+    records merge `"clear"`/preserves policy; `replace_context(text)` sets
+    `chain.text` to stripped text + newline (nonempty), resets `redacted`;
+    `append_context(text, redacted=false)` calls `dana::append`;
+    `restore(chain_state const&)` assigns `*chain`; `suppress_output()` sets
+    `result.silent = true`. Tools must validate/do fallible work before mutating.
+  - Continuation: `chain_cursor` struct (borrowed, dispatcher-owned) holds
+    optional plan span `std::span<tool_descriptor const* const> plan`, `index`
+    (next unexecuted), `end`, `run_step` callback
+    `std::function<void(std::size_t)>`, and `advance(std::size_t count)` that
+    loops while `count-- > 0 && index < end`, takes `i = index++`, calls
+    `run_step(i)`. `ctx.next()` returns an inline awaitable (ready immediately)
+    that calls `advance(1)`; `ctx.next_all()` calls `advance(end - index)`.
+    Past-end is a defined no-op. `at_end()` means no remaining invocations;
+    `previous_tool()`/`next_tool()` use `view.index` + plan span; `at_body_end()`
+    returns false until D18 body sub-plans exist. No `next_sink()`.
+  - `invocation_options { chain_state* chain = nullptr; chain_cursor* cursor =
+    nullptr; }` passed by callers that can supply mutable chain state/cursor.
+- `runtime/context.cpp` implements non-inline methods (presentation parse, emit
+  head filter, chain ops, cursor advance).
+
+**P1.3 Adapter and descriptor**
+
+- `runtime/tool_registry.hpp`: forward declare `context`; add
+  `using node_fn = node_task (*)(context&);` and descriptor field
+  `node_fn step_fn = nullptr;` (place after `render_help_fn` so existing
+  designated initializers remain valid). `register_tool` requires non-empty name
+  and `(execute_fn != nullptr || step_fn != nullptr)`. Keep `execute_fn` for all
+  unmigrated tools; migrated tools may set only `step_fn`.
+- New `runtime/invoke.hpp/.cpp`:
+  `void invoke_tool(tool_descriptor const& desc, view const& input, result& out,
+  invocation_options options = {});`
+  - If `desc.step_fn != nullptr`: construct `context(input, out, options)`, call
+    `node_task task = desc.step_fn(ctx)`, drive it inline: `task.resume()` until
+    done; whenever `task.take_yielded()` has an event, `ctx.emit(event)` then
+    resume; after done call `task.await_resume()` (or equivalent) to rethrow
+    captured exceptions. Never swallow exceptions; let `tool_error` propagate.
+  - Else if `desc.execute_fn != nullptr`: call `desc.execute_fn(input, out)`.
+  - Else throw `tool_error`/abort impossible after registry validation.
+- `app/prompt/main.cpp`: `run_prompt` gains optional
+  `dana::invocation_options options = {}` parameter (default keeps existing call
+  sites compiling) and replaces `desc.execute_fn(input, out)` with
+  `dana::invoke_tool(desc, input, out, options)`; `run_sink` passes
+  `{.chain = &state}`. `runtime/stage.cpp` `run_sub_tool_text` replaces
+  `desc->execute_fn(child, out)` with `dana::invoke_tool(*desc, child, out)`.
+  This is the single invocation helper for P1.3; P2.1 later consolidates further.
+
+**P1.4 `note` migration**
+
+- Replace `execute_note` with `node_task note(context& ctx)`:
+  - `ctx.args()` already has `--head` stripped; parse `--prepend`/`-p` and
+    collect remaining args as notes (including `--` if present, matching old
+    behavior).
+  - Read `ctx.input().piped()`/`text()`; preserve `embed_stdin` calls and
+    `--prepend` ordering exactly.
+  - Emit final output via `ctx.emit(output)` (or `out_event{output}`); `--head`
+    is now applied by the context output filter (output-only).
+  - Update help text to describe `--head N` as keeping the first N output lines
+    (and keep `--prepend`/`-p`).
+  - Register `.step_fn = &note` and keep `.render_help_fn`,
+    `.category = core`; remove `.execute_fn`. Keep `.stream_output` default.
+
+**P1.5 `clear` migration**
+
+- Replace `execute_clear` with `node_task clear(context& ctx)`:
+  validate `ctx.args().empty()` first (same `usage_error` message/help), then
+  `ctx.set_no_clipboard(true); ctx.clear(); co_await ctx.next();`. `ctx.clear()`
+  clears accumulated chain context immediately (and sets legacy `result.clear`
+  for merge label); no snapshot/rollback. Register `.step_fn = &clear`, keep
+  `.role = chain_role::sink` and `.stream_output = false` during transition
+  (sink role removal is later work), remove `.execute_fn`.
+- `run_sink` must pass `{.chain = &state}` to `run_prompt` so `ctx.clear()`
+  reaches the live chain state. Existing `update_from_sink` still handles
+  `outcome.clear` idempotently.
+
+**First-slice implementation status (done)**
+
+Implemented: `runtime/events.hpp`, `runtime/co_task.hpp` (with
+`node_task`/typed `co_yield`/manual `sync_wait`), `agents/task.hpp` shim,
+`runtime/context.hpp/.cpp`, `runtime/invoke.hpp/.cpp`,
+`tool_descriptor::step_fn` + registry validation, `run_prompt`/`run_sink`/
+`run_sub_tool_text` routing through `invoke_tool`, `tools/note.cpp` and
+`tools/clear.cpp` migrated to `step_fn`, and unit tests `test_task.cpp` /
+`test_context.cpp`. Debug build is warning-free; `ctest` passes all tests
+except the pre-existing `test_ai` renderer ANSI-color failure (unrelated to
+this slice). Integration checks `test_clear.sh`, `test_output.sh`,
+`test_stash.sh` pass; `test_save.sh` reaches its `.tse --days 0` offline
+check which currently aborts in pre-existing tse code on a network 502.
+Next slice: P2.1+ as planned below.
+
+**First-slice tests and verification**
+
+- New `tests/unit/test_task.cpp`: lazy start, move-only, exception rethrow,
+  nested `co_await`, `node_task`/`co_task<void>` compile and `sync_wait` for
+  `co_task<T>`; ASan clean.
+- New `tests/unit/test_context.cpp`: middleware node receives expected merged
+  fields; `emit` routes out/err and streams; `--head` stripped from args and
+  filters output only; `next()`/`next_all()` monotonic, repeatable, past-end
+  no-op using a test cursor runner; adapter parity between `step_fn` and
+  `execute_fn`; direct `ctx.clear()`/`replace_context()`/`append_context()`/
+  `restore()` semantics; note middleware behavior and direct invocation.
+- New `tests/unit/test_invoke.cpp` or extend context test: descriptor with
+  `step_fn` executes through both top-level `run_prompt`-equivalent and
+  `run_sub_tool_text`; errors/partial output/streaming/input flags match
+  `exec_fn`.
+- Integration checks: run `tests/integration/test_clear.sh`,
+  `test_output.sh`, `test_save.sh`, `test_stash.sh` manually against
+  `build-debug/prompt`; add a note `--head` output-only check if no existing
+  script covers it. Run full Debug `ctest`, clang-format dry-run, and
+  clang-tidy on touched files.
+
 ### Phase 2 — Unify execution paths
 
 #### P2.1 Route all in-process tool invocation through one adapter

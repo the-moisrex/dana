@@ -1,6 +1,6 @@
 #pragma once
 
-// The semantic palette. Components never hard-code a colour; they ask the theme
+// The semantic palette. Components never hard-code a color; they ask the theme
 // for a role, so a light theme or a different accent is a one-file change.
 
 #include "../types.hpp"

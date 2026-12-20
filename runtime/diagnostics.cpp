@@ -16,6 +16,7 @@ namespace dana::diagnostics {
 
     namespace {
 
+        // todo: don't use c-style arrays
         constexpr std::string_view kSeverityMarkers[] = {": warning: ", ": error: ", ": note: "};
 
         using dana::text::rstrip_cr;
@@ -38,6 +39,7 @@ namespace dana::diagnostics {
                 return std::nullopt;
             }
 
+            // todo: this should be a generalized function in `core` directory
             auto parse_uint = [](std::string_view text) -> std::optional<std::size_t> {
                 std::size_t value    = 0;
                 auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -160,10 +162,10 @@ namespace dana::diagnostics {
 
         std::size_t pos = 0;
         while (pos <= output.size()) {
-            auto const       newline    = output.find('\n', pos);
-            auto const       end        = newline == std::string_view::npos ? output.size() : newline;
-            std::string_view line       = rstrip_cr(output.substr(pos, end - pos));
-            std::string      terminator = newline == std::string_view::npos ? "" : "\n";
+            auto const             newline    = output.find('\n', pos);
+            auto const             end        = newline == std::string_view::npos ? output.size() : newline;
+            auto const             line       = rstrip_cr(output.substr(pos, end - pos));
+            std::string_view const terminator = newline == std::string_view::npos ? "" : "\n";
 
             if (auto const header = parse_header(line); header) {
                 diagnostic d;
@@ -194,8 +196,9 @@ namespace dana::diagnostics {
         return result;
     }
 
-    bool matches_targets(std::string_view path, std::vector<std::string> const& targets) {
+    bool matches_targets(std::string_view const path, std::vector<std::string> const& targets) {
         auto const actual = components(path);
+        // todo: replace with ranges::any_of
         for (auto const& target : targets) {
             if (path == target) {
                 return true;
