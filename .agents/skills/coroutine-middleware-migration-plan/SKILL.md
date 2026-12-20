@@ -1,6 +1,6 @@
 ---
 name: coroutine-middleware-migration-plan
-description: Audit-only migration plan for moving dana's synchronous tool/chain/agent execution to a coroutine middleware design (`node_task node(context& ctx)`, where `using node_task = co_task<void>`), with `view`/`result`/`Next` merged into `context`, typed `co_yield` output events, registration-time hooks (`on_tool`/`on_input`/`on_output`/`on_exit`), direct context operations (`ctx.clear()`) with barrier capabilities replacing the sink role, agents as barrier node functions (no agent class/spec/config/runtime), `--head` as universal output-only, flattened context chain/barrier introspection, and a single-threaded async event-loop executor (epoll, timers, libcurl multi, async process). Use for reviewing sequencing, risks, tests, target tool/agent examples, and the first vertical slice before implementation.
+description: Audit-only migration plan for moving dana's synchronous tool/chain/agent execution to a coroutine middleware design (`node_task node(context& ctx)`, where `using node_task = co_task<void>`), with `view`/`result`/`Next` merged into `context`, typed `co_yield` output events, registration-time hooks (`on_tool`/`on_input`/`on_output`/`on_exit`), direct context operations (`ctx.clear()`) with no sink/barrier role marking and sequential execution as the default, agents as ordinary node functions with node-owned loops (no agent class/spec/config/runtime/standard_loop/repo awareness), in-process `.each` body execution, `--head` as universal output-only, flattened plan/cursor introspection, and a single-threaded async event-loop executor (epoll, timers, libcurl multi, async process). Use for reviewing sequencing, risks, tests, target tool/agent examples, and the first vertical slice before implementation.
 ---
 
 # Coroutine Middleware Migration Plan — Audit Only
@@ -62,19 +62,20 @@ Use a **staged strangler migration**, not a big-bang rewrite:
    `context` that merges the old `view` (read side), `result` (write side), and
    the monotonic chain cursor (`Next`, exposed as `next()`/`next_all()`). Keep the legacy
    `view`/`result`/`exec_fn` contract alive behind an adapter during transition.
-3. Prove the design with one normal tool and one silent sink end-to-end.
+3. Prove the design with one normal tool and one context-clearing tool end-to-end.
 4. Migrate the shared execution paths (`run_prompt`, `run_sub_tool_text`,
-   `execute_tool`, `run_tool_calls`) before touching agent loops or sink barriers.
-5. Keep the dispatcher's sink barrier, fork-based parallel batches, and child
-   process behavior until parity tests and explicit scheduling/cancellation designs
-   justify changing them.
+   `execute_tool`, `run_tool_calls`) before touching agent loops or step-boundary
+   policy.
+5. Keep the dispatcher's sequential step boundary, legacy fork-based parallel
+   batches, and child process behavior until parity tests and explicit
+   scheduling/cancellation designs justify changing them.
 6. Add a single-threaded event-loop executor (epoll, timers, libcurl multi, async
    process awaitables) after the seam, with no worker threads by default (D17).
 
 **Do not** add a general workflow/graph engine now. The current evidence shows a
-linear chain with barrier runs and process-level fan-out; a graph layer would add
-state and scheduling complexity without a demonstrated non-linear dependency
-(`runtime/chaining.cpp:165-192`, `app/prompt/main.cpp:1132-1188`,
+linear chain with sequential steps and legacy process-level fan-out; a graph layer
+would add state and scheduling complexity without a demonstrated non-linear
+dependency (`runtime/chaining.cpp:165-192`, `app/prompt/main.cpp:1132-1188`,
 `app/prompt/main.cpp:1534-1581`).
 
 **Main risks**
@@ -89,7 +90,7 @@ state and scheduling complexity without a demonstrated non-linear dependency
 - `fork()` after threads/coroutine schedulers is unsafe; current parallel execution
   deliberately forks before reading and expects a single-threaded parent
   (`app/prompt/main.cpp:491-493`).
-- Preserving sink failure policies, streaming order, facts merge rules, partial
+- Preserving context failure policies, streaming order, facts merge rules, partial
   error output, spend-once input behavior, and finalizer timing.
 
 ---
@@ -100,19 +101,19 @@ state and scheduling complexity without a demonstrated non-linear dependency
 | --- | --- | --- | --- |
 | Build | `CMakeLists.txt:8-10`, `CMakeLists.txt:39-58`, `CMakeLists.txt:97-182`, `CMakeLists.txt:224-249` | C++26, shared `dana_lib`, self-registering tool/extractor/compressor/agent/ACP/MCP sources, four executables, Debug tests. | New runtime files must be added to `dana_lib`; keep static registration and executable boundaries intact. |
 | CLI / dispatcher | `app/prompt/main.cpp:547-560`, `app/prompt/main.cpp:865-911`, `app/prompt/main.cpp:984-1113`, `app/prompt/main.cpp:1132-1600` | Early modes (`--lsp-broker`, `--mcp-server`), chain parse, sink flags, declarations, preflight, no-sink/sink execution, output, history, finalizers. | Primary orchestration code; migration must replace internals without changing observable ordering/policies. |
-| Chain parsing/planning | `runtime/chaining.hpp:13-47`, `runtime/chaining.cpp:14-163`, `runtime/chaining.cpp:165-192` | Flat `prompt_invocation` list; `.each` bodies and `.exec --` escape; partition into maximal normal/sink `chain_run`s. | Confirms no graph model exists today; keep this plan model unless a concrete DAG need appears. |
+| Chain parsing/planning | `runtime/chaining.hpp:13-47`, `runtime/chaining.cpp:14-163`, `runtime/chaining.cpp:165-192` | Flat `prompt_invocation` list; `.each` bodies and `.exec --` escape; partition into maximal normal/sink `chain_run`s. | Confirms no graph model exists today; keep this plan model unless a concrete DAG need appears. Target `.each` parses a structured body sub-plan with an explicit `.end` boundary (D18). |
 | Stage contract | `runtime/stage.hpp:20-155`, `runtime/stage.hpp:161-181`, `runtime/stage.hpp:237-260`, `runtime/stage.cpp:10-33`, `runtime/stage.cpp:57-124` | `environment`, `stream_config`, spend-once `stdin_source`, read-only `view`, mutable `result`, `declaration`, `finalize_view`, in-process `run_sub_tool*`. | Target design merges `view` + `result` into one per-invocation `context`, outputs typed `co_yield` events with streaming, and still does not collapse unrelated state (facts/chain/history/policy/session) into it. |
 | Tool registry | `runtime/tool_registry.hpp:72-78`, `runtime/tool_registry.hpp:125-222`, `runtime/tool_registry.hpp:256-273` | `tool_descriptor`, synchronous `exec_fn`, hooks (`preflight`, `declare`, `finalize`, guards, after-call/batch), role/flags, capability/remote fields, `DANA_TOOL`. | Adapter seam lives here; existing descriptor fields are the compatibility contract. |
 | Single-call executor | `runtime/tool_exec.hpp:104-154`, `runtime/tool_exec.cpp:193-409`, `runtime/tool_exec.cpp:415-523` | Resolve/snapshot/availability/capability/authorize/policy/remote/argv/background/sub-tool/schema/truncate pipeline; sequential batch runner with policy engine reuse. | Good candidate for composable middleware after the adapter exists; preserve exact step order and error statuses. |
 | Chain state/facts | `runtime/chain_state.hpp:15-24`, `runtime/facts.hpp:158-205`, `app/prompt/main.cpp:1007-1060` | Accumulated text/facts/redaction/incomplete flag; declarations first-writer wins, artifacts last-writer wins. | State ownership and merge timing must remain deterministic; parallel batches currently merge in argv order. |
-| Sink layer | `runtime/sink.hpp:16-44`, `runtime/sink.cpp:43-102`, `app/prompt/main.cpp:1252-1514` | Dispatcher-owned shared flags (`--on-error`, `--with-context`, `--show-context`, legacy `--head` input trimming), sink barrier, failure policies, restore/clear/passthrough, `view.chain`. | Keep step boundary in dispatcher initially; replace `chain_role::sink` with `barrier` capability and direct context operations (`ctx.clear()`, `ctx.replace_context()`, etc.). Target `--head` is output-only (D14). |
+| Sink layer | `runtime/sink.hpp:16-44`, `runtime/sink.cpp:43-102`, `app/prompt/main.cpp:1252-1514` | Dispatcher-owned shared flags (`--on-error`, `--with-context`, `--show-context`, legacy `--head` input trimming), sink barrier, failure policies, restore/clear/passthrough, `view.chain`. | Keep step boundary in dispatcher initially; remove `chain_role::sink`/barrier marking, parse shared context flags universally, and use direct context operations (`ctx.clear()`, `ctx.replace_context()`, etc.) with sequential execution as the default (D7). Target `--head` is output-only (D14). |
 | Wire / parallel batches | `runtime/wire.hpp:14-30`, `app/prompt/main.cpp:449-540` | Encodes `segment_outcome` for forked children; `run_parallel` forks one child per segment and drains pipes. | Critical fork/thread-safety boundary; do not replace casually with a threaded coroutine scheduler. |
 | Finalizers | `runtime/finalize.cpp:11-50`, `app/prompt/main.cpp:1084-1092`, `app/prompt/main.cpp:1220`, `app/prompt/main.cpp:1587` | Post-chain hooks run once per descriptor in argv order with final facts/text/incomplete. | Must stay after all chain work; middleware must not accidentally finalize per node. |
-| Agent task/controller | `agents/task.hpp:1-220`, `agents/agent.hpp:39-126` | Lazy single-value `task<T>`, `sync_wait`, `agent_request`, `agent::run`. | Promote task to runtime `co_task`; agent classes are replaced by barrier node functions (D16). |
-| Agent loop | `agents/loop.cpp:187-471`, `agents/turn_driver.cpp:128-248`, `agents/bridge.hpp:41-59` | Synchronous bridge `send`, turn loop, callbacks (`io.turn`, `io.run_tools`, `io.run_native_tools`), background polling, compaction, save. | Turn mechanics become `ai::session::turn`; agent nodes own loops; optional `standard_loop` helper; no config/spec (D16). |
+| Agent task/controller | `agents/task.hpp:1-220`, `agents/agent.hpp:39-126` | Lazy single-value `task<T>`, `sync_wait`, `agent_request`, `agent::run`. | Promote task to runtime `co_task`; agent classes are replaced by ordinary node functions (D16). |
+| Agent loop | `agents/loop.cpp:187-471`, `agents/turn_driver.cpp:128-248`, `agents/bridge.hpp:41-59` | Synchronous bridge `send`, turn loop, callbacks (`io.turn`, `io.run_tools`, `io.run_native_tools`), background polling, compaction, save. | Turn mechanics become `ai::session::turn`; agent nodes own their loops directly; no `standard_loop`, config/spec, or repo awareness (D16). |
 | Tool-call batch in agents | `agents/tool_batch_runner.cpp:116-304` | Sequential `run_tool_calls`, repeat guard, policy/permission wiring, after-call/batch hooks, verify command. | Preserve per-turn state and hook ordering when converting to awaitables. |
-| Nested execution tools | `tools/each.cpp:405-600`, `tools/each.cpp:652-860`, `tools/exec.cpp:132-232`, `tools/subagent.cpp:34-36`, `tools/subagent.cpp:77-157` | `.each` fork/exec with poll/timeout/jobs; `.exec` child command/prompt; `subagent` in-process child agent with `thread_local` depth cap. | Confirms process-level fan-out and thread-local assumptions; do not migrate to threads without redesigning these. |
-| AI sink/agent entry | `tools/ai.cpp:956-1228`, `tools/ai.cpp:1937-1945` | Builds `agent_request`, opens transport, calls `sync_wait(agent->run(request))`, maps result to `result`/facts. | Replace with agent barrier nodes that open `ai::session`, run node-owned loops, yield answer, and write `context` (D16). |
+| Nested execution tools | `tools/each.cpp:405-600`, `tools/each.cpp:652-860`, `tools/exec.cpp:132-232`, `tools/subagent.cpp:34-36`, `tools/subagent.cpp:77-157` | `.each` fork/exec with poll/timeout/jobs; `.exec` child command/prompt; `subagent` in-process child agent with `thread_local` depth cap. | Confirms process-level fan-out and thread-local assumptions; target `.each` runs its body in-process via a structured body sub-plan/cursor (D18); `.exec` keeps process execution; do not migrate to threads without redesigning these. |
+| AI sink/agent entry | `tools/ai.cpp:956-1228`, `tools/ai.cpp:1937-1945` | Builds `agent_request`, opens transport, calls `sync_wait(agent->run(request))`, maps result to `result`/facts. | Replace with agent node functions that open `ai::session`, run node-owned loops, yield answer, and write `context` (D16). |
 | ACP/MCP servers | `acp/agent.cpp:2061-2076`, `acp/agent.cpp:2393-2471`, `mcp/server.cpp:206-262` | ACP chain mode spawns a child `prompt` chain with callbacks/cancel polling; MCP stdio server handles synchronous tool calls in a loop. | Existing external protocols are synchronous; keep compatibility and test them at integration level. |
 | Tests | `tests/CMakeLists.txt:1-120`, `tests/unit/*.cpp`, `tests/integration/*.sh` | Unit tests link `dana_lib`; integration scripts exercise CLI, sinks, history, MCP/ACP, file filters, etc. | Baseline safety net; add characterization/differential tests before changing execution. |
 
@@ -129,9 +130,13 @@ state and scheduling complexity without a demonstrated non-linear dependency
    `chain_result` with `prompt_invocation{name,args,body}`. `.each` consumes raw
    tokens through matching `.end`; `.exec --` consumes the rest of argv; unknown
    head shorthands error (`runtime/chaining.cpp:14-163`, `runtime/chaining.hpp:13-30`).
-3. **Sink flag parse:** for every `chain_role::sink` descriptor, the dispatcher
-   calls `parse_sink_args` and strips shared flags before execution
-   (`app/prompt/main.cpp:879-909`, `runtime/sink.cpp:43-102`).
+   Target: `.each` bodies become structured sub-plans with an explicit `.end`
+   boundary (D18).
+3. **Sink flag parse:** for every `chain_role::sink` descriptor today, the
+   dispatcher calls `parse_sink_args` and strips shared flags before execution
+   (`app/prompt/main.cpp:879-909`, `runtime/sink.cpp:43-102`). Target: shared
+   context flags are parsed universally for every invocation; no sink/barrier
+   marking (D7).
 4. **Plan:** `plan_chain` partitions invocations into maximal normal/sink runs
    (`app/prompt/main.cpp:911-915`, `runtime/chaining.cpp:165-192`).
 5. **Pre-execution passes:** help requests are answered terminally; history
@@ -179,12 +184,14 @@ state and scheduling complexity without a demonstrated non-linear dependency
   context and `merge_prior(state.known)` as declarations; outcomes merge into
   `state.known`, append to `state.text`, and mark `incomplete` on failure
   (`app/prompt/main.cpp:1283-1382`).
-- Sinks are barriers: `current_input` prepends pending stdin, applies legacy
-  `--head` input trimming and redaction legend (target: `--head` is output-only,
-  D14); `run_sink` installs `view.chain` and streaming writers;
-  `update_from_sink` applies failure policy (`abort`/`skip`/continue-with-output),
-  restore/clear/passthrough/append/replace rules; the run loop stops on abort
-  (`app/prompt/main.cpp:1384-1514`, `app/prompt/main.cpp:1534-1581`).
+- Sink-marked invocations run through `current_input` (prepends pending stdin,
+  applies legacy `--head` input trimming and redaction legend; target `--head` is
+  output-only, D14), `run_sink` (installs `view.chain` and streaming writers),
+  and `update_from_sink` (failure policy `abort`/`skip`/continue-with-output,
+  restore/clear/passthrough/append/replace rules); the run loop stops on abort
+  (`app/prompt/main.cpp:1384-1514`, `app/prompt/main.cpp:1534-1581`). Target:
+  no sink/barrier marking; every invocation is a sequential step with direct
+  context operations (D7).
 - Finalizers run after the loop with `state.known`, `state.text`, and
   `state.incomplete` (`app/prompt/main.cpp:1583-1599`).
 
@@ -213,7 +220,8 @@ state and scheduling complexity without a demonstrated non-linear dependency
 
 - `.each` builds child argv lists, forks/execs the `prompt` binary, polls pipes,
   enforces per-item timeout, and runs up to `--jobs` children (default min(items, 8),
-  capped at 64) (`tools/each.cpp:435-600`, `tools/each.cpp:745-799`).
+  capped at 64) (`tools/each.cpp:435-600`, `tools/each.cpp:745-799`). Target:
+  in-process body sub-plan/cursor with no child `prompt` processes (D18).
 - `.exec` runs commands or child `prompt` chains through `process::command`, with
   timeout and policy checks (`tools/exec.cpp:132-232`).
 - `subagent` creates a child agent and calls `run_sub_tool_text` synchronously;
@@ -269,17 +277,18 @@ register_hook<on_exit>(&exit_hook);
 | D4 | `context` merges `view` + `result` + continuation; private fields, public accessors. | D4 table, P1.2 |
 | D5 | Preserve exception-based tool errors at the adapter boundary. | P1.2, P2.1 |
 | D6 | Output is typed `co_yield` events (`out_event`, `err_event`, ...) with streaming. | D6 table, P0.6 |
-| D7 | Dispatcher keeps step-boundary/barrier ownership; sink role replaced by barrier capability and direct context operations. | P1.5, P2.5 |
-| D8 | Keep fork-based parallel batches initially; add executor seam. | P0.5, P2.6 |
+| D7 | Dispatcher keeps step-boundary ownership; no sink/barrier role marking; direct context operations; sequential execution default. | P1.5, P2.5 |
+| D8 | Keep legacy fork parallel batches during migration behind executor seam; target sequential default; optional `parallel_safe` later. | P0.5, P2.6 |
 | D9 | No workflow/graph layer now. | D9 |
 | D10 | Optional middleware entry; legacy `exec_fn` adapter during migration. | P1.3 |
 | D11 | No worker threads until thread-local/process-global assumptions are replaced. | P0.5 |
 | D12 | Cancellation later, threaded through context/executor/blocking boundaries. | P3.1 |
 | D13 | Separate registration-time hooks: `on_tool`, typed `on_input`/`on_output`, `on_exit`; no `on_sink`. | D13 |
 | D14 | Universal cosmetic flags parsed once; `--head` is output-only via an `on_output` filter (never input). | D14, P2.9 |
-| D15 | Flattened chain/barrier introspection accessors on `context`; no wrapper structs. | D15, P2.7 |
-| D16 | Agents are barrier node functions; no agent class/spec/config/runtime/loop engine; node-owned loops + optional `standard_loop` helper. | D16, P2.11 |
-| D17 | Single-threaded async event-loop executor (epoll, timers, libcurl multi, async process); no worker threads by default; fork batches kept initially. | D17, P3.5–P3.8 |
+| D15 | Flattened plan/cursor introspection accessors on `context`; no barrier marking; no wrapper structs. | D15, P2.7 |
+| D16 | Agents are ordinary node functions; no agent class/spec/config/runtime/loop engine/`standard_loop`; node-owned loops; no repo awareness. | D16, P2.11 |
+| D17 | Single-threaded async event-loop executor (epoll, timers, libcurl multi, async process); no worker threads by default; legacy fork batches kept initially. | D17, P3.5–P3.8 |
+| D18 | `.each` runs its body in-process via a structured body sub-plan/cursor; sequential items first, coroutine fan-out later; no child `prompt` processes. | D18, P2.12 |
 
 ### D1. Execution model: cooperative first, no implicit threads
 
@@ -339,14 +348,14 @@ operations:
 | Operation | Runs | Returns to caller |
 | --- | --- | --- |
 | `co_await ctx.next()` | Exactly the next invocation in plan order, with its step boundary | After that one invocation finishes |
-| `co_await ctx.next_all()` | All remaining invocations, including barriers, with all boundaries/barriers | After the remaining pipeline finishes |
+| `co_await ctx.next_all()` | All remaining invocations, with all step boundaries | After the remaining pipeline finishes |
 
 ```text
-Chain: A -> B -> .sink1 -> C -> .sink2 -> D
+Chain: A -> B -> C -> D
 
 From A:
-  next()       runs B, returns to A; when A returns, dispatcher continues at .sink1
-  next_all()   runs B, .sink1, C, .sink2, D, returns to A after pipeline done
+  next()       runs B, returns to A; when A returns, dispatcher continues at C
+  next_all()   runs B, C, D, returns to A after pipeline done
 ```
 
 **Cursor rules**
@@ -365,8 +374,8 @@ From A:
 - Before running a requested range, the dispatcher flushes the caller’s current
   output pipeline so the caller’s pre-`next*` chunks are complete before the next
   invocation’s output.
-- Every executed invocation gets: output pipeline flush/finish, barrier work if
-  its descriptor marks it as a barrier, facts/chain-state merge.
+- Every executed invocation gets: output pipeline flush/finish, step-boundary
+  work (facts/chain-state merge, failure policy), then the next step.
 - The dispatcher must support re-entrant range execution from inside a node (a
   node calls `next*`, the dispatcher runs that range, then returns to the caller).
 - Hooks do not own continuations. `on_tool` hooks run before/after each executed
@@ -393,7 +402,7 @@ streaming tee, result flags) stay enforceable.
 | Result mutators | `published()`, `no_clipboard()`/`set_no_clipboard()`, `silent()`/`set_silent()`, `folded()`/`set_folded()` | Legacy `set_out()`/`set_err()` shims only during transition. |
 | Chain context mutation | `clear()`, `replace_context(...)`, `append_context(...)`, `restore(...)` | Direct, immediate, non-transactional operations on accumulated chain context (D7); not deferred boolean flags. Tools must do fallible work before mutating. `clear()` clears chain text/facts/redaction/failure taint, not `ctx.out()` or already-emitted output. |
 | Continuation | `next()`, `next_all()` | Private borrowed chain cursor (`plan* + index`); monotonic range operations (D3). |
-| Chain/barrier introspection | `previous_tool()`, `next_tool()`, `previous_was_barrier()`, `next_is_barrier()`, `is_barrier()`, `current_barrier()`, `is_current_barrier()`, `inside_barrier()`, `barrier_depth()`, `handles_barrier_tools()` | Flattened read-only accessors; no wrapper structs (D15). Legacy sink names may be adapter aliases during migration. |
+| Plan/cursor introspection | `previous_tool()`, `next_tool()`, `at_end()`, `at_body_end()` | Flattened read-only accessors; no wrapper structs (D15). No barrier/sink role marking. Legacy sink names may be adapter aliases during migration. |
 | Presentation | `presentation()`, `head_lines()` | Universal cosmetic flags stripped from `args()`; `--head` is output-only (D14). |
 | Async services | `executor()` | Single-threaded event-loop executor for async primitives (D17). |
 
@@ -514,27 +523,34 @@ materialized; typed `on_output` filters run on every yielded/emitted event befor
 capture + live writer. Hooks are registered at registration time; stateful filters
 create per-invocation state so parallel/forked runs stay isolated.
 
-### D7. Barrier ownership, direct context operations, and removing the sink role
+### D7. Step-boundary ownership, direct context operations, and removing sink/barrier marking
 
 **Confirmed:** barrier state, shared flags, failure policies, restore/clear, and
 `view.chain` are implemented in the dispatcher, not in individual tools
 (`app/prompt/main.cpp:1384-1514`, `runtime/sink.cpp:43-102`). Today the only
 marker is `chain_role::sink` on the descriptor, and `result::clear`/`restore`/
-`silent` are deferred flags interpreted by `update_from_sink`.
+`silent` are deferred flags interpreted by `update_from_sink`. `chain_role::sink`
+is used mainly for run partitioning (`runtime/chaining.cpp:183-185`), shared-flag
+parsing (`app/prompt/main.cpp:897-908`), help handling (`:920`), history role
+strings (`:970`), and a registry check (`runtime/tool_registry.cpp:175`). "Sink"
+is not "clears context": only `.clear`/`.flush` clear, while other sinks
+replace/append/passthrough/restore.
 
-**Proposed decision:** remove `chain_role::sink` as the node-facing role. A tool
-that participates in chain context is an ordinary node using direct `context`
-operations; the descriptor carries narrow scheduling/flag capabilities instead:
+**Proposed decision:** remove `chain_role::sink` and the `barrier` capability
+entirely. **Every node is an ordinary sequential step** through the dispatcher
+step loop; "barrier" is simply the implicit step boundary, not a descriptor
+property. Any node may read or mutate chain context via direct operations. No
+descriptor marking is required for sinks or barriers.
 
-| Capability | Meaning |
-| --- | --- |
-| `barrier` | Invocation is a chain barrier: runs after the preceding batch, never in a parallel batch, may mutate accumulated chain context, and is the target of barrier scope. |
-| `accepts_context_flags` | Dispatcher parses/strips `--on-error`, `--with-context`, `--show-context` before execution. (`--head` is universal output-only, D14.) |
-
-Existing behavior flags such as `stream_output`, `keeps_stdin`, `append_context`,
-and `record` remain descriptor metadata until their behavior moves fully into
-context operations or hooks. The planner uses `barrier` for run partitioning,
-parallel safety, shared-flag parsing, failure policy, and barrier introspection.
+- Shared context flags (`--on-error`, `--with-context`, `--show-context`) are
+  parsed/stripped universally before each invocation and exposed on `context` (no
+  `accepts_context_flags` gating).
+- Keep behavior flags `stream_output`, `keeps_stdin`, `takes_body`, `record`; drop
+  `append_context` as a descriptor flag in favor of direct `ctx.append_context()`.
+- Target execution is sequential by default. Legacy fork-based parallel batches
+  remain during migration behind the executor seam (D8); an opt-in `parallel_safe`
+  capability may be added later only if parallel batches are kept (P3.8).
+- Agents are ordinary node functions (D16), not marked barriers.
 
 **Direct context operations:** replace deferred sink flags with direct methods:
 
@@ -551,8 +567,8 @@ and failure taint — not `ctx.out()`, already-emitted output, or the clipboard.
 It mutates directly rather than setting a boolean for the dispatcher to read.
 
 **Direct mutation rule:** context mutations are immediate and **not**
-transactional; the dispatcher does not snapshot or roll back chain state around a
-barrier. Tools must perform fallible work before mutating chain context:
+transactional; the dispatcher does not snapshot or roll back chain state around an
+invocation. Tools must perform fallible work before mutating chain context:
 
 - `.clear` validates arguments before `ctx.clear()` (`tools/clear.cpp:11-21`).
 - `.flush` writes the file before `ctx.clear()` (`tools/save.cpp:438-440`), so a
@@ -560,23 +576,21 @@ barrier. Tools must perform fallible work before mutating chain context:
 - `.stashed` reads/validates the stash and builds the restored state before
   `ctx.restore()` (`tools/stashed.cpp:140-164`).
 
-A failed barrier keeps whatever mutations it already applied; failure policy,
+A failed invocation keeps whatever mutations it already applied; failure policy,
 facts merge, and output flush still happen at the dispatcher step boundary.
 
 **Ordering with `next*` (D3):**
 
-- A barrier node performs its context operations before calling any `next*`
-  operation.
-- When a barrier calls `next()` or `next_all()`, the dispatcher
-  applies failure policy/facts/flush at the step boundary **before** running the
-  requested range.
-- If a barrier returns without calling any `next*`, the dispatcher still applies
-  the step boundary before stopping the chain.
-- Proposed hook order: `on_tool` before hooks -> barrier body -> dispatcher step
-  boundary -> `on_tool` after hooks -> next step. If the barrier calls `next*`
-  inside its body, the boundary runs before that range; the body resumes after the
-  range, and after hooks run when the body returns. Code after `next*` must not
-  rely on changing context state for steps already executed.
+- A node performs its context operations before calling any `next*` operation.
+- When a node calls `next()` or `next_all()`, the dispatcher applies failure
+  policy/facts/flush at the step boundary **before** running the requested range.
+- If a node returns without calling any `next*`, the dispatcher still applies the
+  step boundary before stopping the chain.
+- Proposed hook order: `on_tool` before hooks -> node body -> dispatcher step
+  boundary -> `on_tool` after hooks -> next step. If the node calls `next*` inside
+  its body, the boundary runs before that range; the body resumes after the range,
+  and after hooks run when the body returns. Code after `next*` must not rely on
+  changing context state for steps already executed.
 
 ### D8. Parallel batches and process boundaries
 
@@ -584,13 +598,15 @@ facts merge, and output flush still happen at the dispatcher step boundary.
 single-threaded fork safety (`app/prompt/main.cpp:479-540`). `.each` and `.exec`
 already use child processes (`tools/each.cpp:435-495`, `tools/exec.cpp:190-231`).
 
-**Proposed decision:** do not replace `fork()` with in-process coroutine
-parallelism in the first migration. Introduce an executor seam around batch
-execution so tests can use a deterministic inline/sequential executor, while the
-production default remains the existing fork path. The single-threaded event-loop
-executor (D17) keeps fork safe because no worker threads exist; in-process
+**Proposed decision:** the target default is **sequential execution** through the
+dispatcher step loop, with no barrier/sink marking (D7). During migration, keep
+the legacy fork-based parallel batches behind the executor seam (P2.6) so
+behavior stays compatible; add an opt-in `parallel_safe` descriptor capability
+only if parallel batches are preserved after P3.8. The single-threaded event-loop
+executor (D17) keeps legacy fork safe because no worker threads exist; in-process
 coroutine fan-out can replace fork only in P3.8 after a shared-state audit,
-cancellation, and deterministic ordering tests.
+cancellation, and deterministic ordering tests. `.each` stops using child
+processes entirely (D18).
 
 ### D9. Workflow/graph layer
 
@@ -598,7 +614,8 @@ cancellation, and deterministic ordering tests.
 and `sink`; no dependency edges, fan-out/fan-in nodes, or graph structures exist
 (`runtime/chaining.hpp:32-47`, `runtime/chaining.cpp:165-192`). Fan-out is hidden
 inside tools/processes (`.each`, `.exec`, agents), not expressed as chain graph
-nodes.
+nodes. Target `.each` bodies are nested sub-plans with an explicit `.end` boundary
+(D18), still not a graph.
 
 **Decision:** **no explicit workflow/graph layer is justified by current
 evidence.** Keep `parse_chain`/`plan_chain` as the chain model. Revisit only if a
@@ -627,8 +644,10 @@ process context (`tools/each.cpp:775-789`, `tools/exec.cpp:201-205`).
 **Proposed decision:** the single-threaded event-loop executor (D17) preserves
 existing `thread_local`/process-global assumptions; do not move execution onto
 worker threads until they are replaced with explicit context or process isolation.
-If an optional offload pool is ever added, fork parallel batches before starting it
-and audit every `thread_local`/global.
+Target `.each` no longer uses `PROMPT_INNER*` because its body runs in-process
+(D18); `.exec` may keep child-process env context. If an optional offload pool is
+ever added, fork parallel batches before starting it and audit every
+`thread_local`/global.
 
 ### D12. Cancellation and timeouts
 
@@ -641,8 +660,9 @@ token in `view`/`result`/`tool_execute_options`.
 a `cancel_source`/`cancel_token` carried by `context`/executor, checked by every
 async awaitable. Process awaitables kill the child; libcurl multi removes the
 handle; timers wake waiters. Preserve current `.each`/`.exec` timeout behavior
-first, then migrate it to `with_timeout`/timers. Do not pretend cooperative
-cancellation interrupts calls that are still blocking.
+first, then migrate it to `with_timeout`/timers (`.each` item timeouts apply to
+in-process body execution, D18). Do not pretend cooperative cancellation
+interrupts calls that are still blocking.
 
 ### D13. Registration-time hooks (`on_tool`, `on_input`, `on_output`, `on_exit`)
 
@@ -659,14 +679,14 @@ the tool catalog). `on_input`/`on_output` match the typed event model in D6.
 
 | Hook | Shape | Runs | Purpose |
 | --- | --- | --- | --- |
-| `on_tool` | Pre/post invocation hook | Before/after every invocation step, including barriers | Timing/logging/observation, context inspection, optional pre-hook short-circuit. Does **not** own or wrap the chain continuation. Barrier behavior comes from context introspection (D15), not a separate hook. |
+| `on_tool` | Pre/post invocation hook | Before/after every invocation step | Timing/logging/observation, context inspection, optional pre-hook short-circuit. Does **not** own or wrap the chain continuation. Context behavior comes from direct context operations and plan introspection (D15), not a separate hook. |
 | `on_input` | Typed event filter | When input is materialized (`ctx.input()`) | Transform/observe spend-once input; matches `input_event` (future input event types). |
 | `on_output` | Typed event filter | Per yielded/emitted event | Transform/drop/buffer chunks; registered per event type (`out_event`, `err_event`, ...). Streaming-safe and order-preserving. |
 | `on_exit` | Chain lifecycle hook | Once per chain, including error/abort | Cleanup/flush; proposed after descriptor finalizers (fixed in P0.3). |
 
-**`on_sink` is removed.** Barrier invocations are ordinary invocations under
-`on_tool`; barrier behavior comes from the `barrier` capability, direct context
-operations, and context introspection (D7/D15), not a separate hook.
+**`on_sink` is removed.** All invocations are ordinary sequential steps under
+`on_tool`; context behavior comes from direct context operations and plan
+introspection (D7/D15), not a separate hook or role marking.
 
 ```cpp
 // Registered once at startup / tool registration (exact API finalized in P1.7)
@@ -701,7 +721,7 @@ struct timing_hook {
 
 **Registration/state rules**
 
-- Register with kind, optional match (tool/barrier capability/event type), and a
+- Register with kind, optional match (tool/event type), and a
   per-invocation state factory when stateful. Hooks run in deterministic
   registration order; register them centrally at startup rather than relying on
   cross-translation-unit static initialization order. No numeric priority.
@@ -732,13 +752,13 @@ accumulated chain context.
 - Parsed once before the invocation, stripped from `ctx.args()`, and exposed via
   `ctx.presentation()` / `ctx.head_lines()`.
 - Applied by a registration-time `on_output` filter on `out_event` for **every**
-  invocation, including barrier invocations.
+  invocation.
 - Never applied through `on_input`, and never used to trim input or chain context.
 - Diagnostic `err_event` is unaffected unless explicitly decided otherwise.
 - Preserve `--head 0` semantics and the `--` / `.exec --` escape.
 
 ```text
-any invocation (normal tool or barrier)
+any invocation
   -> co_yield out_event chunks
   -> on_output head filter
   -> captured output + live writer
@@ -753,44 +773,33 @@ flag (e.g. `--input-head`); there is no target-contract opt-out for input `--hea
 output-only behavior for every migrated tool; the presentation/head filter is
 registered at registration time and tools do not mention cosmetic flags.
 
-### D15. Context chain/barrier introspection (no new structs)
+### D15. Context plan/cursor introspection (no new structs)
 
-**Confirmed:** chain planning already knows each invocation's descriptor and role
+**Confirmed:** chain planning already knows each invocation's descriptor and order
 (`runtime/chaining.hpp:13-47`, `runtime/chaining.cpp:165-192`), and the dispatcher
-owns barrier state (`app/prompt/main.cpp:1252-1514`). None of this is exposed to
-tools today.
+owns chain state (`app/prompt/main.cpp:1252-1514`). None of this is exposed to
+tools today. There is no barrier/sink role marking in the target (D7).
 
 **Proposed decision:** add flattened read-only accessors directly on `context`; do
 **not** introduce `invocation_info`, `barrier_scope`, or similar wrapper structs.
-With the sink role replaced by the `barrier` capability (D7), introspection uses
-barrier terminology; legacy sink-named aliases may exist only during migration:
+Keep only plan/cursor navigation needed by body-taking nodes like `.each` (D18):
 
 ```cpp
 // chain neighbors in argv/plan order (not completion order)
 tool_descriptor const* previous_tool() const; // nullptr if none
 tool_descriptor const* next_tool() const;     // nullptr if none
-bool previous_was_barrier() const;
-bool next_is_barrier() const;
-
-// barrier state for the current invocation
-bool is_barrier() const;                         // current descriptor's barrier capability
-tool_descriptor const* current_barrier() const;  // active barrier owner, or nullptr
-bool is_current_barrier() const;                 // current invocation is that barrier
-bool inside_barrier() const;                     // nested under a barrier body/child chain
-std::size_t barrier_depth() const;
-bool handles_barrier_tools() const;              // nested/body chain contains barriers
+bool at_end() const;                          // no invocations remain
+bool at_body_end() const;                     // current invocation ends its body (.end)
 ```
 
-`previous_tool()`/`next_tool()` return existing descriptor pointers (name/role/
-index already live there). In parallel batches they describe planned chain order,
+`previous_tool()`/`next_tool()` return existing descriptor pointers (name/index
+already live there). In legacy parallel batches they describe planned chain order,
 not completion order; if completion-order tracking is ever needed, add a separate
-accessor rather than overloading these. `current_barrier()` identifies which
-barrier scope the invocation is in; `is_current_barrier()` distinguishes the
-barrier itself from tools running inside its body/child chain;
-`handles_barrier_tools()` reports whether the current tool's nested execution
-contains barrier invocations.
+accessor rather than overloading these. Body-taking nodes use the body sub-plan/
+cursor (D18) to find `.end` and run body invocations one by one; no barrier
+accessors exist.
 
-### D16. Agents are barrier nodes, not an agent framework
+### D16. Agents are ordinary node functions, not an agent framework
 
 **Confirmed:** today an agent is a virtual class returning `task<agent_result>`
 through `agent_request` (`agents/agent.hpp:70-126`). `plain`/`plan`/`build`/
@@ -802,12 +811,13 @@ through `agent_request` (`agents/agent.hpp:70-126`). `plain`/`plan`/`build`/
 `sync_wait(agent->run(request))` (`tools/ai.cpp:956-1228`). Policy is scattered
 across data bags; the agent itself is not visible in its own file.
 
-**Proposed decision:** an agent is an ordinary barrier node function
-(`node_task <name>(context& ctx)` with `.barrier = true`). There is **no** `agent`
+**Proposed decision:** an agent is an ordinary node function
+(`node_task <name>(context& ctx)`, no `.barrier` marking). There is **no** `agent`
 class, `agent_spec`, `agent_config`, `agent_request`, `agent_runtime`,
-`agent_display`, `agent_result`, `loop_spec`, or `run_agent_loop` engine. Policy
-(flags, project-aware toolset, instructions, permissions, turn loop, chain
-mapping) is code in the node. Shared mechanics are awaitable primitives.
+`agent_display`, `agent_result`, `agent_failure`, `loop_spec`, `run_agent_loop`,
+or `standard_loop` helper/engine. Policy (flags, explicit toolset, instructions,
+permissions, turn loop, chain mapping) is code in the node. Shared mechanics are
+awaitable primitives.
 
 | Today | New home |
 | --- | --- |
@@ -818,8 +828,8 @@ mapping) is code in the node. Shared mechanics are awaitable primitives.
 | `agent_display` callbacks | `ctx.emit(...)` / `co_yield` typed events |
 | `agent_result` | node writes answer to `ctx` (`co_yield`, `ctx.replace_context`, `ctx.published`) |
 | `agent_failure` | `tool_error` / `usage_error` |
-| `run_agent_loop` monolith | node's own loop + optional `standard_loop` helper |
-| `effective_toolset` / prompt builders taking `agent_config` | helpers taking explicit args (`project`, `tools`, `instructions`, `session`) |
+| `run_agent_loop` monolith | the node's own loop (no `standard_loop`) |
+| `effective_toolset` / prompt builders taking `agent_config` | helpers taking explicit args (`tools`, `instructions`, `session`) |
 | `session_ops` virtual interface | live `ai::session` + narrow free functions |
 
 **Shared primitives (explicit args, never config bags):**
@@ -829,52 +839,17 @@ mapping) is code in the node. Shared mechanics are awaitable primitives.
 | `co_await ai::open_session(ctx, provider, model)` → `ai::session` | transport open/provider resolve/session resume; picks chat vs API transport from provider info |
 | `co_await session.turn(prompt)` → `turn_result` | send path + turn driver; streams prose to `ctx`, saves session, handles context-limit retry/compaction |
 | `co_await run_tool_calls(ctx, calls, tools, permission)` → blocks | `tool_batch_runner` + `tool_exec`; call-local context, no outer cursor |
-| `workspace::detect(ctx.env())` → project facts | new; repo root, language/build system, instruction files, VCS |
-| `project_tools(project, access)` → `toolset` | replaces config-driven `effective_toolset`; visible tools computed from the project |
 | `parse_agent_flags(ctx.args())` | replaces `parse_loop_args`; returns plain values |
 | `prompt::initial(...)`, `prompt::tool_results(...)` | prompt builders with explicit args |
 | `permission::ask_writes()`, `permission::read_only()` | existing permission machinery |
 | `session.compact()`, `session.save()` | mechanical session ops |
 
-**Layering:** nodes own the loop by default; `standard_loop` is optional sugar
-over the same primitives, never an interface or config type:
-
-```cpp
-// agents/standard_loop.hpp — optional helper, not an engine
-struct loop_outcome {
-    std::string answer;
-    std::string transcript;
-    int         turns     = 0;
-    bool        exhausted = false;
-    bool        cancelled = false;
-};
-
-co_task<loop_outcome> standard_loop(
-    context&         ctx,
-    ai::session&     session,
-    agents::toolset  tools,
-    permission_gate  permission,
-    std::string      instructions,
-    int              max_turns      = 0,
-    std::string_view fallback_model = {});
-```
-
-`standard_loop` owns mechanics + common policy (initial/resume prompt, turn loop,
-tool calls, max turns, fallback model, refusal nudge/`DONE`). It does **not** open
-the session, choose tools/instructions/permission, handle `--print-prompt`, or
-write chain context — the node does those, so the chain contract stays visible.
-
-**Repo/project awareness:** `workspace::detect(ctx.env())` returns project facts;
-the node computes its visible toolset from them and may change it mid-run because
-`tools` is a local value:
-
-```cpp
-auto project = workspace::detect(ctx.env());
-auto tools   = project_tools(project, access::all);
-if (project.has_file("package.json")) {
-    tools.exclude(find_tool("cargo"));
-}
-```
+**Layering:** there is no shared loop helper or config type. Each agent node
+writes its own turn/tool loop directly over the primitives above; shared code is
+limited to the primitives themselves. **Repo/project awareness is out of scope
+for now:** no `workspace::detect`, no `project_tools`, no project-derived toolset
+selection in this migration. Nodes start from explicit/default toolsets and may
+pass an explicit tool list.
 
 **Chat, API, build, plan, `chat.build`:** all are descriptors pointing at nodes.
 Provider/transport (chat site vs native API) is chosen inside `ai::open_session`
@@ -885,30 +860,30 @@ primitives; if only transport differs, one node suffices. No class hierarchy.
 
 **Subagent unification:** a call-local context with an exhausted cursor runs the
 same agent node; `co_await ctx.next()` returns immediately, and the caller reads
-the captured output. One node function serves both the chain barrier and the
+the captured output. One node function serves both the chain step and the
 `subagent` tool.
 
-**End-of-chain example (`.note "hello" .ai.gap`):** plan is
-`[note (normal), ai.gap (barrier)]`. `note` yields `"hello"` and appends it to
-chain context; the dispatcher flushes at the step boundary. `ai.gap` runs as a
-barrier, reads `ctx.text()` = `"hello"`, yields its answer, calls
-`ctx.replace_context(answer)`, publishes facts, then `co_await ctx.next()`.
-Because the cursor is past the end, `next()` returns immediately (defined no-op);
-the dispatcher still applies the barrier step boundary (flush/finish output, facts
-merge, failure policy) before the node returns and the chain finishes. If a
-`.save` followed, `next()` would run it with the answer as `ctx.text()`.
+**End-of-chain example (`.note "hello" .ai.gap`):** plan is `[note, ai.gap]`.
+`note` yields `"hello"` and appends it to chain context; the dispatcher flushes
+and merges at the step boundary. `ai.gap` runs as the next sequential step, reads
+`ctx.text()` = `"hello"`, yields its answer, calls `ctx.replace_context(answer)`,
+publishes facts, then `co_await ctx.next()`. Because the cursor is past the end,
+`next()` returns immediately (defined no-op); the dispatcher still applies the
+step boundary (flush/finish output, facts merge, failure policy) before the node
+returns and the chain finishes. If a `.save` followed, `next()` would run it with
+the answer as `ctx.text()`.
 
 **Rules that keep it honest:**
 
-- `standard_loop` never grows a config type; new knobs are explicit parameters or
-  the node writes its own loop.
-- The node is the composition root: it opens the session, computes the
-  project-aware toolset, picks instructions/permission, and maps the outcome to
-  chain context.
-- The primitives are public and sufficient; the helper can be deleted without
-  losing capability.
+- No `standard_loop`, loop helper, or config bag; new behavior is code in the
+  node.
+- The node is the composition root: it opens the session, chooses an explicit
+  toolset/instructions/permission, and maps the outcome to chain context.
+- No repo/project awareness in the current scope (`workspace::detect`/
+  `project_tools` are not part of this migration).
+- The primitives are public and sufficient; an agent needs no framework type.
 - Chat vs API stays inside `session`; transport-specific turn mechanics live in
-  `session.turn`, not in agent nodes or the helper.
+  `session.turn`, not in agent nodes.
 - Subagent reuses the node via a call-local context.
 
 ### D17. Async execution model: single-threaded event loop, no threads by default
@@ -936,8 +911,8 @@ on the loop.
 | --- | --- | --- |
 | Process spawn | `co_await async::spawn_process(executor, argv, env, stdin)` → `process_handle` | `process::command::run` for async callers; pipes non-blocking, registered with epoll |
 | Process streams | `co_await proc.read_stdout()` / `read_stderr()` → chunk/EOF | `.cli` streaming without blocking `on_stdout` callbacks |
-| Process wait/kill | `co_await proc.wait()`, `proc.kill(sig)` | `.each`/`.exec` waiting, timeouts, cancellation |
-| Timers | `co_await sleep_for(d)`, `co_await with_timeout(d, task)` | retry backoff, `.each`/`.exec` timeouts |
+| Process wait/kill | `co_await proc.wait()`, `proc.kill(sig)` | `.exec` waiting, timeouts, cancellation; `.each` body runs in-process (D18) |
+| Timers | `co_await sleep_for(d)`, `co_await with_timeout(d, task)` | retry backoff, `.exec` and `.each` item timeouts |
 | HTTP | `co_await ai::http::perform_async(executor, req)`, `stream_chunks_async(...)` | libcurl **multi** via `CURLMOPT_SOCKETFUNCTION`/`CURLMOPT_TIMERFUNCTION` registered in the loop; retries use timers; cancellation removes the handle |
 | File I/O | stays blocking initially | local reads are short; revisit io_uring/offload only with evidence |
 
@@ -959,9 +934,9 @@ auto reply = co_await session.turn(prompt); // libcurl multi + timers inside
 
 **Structured concurrency and cancellation**
 
-- `async::scope`, `when_all`, `when_any` for `.each` jobs, concurrent
-  stdout/stderr readers, and future parallel tool calls. Exceptions cancel
-  siblings; results stay deterministic; no detached tasks.
+- `async::scope`, `when_all`, `when_any` for parallel `.each` items (D18/P3.8),
+  concurrent stdout/stderr readers, and future parallel tool calls. Exceptions
+  cancel siblings; results stay deterministic; no detached tasks.
 - `cancel_source`/`cancel_token` lives in `context`/executor; every async awaitable
   checks it. Process awaitables kill the child, HTTP removes the multi handle,
   timers wake waiters. Blocking calls remain uninterruptible until they return.
@@ -979,9 +954,56 @@ auto reply = co_await session.turn(prompt); // libcurl multi + timers inside
   loop-stalling.
 
 **Migration additions:** P3.5 executor seam + timers; P3.6 async process primitives
-and `.cli`/`.each`/`.exec`; P3.7 libcurl multi HTTP + agent streaming/retry; P3.8
-structured concurrency/cancellation and the decision whether in-process fan-out
-replaces fork.
+and `.cli`/`.exec`; P3.7 libcurl multi HTTP + agent streaming/retry; P3.8
+structured concurrency/cancellation, parallel `.each` items, and the decision
+whether in-process fan-out replaces fork.
+
+### D18. `.each` runs its body in-process
+
+**Confirmed:** current `.each` builds child argv lists, forks/execs the `prompt`
+binary per item, polls pipes, enforces per-item timeout, and runs up to `--jobs`
+children (`tools/each.cpp:435-600`, `tools/each.cpp:652-860`,
+`tools/each.cpp:775-799`). Its body is raw tokens reparsed by the child
+(`runtime/chaining.hpp:15-20`, `runtime/chaining.cpp:40-90`,
+`runtime/stage.hpp:98-100`); child env carries `PROMPT_INNER*` and
+`PROMPT_INNER_ALLOW` grants.
+
+**Decision:** `.each` must not run child `prompt` processes. The parser produces
+a **structured body sub-plan** with an explicit `.end` boundary. The `.each` node
+owns the item loop in-process:
+
+- For each item, create a per-item context/state (item text as input, or
+  `--stdin` item text) and run the body invocations one by one through the body
+  cursor until the `.end` boundary. The node can inspect the plan ahead
+  (`next_tool()`, `at_body_end()`, body cursor) to find `.end` easily.
+- No fork/exec, no `PROMPT_INNER*`, no `PROMPT_INNER_ALLOW`; permissions/policy
+  inherit from the parent context.
+- Item substitution (`{field}`, `{file}`) happens in-process on body args before
+  invocation; reserved-token rejection stays.
+- Preserve `--list`, `--limit`, `--print`, `--json`, `--on-item-error`,
+  `--keep-files`, `{file}`, item headers, and nested `.each` (nested body plans;
+  keep a depth guard if desired).
+- `--jobs` runs items sequentially in-process first; parallel items use
+  `async::scope`/`when_all` in P3.8 (D17). `--timeout` uses timers/cancellation.
+
+```cpp
+// tools/each.cpp — target shape (illustrative)
+node_task node(context& ctx) {
+    auto const opts = parse_each_args(ctx.args());
+    auto const body = ctx.body_plan(); // structured invocations ending at .end
+    // ... extract items from ctx.text(), apply --limit/--list/--print ...
+
+    for (std::size_t i = 0; i < total; ++i) {
+        auto item = ctx.item_context(item_text(items[i]), opts.stdin_item);
+        while (!item.at_body_end()) {
+            co_await item.next(); // run next body invocation in-process until .end
+        }
+        // ... collect item out/err/status, apply --on-item-error/--json ...
+    }
+    co_yield merged_output;
+    co_await ctx.next();
+}
+```
 
 ### Target tool examples (illustrative end state)
 
@@ -1084,12 +1106,12 @@ node_task node(context& ctx) {
 }
 ```
 
-#### 3. Silent barrier tool (`clear`)
+#### 3. Context-clearing tool (`clear`)
 
-Barrier tools use direct `context` operations; the dispatcher still owns the
-step boundary, failure policy, facts merge, and flush
+Context-clearing tools use direct `context` operations; the dispatcher still owns
+the step boundary, failure policy, facts merge, and flush
 (`tools/clear.cpp:11-50`, `app/prompt/main.cpp:1443-1514`). This is the
-first-slice barrier tool.
+first-slice context-clearing tool. No barrier/sink marking is used.
 
 ```cpp
 // tools/clear.cpp — target shape
@@ -1104,62 +1126,62 @@ node_task node(context& ctx) {
 }
 ```
 
-Registration uses the barrier capability instead of `chain_role::sink`:
+Registration is an ordinary node descriptor (no `.barrier`/`.accepts_context_flags`):
 
 ```cpp
 DANA_TOOL({
-  .name                 = "clear",
-  .summary              = "Reset the accumulated chain context for later prompts and barriers.",
-  .step_fn              = &node,
-  .barrier              = true,
-  .accepts_context_flags = true,
-  .stream_output        = false,
-  .category             = dana::tool_category::core,
+  .name          = "clear",
+  .summary       = "Reset the accumulated chain context for later prompts and tools.",
+  .step_fn       = &node,
+  .stream_output = false,
+  .category      = dana::tool_category::core,
 });
 ```
 
-#### 4. Body-taking sink (`.each`)
+#### 4. Body-taking node (`.each`)
 
-The body remains raw tokens in `ctx.body()`; in Phase 1 the items still run as
-child `prompt` processes, so the node is awaitable but not yet an in-process
-fan-out (`tools/each.cpp:652-860`).
+The body is a structured sub-plan with an explicit `.end` boundary; items run
+in-process through the body cursor, with no child `prompt` processes (D18). Item
+parallelism via `--jobs` is sequential first and coroutine fan-out later (P3.8).
 
 ```cpp
-// tools/each.cpp — target shape (child processes retained in Phase 1)
+// tools/each.cpp — target shape (in-process body sub-plan/cursor, D18)
 node_task node(context& ctx) {
-    auto const opts  = parse_each_args(ctx.args());
-    int const  depth = current_depth();
-    if (depth >= 2) {
-        throw usage_error{"prompt each: loops nested more than 2 deep (max 2)\n"};
-    }
-    if (ctx.body().empty() && !opts.list) {
+    auto const opts = parse_each_args(ctx.args());
+    if (ctx.body_plan().empty() && !opts.list) {
         throw usage_error{"prompt each: a body is required (end it with .end)\n" +
                           help_text(render_help_each)};
     }
 
-    // ctx.text() is the accumulated chain context; ctx.body() is the raw body.
+    // ctx.text() is the accumulated chain context.
     auto const matches = extract::run(ctx.text(), *sel);
     auto       items   = extract::items_to_json(matches, false);
-    // ... build child argvs/env exactly as tools/each.cpp:701-799 ...
+    // ... apply --limit/--list/--print, build item texts/files ...
 
-    auto const results = run_jobs(argvs, ctx.env()->exe_path.string(), jobs, opts.timeout,
-                                  child_env, opts.stdin_item ? &stdin_texts : nullptr);
+    for (std::size_t i = 0; i < total; ++i) {
+        // Per-item context/state; item substitution happens in-process.
+        auto item = ctx.item_context(item_text(items[i]), opts.stdin_item);
+        while (!item.at_body_end()) {
+            co_await item.next(); // runs next body invocation until .end
+        }
+        // ... collect item out/err/status, apply --on-item-error/--json ...
+    }
 
-    // ... merge results and co_yield output events exactly as today ...
+    co_yield merged_output;
     co_await ctx.next();
 }
 ```
 
 #### 5. Remote/tool-call tool (`subagent`)
 
-`subagent` has two faces today: a chain sink placeholder (`execute_subagent_prompt`)
+`subagent` has two faces today: a chain placeholder (`execute_subagent_prompt`)
 and a JSON tool-call executor (`remote_exec_fn = execute_subagent`)
-(`tools/subagent.cpp:77-157`). In the target model, the chain face is a normal
+(`tools/subagent.cpp:77-157`). In the target model, the chain face is an ordinary
 node; the tool-call face can remain wrapped by `execute_tool` during Phase 1 and
 become a tool-call node in Phase 2 (P2.2).
 
 ```cpp
-// tools/subagent.cpp — chain sink face (target shape)
+// tools/subagent.cpp — chain face (target shape)
 node_task node(context& ctx) {
     co_yield "subagent is a tool: pass a JSON `agent` and `prompt` through the tool-call interface.\n";
     co_await ctx.next();
@@ -1182,47 +1204,55 @@ co_task<tool_result> tool_call_node(tool_call::call call,
 }
 ```
 
-#### 6. Agent barrier nodes (`.ai.*`, `.chat.*`, `chat.build`, ...)
+#### 6. Agent node functions (`.ai.*`, `.chat.*`, `chat.build`, ...)
 
-Agents are barrier nodes (D16). Each node owns its flags, project-aware toolset,
-instructions, permission, session, and chain mapping. `standard_loop` is optional
-sugar over the same primitives; the node may always write its own loop instead.
+Agents are ordinary node functions (D16). Each node owns its flags, explicit
+toolset, instructions, permission, session, and chain mapping, and writes its own
+loop over the shared primitives. There is no `standard_loop` helper and no
+repo/project awareness.
 
-**`build` using `standard_loop`:**
+**`build` (own turn/tool loop):**
 
 ```cpp
 // agents/build.cpp — target shape
 node_task build(context& ctx) {
     auto opts    = parse_agent_flags(ctx.args());
-    auto project = workspace::detect(ctx.env());
-
     auto session = co_await ai::open_session(ctx, opts.provider, opts.model);
-    auto tools   = project_tools(project, access::all);
+    auto tools   = agents::default_tools(access::all);
     auto perm    = permission::ask_writes();
 
     if (opts.print_prompt) {
-        auto prompt = prompt::initial(ctx, session, tools, build_instructions(), project);
+        auto prompt = prompt::initial(ctx, session, tools, build_instructions());
         co_yield prompt;
         ctx.replace_context(prompt);
         co_await ctx.next();
         co_return;
     }
 
-    auto out = co_await agents::standard_loop(
-      ctx, session, std::move(tools), perm, build_instructions(),
-      opts.max_turns, opts.fallback_model);
-
-    if (out.cancelled) [[unlikely]] {
-        throw tool_error{130, "ai.agent: cancelled\n", ctx.out(),
-                         ctx.no_clipboard(), ctx.input()->available()};
+    auto prompt = prompt::initial(ctx, session, tools, build_instructions());
+    std::string answer;
+    int         turns     = 0;
+    bool        exhausted = false;
+    while (true) {
+        auto reply = co_await session.turn(prompt);
+        if (reply.tool_calls.empty()) {
+            answer = reply.answer;
+            break;
+        }
+        if (opts.max_turns != 0 && ++turns >= opts.max_turns) {
+            exhausted = true;
+            answer    = reply.answer;
+            break;
+        }
+        auto blocks = co_await run_tool_calls(ctx, reply.tool_calls, tools, perm);
+        prompt      = prompt::tool_results(reply, blocks);
     }
-    if (out.exhausted) {
-        ctx.emit(err_event{"! stopped after " + std::to_string(out.turns) +
+    if (exhausted) {
+        ctx.emit(err_event{"! stopped after " + std::to_string(turns) +
                            " turns while the model was still calling tools\n"});
     }
 
-    std::string answer = session.reveal(
-      opts.transcript ? out.transcript : out.answer);
+    answer = session.reveal(opts.transcript ? session.transcript() : answer);
     co_yield answer;
     ctx.replace_context(answer);
     ctx.published().set(fact_keys::ai_provider, opts.provider);
@@ -1234,22 +1264,30 @@ node_task build(context& ctx) {
 }
 ```
 
-**`plan` (same shape with read-only tools/permission/instructions):**
+**`plan` (same explicit loop with read-only tools/permission/instructions):**
 
 ```cpp
 // agents/plan.cpp — target shape
 node_task plan(context& ctx) {
     auto opts    = parse_agent_flags(ctx.args());
-    auto project = workspace::detect(ctx.env());
     auto session = co_await ai::open_session(ctx, opts.provider, opts.model);
-    auto tools   = project_tools(project, read_only_access(access::question | access::todo));
+    auto tools   = agents::default_tools(read_only_access(access::question | access::todo));
     auto perm    = permission::read_only();
 
-    auto out = co_await agents::standard_loop(
-      ctx, session, std::move(tools), perm, plan_instructions(),
-      opts.max_turns, opts.fallback_model);
+    // Same while-loop as build, with plan_instructions() and read-only tools/perm.
+    std::string answer;
+    auto prompt = prompt::initial(ctx, session, tools, plan_instructions());
+    while (true) {
+        auto reply = co_await session.turn(prompt);
+        if (reply.tool_calls.empty()) {
+            answer = reply.answer;
+            break;
+        }
+        auto blocks = co_await run_tool_calls(ctx, reply.tool_calls, tools, perm);
+        prompt      = prompt::tool_results(reply, blocks);
+    }
 
-    std::string answer = session.reveal(out.answer);
+    answer = session.reveal(answer);
     co_yield answer;
     ctx.replace_context(answer);
     ctx.published().set(fact_keys::agent, "plan");
@@ -1271,30 +1309,36 @@ node_task plain(context& ctx) {
 }
 ```
 
-**Custom agent writing its own loop (two-phase, dynamic toolset):**
+**Custom agent writing its own loop (two-phase, explicit toolsets):**
 
 ```cpp
-// agents/refactor.cpp — target shape; not limited to standard_loop
+// agents/refactor.cpp — target shape; own loop, no standard_loop
 node_task refactor(context& ctx) {
     auto opts    = parse_agent_flags(ctx.args());
-    auto project = workspace::detect(ctx.env());
     auto session = co_await ai::open_session(ctx, opts.provider, opts.model);
 
     // Phase 1: read-only exploration
-    auto read_tools = project_tools(project, read_only_access());
-    auto reply = co_await session.turn(
-      prompt::initial(ctx, session, read_tools, refactor_scan_instructions(), project));
-    reply = co_await run_one_tool_round(ctx, session, reply, read_tools,
-                                        permission::read_only());
+    auto read_tools = agents::default_tools(read_only_access());
+    auto prompt = prompt::initial(ctx, session, read_tools, refactor_scan_instructions());
+    auto reply  = co_await session.turn(prompt);
+    auto blocks = co_await run_tool_calls(ctx, reply.tool_calls, read_tools,
+                                          permission::read_only());
+    // ... continue phase-1 turns as needed ...
 
-    // Phase 2: switch to write tools
-    auto write_tools = project_tools(project, access::all);
-    auto out = co_await agents::standard_loop(
-      ctx, session, std::move(write_tools), permission::ask_writes(),
-      refactor_edit_instructions(), opts.max_turns, opts.fallback_model);
-
-    co_yield out.answer;
-    ctx.replace_context(out.answer);
+    // Phase 2: switch to explicit write tools and continue with own loop
+    auto write_tools = agents::default_tools(access::all);
+    auto perm        = permission::ask_writes();
+    auto next_prompt = prompt::tool_results(reply, blocks);
+    while (true) {
+        auto r = co_await session.turn(next_prompt);
+        if (r.tool_calls.empty()) {
+            co_yield r.answer;
+            ctx.replace_context(r.answer);
+            break;
+        }
+        auto b       = co_await run_tool_calls(ctx, r.tool_calls, write_tools, perm);
+        next_prompt  = prompt::tool_results(r, b);
+    }
     co_await ctx.next();
 }
 ```
@@ -1304,46 +1348,45 @@ node_task refactor(context& ctx) {
 ```cpp
 // tools/subagent.cpp — tool-call face (target shape)
 co_task<tool_result> subagent_call(tool_call::call const& call, context& ctx) {
-    auto child = call_local_context(ctx, call.input);   // exhausted chain cursor
-    co_await invoke_node(find_tool(call.agent), child); // same agent node function
+    auto child = call_local_context(ctx, call.input);      // exhausted chain cursor
+    co_await invoke_node(resolve_agent_node(call.agent), child); // same agent node
     co_return tool_result::ok(child.out());
 }
 ```
 
-**Registration is an ordinary barrier descriptor:**
+**Registration is an ordinary node descriptor:**
 
 ```cpp
 DANA_TOOL({
-  .name                  = "ai.gap.build",
-  .summary               = "Run the build agent with the gap provider.",
-  .step_fn               = &build,
-  .barrier               = true,
-  .accepts_context_flags = true,
-  .stream_output         = true,
-  .category              = dana::tool_category::ai,
+  .name          = "ai.gap.build",
+  .summary       = "Run the build agent with the gap provider.",
+  .step_fn       = &build,
+  .stream_output = true,
+  .category      = dana::tool_category::ai,
 });
 ```
 
-**End-of-chain trace (`.note "hello" .ai.gap`):** plan is
-`[note (normal), ai.gap (barrier)]`. `note` yields `"hello"` and appends it to
-chain context; the dispatcher flushes at the step boundary. `ai.gap` runs as a
-barrier, reads `ctx.text()` = `"hello"`, yields its answer,
-`ctx.replace_context(answer)`, publishes facts, then `co_await ctx.next()`.
-Because the cursor is past the end, `next()` returns immediately (defined no-op);
-the dispatcher still applies the barrier step boundary (flush/finish output, facts
-merge, failure policy) before the node returns and the chain finishes. If a
-`.save` followed, `next()` would run it with the answer as `ctx.text()`.
+**End-of-chain trace (`.note "hello" .ai.gap`):** plan is `[note, ai.gap]`.
+`note` yields `"hello"` and appends it to chain context; the dispatcher flushes
+and merges at the step boundary. `ai.gap` runs as the next sequential step, reads
+`ctx.text()` = `"hello"`, yields its answer, `ctx.replace_context(answer)`,
+publishes facts, then `co_await ctx.next()`. Because the cursor is past the end,
+`next()` returns immediately (defined no-op); the dispatcher still applies the
+step boundary (flush/finish output, facts merge, failure policy) before the node
+returns and the chain finishes. If a `.save` followed, `next()` would run it with
+the answer as `ctx.text()`.
 
 **What disappears:** `agent` virtual class, `create_agent`, `DANA_AGENT`,
 `agent_info`, `agent_config`, `agent_request`, `agent_display`, `agent_result`,
-`agent_failure`, `loop_spec`, `run_agent_loop`, `standard_turn_policy`,
-`session_ops`, `sync_wait` loop plumbing in `tools/ai.cpp`, and the per-agent
-classes in `plain.cpp`/`plan.cpp`/`build.cpp`/`explore.cpp`.
+`agent_failure`, `loop_spec`, `run_agent_loop`, `standard_loop`, `loop_outcome`,
+`standard_turn_policy`, `session_ops`, `workspace::detect`, `project_tools`,
+`sync_wait` loop plumbing in `tools/ai.cpp`, and the per-agent classes in
+`plain.cpp`/`plan.cpp`/`build.cpp`/`explore.cpp`.
 
 **Example takeaway:** all tool types converge on one `node_task node(context&)`
 shape (where `using node_task = co_task<void>;`), but the migration order is
-deliberately uneven: simple normal/sink tools first, streaming/process/body/agent
-tools later, and tool-call pipeline composition after the adapter is proven.
+deliberately uneven: simple tools first, streaming/process/body/agent tools
+later, and tool-call pipeline composition after the adapter is proven.
 
 ---
 
@@ -1359,8 +1402,8 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   sequential/filter ordering, spend-once input, sink failure policies
   (`abort`/`continue`/`skip`), `--with-context`, legacy `--head` input trimming
   (target is output-only, D14), `--show-context`,
-  restore/clear/passthrough, facts merge order, finalizer timing, and streaming
-  output order.
+  restore/clear/passthrough, facts merge order, finalizer timing, streaming
+  output order, and current `.each` child-process behavior (baseline before D18).
 - **Why:** The migration changes execution plumbing; without a behavior baseline,
   subtle dispatcher semantics can regress silently.
 - **Files/symbols:** `tests/unit/test_chaining.cpp`, `tests/unit/test_finalize.cpp`,
@@ -1378,9 +1421,10 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 
 #### P0.2 Inventory every descriptor, hook, capability, and nested execution path
 - **Action:** Produce a table of all `DANA_TOOL` registrations with current
-  `role`/future `barrier` capability, `stream_output`, `keeps_stdin`, `takes_body`, `files`, `sequential`,
-  `preflight`/`declare`/`finalize`, guard/after hooks, `remote_exec_fn`, and
-  whether execution blocks on process/network/agent work.
+  `role` (target: removed; no barrier/sink marking), `stream_output`, `keeps_stdin`,
+  `takes_body`, `files`, `sequential`, `preflight`/`declare`/`finalize`,
+  guard/after hooks, `remote_exec_fn`, whether execution blocks on
+  process/network/agent work, and which tools take a body (`.each`).
 - **Why:** The adapter must cover all descriptor shapes; hidden hooks are the main
   source of migration surprises.
 - **Files/symbols:** `runtime/tool_registry.hpp:125-222`, `tools/*.cpp`,
@@ -1391,16 +1435,17 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** Low.
 - **Type:** Design/Inventory.
 
-#### P0.3 Write and approve the design decisions D1–D17
+#### P0.3 Write and approve the design decisions D1–D18
 - **Action:** Review the decisions above, especially task ownership, chain cursor
-  range operations (`next()`/`next_all()`) and step-boundary
-  semantics, merged `context` shape, direct context operations (`ctx.clear()`),
-  barrier capability replacing `chain_role::sink`, hook
-  registration/pipeline behavior, universal cosmetic flags, context chain/barrier
-  introspection, agents as barrier node functions with no agent
-  class/spec/config/runtime/loop engine, async executor model (D17), error mapping,
-  and keeping the fork boundary. Record accepted choices in this skill or a design
-  note.
+  range operations (`next()`/`next_all()`) and step-boundary semantics, merged
+  `context` shape, direct context operations (`ctx.clear()`), removal of
+  `chain_role::sink`/barrier marking with sequential execution as the default,
+  hook registration/pipeline behavior, universal cosmetic flags, plan/cursor
+  introspection, agents as ordinary node functions with node-owned loops (no agent
+  class/spec/config/runtime/`standard_loop`/repo awareness), in-process `.each`
+  body execution (D18), async executor model (D17), error mapping, and keeping the
+  legacy fork boundary during migration. Record accepted choices in this skill or
+  a design note.
 - **Why:** Prevents implementation drift and accidental API commitments.
 - **Files/symbols:** this skill; relevant contracts in `runtime/stage.hpp`,
   `runtime/tool_registry.hpp`, `agents/task.hpp`.
@@ -1453,8 +1498,8 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   `co_yield` output and a stateful typed `on_output` filter: the tool calls
   `co_await ctx.next()`, streaming chunks pass through a head limiter without full
   buffering, `err_event` routes to its own bucket, and typed `on_input` transforms
-  spend-once input once. Verify the dispatcher flushes output and applies sink
-  barrier/facts before advancing, hooks do not consume the chain cursor,
+  spend-once input once. Verify the dispatcher flushes output and applies
+  step-boundary/facts before advancing, hooks do not consume the chain cursor,
   exceptions/short-circuit, chunk lifetime, and per-invocation filter state
   isolation.
 - **Why:** Step-boundary ordering, monotonic cursor range semantics, `co_yield`
@@ -1466,7 +1511,7 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Acceptance criteria:** Spike passes under Debug ASan; `next()` runs one step,
   `next_all()` runs the remainder; hooks
   cannot consume or break the cursor; dispatcher flushes
-  output and applies barrier/facts before the next step; `co_yield`/`ctx.emit`
+  output and applies step-boundary/facts before the next step; `co_yield`/`ctx.emit`
   chunks preserve order and limit both captured and streamed output;
   `out_event`/`err_event` routing is correct; yielded temporary lifetime is safe;
   per-invocation state does not leak between runs.
@@ -1553,24 +1598,24 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** Low.
 - **Type:** Migration/Test.
 
-#### P1.5 Migrate `clear` (silent barrier tool) through middleware while keeping step boundary in dispatcher
+#### P1.5 Migrate `clear` (context-clearing tool) through middleware while keeping step boundary in dispatcher
 - **Action:** Port `execute_clear` to the middleware signature using direct
   `ctx.clear()` (clears accumulated chain context, not `ctx.out()`/emitted output);
   keep failure policy/facts/flush in the dispatcher. Context mutations are
   immediate and non-transactional (D7): validate arguments before `ctx.clear()`.
-  Add the `barrier` descriptor capability and compatibility mapping from legacy
-  `chain_role::sink`.
-- **Why:** Proves barrier-capability adaptation and direct context mutation without
-  moving the dispatcher-owned step boundary (`tools/clear.cpp:11-50`,
+  Do not add a barrier/sink marker; compatibility maps legacy `chain_role::sink`
+  behavior in the dispatcher during transition.
+- **Why:** Proves direct context mutation and dispatcher-owned step-boundary
+  ownership without moving policy into tools (`tools/clear.cpp:11-50`,
   `app/prompt/main.cpp:1443-1514`).
 - **Files/symbols:** `tools/clear.cpp:11-50`, `app/prompt/main.cpp:1413-1514`,
   `runtime/sink.cpp:43-102`, `runtime/tool_registry.hpp:125-148`.
 - **Depends on:** P1.4.
 - **Acceptance criteria:** `.clear` still clears text/facts/redaction/incomplete and
   preserves already-emitted output/clipboard; invalid arguments fail before any
-  mutation; shared barrier flags and `--on-error` behavior unchanged; integration
+  mutation; shared context flags and `--on-error` behavior unchanged; integration
   `test_clear.sh` passes.
-- **Risk:** Medium (barrier interactions).
+- **Risk:** Medium (context interactions).
 - **Type:** Migration/Test.
 
 ### Phase 2 — Unify execution paths
@@ -1641,15 +1686,15 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** High.
 - **Type:** Migration/Test.
 
-#### P2.5 Extract barrier/context-boundary state machine into a testable component
+#### P2.5 Extract step-boundary/context state machine into a testable component
 - **Action:** Before any middleware move, extract `current_input`/`update_from_sink`
   policy logic into a pure component with tests for every merge/failure/restore/
   clear/passthrough case; keep dispatcher as caller. Document and test the D7 rule
   that direct `ctx.clear()`/`replace_context()`/`append_context()` mutations are
   immediate and non-transactional, and that tools perform fallible work before
   mutating.
-- **Why:** The barrier is the most policy-dense dispatcher logic; extracting it
-  first makes later middleware migration safe and reviewable.
+- **Why:** The step boundary is the most policy-dense dispatcher logic; extracting
+  it first makes later middleware migration safe and reviewable.
 - **Files/symbols:** `app/prompt/main.cpp:1384-1514`,
   `runtime/chain_state.hpp:15-24`, `runtime/sink.cpp:43-102`.
 - **Depends on:** P0.1, P1.5.
@@ -1674,23 +1719,21 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** High (concurrency semantics).
 - **Type:** Refactor/Test.
 
-#### P2.7 Add context chain/barrier introspection accessors
+#### P2.7 Add context plan/cursor introspection accessors
 - **Action:** Expose flattened read-only accessors on `context` (no wrapper
-  structs): `previous_tool()`, `next_tool()`, `previous_was_barrier()`,
-  `next_is_barrier()`, `is_barrier()`, `current_barrier()`, `is_current_barrier()`,
-  `inside_barrier()`, `barrier_depth()`, `handles_barrier_tools()`. Populate them
-  from chain planning and dispatcher barrier scope; keep legacy sink-named aliases
-  only if needed during migration.
-- **Why:** Hooks and tools need barrier/scope awareness without a separate
-  `on_sink` hook or new value structs.
+  structs): `previous_tool()`, `next_tool()`, `at_end()`, `at_body_end()`.
+  Populate them from chain planning and body sub-plan boundaries; no barrier/sink
+  accessors. Keep legacy sink-named aliases only if needed during migration.
+- **Why:** Body-taking nodes like `.each` (D18) and hooks need plan/cursor
+  awareness without a separate `on_sink` hook or new value structs.
 - **Files/symbols:** `runtime/stage.hpp:82-155`, `runtime/chaining.hpp:13-47`,
   `runtime/chaining.cpp:165-192`, `app/prompt/main.cpp:1252-1514`.
 - **Depends on:** P1.2, P2.5.
 - **Acceptance criteria:** Unit tests cover first/last invocation neighbors,
-  normal/barrier adjacency, active barrier identity, nested barrier depth, and
-  nested chain containing barriers; parallel batches report argv order; no new
-  wrapper structs.
-- **Risk:** Medium (scope semantics).
+  `at_end()`, body `.end` boundary (`at_body_end()`), nested body plans, and legacy
+  parallel batches reporting argv order; no new wrapper structs or barrier
+  accessors.
+- **Risk:** Medium (plan semantics).
 - **Type:** Refactor/Test.
 
 #### P2.8 Add registration-time hook registry and input/output pipelines
@@ -1703,15 +1746,15 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   stream finishing, and chain-exit invocation. Define ordering relative to
   descriptor finalizers.
 - **Why:** Cross-cutting behavior (cosmetic flags, formatting, observation,
-  cleanup) must not be reimplemented in every tool or barrier invocation.
+  cleanup) must not be reimplemented in every tool invocation.
 - **Files/symbols:** `runtime/tool_registry.hpp:125-222`,
   `runtime/stage.hpp:20-155`, `runtime/stage.cpp:10-33`,
   `runtime/finalize.cpp:11-50`, `app/prompt/main.cpp:303-346`,
   `app/prompt/main.cpp:1132-1600`.
 - **Depends on:** P0.6, P1.3, P2.1, P2.7.
 - **Acceptance criteria:** Hooks registered at startup run in deterministic
-  registration order (no numeric priority); `on_tool` runs before/after normal
-  tools and barriers without consuming the chain cursor; `on_input` runs once per
+  registration order (no numeric priority); `on_tool` runs before/after every
+  invocation without consuming the chain cursor; `on_input` runs once per
   input materialization; `co_yield`/`emit` typed events route to their buckets,
   stream chunks, and populate captured buckets consistently; `on_output` filters
   stream chunks and captured output consistently; `on_exit` runs once per chain
@@ -1723,8 +1766,8 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Action:** Parse reserved cosmetic flags (initially `--head`) once before
   execution, strip them from `ctx.args()`, expose `ctx.presentation()` /
   `ctx.head_lines()`, and register a presentation hook at registration time: an
-  `on_output` head filter on `out_event` for every invocation, including barrier
-  invocations. Never apply `--head` through `on_input` or to any input/chain
+  `on_output` head filter on `out_event` for every invocation. Never apply
+  `--head` through `on_input` or to any input/chain
   context. Preserve `--head 0` and `--`/`.exec --`. Remove legacy input-head
   parsing from migrated tools; tools that still need input limiting use a
   tool-specific flag (e.g. `--input-head`).
@@ -1734,8 +1777,8 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   `tools/note.cpp:9-80`, `tools/cli.cpp:116-170`, `app/prompt/main.cpp:865-915`,
   `app/prompt/main.cpp:1384-1514`.
 - **Depends on:** P2.8.
-- **Acceptance criteria:** `--head` works on migrated normal tools, barrier
-  invocations, and streaming tools (`.cli`) without per-tool parsing; `--head`
+- **Acceptance criteria:** `--head` works on migrated tools, context-consuming
+  tools, and streaming tools (`.cli`) without per-tool parsing; `--head`
   limits `out_event` output for every invocation and never trims stdin, embedded
   files, restored context, or chain context; existing `test_output.sh`,
   `test_clear.sh`, and chain tests pass; no double parsing during migration.
@@ -1744,14 +1787,14 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 
 #### P2.10 Convert callback-based streaming tools to `co_yield` coroutines
 - **Action:** Refactor blocking callback-driven drivers (starting with `.cli`
-  process streaming; later `.each`/`.exec`/agent progress as needed) into
+  process streaming; later `.exec`/agent progress as needed) into
   incremental/pull loops that `co_yield` chunks directly, replacing
   `ctx.emit()` callbacks. Keep `ctx.emit()` as the bridge for unconverted tools.
 - **Why:** `co_yield` cannot appear inside a normal callback lambda; direct
   coroutine streaming is needed for the target output model and future GUI event
   routing.
-- **Files/symbols:** `tools/cli.cpp:116-170`, `tools/each.cpp:405-860`,
-  `tools/exec.cpp:132-232`, `core/process.hpp`, `tools/ai.cpp:956-1228`.
+- **Files/symbols:** `tools/cli.cpp:116-170`, `tools/exec.cpp:132-232`,
+  `core/process.hpp`, `tools/ai.cpp:956-1228`.
 - **Depends on:** P2.8, P0.6, P2.4 (for agent progress).
 - **Acceptance criteria:** `.cli` streams chunks via `co_yield` with no
   `on_stdout` callback bridge; output order/head/exit-status behavior matches
@@ -1760,22 +1803,21 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** High (process/API refactor).
 - **Type:** Migration/Test.
 
-#### P2.11 Collapse the agent layer into barrier node functions (D16)
+#### P2.11 Collapse the agent layer into ordinary node functions (D16)
 - **Action:** Delete `agent`, `agent_info`, `agent_config`, `agent_request`,
   `agent_display`, `agent_result`, `agent_failure`, `loop_spec`, `run_agent_loop`,
-  `standard_turn_policy`, `session_ops`, `create_agent`, `DANA_AGENT`, and the
-  per-agent classes. Port `plain`, `plan`, `build`, `explore` to
-  `node_task <name>(context& ctx)` functions that parse their own flags
-  (`parse_agent_flags`), detect the workspace (`workspace::detect(ctx.env())`),
-  compute `project_tools(project, access)`, open `ai::session`, and either run
-  `standard_loop` or write their own loop with the primitives. Add the optional
-  `standard_loop` helper (explicit live args, no config type). Make `subagent`
-  invoke the same agent node through a call-local context with an exhausted
-  cursor. Point generated `.ai.*`/`.chat.*` descriptors at node functions with
-  `.barrier = true`.
-- **Why:** Policy must live in the agent node, not in data bags threaded through
-  an engine; agents must be able to compute repo-aware toolsets and custom loops
-  without framework changes.
+  `standard_loop`, `standard_turn_policy`, `session_ops`, `create_agent`,
+  `DANA_AGENT`, `workspace::detect`, `project_tools`, and the per-agent classes.
+  Port `plain`, `plan`, `build`, `explore` to `node_task <name>(context& ctx)`
+  functions that parse their own flags (`parse_agent_flags`), open `ai::session`,
+  choose an explicit/default toolset, instructions, and permission, and write
+  their own turn/tool loops over the shared primitives. No `standard_loop` helper
+  and no repo/project awareness. Make `subagent` invoke the same agent node
+  through a call-local context with an exhausted cursor. Point generated
+  `.ai.*`/`.chat.*` descriptors at ordinary node functions (no `.barrier`).
+- **Why:** Policy must live in the agent node, not in data bags or a loop helper
+  threaded through an engine; each agent owns its loop and chain mapping without
+  framework changes.
 - **Files/symbols:** `agents/agent.hpp`, `agents/loop.hpp`, `agents/loop.cpp`,
   `agents/request.hpp`, `agents/plain.cpp`, `agents/plan.cpp`, `agents/build.cpp`,
   `agents/explore.cpp`, `agents/naming.cpp`, `agents/registry.cpp`,
@@ -1783,12 +1825,36 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
   `tools/ai.cpp`, `tools/subagent.cpp`, `runtime/tool_registry.hpp`.
 - **Depends on:** P1.3, P2.3, P2.4.
 - **Acceptance criteria:** No `agent_config`/`agent_request`/`agent_runtime`/
-  `loop_spec`/`run_agent_loop` symbols remain; `plain`/`plan`/`build`/`explore`
-  are node functions; repo-aware `project_tools` test passes; a custom two-phase
-  node test passes; `subagent` runs the same node via call-local context; `.note
-  ... .ai.gap` end-of-chain trace matches baseline; `test_agent_loop`,
-  `test_agents`, `test_bridge`, `test_context_policy`, `test_compaction`, and AI
-  integration tests pass.
+  `loop_spec`/`run_agent_loop`/`standard_loop`/`workspace::detect`/
+  `project_tools` symbols remain; `plain`/`plan`/`build`/`explore` are node
+  functions with node-owned loops; a custom two-phase node test passes; `subagent`
+  runs the same node via call-local context; `.note ... .ai.gap` end-of-chain trace
+  matches baseline; `test_agent_loop`, `test_agents`, `test_bridge`,
+  `test_context_policy`, `test_compaction`, and AI integration tests pass.
+- **Risk:** High.
+- **Type:** Migration/Test/Refactor.
+
+#### P2.12 Run `.each` body in-process via structured body sub-plan (D18)
+- **Action:** Change chain parsing to produce a structured body sub-plan with an
+  explicit `.end` boundary for body-taking tools. Rewrite `.each` to loop over
+  items in-process, creating a per-item context/state and running body invocations
+  one by one through the body cursor until `.end`. Remove fork/exec,
+  `PROMPT_INNER*`, and `PROMPT_INNER_ALLOW`; inherit permissions/policy from
+  context; perform item substitution in-process; preserve `--list`, `--limit`,
+  `--print`, `--json`, `--on-item-error`, `--keep-files`, `{file}`, headers, and
+  nested `.each`. Run `--jobs` items sequentially first; parallel items use
+  coroutine scopes in P3.8; `--timeout` uses timers/cancellation.
+- **Why:** `.each` should compose nodes through the same in-process execution
+  model, not spawn child `prompt` processes or serialize through argv/env.
+- **Files/symbols:** `runtime/chaining.hpp:13-47`, `runtime/chaining.cpp:14-163`,
+  `runtime/stage.hpp:82-155`, `tools/each.cpp:435-600`,
+  `tools/each.cpp:652-860`, `app/prompt/main.cpp:865-915`.
+- **Depends on:** P1.2, P2.1, P2.7.
+- **Acceptance criteria:** `.each` runs body nodes in-process with no child
+  `prompt` processes; `.end` boundary and nested `.each` work; item substitution
+  and reserved-token rejection preserved; `--print`/`--json`/`--list`/`--limit`/
+  `--on-item-error`/`--keep-files`/headers match baseline; timeout/cancellation
+  works; existing `.each` integration tests pass.
 - **Risk:** High.
 - **Type:** Migration/Test/Refactor.
 
@@ -1870,21 +1936,21 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Risk:** High (event-loop lifetime/registration).
 - **Type:** Refactor/Test.
 
-#### P3.6 Add async process primitives and migrate `.cli`/`.each`/`.exec`
+#### P3.6 Add async process primitives and migrate `.cli`/`.exec`
 - **Action:** Add `async::spawn_process(executor, argv, env, stdin)` returning a
   process handle with non-blocking pipe registration, `read_stdout()`/
   `read_stderr()` chunk awaitables, `write_stdin()`, `wait()`, `kill(sig)`, and
-  timeout support. Migrate `.cli` streaming, `.each` job waiting/timeouts, and
-  `.exec` child prompt chains to async primitives; keep blocking
-  `process::command::run` as compatibility path.
+  timeout support. Migrate `.cli` streaming and `.exec` child prompt chains to
+  async primitives; keep blocking `process::command::run` as compatibility path.
+  `.each` no longer uses subprocesses (D18/P2.12).
 - **Why:** Processes are the main blocking boundary for streaming tools and
-  parallel/child jobs.
+  `.exec` child jobs.
 - **Files/symbols:** `core/process.hpp`, `core/process.cpp:162-351`,
-  `tools/cli.cpp:116-170`, `tools/each.cpp:405-860`, `tools/exec.cpp:132-232`.
+  `tools/cli.cpp:116-170`, `tools/exec.cpp:132-232`.
 - **Depends on:** P3.5, P2.10.
 - **Acceptance criteria:** `.cli` streams via `co_yield` without blocking loop;
-  `.each`/`.exec` timeouts and exit codes match baseline; cancellation kills child
-  and reaps it; no zombie/leaked fd under ASan; existing integration tests pass.
+  `.exec` timeouts and exit codes match baseline; cancellation kills child and
+  reaps it; no zombie/leaked fd under ASan; existing integration tests pass.
 - **Risk:** High (process/fd lifecycle).
 - **Type:** Migration/Test.
 
@@ -1907,9 +1973,9 @@ Each TODO lists: **Action**, **Why**, **Files/symbols**, **Depends on**,
 - **Type:** Refactor/Test.
 
 #### P3.8 Add structured concurrency/cancellation and decide fork replacement
-- **Action:** Add `async::scope`, `when_all`, `when_any` for `.each` jobs,
-  concurrent stdout/stderr readers, and future parallel tool calls; exceptions
-  cancel siblings, results stay deterministic, no detached tasks. Wire
+- **Action:** Add `async::scope`, `when_all`, `when_any` for parallel `.each`
+  items (D18), concurrent stdout/stderr readers, and future parallel tool calls;
+  exceptions cancel siblings, results stay deterministic, no detached tasks. Wire
   `cancel_source`/`cancel_token` through context/executor/awaitables. Then decide
   whether in-process coroutine fan-out replaces fork-based parallel batches after a
   shared-state audit, cancellation, and ordering tests.
@@ -1952,19 +2018,20 @@ clang-tidy -p build-debug $(git ls-files 'tests/**/*.cpp')
 | Area | Required coverage | Suggested location |
 | --- | --- | --- |
 | `co_task`/`node_task` lifetime | lazy start, move-only, nested `co_await`, exception rethrow, destruction of suspended task, ASan clean | `tests/unit/test_task.cpp` or extend `test_agents.cpp` |
-| Chain cursor | `next()` runs one step, `next_all()` runs remainder; monotonic/repeatable; short-circuit without calling; dispatcher flushes output/barrier/facts per step | new middleware test |
+| Chain cursor | `next()` runs one step, `next_all()` runs remainder; monotonic/repeatable; short-circuit without calling; dispatcher flushes output/facts/failure policy per step | new middleware test |
 | `context` | merged read/write fields preserve env/input; typed `co_yield` events route to captured buckets/live writers; `out()`/`err()` shortcuts; borrowed chain state remains read-only; direct `ctx.clear()` clears accumulated chain context but not `ctx.out()`/emitted output; no accidental mutation of dispatcher state | new middleware test |
 | `co_yield` output | `out_event`/`err_event` routing, `out()`/`err()` shortcuts, chunk lifetime for temporaries, streaming order, dispatcher step-boundary finish/flush, callback `emit()` bridge parity | new output-event test |
-| Context introspection | previous/next tool name+capability, barrier adjacency, active barrier identity, inside-barrier/depth, nested chain contains barriers, argv order in parallel batches | new middleware test |
-| Hooks | registration-time ordering; `on_tool` pre/post around normal tools and barriers without consuming the chain cursor; `on_input` once per materialization; typed `on_output` preserves streaming/captured parity and flush; `on_exit` on success/error/abort | new hook test |
-| Cosmetic flags | `--head` stripped from args, exposed via presentation options, applied as output-only `on_output` filter for normal tools and barriers (never input), `--head 0`, `--` escape, streaming `.cli` | new hook/flag test + `test_output.sh` |
+| Plan/cursor introspection | previous/next tool name/index, `at_end()`, body `.end` boundary (`at_body_end()`), nested body plans, argv order in legacy parallel batches; no barrier accessors | new middleware test |
+| Hooks | registration-time ordering; `on_tool` pre/post around every invocation without consuming the chain cursor; `on_input` once per materialization; typed `on_output` preserves streaming/captured parity and flush; `on_exit` on success/error/abort | new hook test |
+| Cosmetic flags | `--head` stripped from args, exposed via presentation options, applied as output-only `on_output` filter for every invocation (never input), `--head 0`, `--` escape, streaming `.cli` | new hook/flag test + `test_output.sh` |
 | Adapter parity | `exec_fn` vs middleware produce same outcome fields, errors, partial output, streaming flags, `stdin_consumed` | extend `test_executor.cpp` / new test |
 | `execute_tool` order | unknown/snapshot/availability/capability/authorize/policy/remote/background/schema/truncate short-circuit order | extend `test_executor.cpp`, `test_tool_exec.cpp` |
 | Batch execution | policy engine reuse, guard, on_start/on_result, deny/cancel abort, max calls, JSON report | extend `test_executor.cpp`, `test_tool_exec.cpp` |
-| Barrier/context boundary | every merge label (`append`/`replace`/`clear`/`passthrough`/`skip`/`abort`), direct `ctx.clear()` semantics, direct mutation ordering (failed `.flush` leaves context intact), restore, failure taint, stdin pending | new unit test around extracted state machine; `test_chaining.cpp` |
+| Step-boundary/context | every merge label (`append`/`replace`/`clear`/`passthrough`/`skip`/`abort`), direct `ctx.clear()` semantics, direct mutation ordering (failed `.flush` leaves context intact), restore, failure taint, stdin pending | new unit test around extracted state machine; `test_chaining.cpp` |
 | Facts/finalize | declarations first-writer, artifacts last-writer, finalizer once in argv order, failure code mapping | `test_facts.cpp`, `test_finalize.cpp` |
 | Agent loop | turn loop, native/text tool callbacks, repeat guard, hooks, verify, cancellation, background injection | `test_agent_loop.cpp`, `test_agents.cpp`, `test_bridge.cpp` |
-| Agent nodes (D16) | `plain`/`plan`/`build`/`explore` node functions, `standard_loop` explicit args, custom two-phase loop, `workspace::detect`/`project_tools` repo-aware toolset, `subagent` call-local context reusing the node, `.note ... .ai.gap` end-of-chain past-end `next()` no-op, no agent class/spec/config symbols | new `test_agent_nodes.cpp`; extend `test_agents.cpp`, `test_agent_loop.cpp` |
+| Agent nodes (D16) | `plain`/`plan`/`build`/`explore` node functions with node-owned loops, custom two-phase loop, explicit toolsets, `subagent` call-local context reusing the node, `.note ... .ai.gap` end-of-chain past-end `next()` no-op, no agent class/spec/config/`standard_loop`/repo-awareness symbols | new `test_agent_nodes.cpp`; extend `test_agents.cpp`, `test_agent_loop.cpp` |
+| `.each` in-process (D18) | structured body sub-plan with `.end`, per-item context/cursor, nested `.each`, item substitution/reserved-token rejection, `--list`/`--limit`/`--print`/`--json`/`--on-item-error`/`--keep-files`, headers, timeout/cancellation, no child `prompt` processes or `PROMPT_INNER*` | extend `test_chaining.cpp`; new `test_each_inprocess.cpp` |
 | Async executor (D17) | inline vs event-loop modes, fake fd readiness, timers, child-exit notification, async process streams/wait/kill/timeout, libcurl multi streaming/retry/cancel, scope `when_all`/`when_any` cancellation, no threads spawned | new `test_executor.cpp`, `test_async_process.cpp`, `test_async_http.cpp` |
 
 ### 6.3 Integration/differential tests
@@ -1980,10 +2047,11 @@ clang-tidy -p build-debug $(git ls-files 'tests/**/*.cpp')
   facts delta, history record, and clipboard behavior. Cover:
   - `prompt note`, piped stdin, `--head` output-only, `--prepend`;
   - normal parallel batch and sequential/filter batch;
-  - sink failure policies, `--with-context`, `--show-context`, legacy `--head`,
-    `.clear`, `.stash`, `.save`;
-  - `.each` with multiple jobs and timeout, `.exec` child prompt chain;
-  - agent `--print-prompt`, a mocked/short agent turn if available, repo-aware
+  - context failure policies, `--with-context`, `--show-context`, legacy
+    `--head`, `.clear`, `.stash`, `.save`;
+  - `.each` with multiple items, `--on-item-error`, nested body, and timeout;
+    `.exec` child prompt chain;
+  - agent `--print-prompt`, a mocked/short agent turn if available, explicit
     toolset selection, and `.note ... .ai.gap` end-of-chain behavior.
 - Keep timing assertions out of unit tests; use deterministic inline executor for
   ordering tests and reserve fork/process tests for integration.
@@ -1993,8 +2061,8 @@ clang-tidy -p build-debug $(git ls-files 'tests/**/*.cpp')
 ## 7. Recommended first vertical slice
 
 **Goal:** Prove the coroutine middleware seam end-to-end for one normal tool and
-one silent barrier tool **without** changing dispatcher step-boundary ownership,
-parallel execution, agent loops, or process-based tools.
+one context-clearing tool **without** changing dispatcher step-boundary ownership,
+legacy parallel execution, agent loops, or process-based tools.
 
 **Slice contents**
 
@@ -2017,7 +2085,7 @@ parallel execution, agent loops, or process-based tools.
 
 - No `execute_tool` pipeline decomposition yet.
 - No `run_tool_calls` or agent loop conversion.
-- No step-boundary/barrier policy move out of the dispatcher.
+- No step-boundary policy move out of the dispatcher.
 - No thread pool, no in-process parallel coroutine scheduler, no fork replacement.
 - No graph/workflow abstraction.
 
@@ -2034,9 +2102,9 @@ parallel execution, agent loops, or process-based tools.
   legacy path.
 
 **Why this slice first:** it exercises the real merged `context` contract
-(read/write fields, input, typed `co_yield` output, streaming, barrier capability,
-dispatcher step boundary) with minimal external I/O and without destabilizing
-concurrency or agent state.
+(read/write fields, input, typed `co_yield` output, streaming, direct context
+mutation, dispatcher step boundary) with minimal external I/O and without
+destabilizing concurrency or agent state.
 
 ---
 
@@ -2052,14 +2120,14 @@ batches in the first phases.
 
 - The current architecture is already cleanly separated: descriptors are
   synchronous leaf functions, while the dispatcher owns chain planning, batching,
-  sink barriers, output, facts, history, and finalizers
+  step boundaries, output, facts, history, and finalizers
   (`runtime/tool_registry.hpp:72-78`, `app/prompt/main.cpp:865-1600`).
 - Existing coroutine infrastructure is minimal and agent-local
   (`agents/task.hpp:1-220`), so a runtime seam can be introduced incrementally.
 - Concurrency is process-based in chain batches and nested tools
   (`app/prompt/main.cpp:479-540`, `tools/each.cpp:435-600`), making an immediate
   coroutine scheduler/fork replacement high-risk and unjustified.
-- The chain model is linear with barrier runs, not a graph
+- The chain model is linear with sequential runs, not a graph
   (`runtime/chaining.cpp:165-192`); an explicit workflow layer has no current
   evidence-based requirement.
 
@@ -2070,13 +2138,14 @@ batches in the first phases.
    pass.
 3. P1 vertical slice (`note` + `clear`) passes full Debug `ctest`, ASan,
    clang-format, and clang-tidy.
-4. Design decisions D1–D17 have explicit accepted answers for task ownership,
+4. Design decisions D1–D18 have explicit accepted answers for task ownership,
    chain cursor range operations and step-boundary semantics, `context` shape,
-   direct `ctx.clear()`/context operations, barrier capability replacing the sink
-   role, hook registration/pipelines, universal cosmetic flags, context
-   introspection, error mapping, barrier ownership, agents as barrier node
-   functions with no agent class/spec/config/runtime/loop engine, and the async
-   executor model (D17).
+   direct `ctx.clear()`/context operations, removal of sink/barrier marking with
+   sequential default, hook registration/pipelines, universal cosmetic flags,
+   plan/cursor introspection, error mapping, agents as ordinary node functions
+   with node-owned loops (no agent class/spec/config/runtime/`standard_loop`/repo
+   awareness), in-process `.each` body execution (D18), and the async executor
+   model (D17).
 
 **Revisit triggers:**
 
@@ -2092,13 +2161,13 @@ batches in the first phases.
 
 ## Top next actions (dependency order)
 
-1. **Review/approve D1–D17** (especially chain cursor `next()`/
+1. **Review/approve D1–D18** (especially chain cursor `next()`/
    `next_all()` and dispatcher step-boundary semantics, merged `context`, direct
-   `ctx.clear()`/context operations, barrier capability replacing sink role, hook
-   registration/pipelines, universal cosmetic flags, context introspection,
-   agents as barrier node functions with no agent class/spec/config/runtime/loop
-   engine, inline executor first then single-threaded event loop, keep dispatcher
-   barrier/fork initially).
+   `ctx.clear()`/context operations, removal of sink/barrier marking with
+   sequential default, hook registration/pipelines, universal cosmetic flags,
+   plan/cursor introspection, agents as ordinary node functions with node-owned
+   loops and no repo awareness, in-process `.each` body execution, inline
+   executor first then single-threaded event loop, keep legacy fork initially).
 2. **Add characterization tests** for chain ordering, sink policies, facts,
    finalizers, input, streaming (P0.1).
 3. **Inventory all descriptors/hooks/capabilities/nested paths** (P0.2).
@@ -2117,12 +2186,15 @@ batches in the first phases.
     pipeline, `run_tool_calls`, context introspection, hook registry,
     universal cosmetic flags, and callback-to-`co_yield` conversion) with
     P2.2/P2.3/P2.7–P2.10.
-12. **Collapse the agent layer into barrier node functions** after P2.3/P2.4:
-    delete agent class/spec/config/request/runtime/loop engine and port
-    `plain`/`plan`/`build`/`explore` to nodes with optional `standard_loop`
-    (P2.11, D16).
-13. **Implement the async executor path** after the middleware seam is stable:
-    executor seam + timers (P3.5), async process primitives and
-    `.cli`/`.each`/`.exec` (P3.6), libcurl multi HTTP and agent streaming/retry
-    (P3.7), structured concurrency/cancellation and fork-replacement decision
-    (P3.8, D17).
+12. **Collapse the agent layer into ordinary node functions** after P2.3/P2.4:
+    delete agent class/spec/config/request/runtime/loop engine/`standard_loop`/
+    repo awareness and port `plain`/`plan`/`build`/`explore` to nodes with
+    node-owned loops (P2.11, D16).
+13. **Run `.each` bodies in-process** via structured body sub-plan/cursor after
+    P1.2/P2.1/P2.7: remove fork/exec and `PROMPT_INNER*`, sequential items first
+    (P2.12, D18).
+14. **Implement the async executor path** after the middleware seam is stable:
+    executor seam + timers (P3.5), async process primitives and `.cli`/`.exec`
+    (P3.6), libcurl multi HTTP and agent streaming/retry (P3.7), structured
+    concurrency/cancellation, parallel `.each` items, and fork-replacement
+    decision (P3.8, D17).
