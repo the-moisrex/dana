@@ -41,13 +41,13 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_agents(basic_context& v) {
-        auto       head_lines = head_lines_or_throw(v);
-        bool const dedup      = std::ranges::none_of(v.args(), [](std::string_view arg) {
+    static node_task execute_agents() {
+        auto       head_lines = head_lines_or_throw();
+        bool const dedup      = std::ranges::none_of(context.args(), [](std::string_view arg) {
             return arg == kNoDedupFlag;
         });
 
-        if (v.env().git_root.empty()) {
+        if (context.env().git_root.empty()) {
             throw soft_error{"Error: not inside a git repository.\n"};
         }
 
@@ -63,7 +63,7 @@ namespace dana {
 
         std::string           output;
         std::set<std::string> seen;
-        file_scope            scope(v.prior());
+        file_scope            scope(context.prior());
 
         // maybe_embed: -f (regular after following symlinks), dedup by inode.
         auto maybe_embed = [&](std::filesystem::path const& path) -> bool {
@@ -82,20 +82,20 @@ namespace dana {
                 return false;
             }
             scope.mark(path);
-            output += embed_agent_file(path, head_lines, v.api_mode());
+            output += embed_agent_file(path, head_lines, context.api_mode());
             return true;
         };
 
         for (auto const* name : agent_files) {
-            maybe_embed(v.env().git_root / name);
+            maybe_embed(context.env().git_root / name);
         }
 
         // Walk upward from the working directory to the repository root, so a
         // nested package's own AGENTS.md is injected too. The root files above
         // are already embedded and deduplicated by inode.
         {
-            std::filesystem::path              dir  = v.env().working_dir;
-            std::filesystem::path              root = v.env().git_root;
+            std::filesystem::path              dir  = context.env().working_dir;
+            std::filesystem::path              root = context.env().git_root;
             std::vector<std::filesystem::path> chain;
             auto const                         root_text = root.string();
             while (!dir.empty() && dir.string().starts_with(root_text)) {
@@ -119,7 +119,7 @@ namespace dana {
 
         // .opencode/*.md, maxdepth 1, regular files only, sorted like `sort -z`.
         std::error_code ec;
-        auto            opencode = v.env().git_root / ".opencode";
+        auto            opencode = context.env().git_root / ".opencode";
         if (std::filesystem::is_directory(opencode, ec)) {
             std::vector<std::string> md_paths;
             std::error_code          it_ec;
@@ -146,7 +146,7 @@ namespace dana {
         }
 
         co_yield output;
-        v.published().set(fact_keys::files, scope.fact());
+        context.published().set(fact_keys::files, scope.fact());
     }
 
     constexpr std::string_view help_agents = R"HELP(Usage: prompt agents [--head N]

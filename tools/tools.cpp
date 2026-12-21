@@ -116,10 +116,10 @@ namespace dana {
             }
         }
 
-        tools_options parse_args(basic_context const& v) {
+        tools_options parse_args() {
             tools_options opts;
-            for (std::size_t i = 0; i < v.args().size(); ++i) {
-                std::string_view const arg = v.args()[i];
+            for (std::size_t i = 0; i < context.args().size(); ++i) {
+                std::string_view const arg = context.args()[i];
                 if (arg == "--json") {
                     opts.how             = format::json;
                     opts.format_explicit = true;
@@ -130,10 +130,10 @@ namespace dana {
                     opts.how             = format::names;
                     opts.format_explicit = true;
                 } else if (arg == "--format") {
-                    if (++i >= v.args().size()) {
+                    if (++i >= context.args().size()) {
                         throw usage_error{"tools: --format needs markdown, json or names\n"};
                     }
-                    std::string_view const value = v.args()[i];
+                    std::string_view const value = context.args()[i];
                     if (value == "json") {
                         opts.how = format::json;
                     } else if (value == "markdown") {
@@ -159,10 +159,10 @@ namespace dana {
                 } else if (arg == "--compact") {
                     opts.compact = true;
                 } else if (arg == "--for") {
-                    if (++i >= v.args().size()) {
+                    if (++i >= context.args().size()) {
                         throw usage_error{"tools: --for needs human, chat or native\n"};
                     }
-                    std::string_view const value = v.args()[i];
+                    std::string_view const value = context.args()[i];
                     if (value == "human") {
                         opts.who = audience::human;
                     } else if (value == "chat") {
@@ -173,24 +173,24 @@ namespace dana {
                         throw usage_error{"tools: unknown audience '" + std::string(value) + "'\n"};
                     }
                 } else if (arg == "--category") {
-                    if (++i >= v.args().size()) {
+                    if (++i >= context.args().size()) {
                         throw usage_error{"tools: --category needs a name\n"};
                     }
-                    add_categories(opts, v.args()[i]);
+                    add_categories(opts, context.args()[i]);
                 } else if (arg.starts_with("--category=")) {
                     add_categories(opts, arg.substr(std::string_view{"--category="}.size()));
                 } else if (arg == "--only") {
-                    if (++i >= v.args().size()) {
+                    if (++i >= context.args().size()) {
                         throw usage_error{"tools: --only needs a name\n"};
                     }
-                    add_names(opts.only, v.args()[i]);
+                    add_names(opts.only, context.args()[i]);
                 } else if (arg.starts_with("--only=")) {
                     add_names(opts.only, arg.substr(std::string_view{"--only="}.size()));
                 } else if (arg == "--exclude") {
-                    if (++i >= v.args().size()) {
+                    if (++i >= context.args().size()) {
                         throw usage_error{"tools: --exclude needs a name\n"};
                     }
-                    add_names(opts.exclude, v.args()[i]);
+                    add_names(opts.exclude, context.args()[i]);
                 } else if (arg.starts_with("--exclude=")) {
                     add_names(opts.exclude, arg.substr(std::string_view{"--exclude="}.size()));
                 } else {
@@ -356,20 +356,20 @@ without a tool block.
 
     } // namespace
 
-    static node_task execute_tools(basic_context& v) {
-        tools_options const opts = parse_args(v);
+    static node_task execute_tools() {
+        tools_options const opts = parse_args();
 
         // The catalog decision context: the session's facts are the only dynamic
         // input (a session publishes `tool_extra` / `tool_exclude`, and a tool's
         // availability hook may read them).
         catalog_context const ctx{
           .session_id = {},
-          .workspace  = v.env().working_dir.string(),
-          .prior      = &v.prior(),
-          .granted    = v.granted(),
+          .workspace  = context.env().working_dir.string(),
+          .prior      = &context.prior(),
+          .granted    = context.granted(),
         };
-        auto const extra    = v.prior().get(fact_keys::tool_extra);
-        auto const excluded = v.prior().get(fact_keys::tool_exclude);
+        auto const extra    = context.prior().get(fact_keys::tool_extra);
+        auto const excluded = context.prior().get(fact_keys::tool_exclude);
 
         std::vector<tool_descriptor const*> prompts;
         auto                                add_desc = [&](tool_descriptor const& desc) {

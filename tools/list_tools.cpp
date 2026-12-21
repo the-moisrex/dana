@@ -9,13 +9,13 @@
 
 namespace dana {
 
-    static node_task execute_list_tools(basic_context& v) {
+    static node_task execute_list_tools() {
         // list.tools.sh runs init_prompt --no-files, so parse_arguments validates
         // and strips --head before the script's "takes no arguments" check; the
         // value is never used.
-        head_lines_or_throw(v);
-        for (std::size_t i = 0; i < v.args().size(); ++i) {
-            if (v.args()[i] == "--head") {
+        head_lines_or_throw();
+        for (std::size_t i = 0; i < context.args().size(); ++i) {
+            if (context.args()[i] == "--head") {
                 ++i;
             } else {
                 throw usage_error{"prompt list.tools: takes no arguments\n"};
@@ -51,7 +51,7 @@ namespace dana {
         }
 
         co_yield output;
-        v.set_no_clipboard(true);
+        context.set_no_clipboard(true);
     }
 
     constexpr std::string_view help_list_tools = R"HELP(Usage: prompt list.tools

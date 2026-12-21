@@ -50,20 +50,20 @@ already contain a Codal block still render it; new ones contain market data only
     // can be piped or chained into any workflow (`prompt tse فولاد .note "compare
     // with فخوز"`). The analysis prompt is a separate, data-free lens:
     // `prompt .tse فولاد .tse.analyze`.
-    static node_task execute_tse(basic_context& v) {
-        auto config = tse_data::parse_args(v, "tse", help_tse | dana::as_prompt);
+    static node_task execute_tse() {
+        auto config = tse_data::parse_args("tse", help_tse | dana::as_prompt);
         if (config.failed) {
             throw tool_error{config.exit_code, std::move(config.error), ""};
         }
 
         std::string errors;
-        std::string output = tse_data::collect(v, config, errors);
+        std::string output = tse_data::collect(config, errors);
 
         if (!errors.empty()) {
-            v.diagnostic_buffer() = std::move(errors);
+            context.diagnostic_buffer() = std::move(errors);
         }
-        v.published().set(fact_keys::save_stem, tse_data::save_stem(config));
-        tse_data::publish_identity(v, config.symbol);
+        context.published().set(fact_keys::save_stem, tse_data::save_stem(config));
+        tse_data::publish_identity(config.symbol);
         co_yield output;
     }
 

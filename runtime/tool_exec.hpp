@@ -137,21 +137,17 @@ namespace dana {
     };
 
     // The single per-call path. `ctx` supplies catalog metadata (availability,
-    // summary); `current` supplies the in-process execution environment.
-    [[nodiscard]] tool_result execute_tool(
-      basic_context const&        current,
-      tool_call::call const&      call,
-      catalog_context const&      ctx,
-      tool_execute_options const& opts = {});
+    // summary); the ambient `context` supplies the in-process execution
+    // environment.
+    [[nodiscard]] tool_result
+    execute_tool(tool_call::call const& call, catalog_context const& ctx, tool_execute_options const& opts = {});
 
     // Run every call in `text`. A policy deny or a cancelled approval always
     // aborts, whatever `abort_on_error` says: that is the user saying no.
-    [[nodiscard]] tool_batch_result
-    run_tools_in_text(basic_context const& current, std::string_view text, tool_batch_options const& opts);
+    [[nodiscard]] tool_batch_result run_tools_in_text(std::string_view text, tool_batch_options const& opts);
 
     // Run an already-extracted batch. The native transport uses this so it does
     // not re-serialize a provider's calls into text and re-parse them.
-    [[nodiscard]] tool_batch_result
-    run_tool_calls(basic_context const& current, std::vector<tool_call::call> calls, tool_batch_options const& opts);
+    [[nodiscard]] tool_batch_result run_tool_calls(std::vector<tool_call::call> calls, tool_batch_options const& opts);
 
 } // namespace dana

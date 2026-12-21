@@ -102,7 +102,8 @@ namespace {
         stream.stdout_writer = &collect_stdout;
         stream.stderr_writer = &collect_stderr;
         out.set_stream(std::move(stream));
-        auto const result = run_sink_tool(out, {"sh", "-c", "printf out; printf err >&2"}, "");
+        dana::dynamic_scope scope{out};
+        auto const          result = run_sink_tool({"sh", "-c", "printf out; printf err >&2"}, "");
         check(result.exit_code == 0, "sink tool: exit code");
         check(out.out() == "out", "sink tool: stdout retained in the result");
         check(out.err() == "err", "sink tool: stderr retained separately");
@@ -112,7 +113,7 @@ namespace {
         check(out.err_streamed(), "sink tool: stderr streamed flag");
 
         constexpr auto kShortTimeout = std::chrono::milliseconds{50};
-        auto const     timed         = run_sink_tool(out, {"sh", "-c", "exec sleep 5"}, "", kShortTimeout);
+        auto const     timed         = run_sink_tool({"sh", "-c", "exec sleep 5"}, "", kShortTimeout);
         check(timed.timed_out, "sink tool: timeout kills a silent child");
         check(timed.exit_code == -1, "sink tool: timed-out child has no exit code");
     }

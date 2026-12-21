@@ -52,10 +52,10 @@ namespace dana {
             std::optional<bool>      here;
         };
 
-        restore_config parse_restore_config(basic_context const& v) {
+        restore_config parse_restore_config() {
             restore_config cfg;
             bool           options = true;
-            for (std::string_view const arg : v.args()) {
+            for (std::string_view const arg : context.args()) {
                 if (options && arg == "--") {
                     options = false;
                     continue;
@@ -113,8 +113,8 @@ namespace dana {
             }
         }
 
-        node_task execute_stashed(basic_context& v) {
-            auto const cfg = parse_restore_config(v);
+        node_task execute_stashed() {
+            auto const cfg = parse_restore_config();
 
             stash::record combined;
             combined.name = cfg.names.back();
@@ -133,8 +133,8 @@ namespace dana {
             if (cfg.clean) {
                 combined.incomplete = false;
             }
-            if (v.head()) {
-                combined.text = std::string(trim_context_lines(combined.text, *v.head()));
+            if (context.head()) {
+                combined.text = std::string(trim_context_lines(combined.text, *context.head()));
             }
 
             chain_state restored;
@@ -142,32 +142,32 @@ namespace dana {
             restored.redacted   = combined.redacted;
             restored.incomplete = combined.incomplete;
             if (cfg.text_only) {
-                if (v.chain() != nullptr) {
-                    restored.known = v.chain()->known;
+                if (context.chain() != nullptr) {
+                    restored.known = context.chain()->known;
                 }
             } else {
                 restored.known = combined.known;
             }
 
-            if (cfg.merge && v.chain() != nullptr) {
-                chain_state merged = *v.chain();
+            if (cfg.merge && context.chain() != nullptr) {
+                chain_state merged = *context.chain();
                 text::append_block(merged.text, combined.text);
                 if (!cfg.text_only) {
                     merged.known.merge(combined.known, true);
                 }
                 merged.redacted   = merged.redacted || combined.redacted;
                 merged.incomplete = cfg.clean ? false : (merged.incomplete || combined.incomplete);
-                v.set_restore(std::move(merged));
-                v.set_restore_append(true);
+                context.set_restore(std::move(merged));
+                context.set_restore_append(true);
             } else {
-                v.set_restore(std::move(restored));
-                v.set_restore_append(false);
+                context.set_restore(std::move(restored));
+                context.set_restore_append(false);
             }
 
-            v.set_silent(cfg.quiet);
-            v.set_no_clipboard(cfg.quiet);
+            context.set_silent(cfg.quiet);
+            context.set_no_clipboard(cfg.quiet);
             if (!cfg.quiet) {
-                v.diagnostic_buffer() = std::format(
+                context.diagnostic_buffer() = std::format(
                   "prompt stashed: loaded {} ({} bytes, {} facts)\n",
                   join_names(cfg.names),
                   combined.text.size(),
@@ -226,7 +226,7 @@ store.
 
     DANA_TOOL({
       .name           = "stashed",
-      .summary        = "Restore a saved chain snapshot (context, facts and flags) so this invocation continues it.",
+      .summary        = "Restore a saved chain snapshot(facts and flags) so this invocation continues it.",
       .render_help_fn = &render_help_stashed,
       .step_fn        = &execute_stashed,
       .role           = chain_role::sink,

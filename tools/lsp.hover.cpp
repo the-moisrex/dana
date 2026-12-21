@@ -12,8 +12,8 @@ namespace dana {
 
     namespace {
 
-        node_task execute_lsp_hover(basic_context& v) {
-            auto opt = lsp_prompt::parse_common(v.args());
+        node_task execute_lsp_hover() {
+            auto opt = lsp_prompt::parse_common(context.args());
 
             std::string                   symbol;
             std::vector<std::string_view> rest;
@@ -25,14 +25,14 @@ namespace dana {
                 }
             }
 
-            auto target = lsp_prompt::parse_target(rest, lsp_prompt::chain_file(v));
+            auto target = lsp_prompt::parse_target(rest, lsp_prompt::chain_file());
             if (!target.path.empty()) {
-                target.path = lsp_prompt::resolve_file(v, target.path);
+                target.path = lsp_prompt::resolve_file(target.path);
             }
             auto const hint     = target.path;
-            auto const resolved = lsp_prompt::resolve_server(v, opt, hint);
+            auto const resolved = lsp_prompt::resolve_server(opt, hint);
             if (!symbol.empty()) {
-                target = lsp_prompt::resolve_symbol_target(v, opt, resolved, symbol);
+                target = lsp_prompt::resolve_symbol_target(opt, resolved, symbol);
             }
             if (target.path.empty() || !target.has_position) {
                 throw usage_error("lsp.hover: expected FILE:LINE:COL or --symbol NAME\n");
@@ -40,7 +40,6 @@ namespace dana {
 
             auto const language = lsp::language_id_for(resolved.server, target.path.string());
             auto const result   = lsp_prompt::run(
-              v,
               opt,
               resolved,
               "hover",
@@ -60,7 +59,7 @@ namespace dana {
 
             auto const text = lsp_prompt::hover_text(result);
             if (text.empty()) {
-                v.diagnostic_buffer() = "lsp.hover: no hover information\n";
+                context.diagnostic_buffer() = "lsp.hover: no hover information\n";
                 co_return;
             }
             std::string out = text;

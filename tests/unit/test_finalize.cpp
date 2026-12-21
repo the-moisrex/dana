@@ -29,7 +29,7 @@ namespace {
         return value;
     }
 
-    dana::node_task execute_stub(basic_context&) {
+    dana::node_task execute_stub() {
         co_return;
     }
 

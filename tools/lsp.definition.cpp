@@ -12,8 +12,8 @@ namespace dana {
 
     namespace {
 
-        node_task execute_lsp_definition(basic_context& v) {
-            auto opt = lsp_prompt::parse_common(v.args());
+        node_task execute_lsp_definition() {
+            auto opt = lsp_prompt::parse_common(context.args());
 
             std::string                   symbol;
             std::vector<std::string_view> rest;
@@ -25,14 +25,14 @@ namespace dana {
                 }
             }
 
-            auto target = lsp_prompt::parse_target(rest, lsp_prompt::chain_file(v));
+            auto target = lsp_prompt::parse_target(rest, lsp_prompt::chain_file());
             if (!target.path.empty()) {
-                target.path = lsp_prompt::resolve_file(v, target.path);
+                target.path = lsp_prompt::resolve_file(target.path);
             }
             auto const hint     = target.path;
-            auto const resolved = lsp_prompt::resolve_server(v, opt, hint);
+            auto const resolved = lsp_prompt::resolve_server(opt, hint);
             if (!symbol.empty()) {
-                target = lsp_prompt::resolve_symbol_target(v, opt, resolved, symbol);
+                target = lsp_prompt::resolve_symbol_target(opt, resolved, symbol);
             }
             if (target.path.empty() || !target.has_position) {
                 throw usage_error("lsp.definition: expected FILE:LINE:COL or --symbol NAME\n");
@@ -40,7 +40,6 @@ namespace dana {
 
             auto const language = lsp::language_id_for(resolved.server, target.path.string());
             auto const result   = lsp_prompt::run(
-              v,
               opt,
               resolved,
               "definition",
@@ -56,7 +55,7 @@ namespace dana {
             if (opt.json) {
                 json out = json::array();
                 for (auto const& loc : locations) {
-                    out.push_back(lsp_prompt::location_to_json(v, loc));
+                    out.push_back(lsp_prompt::location_to_json(loc));
                 }
                 co_yield out.dump(2);
                 co_yield std::string_view("\n");
@@ -64,11 +63,11 @@ namespace dana {
             }
 
             if (locations.empty()) {
-                v.diagnostic_buffer() = "lsp.definition: no definition found\n";
+                context.diagnostic_buffer() = "lsp.definition: no definition found\n";
                 co_return;
             }
             for (auto const& loc : locations) {
-                co_yield lsp_prompt::format_location(v, loc);
+                co_yield lsp_prompt::format_location(loc);
                 co_yield std::string_view("\n");
             }
         }

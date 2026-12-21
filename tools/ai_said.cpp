@@ -170,7 +170,7 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_ai_said(basic_context& v) {
+    static node_task execute_ai_said() {
         std::string              interval       = "0.5";
         std::string              clip_timeout   = "3";
         bool                     clear_on_start = true;
@@ -178,30 +178,30 @@ namespace dana {
         std::string              head_str;
         std::vector<std::string> positional;
 
-        for (std::size_t i = 0; i < v.args().size();) {
-            std::string a(v.args()[i]);
+        for (std::size_t i = 0; i < context.args().size();) {
+            std::string a(context.args()[i]);
             if (a == "--help" || a == "-h") {
                 co_yield ai_said_help();
                 co_return;
             }
             if (a == "--head") {
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{"prompt ai-said: Missing value for --head\n"};
                 }
-                head_str = std::string(v.args()[++i]);
+                head_str = std::string(context.args()[++i]);
                 ++i;
                 head_set = true;
             } else if (a == "--interval") {
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{"prompt ai-said: Missing value for --interval\n"};
                 }
-                interval = std::string(v.args()[++i]);
+                interval = std::string(context.args()[++i]);
                 ++i;
             } else if (a == "--timeout") {
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{"prompt ai-said: Missing value for --timeout\n"};
                 }
-                clip_timeout = std::string(v.args()[++i]);
+                clip_timeout = std::string(context.args()[++i]);
                 ++i;
             } else if (a == "--no-clear") {
                 clear_on_start = false;

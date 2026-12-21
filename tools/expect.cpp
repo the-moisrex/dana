@@ -49,9 +49,9 @@ Options:
   -h, --help   Show this help.
 )HELP";
 
-    static node_task execute_expect(basic_context& v) {
+    static node_task execute_expect() {
         std::vector<extract::selection> entries;
-        for (auto arg : v.args()) {
+        for (auto arg : context.args()) {
             if (arg.starts_with('-')) {
                 throw usage_error{std::format("prompt expect: unknown option {}\n{}", arg, std::string(help_expect))};
             }
@@ -81,7 +81,7 @@ Options:
         });
 
         co_yield entries.size() == 1 ? extract::contract_for(entries.front()) : extract::combined_contract(entries);
-        v.published().set(fact_keys::expect, extract::format_plan(entries));
+        context.published().set(fact_keys::expect, extract::format_plan(entries));
     }
 
     DANA_TOOL({

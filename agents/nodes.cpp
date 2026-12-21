@@ -272,16 +272,16 @@ Produce a structured plan with these sections:
             session.save();
             if (result.status != 0) {
                 throw soft_error{"ai.agent: " + result.error + "\n",
-                                 std::string(session.ctx().out()),
-                                 session.ctx().no_clipboard(),
-                                 session.ctx().input().piped()};
+                                 std::string(context.out()),
+                                 context.no_clipboard(),
+                                 context.input().piped()};
             }
             if (result.cancelled) {
                 throw tool_error{130,
                                  "ai.agent: cancelled\n",
-                                 std::string(session.ctx().out()),
-                                 session.ctx().no_clipboard(),
-                                 session.ctx().input().piped()};
+                                 std::string(context.out()),
+                                 context.no_clipboard(),
+                                 context.input().piped()};
             }
             if (result.exhausted) {
                 session.ui().status("! stopped after " + std::to_string(result.turns) +
@@ -290,26 +290,26 @@ Produce a structured plan with these sections:
 
             std::string const out =
               session.aliases().reveal(session.flags().transcript ? result.transcript : result.answer);
-            session.ctx().set_output(out);
-            session.ctx().published().set(fact_keys::ai_provider, session.provider());
-            session.ctx().published().set(fact_keys::agent, session.flags().agent);
+            context.set_output(out);
+            context.published().set(fact_keys::ai_provider, session.provider());
+            context.published().set(fact_keys::agent, session.flags().agent);
             if (!session.aliases().empty()) {
-                session.ctx().published().set(fact_keys::path_alias, alias::encode(session.aliases()));
+                context.published().set(fact_keys::path_alias, alias::encode(session.aliases()));
             }
             if (!out.empty()) {
-                session.ctx().published().set(fact_keys::ai_answer, out);
+                context.published().set(fact_keys::ai_answer, out);
             }
         }
 
     } // namespace
 
-    node_task plain_node(basic_context& ctx) {
-        auto flags = parse_agent_flags(ctx);
+    node_task plain_node() {
+        auto flags = parse_agent_flags();
         if (flags.agent != "plain") {
-            co_await invoke_agent_node(flags.agent, ctx);
+            co_await invoke_agent_node(flags.agent);
             co_return;
         }
-        agent_session session(ctx, std::move(flags));
+        agent_session session(std::move(flags));
         if (!session.prepare()) {
             co_return;
         }
@@ -322,13 +322,13 @@ Produce a structured plan with these sections:
         session.run_single_turn();
     }
 
-    node_task plan_node(basic_context& ctx) {
-        auto flags = parse_agent_flags(ctx);
+    node_task plan_node() {
+        auto flags = parse_agent_flags();
         if (flags.agent != "plan") {
-            co_await invoke_agent_node(flags.agent, ctx);
+            co_await invoke_agent_node(flags.agent);
             co_return;
         }
-        agent_session session(ctx, std::move(flags));
+        agent_session session(std::move(flags));
         if (!session.prepare()) {
             co_return;
         }
@@ -340,14 +340,16 @@ Produce a structured plan with these sections:
         }
         session.start();
         resolved_permission resolved = session.resolve(permission_gate{});
-        tool_batch_state    runner(
-          session.agent_view(),
-          session.aliases(),
-          session.flags(),
-          session.ui(),
-          std::move(resolved),
-          session.snapshot(),
-          session.tools());
+        tool_batch_state    runner   = [&] {
+            dynamic_scope scope{session.agent_view()};
+            return tool_batch_state(
+              session.aliases(),
+              session.flags(),
+              session.ui(),
+              std::move(resolved),
+              session.snapshot(),
+              session.tools());
+        }();
         std::string recent;
         loop_io     io     = make_loop_io(session, runner, recent);
         auto        result = co_await run_turn_driver(
@@ -358,13 +360,13 @@ Produce a structured plan with these sections:
         finish_agent_run(session, result);
     }
 
-    node_task build_node(basic_context& ctx) {
-        auto flags = parse_agent_flags(ctx);
+    node_task build_node() {
+        auto flags = parse_agent_flags();
         if (flags.agent != "build") {
-            co_await invoke_agent_node(flags.agent, ctx);
+            co_await invoke_agent_node(flags.agent);
             co_return;
         }
-        agent_session session(ctx, std::move(flags));
+        agent_session session(std::move(flags));
         if (!session.prepare()) {
             co_return;
         }
@@ -375,14 +377,16 @@ Produce a structured plan with these sections:
         }
         session.start();
         resolved_permission resolved = session.resolve(permission_gate{});
-        tool_batch_state    runner(
-          session.agent_view(),
-          session.aliases(),
-          session.flags(),
-          session.ui(),
-          std::move(resolved),
-          session.snapshot(),
-          session.tools());
+        tool_batch_state    runner   = [&] {
+            dynamic_scope scope{session.agent_view()};
+            return tool_batch_state(
+              session.aliases(),
+              session.flags(),
+              session.ui(),
+              std::move(resolved),
+              session.snapshot(),
+              session.tools());
+        }();
         std::string recent;
         loop_io     io     = make_loop_io(session, runner, recent);
         auto        result = co_await run_turn_driver(
@@ -393,13 +397,13 @@ Produce a structured plan with these sections:
         finish_agent_run(session, result);
     }
 
-    node_task explore_node(basic_context& ctx) {
-        auto flags = parse_agent_flags(ctx);
+    node_task explore_node() {
+        auto flags = parse_agent_flags();
         if (flags.agent != "explore") {
-            co_await invoke_agent_node(flags.agent, ctx);
+            co_await invoke_agent_node(flags.agent);
             co_return;
         }
-        agent_session session(ctx, std::move(flags));
+        agent_session session(std::move(flags));
         if (!session.prepare()) {
             co_return;
         }
@@ -410,14 +414,16 @@ Produce a structured plan with these sections:
         }
         session.start();
         resolved_permission resolved = session.resolve(permission_gate{});
-        tool_batch_state    runner(
-          session.agent_view(),
-          session.aliases(),
-          session.flags(),
-          session.ui(),
-          std::move(resolved),
-          session.snapshot(),
-          session.tools());
+        tool_batch_state    runner   = [&] {
+            dynamic_scope scope{session.agent_view()};
+            return tool_batch_state(
+              session.aliases(),
+              session.flags(),
+              session.ui(),
+              std::move(resolved),
+              session.snapshot(),
+              session.tools());
+        }();
         std::string recent;
         loop_io     io     = make_loop_io(session, runner, recent);
         auto        result = co_await run_turn_driver(
@@ -428,17 +434,17 @@ Produce a structured plan with these sections:
         finish_agent_run(session, result);
     }
 
-    node_task dispatch_agent_node(basic_context& ctx) {
-        auto flags = parse_agent_flags(ctx);
-        co_await invoke_agent_node(flags.agent, ctx);
+    node_task dispatch_agent_node() {
+        auto flags = parse_agent_flags();
+        co_await invoke_agent_node(flags.agent);
     }
 
-    node_task invoke_agent_node(std::string_view const name, basic_context& ctx) {
+    node_task invoke_agent_node(std::string_view const name) {
         auto const* const info = find_agent_node(name);
         if (info == nullptr) {
             throw usage_error{"ai.agent: unknown agent '" + std::string(name) + "'\n"};
         }
-        co_await info->fn(ctx);
+        co_await info->fn();
     }
 
     std::span<agent_node_info const> agent_nodes() noexcept {

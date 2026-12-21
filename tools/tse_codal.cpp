@@ -51,40 +51,40 @@ Options:
             std::string                error;
         };
 
-        tse_codal_prompt_config parse_tse_codal_args(basic_context const& v) {
+        tse_codal_prompt_config parse_tse_codal_args() {
             tse_codal_prompt_config config;
             std::string const       pfx = "prompt tse.codal: ";
 
-            if (auto msg = parse_head_option(v.args(), config.head_lines); !msg.empty()) {
+            if (auto msg = parse_head_option(context.args(), config.head_lines); !msg.empty()) {
                 config.failed = true;
                 config.error  = std::move(msg);
                 return config;
             }
 
-            for (std::size_t i = 0; i < v.args().size(); ++i) {
-                std::string_view arg = v.args()[i];
+            for (std::size_t i = 0; i < context.args().size(); ++i) {
+                std::string_view arg = context.args()[i];
                 if (arg == "--head") {
                     ++i; // value consumed by parse_head_option
                     continue;
                 }
                 if (arg == "--top") {
-                    if (i + 1 >= v.args().size() || !tse_data::is_positive_int(v.args()[i + 1])) {
+                    if (i + 1 >= context.args().size() || !tse_data::is_positive_int(context.args()[i + 1])) {
                         config.failed = true;
                         config.error  = pfx + "--top requires a positive integer\n";
                         return config;
                     }
-                    if (v.args()[i + 1].size() > 2) {
+                    if (context.args()[i + 1].size() > 2) {
                         config.failed = true;
                         config.error  = pfx + "--top must be between 1 and 20\n";
                         return config;
                     }
-                    int const top = std::stoi(std::string(v.args()[i + 1]));
+                    int const top = std::stoi(std::string(context.args()[i + 1]));
                     if (top < 1 || top > 20) {
                         config.failed = true;
                         config.error  = pfx + "--top must be between 1 and 20\n";
                         return config;
                     }
-                    config.top = std::string(v.args()[i + 1]);
+                    config.top = std::string(context.args()[i + 1]);
                     ++i;
                     continue;
                 }
@@ -113,11 +113,11 @@ Options:
             }
 
             if (config.symbol.empty()) {
-                if (auto id = tse_data::prior_identifier(v)) {
+                if (auto id = tse_data::prior_identifier()) {
                     config.symbol = *id;
                 }
                 if (config.symbol.empty()) {
-                    if (auto id = clipboard_identifier(v.env())) {
+                    if (auto id = clipboard_identifier(context.env())) {
                         config.symbol = *id;
                     }
                 }
@@ -137,8 +137,8 @@ Options:
     // Raw Codal dataset, without analysis instructions — so it can be piped or
     // chained into any workflow. Codal is opt-in: `prompt tse` no longer fetches
     // it. The analysis lens is the data-free `tse.analyze`.
-    static node_task execute_tse_codal(basic_context& v) {
-        auto config = parse_tse_codal_args(v);
+    static node_task execute_tse_codal() {
+        auto config = parse_tse_codal_args();
         if (config.failed) {
             throw tool_error{config.exit_code, std::move(config.error), ""};
         }
@@ -158,8 +158,8 @@ Options:
             throw soft_error{std::format("prompt tse.codal: {}\n", exc.what())};
         }
 
-        v.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
-        tse_data::publish_identity(v, config.symbol);
+        context.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
+        tse_data::publish_identity(config.symbol);
         co_yield trim_context(output, config.head_lines);
     }
 

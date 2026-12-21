@@ -23,21 +23,21 @@ namespace dana {
             std::size_t head = 0;
         };
 
-        glob_options parse_glob(basic_context const& v) {
+        glob_options parse_glob() {
             glob_options opts;
-            for (std::size_t i = 0; i < v.args().size(); ++i) {
-                std::string_view const arg = v.args()[i];
+            for (std::size_t i = 0; i < context.args().size(); ++i) {
+                std::string_view const arg = context.args()[i];
                 if (arg == "--path") {
-                    if (++i >= v.args().size()) {
+                    if (++i >= context.args().size()) {
                         throw usage_error{"glob: --path needs a directory"};
                     }
-                    opts.path = std::string(v.args()[i]);
+                    opts.path = std::string(context.args()[i]);
                 } else if (arg == "--head") {
-                    if (++i >= v.args().size()) {
+                    if (++i >= context.args().size()) {
                         throw usage_error{"glob: --head needs a number"};
                     }
                     try {
-                        opts.head = static_cast<std::size_t>(std::stoull(std::string(v.args()[i])));
+                        opts.head = static_cast<std::size_t>(std::stoull(std::string(context.args()[i])));
                     } catch (...) {
                         throw usage_error{"glob: --head needs a number"};
                     }
@@ -134,9 +134,9 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_glob(basic_context& v) {
-        file_filter const filter = file_filter::from(v.prior(), v.env());
-        glob_options      opts   = parse_glob(v);
+    static node_task execute_glob() {
+        file_filter const filter = file_filter::from(context.prior(), context.env());
+        glob_options      opts   = parse_glob();
         if (opts.path.empty()) {
             opts.path = filter.has_root() ? filter.root().string() : ".";
         }

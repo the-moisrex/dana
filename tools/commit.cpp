@@ -104,17 +104,17 @@ Do not wrap the message in a code fence or add any other formatting.
 
     } // namespace
 
-    static node_task execute_commit(basic_context& v) {
-        auto       head_lines = head_lines_or_throw(v);
-        auto const pos_args   = positional_args(v);
+    static node_task execute_commit() {
+        auto       head_lines = head_lines_or_throw();
+        auto const pos_args   = positional_args();
         auto       opts       = parse_commit_options(pos_args);
 
         // The chain-wide filter: its exclusions and includes join the explicit
         // ones, and a scope becomes an extra AND group.
-        file_filter const chain = file_filter::from(v.prior(), v.env());
+        file_filter const chain = file_filter::from(context.prior(), context.env());
         std::string       scope_spec;
-        if (chain.has_root() && !v.env().git_root.empty()) {
-            scope_spec = chain.root().lexically_relative(v.env().git_root).generic_string();
+        if (chain.has_root() && !context.env().git_root.empty()) {
+            scope_spec = chain.root().lexically_relative(context.env().git_root).generic_string();
             if (scope_spec == ".") {
                 scope_spec.clear();
             }
@@ -192,15 +192,15 @@ Do not wrap the message in a code fence or add any other formatting.
         if (applying) {
             if (staged) {
                 // Explicit staging wins: commit the index exactly as it is.
-                v.published().set(fact_keys::commit_apply, "index");
+                context.published().set(fact_keys::commit_apply, "index");
             } else {
-                v.published().set(fact_keys::commit_apply, opts.apply_all ? "all" : "tracked");
+                context.published().set(fact_keys::commit_apply, opts.apply_all ? "all" : "tracked");
                 std::string paths;
                 for (auto const& path : git::diff_paths(diff)) {
                     paths += path;
                     paths.push_back('\n');
                 }
-                v.published().set(fact_keys::commit_paths, paths);
+                context.published().set(fact_keys::commit_paths, paths);
             }
         }
 

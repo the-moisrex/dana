@@ -101,7 +101,6 @@ namespace dana {
             if (ctx.chain == nullptr) {
                 return fail(call, tool_status::unavailable, "subagent: no chain context to run the child under\n");
             }
-
             std::vector<std::string> args;
             args.emplace_back("--agent");
             args.push_back(agent);
@@ -131,15 +130,15 @@ namespace dana {
               name_storage,
               text::string_views(views),
               prior,
-              ctx.chain->env(),
+              context.env(),
               in,
               task,
               0,
               {},
               nullptr,
               std::nullopt,
-              ctx.chain->granted(),
-              ctx.chain->api_mode(),
+              context.granted(),
+              context.api_mode(),
               options);
             depth_guard const guard;
             try {
@@ -147,8 +146,8 @@ namespace dana {
                 if (desc == nullptr) {
                     throw tool_error{3, "prompt: prompt '" + name_storage + "' not found\n"};
                 }
-                if (!covers(ctx.chain->granted(), desc->required)) {
-                    access const missing = desc->required & ~ctx.chain->granted();
+                if (!covers(context.granted(), desc->required)) {
+                    access const missing = desc->required & ~context.granted();
                     throw tool_error{
                       to_exit_code(tool_status::permission_denied),
                       "prompt: '" + name_storage + "' requires capability '" + to_string(desc->required) +

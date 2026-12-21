@@ -33,7 +33,7 @@ Common flags: `--server CMD` (override the registry command), `--lang ID`
 
 Like `.clang-tidy`, the `lsp.*` tools fall back to the files the chain already
 mentioned. When no FILE argument is given, they use
-`file_scope(ctx.prior()).files()` and apply `.files.exclude` / `.files.scope`, so
+`file_scope(context.prior()).files()` and apply `.files.exclude` / `.files.scope`, so
 these work:
 
 ```bash
@@ -115,7 +115,7 @@ background index.
 
 ## Broker
 
-`run(v, …)` uses a per-`(root, server)` broker unless `--no-broker` or
+`run(…)` uses a per-`(root, server)` broker unless `--no-broker` or
 `server.shared == false`. The broker is the same `prompt` binary in the hidden
 `--lsp-broker` mode (`app/prompt/main.cpp` dispatches it before the chain
 machinery), double-forked so it is reparented to init.

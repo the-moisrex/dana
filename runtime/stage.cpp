@@ -31,17 +31,15 @@ namespace dana {
     }
 
     basic_context run_sub_tool(
-      basic_context const&            parent,
       std::string_view                name,
       text::string_views              args,
       std::optional<std::string_view> stdin_text,
       facts const*                    extra_facts,
       bool                            inherit_file_scope) {
-        return run_sub_tool_text(parent, name, args, {}, stdin_text, extra_facts, inherit_file_scope);
+        return run_sub_tool_text(name, args, {}, stdin_text, extra_facts, inherit_file_scope);
     }
 
     basic_context run_sub_tool_text(
-      basic_context const&            parent,
       std::string_view                name,
       text::string_views              args,
       std::string_view                text,
@@ -52,14 +50,14 @@ namespace dana {
         if (desc == nullptr) {
             throw tool_error{3, "prompt: prompt '" + std::string(name) + "' not found\n"};
         }
-        if (!covers(parent.granted(), desc->required)) {
-            access const missing = desc->required & ~parent.granted();
+        if (!covers(context.granted(), desc->required)) {
+            access const missing = desc->required & ~context.granted();
             throw tool_error{to_exit_code(tool_status::permission_denied),
                              "prompt: '" + std::string(name) + "' requires capability '" + to_string(desc->required) +
                                "' (missing capability: " + to_string(missing) + ")\n"};
         }
 
-        facts prior = parent.prior();
+        facts prior = context.prior();
         if (extra_facts != nullptr) {
             prior.merge(*extra_facts, true);
         }
@@ -73,7 +71,7 @@ namespace dana {
         if (stdin_text) {
             in.load(std::string(*stdin_text));
         }
-        environment env = parent.env();
+        environment env = context.env();
 
         basic_context child(
           desc->name,
@@ -86,8 +84,8 @@ namespace dana {
           {},
           nullptr,
           std::nullopt,
-          parent.granted(),
-          parent.api_mode());
+          context.granted(),
+          context.api_mode());
         try {
             invoke_tool(*desc, child);
         } catch (tool_error const& err) {

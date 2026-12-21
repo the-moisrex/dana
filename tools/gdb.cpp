@@ -10,10 +10,10 @@
 
 namespace dana {
 
-    static node_task execute_gdb(basic_context& v) {
-        auto opts = file_options_or_throw(v);
+    static node_task execute_gdb() {
+        auto opts = file_options_or_throw();
 
-        auto files = positional_args(v);
+        auto files = positional_args();
 
         // gdb.sh: a fixed instruction block (echoes + a quoted heredoc) followed by
         // the sample `gdb ... | grep` probe, whose stdout is streamed verbatim. The
@@ -68,14 +68,14 @@ Running the command: `gdb -q --nh -batch -ex "help" -ex "help data" -ex "help br
         for (auto const& file : files) {
             std::filesystem::path p(file);
             if (std::filesystem::is_regular_file(p)) {
-                output += embed_file_block(p, opts, v.api_mode());
+                output += embed_file_block(p, opts, context.api_mode());
             } else {
                 error += std::format("Warning: File '{}' not found.\n", file);
             }
         }
 
         co_yield output;
-        v.diagnostic_buffer() = std::move(error);
+        context.diagnostic_buffer() = std::move(error);
     }
 
     static void render_help_gdb(std::ostream& os) {

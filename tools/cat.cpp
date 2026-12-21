@@ -8,9 +8,9 @@
 
 namespace dana {
 
-    static node_task execute_cat(basic_context& v) {
-        auto const opts    = file_options_or_throw(v);
-        auto const sources = collect_file_args(v);
+    static node_task execute_cat() {
+        auto const opts    = file_options_or_throw();
+        auto const sources = collect_file_args();
 
         if (sources.files.size() + sources.missing.size() != 1) {
             throw usage_error{"prompt cat: expected exactly one FILE\n"};

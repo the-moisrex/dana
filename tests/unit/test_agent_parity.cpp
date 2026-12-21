@@ -53,15 +53,16 @@ namespace {
     };
 
     void test_system_user_split() {
-        fixture ctx;
-        auto    v = ctx.make();
+        fixture             ctx;
+        auto                v = ctx.make();
+        dana::dynamic_scope scope{v};
 
         dana::agents::toolset    tools;
         dana::alias::table const aliases;
         std::string_view const   instructions = "You are a test agent.";
 
-        auto const system = dana::agents::build_agent_system(v, tools, aliases, true, instructions, "", false);
-        auto const user   = dana::agents::build_agent_user(v, tools, aliases, true, "", true, false);
+        auto const system = dana::agents::build_agent_system(tools, aliases, true, instructions, "", false);
+        auto const user   = dana::agents::build_agent_user(tools, aliases, true, "", true, false);
 
         check_contains(system, "# Agent", "system: has the agent header");
         check_contains(system, instructions, "system: carries the instructions");
@@ -76,33 +77,35 @@ namespace {
     }
 
     void test_combined_message_matches_split() {
-        fixture ctx;
-        auto    v = ctx.make();
+        fixture             ctx;
+        auto                v = ctx.make();
+        dana::dynamic_scope scope{v};
 
         dana::agents::toolset    tools;
         dana::alias::table const aliases;
         std::string_view const   instructions = "You are a test agent.";
 
         auto const combined =
-          dana::agents::build_agent_message(v, tools, aliases, false, "", true, false, instructions, "", false);
-        auto const system = dana::agents::build_agent_system(v, tools, aliases, false, instructions, "", false);
-        auto const user   = dana::agents::build_agent_user(v, tools, aliases, false, "", true, false);
+          dana::agents::build_agent_message(tools, aliases, false, "", true, false, instructions, "", false);
+        auto const system = dana::agents::build_agent_system(tools, aliases, false, instructions, "", false);
+        auto const user   = dana::agents::build_agent_user(tools, aliases, false, "", true, false);
 
         check(combined == system + user, "combined: system + user concatenation is byte-identical");
     }
 
     void test_catalog_only_in_text_user() {
-        fixture ctx;
-        auto    v = ctx.make();
+        fixture             ctx;
+        auto                v = ctx.make();
+        dana::dynamic_scope scope{v};
 
         dana::agents::toolset    tools;
         dana::alias::table const aliases;
         std::string const        catalog = "### Tool: read\nread a file\n";
 
-        auto const native_user = dana::agents::build_agent_user(v, tools, aliases, true, catalog, true, true);
+        auto const native_user = dana::agents::build_agent_user(tools, aliases, true, catalog, true, true);
         check_absent(native_user, "### Tool: read", "native user: no text catalog");
 
-        auto const text_user = dana::agents::build_agent_user(v, tools, aliases, false, catalog, true, true);
+        auto const text_user = dana::agents::build_agent_user(tools, aliases, false, catalog, true, true);
         check_contains(text_user, "### Tool: read", "text user: carries the catalog");
     }
 
@@ -155,21 +158,22 @@ namespace {
     }
 
     void test_tool_guidance_follows_toolset() {
-        fixture ctx;
-        auto    v = ctx.make();
+        fixture             ctx;
+        auto                v = ctx.make();
+        dana::dynamic_scope scope{v};
 
         dana::alias::table const aliases;
         std::string_view const   instructions = "You are a coding agent.";
 
         dana::agents::toolset editing;
-        auto const writable = dana::agents::build_agent_system(v, editing, aliases, true, instructions, "", false);
+        auto const writable = dana::agents::build_agent_system(editing, aliases, true, instructions, "", false);
         check_contains(writable, "coding agent", "build: native instructions");
         check_contains(writable, "may modify files", "build: writable variant");
 
         dana::agents::toolset read_only;
         read_only.exclude(dana::agents::find_tool("edit"));
         read_only.exclude(dana::agents::find_tool("write"));
-        auto const readonly = dana::agents::build_agent_system(v, read_only, aliases, true, instructions, "", false);
+        auto const readonly = dana::agents::build_agent_system(read_only, aliases, true, instructions, "", false);
         check_absent(readonly, "may modify files", "build: no edit claim without edit tools");
     }
 

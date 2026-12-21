@@ -31,11 +31,11 @@ namespace dana {
             bool                                dry_run = false;
         };
 
-        purge_options parse_purge(basic_context const& v) {
+        purge_options parse_purge() {
             purge_options opts;
-            opts.head = head_lines_or_throw(v);
-            for (std::size_t i = 0; i < v.args().size(); ++i) {
-                std::string_view const arg = v.args()[i];
+            opts.head = head_lines_or_throw();
+            for (std::size_t i = 0; i < context.args().size(); ++i) {
+                std::string_view const arg = context.args()[i];
                 if (arg == "--head") {
                     ++i;
                     continue;
@@ -49,10 +49,10 @@ namespace dana {
                     continue;
                 }
                 if (arg == "--older-than" || arg == "--keep" || arg == "--max-size") {
-                    if (i + 1 >= v.args().size()) {
+                    if (i + 1 >= context.args().size()) {
                         throw usage_error{std::format("prompt history.purge: {} needs a value\n", arg)};
                     }
-                    std::string_view const value = v.args()[++i];
+                    std::string_view const value = context.args()[++i];
                     if (arg == "--older-than") {
                         opts.older_than = parse_duration(value);
                         if (!opts.older_than) {
@@ -82,8 +82,8 @@ namespace dana {
             return opts;
         }
 
-        node_task execute_history_purge(basic_context& v) {
-            purge_options const opts = parse_purge(v);
+        node_task execute_history_purge() {
+            purge_options const opts = parse_purge();
 
             auto const runs = load_all(); // newest first
             if (runs.empty()) {
@@ -147,7 +147,7 @@ namespace dana {
                 std::string out = std::format("prompt history.purge: nothing to remove ({} runs, {})\n",
                                               runs.size(),
                                               human_bytes(total));
-                v.set_no_clipboard(true);
+                context.set_no_clipboard(true);
                 co_yield out;
                 co_return;
             }
@@ -179,7 +179,7 @@ namespace dana {
             }
             out += std::format("kept {} runs ({})\n", runs.size() - victims.size(), human_bytes(total));
             out  = trim_context(out, opts.head);
-            v.set_no_clipboard(true);
+            context.set_no_clipboard(true);
             co_yield out;
         }
 

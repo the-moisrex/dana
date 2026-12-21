@@ -99,10 +99,10 @@ Options:
             std::optional<bool> here;
         };
 
-        stash_config parse_stash_config(basic_context const& v) {
+        stash_config parse_stash_config() {
             stash_config cfg;
             bool         options = true;
-            for (std::string_view const arg : v.args()) {
+            for (std::string_view const arg : context.args()) {
                 if (options && arg == "--") {
                     options = false;
                     continue;
@@ -151,10 +151,10 @@ Options:
             bool                long_form = false;
         };
 
-        list_config parse_list_config(basic_context const& v) {
+        list_config parse_list_config() {
             list_config cfg;
             bool        options = true;
-            for (std::string_view const arg : positional_args(v)) {
+            for (std::string_view const arg : positional_args()) {
                 if (options && arg == "--") {
                     options = false;
                     continue;
@@ -187,10 +187,10 @@ Options:
             std::optional<bool> here;
         };
 
-        show_config parse_show_config(basic_context const& v) {
+        show_config parse_show_config() {
             show_config cfg;
             bool        options = true;
-            for (std::string_view const arg : positional_args(v)) {
+            for (std::string_view const arg : positional_args()) {
                 if (options && arg == "--") {
                     options = false;
                     continue;
@@ -231,10 +231,10 @@ Options:
             std::optional<bool> here;
         };
 
-        drop_config parse_drop_config(basic_context const& v) {
+        drop_config parse_drop_config() {
             drop_config cfg;
             bool        options = true;
-            for (std::string_view const arg : v.args()) {
+            for (std::string_view const arg : context.args()) {
                 if (options && arg == "--") {
                     options = false;
                     continue;
@@ -286,17 +286,17 @@ Options:
             }
         }
 
-        void preflight_stash(basic_context const& v) {
-            auto const  cfg = parse_stash_config(v);
+        void preflight_stash() {
+            auto const  cfg = parse_stash_config();
             std::string error;
             if (!stash::ensure_directory(cfg.here.value_or(false), error)) {
                 throw soft_error{std::format("prompt stash: {}\n", error)};
             }
         }
 
-        node_task execute_stash(basic_context& v) {
-            auto const cfg = parse_stash_config(v);
-            if (v.chain() == nullptr) {
+        node_task execute_stash() {
+            auto const cfg = parse_stash_config();
+            if (context.chain() == nullptr) {
                 throw soft_error{"prompt stash: no chain state available\n"};
             }
 
@@ -311,18 +311,18 @@ Options:
             if (!ec) {
                 rec.cwd = cwd.string();
             }
-            rec.git_root = v.env().git_root.string();
+            rec.git_root = context.env().git_root.string();
             rec.terminal = terminal::current();
             if (char const* run = std::getenv("PROMPT_HISTORY_CURRENT"); run != nullptr) {
                 rec.source_run = run;
             }
-            rec.redacted   = v.chain()->redacted;
-            rec.incomplete = v.chain()->incomplete;
-            rec.text       = v.chain()->text;
-            if (v.head()) {
-                rec.text = std::string(trim_context_lines(rec.text, *v.head()));
+            rec.redacted   = context.chain()->redacted;
+            rec.incomplete = context.chain()->incomplete;
+            rec.text       = context.chain()->text;
+            if (context.head()) {
+                rec.text = std::string(trim_context_lines(rec.text, *context.head()));
             }
-            rec.known = cfg.artifacts_only ? v.chain()->known : v.prior();
+            rec.known = cfg.artifacts_only ? context.chain()->known : context.prior();
 
             bool const here    = cfg.here.value_or(false);
             auto const path    = stash::path_for(cfg.name, here);
@@ -334,9 +334,9 @@ Options:
                 throw soft_error{std::format("prompt stash: {}\n", error)};
             }
 
-            v.set_no_clipboard(true);
+            context.set_no_clipboard(true);
             if (!cfg.quiet) {
-                v.diagnostic_buffer() = std::format(
+                context.diagnostic_buffer() = std::format(
                   "prompt stash: {} {} ({} bytes, {} facts)\n",
                   append && existed ? "appended to" : "wrote",
                   path.string(),
@@ -347,14 +347,14 @@ Options:
             co_return;
         }
 
-        node_task execute_stash_list(basic_context& v) {
-            auto const head = head_lines_or_throw(v);
-            auto const cfg  = parse_list_config(v);
+        node_task execute_stash_list() {
+            auto const head = head_lines_or_throw();
+            auto const cfg  = parse_list_config();
 
             std::vector<std::string> errors;
             auto const               records = stash::list(cfg.here, errors);
             for (auto const& error : errors) {
-                v.diagnostic_buffer() += std::format("prompt stash.list: {}\n", error);
+                context.diagnostic_buffer() += std::format("prompt stash.list: {}\n", error);
             }
 
             if (cfg.json) {
@@ -428,9 +428,9 @@ Options:
             co_yield out;
         }
 
-        node_task execute_stash_show(basic_context& v) {
-            auto const head = head_lines_or_throw(v);
-            auto const cfg  = parse_show_config(v);
+        node_task execute_stash_show() {
+            auto const head = head_lines_or_throw();
+            auto const cfg  = parse_show_config();
 
             std::string error;
             auto        rec = stash::load(cfg.name, cfg.here, error);
@@ -464,16 +464,16 @@ Options:
                 }
             }
             if (rec->redacted) {
-                v.diagnostic_buffer() += "prompt stash.show: note: the text contains redacted personal data\n";
+                context.diagnostic_buffer() += "prompt stash.show: note: the text contains redacted personal data\n";
             }
             if (rec->facts_redacted) {
-                v.diagnostic_buffer() += "prompt stash.show: note: some facts contain redacted personal data\n";
+                context.diagnostic_buffer() += "prompt stash.show: note: some facts contain redacted personal data\n";
             }
             co_yield out;
         }
 
-        node_task execute_stash_drop(basic_context& v) {
-            auto const cfg = parse_drop_config(v);
+        node_task execute_stash_drop() {
+            auto const cfg = parse_drop_config();
 
             std::vector<std::string> removed;
             std::vector<std::string> errors;
@@ -535,15 +535,15 @@ Options:
                 throw soft_error{std::move(message)};
             }
             for (auto const& error : errors) {
-                v.diagnostic_buffer() += std::format("prompt stash.drop: {}\n", error);
+                context.diagnostic_buffer() += std::format("prompt stash.drop: {}\n", error);
             }
             if (!cfg.quiet) {
                 for (auto const& item : removed) {
-                    v.diagnostic_buffer() +=
+                    context.diagnostic_buffer() +=
                       std::format("prompt stash.drop: {} {}\n", cfg.dry_run ? "would remove" : "removed", item);
                 }
             }
-            v.set_no_clipboard(true);
+            context.set_no_clipboard(true);
 
             co_return;
         }

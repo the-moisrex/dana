@@ -53,8 +53,8 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_fs8_mod(basic_context& v) {
-        auto head_lines = head_lines_or_throw(v);
+    static node_task execute_fs8_mod() {
+        auto head_lines = head_lines_or_throw();
 
         auto root = find_foresight_root();
         if (root.empty()) {
@@ -73,7 +73,7 @@ namespace dana {
           "correct, buildable mod that follows all project conventions.\n\n";
 
         out += "## Project overview\n";
-        embed_file(out, err, root / "AGENTS.md", "foresight/AGENTS.md", head_lines, v.api_mode());
+        embed_file(out, err, root / "AGENTS.md", "foresight/AGENTS.md", head_lines, context.api_mode());
 
         out += "\n## How to write a mod (guide)\n\n";
         out +=
@@ -117,22 +117,22 @@ namespace dana {
           "- `pimpl_idiom`-based mods allocate lazily at `start`; handlers must outlive the pipeline.\n";
 
         out += "\n## Example: header-only mod (stopper.ixx)\n";
-        embed_file(out, err, root / "mods/stopper.ixx", "mods/stopper.ixx", head_lines, v.api_mode());
+        embed_file(out, err, root / "mods/stopper.ixx", "mods/stopper.ixx", head_lines, context.api_mode());
 
         out += "\n## Example: mod with state + .cxx (scale.ixx)\n";
-        embed_file(out, err, root / "mods/scale.ixx", "mods/scale.ixx", head_lines, v.api_mode());
+        embed_file(out, err, root / "mods/scale.ixx", "mods/scale.ixx", head_lines, context.api_mode());
 
         out += "\n## Example: .cxx implementation (scale.cxx)\n";
-        embed_file(out, err, root / "mods/scale.cxx", "mods/scale.cxx", head_lines, v.api_mode());
+        embed_file(out, err, root / "mods/scale.cxx", "mods/scale.cxx", head_lines, context.api_mode());
 
         out += "\n## Example: mod with pimpl (io_manager.ixx header)\n";
-        embed_file(out, err, root / "mods/io_manager.ixx", "mods/io_manager.ixx", head_lines, v.api_mode());
+        embed_file(out, err, root / "mods/io_manager.ixx", "mods/io_manager.ixx", head_lines, context.api_mode());
 
         out += "\n## Registration: mods/mods.ixx (export imports)\n";
-        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, v.api_mode());
+        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, context.api_mode());
 
         co_yield out;
-        v.diagnostic_buffer() = std::move(err);
+        context.diagnostic_buffer() = std::move(err);
     }
 
     constexpr std::string_view help_fs8_mod = R"HELP(Usage: prompt fs8.mod [--head N]

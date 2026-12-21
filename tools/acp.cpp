@@ -29,30 +29,30 @@ namespace dana {
             std::vector<std::string> text;
         };
 
-        acp_options parse_args(basic_context const& v) {
+        acp_options parse_args() {
             acp_options opts;
             std::size_t i = 0;
-            if (i < v.args().size() && v.args()[i] == "list") {
+            if (i < context.args().size() && context.args()[i] == "list") {
                 opts.mode = acp_options::mode::list;
                 ++i;
-            } else if (i < v.args().size() && v.args()[i] == "run") {
+            } else if (i < context.args().size() && context.args()[i] == "run") {
                 ++i;
             }
-            if (opts.mode == acp_options::mode::run && i < v.args().size() &&
-                !std::string_view(v.args()[i]).starts_with('-'))
+            if (opts.mode == acp_options::mode::run && i < context.args().size() &&
+                !std::string_view(context.args()[i]).starts_with('-'))
             {
-                opts.agent = v.args()[i++];
+                opts.agent = context.args()[i++];
             }
-            for (; i < v.args().size(); ++i) {
-                std::string_view const arg = v.args()[i];
+            for (; i < context.args().size(); ++i) {
+                std::string_view const arg = context.args()[i];
                 if (arg == "--yes" || arg == "-y") {
                     opts.yes = true;
-                } else if (arg == "--cwd" && i + 1 < v.args().size()) {
-                    opts.cwd = std::string(v.args()[++i]);
+                } else if (arg == "--cwd" && i + 1 < context.args().size()) {
+                    opts.cwd = std::string(context.args()[++i]);
                 } else if (arg.starts_with("--cwd=")) {
                     opts.cwd = std::string(arg.substr(std::string_view{"--cwd="}.size()));
-                } else if (arg == "--session" && i + 1 < v.args().size()) {
-                    opts.session = v.args()[++i];
+                } else if (arg == "--session" && i + 1 < context.args().size()) {
+                    opts.session = context.args()[++i];
                 } else if (arg.starts_with("--session=")) {
                     opts.session = std::string(arg.substr(std::string_view{"--session="}.size()));
                 } else if (arg.starts_with('-') && opts.mode == acp_options::mode::run && opts.agent.empty()) {
@@ -75,43 +75,43 @@ namespace dana {
             return out;
         }
 
-        void print_agents(basic_context& v) {
+        void print_agents() {
             std::string error;
-            auto const  agents  = acp::load_agents(v.env().git_root, error);
-            v.out()            += "config: ";
-            v.out()            += acp::agents_path(v.env().git_root).string();
-            v.out()            += '\n';
+            auto const  agents  = acp::load_agents(context.env().git_root, error);
+            context.out()      += "config: ";
+            context.out()      += acp::agents_path(context.env().git_root).string();
+            context.out()      += '\n';
             if (agents.empty()) {
-                v.out() += "no agents configured\n";
+                context.out() += "no agents configured\n";
                 return;
             }
             for (auto const& agent : agents) {
-                v.out() += "  ";
-                v.out() += agent.name;
-                v.out() += "  ";
+                context.out() += "  ";
+                context.out() += agent.name;
+                context.out() += "  ";
                 for (std::size_t i = 0; i < agent.command.size(); ++i) {
                     if (i != 0) {
-                        v.out() += ' ';
+                        context.out() += ' ';
                     }
-                    v.out() += agent.command[i];
+                    context.out() += agent.command[i];
                 }
-                v.out() += '\n';
+                context.out() += '\n';
             }
         }
 
-        acp::agent_config find_agent(basic_context const& v, std::string const& name) {
+        acp::agent_config find_agent(std::string const& name) {
             std::string error;
-            auto const  agents = acp::load_agents(v.env().git_root, error);
+            auto const  agents = acp::load_agents(context.env().git_root, error);
             for (auto const& agent : agents) {
                 if (agent.name == name) {
                     return agent;
                 }
             }
-            throw soft_error{
-              "prompt acp: no agent named '" + name + "' (see " + acp::agents_path(v.env().git_root).string() + ")\n"};
+            throw soft_error{"prompt acp: no agent named '" + name + "' (see " +
+                             acp::agents_path(context.env().git_root).string() + ")\n"};
         }
 
-        void run_agent(basic_context& v, acp_options const& opts) {
+        void run_agent(acp_options const& opts) {
             if (opts.agent.empty()) {
                 throw usage_error{"prompt acp: run needs an agent name\n"};
             }
@@ -120,12 +120,12 @@ namespace dana {
                 throw usage_error{"prompt acp: run needs prompt text\n"};
             }
 
-            acp::agent_config config = find_agent(v, opts.agent);
+            acp::agent_config config = find_agent(opts.agent);
             if (!opts.cwd.empty()) {
                 config.cwd = opts.cwd;
             }
             std::filesystem::path const cwd =
-              config.cwd.empty() ? v.env().working_dir : std::filesystem::absolute(config.cwd);
+              config.cwd.empty() ? context.env().working_dir : std::filesystem::absolute(config.cwd);
 
             std::string error;
             auto        connection = acp::client::connect(config, error);
@@ -136,7 +136,7 @@ namespace dana {
                 throw soft_error{error + "\n"};
             }
 
-            policy::engine engine(v.env());
+            policy::engine engine(context.env());
             connection->set_policy(&engine, cwd);
 
             std::string session_id = opts.session;
@@ -153,25 +153,25 @@ namespace dana {
             auto const stop = connection->prompt(
               session_id,
               text,
-              [&v](acp::session_update_info const& update) {
+              [](acp::session_update_info const& update) {
                   if (!update.text.empty()) {
-                      v.out() += update.text;
+                      context.out() += update.text;
                       if (update.text.back() != '\n') {
-                          v.out() += '\n';
+                          context.out() += '\n';
                       }
                   } else if (update.kind == "tool_call" || update.kind == "tool_call_update") {
-                      v.out() += "[tool] ";
-                      v.out() += update.tool_call_id;
+                      context.out() += "[tool] ";
+                      context.out() += update.tool_call_id;
                       if (!update.title.empty()) {
-                          v.out() += " ";
-                          v.out() += update.title;
+                          context.out() += " ";
+                          context.out() += update.title;
                       }
                       if (!update.status.empty()) {
-                          v.out() += " (";
-                          v.out() += update.status;
-                          v.out() += ')';
+                          context.out() += " (";
+                          context.out() += update.status;
+                          context.out() += ')';
                       }
-                      v.out() += '\n';
+                      context.out() += '\n';
                   }
               },
               error);
@@ -180,13 +180,13 @@ namespace dana {
             }
         }
 
-        node_task execute_acp(basic_context& v) {
-            acp_options const opts = parse_args(v);
+        node_task execute_acp() {
+            acp_options const opts = parse_args();
             if (opts.mode == acp_options::mode::list) {
-                print_agents(v);
+                print_agents();
                 co_return;
             }
-            run_agent(v, opts);
+            run_agent(opts);
         }
 
         constexpr std::string_view help_acp =

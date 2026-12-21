@@ -14,10 +14,10 @@ namespace dana {
     namespace {
 
         // git -C <root> ls-files -- <patterns...>: tracked files under the root.
-        std::vector<std::string> git_ls_files(basic_context const& v, text::string_views patterns) {
+        std::vector<std::string> git_ls_files(text::string_views patterns) {
             std::vector<std::string> const pathspec(patterns.begin(), patterns.end());
             try {
-                return git::tracked_files(v.env().git_root.string(), pathspec);
+                return git::tracked_files(context.env().git_root.string(), pathspec);
             } catch (...) {
                 return {};
             }
@@ -35,8 +35,8 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_ci(basic_context& v) {
-        auto opts = file_options_or_throw(v);
+    static node_task execute_ci() {
+        auto opts = file_options_or_throw();
 
         std::string output;
         output +=
@@ -49,29 +49,27 @@ namespace dana {
           "excessive runner minutes, artifact retention\n\nProvide specific improvements as a git diff.\n\n";
 
         std::vector<std::string> ci_files;
-        if (!v.env().git_root.empty()) {
+        if (!context.env().git_root.empty()) {
             auto const append = [&](auto const& lines) {
                 for (auto const& line : lines) {
-                    ci_files.push_back(v.env().git_root.string() + "/" + line);
+                    ci_files.push_back(context.env().git_root.string() + "/" + line);
                 }
             };
-            for (auto const& f : git_ls_files(v, {"*.yml", "*.yaml"})) {
+            for (auto const& f : git_ls_files({"*.yml", "*.yaml"})) {
                 if (contains_ci_path(f)) {
-                    ci_files.push_back(v.env().git_root.string() + "/" + f);
+                    ci_files.push_back(context.env().git_root.string() + "/" + f);
                 }
             }
-            append(git_ls_files(
-              v,
-              {
-                ".gitlab-ci.yml",
-                ".gitlab-ci.yaml",
-                "**/.gitlab-ci.yml",
-                "**/.gitlab-ci.yaml",
-              }));
-            append(git_ls_files(v, {"*Jenkinsfile*"}));
-            append(git_ls_files(v, {"*Dockerfile*", "*dockerfile*", "*docker-compose*", "*compose.y*"}));
-            append(git_ls_files(v, {".circleci/config.yml", "**/.circleci/config.yml"}));
-            append(git_ls_files(v, {".travis.yml", "**/.travis.yml"}));
+            append(git_ls_files({
+              ".gitlab-ci.yml",
+              ".gitlab-ci.yaml",
+              "**/.gitlab-ci.yml",
+              "**/.gitlab-ci.yaml",
+            }));
+            append(git_ls_files({"*Jenkinsfile*"}));
+            append(git_ls_files({"*Dockerfile*", "*dockerfile*", "*docker-compose*", "*compose.y*"}));
+            append(git_ls_files({".circleci/config.yml", "**/.circleci/config.yml"}));
+            append(git_ls_files({".travis.yml", "**/.travis.yml"}));
         }
 
         if (ci_files.empty()) {
@@ -83,7 +81,7 @@ Searched for: GitHub Actions, GitLab CI, Jenkins, Docker, CircleCI, Travis CI.
         }
 
         std::vector<std::string> seen;
-        file_scope               scope(v.prior());
+        file_scope               scope(context.prior());
         for (auto const& file : ci_files) {
             bool dup = false;
             for (auto const& s : seen) {
@@ -103,20 +101,21 @@ Searched for: GitHub Actions, GitLab CI, Jenkins, Docker, CircleCI, Travis CI.
                     continue;
                 }
                 std::filesystem::path p(file);
-                auto                  label =
-                  fs::relative_path(p, v.env().git_root.empty() ? std::nullopt : std::optional(v.env().git_root));
+                auto                  label = fs::relative_path(
+                  p,
+                  context.env().git_root.empty() ? std::nullopt : std::optional(context.env().git_root));
                 scope.mark(p);
                 std::string const header = std::format("File: {}\n\n", label.string());
                 std::string const body   = fenced_file_body(
                   infer_lang(p),
                   number_lines(trim_context_nl(read_file(p), opts.head_lines), opts.numbered),
                   true);
-                output += render_file_block(label.string(), header, body, {}, v.api_mode());
+                output += render_file_block(label.string(), header, body, {}, context.api_mode());
             }
         }
 
         co_yield output;
-        v.published().set(fact_keys::files, scope.fact());
+        context.published().set(fact_keys::files, scope.fact());
     }
 
     static void render_help_ci(std::ostream& os) {

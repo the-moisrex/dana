@@ -38,8 +38,8 @@ tools call it directly rather than shelling out.
 
 `.each` registers with `.takes_body = true`, so `parse_chain` keeps the raw body
 tokens as `prompt_invocation::body` (a `string_view` span, exposed as
-`ctx.body()`) and parses the body as its own linear chain into
-`prompt_invocation::body_invocations` (exposed as `ctx.body_plan()`). The
+`context.body()`) and parses the body as its own linear chain into
+`prompt_invocation::body_invocations` (exposed as `context.body_plan()`). The
 dispatcher's flag/help parser never sees body tokens. The body starts at the
 first dot token; everything before it is `.each`'s own flags and selector.
 Bodies nest by counting `.each` openers, and a missing or unexpected `.end` is a

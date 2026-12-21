@@ -69,6 +69,18 @@ namespace {
               .granted    = granted,
             };
         }
+
+        template <typename Fn>
+        decltype(auto) with_context(dana::access granted, Fn&& fn) {
+            auto                c = make(granted);
+            dana::dynamic_scope scope{c};
+            return fn();
+        }
+
+        template <typename Fn>
+        decltype(auto) with_context(Fn&& fn) {
+            return with_context(dana::access::all, fn);
+        }
     };
 
     tool_call::call read_call(std::filesystem::path const& path, nlohmann::json input = {}) {
@@ -87,7 +99,9 @@ namespace {
         fixture ctx;
         auto    call   = read_call(path);
         call.id        = "call_0_0";
-        auto const res = execute_tool(ctx.make(), call, ctx.context());
+        auto const res = ctx.with_context([&] {
+            return execute_tool(call, ctx.context());
+        });
 
         check(ok(res), "happy: result is ok");
         check(res.status == tool_status::ok, "happy: no typed error");
@@ -101,10 +115,11 @@ namespace {
 
     void test_unknown_tool() {
         fixture    ctx;
-        auto const res = execute_tool(
-          ctx.make(),
-          tool_call::call{.name = "definitely_not_a_tool", .input = nlohmann::json::object(), .block = {}},
-          ctx.context());
+        auto const res = ctx.with_context([&] {
+            return execute_tool(
+              tool_call::call{.name = "definitely_not_a_tool", .input = nlohmann::json::object(), .block = {}},
+              ctx.context());
+        });
         check(!ok(res), "unknown: not ok");
         check(res.status == tool_status::unknown_tool, "unknown: typed error");
         check(to_exit_code(res.status) == 2, "unknown: usage exit code");
@@ -112,18 +127,20 @@ namespace {
 
     void test_invalid_arguments() {
         fixture    ctx;
-        auto const res = execute_tool(ctx.make(),
-                                      tool_call::call{.name = "read", .input = {{"not_a_parameter", 1}}, .block = {}},
-                                      ctx.context());
+        auto const res = ctx.with_context([&] {
+            return execute_tool(tool_call::call{.name = "read", .input = {{"not_a_parameter", 1}}, .block = {}},
+                                ctx.context());
+        });
         check(!ok(res), "invalid: not ok");
         check(res.status == tool_status::invalid_arguments, "invalid: typed error");
     }
 
     void test_missing_required_operand() {
         fixture    ctx;
-        auto const res = execute_tool(ctx.make(),
-                                      tool_call::call{.name = "read", .input = nlohmann::json::object(), .block = {}},
-                                      ctx.context());
+        auto const res = ctx.with_context([&] {
+            return execute_tool(tool_call::call{.name = "read", .input = nlohmann::json::object(), .block = {}},
+                                ctx.context());
+        });
         check(!ok(res), "missing: not ok");
         check(res.status == tool_status::invalid_arguments, "missing: typed error");
     }
@@ -135,7 +152,9 @@ namespace {
         fixture              ctx;
         tool_execute_options opts;
         opts.background = true;
-        auto const res  = execute_tool(ctx.make(), read_call(path), ctx.context(), opts);
+        auto const res  = ctx.with_context([&] {
+            return execute_tool(read_call(path), ctx.context(), opts);
+        });
 
         check(!ok(res), "background: not ok");
         check(res.status == tool_status::unavailable, "background: typed error");
@@ -162,7 +181,9 @@ nlohmann::json::array({
         };
         tool_execute_options opts;
         opts.yes       = true;
-        auto const res = execute_tool(ctx.make(), call, ctx.context(), opts);
+        auto const res = ctx.with_context([&] {
+            return execute_tool(call, ctx.context(), opts);
+        });
         check(ok(res), "todowrite: ok");
         check_contains(res.content, "2 item(s)", "todowrite: count");
         check_contains(res.content, "1 in progress", "todowrite: in-progress count");
@@ -171,7 +192,9 @@ nlohmann::json::array({
         bad.input = {
           {"todos", nlohmann::json::array({{{"content", "x"}, {"status", "bogus"}}})}
         };
-        auto const rejected = execute_tool(ctx.make(), bad, ctx.context(), opts);
+        auto const rejected = ctx.with_context([&] {
+            return execute_tool(bad, ctx.context(), opts);
+        });
         check(!ok(rejected), "todowrite: invalid status rejected");
         check(rejected.status == tool_status::invalid_arguments, "todowrite: typed argument error");
     }
@@ -203,14 +226,18 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
         };
         tool_execute_options opts;
         opts.yes       = true;
-        auto const res = execute_tool(ctx.make(), call, context, opts);
+        auto const res = ctx.with_context([&] {
+            return execute_tool(call, context, opts);
+        });
         check(ok(res), "question: ok");
         check_contains(res.content, "sqlite", "question: selected label");
         check(res.value.has_value(), "question: structured value");
 
         auto dismissed = ctx.context();
         check(!dismissed.ask_question, "question: no channel by default");
-        auto const cancelled = execute_tool(ctx.make(), call, dismissed, opts);
+        auto const cancelled = ctx.with_context([&] {
+            return execute_tool(call, dismissed, opts);
+        });
         check(!ok(cancelled), "question: no channel is not ok");
         check(cancelled.status == tool_status::unavailable, "question: no channel is unavailable");
     }
@@ -237,7 +264,9 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
           .input = {{"patchText", diff}},
           .block = {},
         };
-        auto const res = execute_tool(ctx.make(), call, ctx.context(), opts);
+        auto const res = ctx.with_context([&] {
+            return execute_tool(call, ctx.context(), opts);
+        });
         check(ok(res), "patch: ok");
 
         std::ifstream modified(existing);
@@ -255,7 +284,9 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
                        "\n@@ -1,1 +1,1 @@\n-not present\n+x\n"}},
           .block = {},
         };
-        auto const rejected = execute_tool(ctx.make(), bad, ctx.context(), opts);
+        auto const rejected = ctx.with_context([&] {
+            return execute_tool(bad, ctx.context(), opts);
+        });
         check(!ok(rejected), "patch: missing context is rejected");
         check(rejected.status == tool_status::invalid_arguments, "patch: typed argument error");
 
@@ -272,7 +303,9 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
           .input = {{"agent", "build"}, {"description", "x"}, {"prompt", "do it"}},
           .block = {},
         };
-        auto const unavailable = execute_tool(ctx.make(), missing_chain, ctx.context(), opts);
+        auto const unavailable = ctx.with_context([&] {
+            return execute_tool(missing_chain, ctx.context(), opts);
+        });
         check(!ok(unavailable), "subagent: no chain is not ok");
         check(unavailable.status == tool_status::unavailable, "subagent: no chain is unavailable");
     }
@@ -290,7 +323,9 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
         opts.yes = true;
 
         auto const read    = read_call(path);
-        auto const allowed = execute_tool(ctx.make(dana::access::read), read, ctx.context(dana::access::read), opts);
+        auto const allowed = ctx.with_context(dana::access::read, [&] {
+            return execute_tool(read, ctx.context(dana::access::read), opts);
+        });
         check(ok(allowed), "capability: read is allowed with read access");
         check_contains(allowed.content, "alpha", "capability: allowed read returns content");
 
@@ -299,7 +334,9 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
           .input = {{"file", path.string()}, {"content", "beta\n"}},
           .block = {},
         };
-        auto const denied = execute_tool(ctx.make(dana::access::read), write, ctx.context(dana::access::read), opts);
+        auto const denied = ctx.with_context(dana::access::read, [&] {
+            return execute_tool(write, ctx.context(dana::access::read), opts);
+        });
         check(!ok(denied), "capability: write is denied without write access");
         check(denied.status == tool_status::permission_denied, "capability: denial is permission_denied");
         check_contains(denied.error_message, "missing capability: write", "capability: denial names missing bits");
@@ -310,14 +347,17 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
         }
 
         // The catalog context grant is intersected with the invocation grant.
-        auto const intersected =
-          execute_tool(ctx.make(dana::access::all), write, ctx.context(dana::access::read), opts);
+        auto const intersected = ctx.with_context(dana::access::all, [&] {
+            return execute_tool(write, ctx.context(dana::access::read), opts);
+        });
         check(intersected.status == tool_status::permission_denied,
               "capability: context grant narrows the invocation grant");
 
         // Network access is a separate atom: reading a URL still needs it.
         auto const url_call = read_call("https://example.invalid/never-fetched");
-        auto const no_net = execute_tool(ctx.make(dana::access::read), url_call, ctx.context(dana::access::read), opts);
+        auto const no_net   = ctx.with_context(dana::access::read, [&] {
+            return execute_tool(url_call, ctx.context(dana::access::read), opts);
+        });
         check(no_net.status == tool_status::permission_denied, "capability: URL read is denied without network");
         check_contains(no_net.error_message,
                        "missing capability: network_read",
@@ -325,9 +365,10 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
 
         // `run` executes the project build script, so it needs write as well as
         // execution and is denied under a read-only grant.
-        auto const run_call = tool_call::call{.name = "run", .input = nlohmann::json::object(), .block = {}};
-        auto const run_denied =
-          execute_tool(ctx.make(dana::read_only_access()), run_call, ctx.context(dana::read_only_access()), opts);
+        auto const run_call   = tool_call::call{.name = "run", .input = nlohmann::json::object(), .block = {}};
+        auto const run_denied = ctx.with_context(dana::read_only_access(), [&] {
+            return execute_tool(run_call, ctx.context(dana::read_only_access()), opts);
+        });
         check(run_denied.status == tool_status::permission_denied, "capability: run denied without write");
         check_contains(run_denied.error_message, "missing capability: write", "capability: run needs write");
 
@@ -337,8 +378,9 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
           .input = {{"command", "rm -rf build"}},
           .block = {},
         };
-        auto const cli_denied =
-          execute_tool(ctx.make(dana::read_only_access()), mutating_cli, ctx.context(dana::read_only_access()), opts);
+        auto const cli_denied = ctx.with_context(dana::read_only_access(), [&] {
+            return execute_tool(mutating_cli, ctx.context(dana::read_only_access()), opts);
+        });
         check(cli_denied.status == tool_status::permission_denied, "capability: mutating cli denied");
         check_contains(cli_denied.error_message, "missing capability: write", "capability: mutating cli needs write");
 
@@ -347,8 +389,9 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
           .input = {{"command", "git status --short"}},
           .block = {},
         };
-        auto const cli_allowed =
-          execute_tool(ctx.make(dana::read_only_access()), read_cli, ctx.context(dana::read_only_access()), opts);
+        auto const cli_allowed = ctx.with_context(dana::read_only_access(), [&] {
+            return execute_tool(read_cli, ctx.context(dana::read_only_access()), opts);
+        });
         check(ok(cli_allowed), "capability: read-only cli allowed");
 
         // Per-call capability refinement on clang-tidy: +fix needs write, while
@@ -382,7 +425,9 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
         fixture              ctx;
         tool_execute_options opts;
         opts.max_content_bytes = 8;
-        auto const res         = execute_tool(ctx.make(), read_call(path), ctx.context(), opts);
+        auto const res         = ctx.with_context([&] {
+            return execute_tool(read_call(path), ctx.context(), opts);
+        });
 
         check(ok(res), "bounded: the call still succeeds");
         check_contains(res.content, "[truncated", "bounded: truncation is explicit");

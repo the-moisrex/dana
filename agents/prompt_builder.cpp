@@ -89,17 +89,16 @@ namespace dana::agents {
         return value;
     }
 
-    std::string build_chat_catalog(basic_context const& v, toolset const& tools, std::string_view const tools_filter) {
+    std::string build_chat_catalog(toolset const& tools, std::string_view const tools_filter) {
         auto const               args = catalog_args(tools, tools_filter, "chat");
         text::string_views const views(args);
-        return run_sub_tool(v, "tools", views).out();
+        return run_sub_tool("tools", views).out();
     }
 
-    std::vector<nlohmann::json>
-    build_native_tools(basic_context const& v, toolset const& tools, std::string_view const tools_filter) {
+    std::vector<nlohmann::json> build_native_tools(toolset const& tools, std::string_view const tools_filter) {
         auto const               args = catalog_args(tools, tools_filter, "native");
         text::string_views const views(args);
-        auto const               catalog = run_sub_tool(v, "tools", views).out();
+        auto const               catalog = run_sub_tool("tools", views).out();
         nlohmann::json           parsed  = nlohmann::json::parse(catalog, nullptr, false);
         if (parsed.is_discarded() || !parsed.is_array()) {
             throw soft_error{"agent: could not build the native tool catalog\n"};
@@ -187,20 +186,19 @@ namespace dana::agents {
         }
 
         std::string agent_system_raw(
-          basic_context const& v,
-          toolset const&       tools,
-          alias::table const&  aliases,
-          bool                 native,
-          std::string_view     instructions,
-          std::string_view     model,
-          bool                 agents) {
+          toolset const&      tools,
+          alias::table const& aliases,
+          bool                native,
+          std::string_view    instructions,
+          std::string_view    model,
+          bool                agents) {
             std::string out;
             out += "# Agent\n\n";
             out += instructions;
             out += model_appendix(model);
             out += '\n';
 
-            out += alias::workspace_header(v.env().working_dir, v.env().git_root, aliases);
+            out += alias::workspace_header(context.env().working_dir, context.env().git_root, aliases);
             out += "\nRules:\n";
             out += "- Read a file before you change it; use `read`, `grep` and `glob` to find things.\n";
             if (native) {
@@ -232,26 +230,25 @@ namespace dana::agents {
             out += "  before it; pass `expect`/`old` for a self-validating edit, or read again.\n";
             catalog_context const tool_ctx{
               .session_id = {},
-              .workspace  = v.env().working_dir.string(),
-              .prior      = &v.prior(),
-              .chain      = &v,
-              .granted    = v.granted(),
+              .workspace  = context.env().working_dir.string(),
+              .prior      = &context.prior(),
+              .chain      = context.ptr(),
+              .granted    = context.granted(),
             };
             append_tool_guidance(out, tools, tool_ctx);
-            if (agents && !v.env().git_root.empty()) {
-                auto const agents_block = run_sub_tool(v, "agents", {});
+            if (agents && !context.env().git_root.empty()) {
+                auto const agents_block = run_sub_tool("agents", {});
                 text::append_block(out, agents_block.out());
             }
             return out;
         }
 
         std::string agent_user_raw(
-          basic_context const& v,
-          toolset const&       tools,
-          bool                 native,
-          std::string const&   catalog,
-          bool                 include_setup,
-          bool                 include_catalog) {
+          toolset const&     tools,
+          bool               native,
+          std::string const& catalog,
+          bool               include_setup,
+          bool               include_catalog) {
             std::string out;
             if (!native && include_catalog) {
                 if (!include_setup) {
@@ -261,7 +258,7 @@ namespace dana::agents {
             }
 
             out += "\n# Task\n\n";
-            out += v.text();
+            out += context.text();
             out += "\n\n";
             if (tools.can_edit()) {
                 out += "This session HAS the edit, write and cli tools. Apply the requested\n";
@@ -281,43 +278,40 @@ namespace dana::agents {
     } // namespace
 
     std::string build_agent_system(
-      basic_context const& v,
-      toolset const&       tools,
-      alias::table const&  aliases,
-      bool                 native,
-      std::string_view     instructions,
-      std::string_view     model,
-      bool                 agents) {
-        return aliases.hide(agent_system_raw(v, tools, aliases, native, instructions, model, agents));
+      toolset const&      tools,
+      alias::table const& aliases,
+      bool                native,
+      std::string_view    instructions,
+      std::string_view    model,
+      bool                agents) {
+        return aliases.hide(agent_system_raw(tools, aliases, native, instructions, model, agents));
     }
 
     std::string build_agent_user(
-      basic_context const& v,
-      toolset const&       tools,
-      alias::table const&  aliases,
-      bool                 native,
-      std::string const&   catalog,
-      bool                 include_setup,
-      bool                 include_catalog) {
-        return aliases.hide(agent_user_raw(v, tools, native, catalog, include_setup, include_catalog));
+      toolset const&      tools,
+      alias::table const& aliases,
+      bool                native,
+      std::string const&  catalog,
+      bool                include_setup,
+      bool                include_catalog) {
+        return aliases.hide(agent_user_raw(tools, native, catalog, include_setup, include_catalog));
     }
 
     std::string build_agent_message(
-      basic_context const& v,
-      toolset const&       tools,
-      alias::table const&  aliases,
-      bool                 native,
-      std::string const&   catalog,
-      bool                 include_setup,
-      bool                 include_catalog,
-      std::string_view     instructions,
-      std::string_view     model,
-      bool                 agents) {
+      toolset const&      tools,
+      alias::table const& aliases,
+      bool                native,
+      std::string const&  catalog,
+      bool                include_setup,
+      bool                include_catalog,
+      std::string_view    instructions,
+      std::string_view    model,
+      bool                agents) {
         std::string out;
         if (include_setup) {
-            out += agent_system_raw(v, tools, aliases, native, instructions, model, agents);
+            out += agent_system_raw(tools, aliases, native, instructions, model, agents);
         }
-        out += agent_user_raw(v, tools, native, catalog, include_setup, include_catalog);
+        out += agent_user_raw(tools, native, catalog, include_setup, include_catalog);
         return aliases.hide(out);
     }
 
@@ -325,7 +319,6 @@ namespace dana::agents {
         prompt_parts parts;
         if (input.include_setup) {
             parts.system = input.aliases.hide(agent_system_raw(
-              input.chain,
               input.tools,
               input.aliases,
               input.native,
@@ -333,28 +326,21 @@ namespace dana::agents {
               input.model,
               input.agents));
         }
-        parts.user = input.aliases.hide(agent_user_raw(
-          input.chain,
-          input.tools,
-          input.native,
-          input.catalog,
-          input.include_setup,
-          input.include_catalog));
+        parts.user = input.aliases.hide(
+          agent_user_raw(input.tools, input.native, input.catalog, input.include_setup, input.include_catalog));
         return parts;
     }
 
     std::string build_resume_message(
-      basic_context const& v,
-      toolset const&       tools,
-      alias::table const&  aliases,
-      bool                 native,
-      std::string const&   catalog,
-      bool                 catalog_changed,
-      std::string_view     instructions,
-      std::string_view     model,
-      bool                 agents) {
+      toolset const&      tools,
+      alias::table const& aliases,
+      bool                native,
+      std::string const&  catalog,
+      bool                catalog_changed,
+      std::string_view    instructions,
+      std::string_view    model,
+      bool                agents) {
         prompt_input const input{
-          .chain           = v,
           .tools           = tools,
           .aliases         = aliases,
           .native          = native,

@@ -16,14 +16,14 @@ namespace dana {
         constexpr std::string_view kSummary =
           "Exclude files from every file prompt in the same batch (fuzzy-picked when no pattern is given).";
 
-        node_task execute_files_exclude(basic_context& v) {
-            file_filter const filter = file_filter::from(v.prior(), v.env());
+        node_task execute_files_exclude() {
+            file_filter const filter = file_filter::from(context.prior(), context.env());
 
             bool                     clear = false;
             bool                     list  = false;
             std::vector<std::string> patterns;
 
-            for (auto const arg : v.args()) {
+            for (auto const arg : context.args()) {
                 if (arg == "--clear") {
                     clear = true;
                 } else if (arg == "--list") {
@@ -39,17 +39,17 @@ namespace dana {
                 patterns.clear();
             } else if (patterns.empty() && !list) {
                 // No pattern names a file to exclude: pick them.
-                for (auto const& picked : select_files(v.env(), filter)) {
-                    patterns.push_back(display_path(v.env(), picked));
+                for (auto const& picked : select_files(context.env(), filter)) {
+                    patterns.push_back(display_path(context.env(), picked));
                 }
                 if (patterns.empty()) {
-                    v.diagnostic_buffer() = "files.exclude: no files selected\n";
+                    context.diagnostic_buffer() = "files.exclude: no files selected\n";
                     co_return;
                 }
             }
 
             auto const fact = clear ? std::string{} : filter.exclude_fact(patterns);
-            v.published().set(fact_keys::excluded_files, fact);
+            context.published().set(fact_keys::excluded_files, fact);
 
             if (list || clear) {
                 std::string report = clear ? "files.exclude: cleared\n" : "files.exclude:\n";
@@ -65,7 +65,7 @@ namespace dana {
                         }
                     }
                 }
-                v.diagnostic_buffer() = std::move(report);
+                context.diagnostic_buffer() = std::move(report);
             }
         }
 

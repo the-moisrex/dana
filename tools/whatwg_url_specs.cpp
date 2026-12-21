@@ -10,10 +10,10 @@
 
 namespace dana {
 
-    static node_task execute_whatwg_url_specs(basic_context& v) {
-        auto head_lines = input_head_lines_or_throw(v);
+    static node_task execute_whatwg_url_specs() {
+        auto head_lines = input_head_lines_or_throw();
 
-        auto sections = positional_args(v);
+        auto sections = positional_args();
 
         std::string output = R"PROMPT(Review the following sections from the WHATWG URL specification.
 Ensure that any code, fixes, or analysis strictly adhere to these standard algorithms and definitions.
@@ -27,7 +27,7 @@ Ensure that any code, fixes, or analysis strictly adhere to these standard algor
             output += toolkit::whatwg_help();
             output += "```\n\n";
             co_yield output;
-            v.diagnostic_buffer() =
+            context.diagnostic_buffer() =
               "Warning: No queries provided. Use 'list' to see sections or provide specific keywords.\n";
             co_return;
         }
@@ -51,7 +51,7 @@ Ensure that any code, fixes, or analysis strictly adhere to these standard algor
         try {
             output += trim_context_nl(toolkit::whatwg_query(queries), head_lines);
         } catch (std::exception const& error) {
-            v.diagnostic_buffer() = std::format("whatwg-url-specs: {}\n", error.what());
+            context.diagnostic_buffer() = std::format("whatwg-url-specs: {}\n", error.what());
         }
         output += "```\n\n";
 

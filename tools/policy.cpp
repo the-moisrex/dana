@@ -72,9 +72,9 @@ namespace dana {
             return line;
         }
 
-        node_task execute_policy_list(basic_context& v) {
-            policy_list_options const opts = parse_list_args(v.args());
-            policy::engine const      engine(v.env());
+        node_task execute_policy_list() {
+            policy_list_options const opts = parse_list_args(context.args());
+            policy::engine const      engine(context.env());
 
             std::vector<policy::engine::rule_info> const rules = engine.rules();
             nlohmann::json                               array = nlohmann::json::array();
@@ -113,9 +113,9 @@ namespace dana {
             co_yield out;
         }
 
-        node_task execute_policy_reset(basic_context& v) {
+        node_task execute_policy_reset() {
             bool yes = false;
-            for (auto const& arg : v.args()) {
+            for (auto const& arg : context.args()) {
                 if (arg == "--yes" || arg == "-y") {
                     yes = true;
                 } else {
@@ -126,7 +126,7 @@ namespace dana {
                 throw soft_error{"prompt policy.reset: this clears your user policy; pass --yes to confirm\n"};
             }
 
-            policy::engine engine(v.env());
+            policy::engine engine(context.env());
             if (engine.user_policy().empty()) {
                 throw soft_error{"prompt policy.reset: no user policy location (set XDG_CONFIG_HOME or HOME)\n"};
             }

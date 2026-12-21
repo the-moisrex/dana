@@ -66,15 +66,15 @@ namespace dana {
             return out;
         }
 
-        nolint_options parse_nolint_args(basic_context const& v) {
+        nolint_options parse_nolint_args() {
             nolint_options opts;
-            for (std::size_t i = 0; i < v.args().size();) {
-                std::string_view const arg       = v.args()[i];
+            for (std::size_t i = 0; i < context.args().size();) {
+                std::string_view const arg       = context.args()[i];
                 auto const             value_arg = [&](std::string_view flag) -> std::string_view {
-                    if (i + 1 >= v.args().size()) {
+                    if (i + 1 >= context.args().size()) {
                         throw usage_error{"nolint: " + std::string(flag) + " requires a value\n"};
                     }
-                    return v.args()[i + 1];
+                    return context.args()[i + 1];
                 };
 
                 if (arg == "--line") {
@@ -156,15 +156,12 @@ namespace dana {
         // Apply one `edit --line N --expect <old> --new <new>` in the same process.
         // Reusing `edit` means nolint inherits its atomic write, stale-snapshot guard
         // and error messages instead of duplicating them.
-        void run_edit(basic_context const& v,
-                      std::string const&   file,
-                      std::size_t          line,
-                      std::string const&   old_line,
-                      std::string const&   new_line) {
+        void
+        run_edit(std::string const& file, std::size_t line, std::string const& old_line, std::string const& new_line) {
             std::vector<std::string>
               argv{"--line", std::to_string(line), "--expect", old_line, "--new", new_line, file};
             text::string_views const args(argv);
-            (void) run_sub_tool(v, "edit", args, std::nullopt, nullptr, false);
+            (void) run_sub_tool("edit", args, std::nullopt, nullptr, false);
         }
 
         std::string comment(std::string_view keyword, std::string const& checks) {
@@ -191,8 +188,8 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_nolint(basic_context& v) {
-        nolint_options const opts = parse_nolint_args(v);
+    static node_task execute_nolint() {
+        nolint_options const opts = parse_nolint_args();
         auto const           path = std::filesystem::path{opts.file};
 
         auto const        text  = read_all(path);
@@ -218,7 +215,7 @@ namespace dana {
             }
             std::string const new_line = old_line + " " + comment("NOLINT", opts.checks);
             if (!opts.dry_run) {
-                run_edit(v, opts.file, *opts.line, old_line, new_line);
+                run_edit(opts.file, *opts.line, old_line, new_line);
             }
             co_yield std::string{opts.dry_run ? "nolint (dry-run): would add " : "nolint: added "} + bare + " to " +
               opts.file + ":" + std::to_string(*opts.line) + "\n" + new_line + "\n";
@@ -247,8 +244,8 @@ namespace dana {
             opts.checks);
         if (!opts.dry_run) {
             // END first, then BEGIN: inserting before `--line` shifts every later line.
-            run_edit(v, opts.file, *opts.end, back, back + "\n" + end_line);
-            run_edit(v, opts.file, *opts.line, first, begin_line + "\n" + first);
+            run_edit(opts.file, *opts.end, back, back + "\n" + end_line);
+            run_edit(opts.file, *opts.line, first, begin_line + "\n" + first);
         }
         std::string const wrap = opts.checks.empty() ? std::string{"NOLINT" "BEGIN/NOLINT" "END"}
                                                      : "NOLINT" "BEGIN/NOLINT" "END(" + opts.checks + ")";

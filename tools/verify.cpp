@@ -476,12 +476,12 @@ than inventing missing source or hunk coordinates.
 
     } // namespace
 
-    static node_task execute_verify(basic_context& v) {
-        auto const head_lines = head_lines_or_throw(v);
-        auto       pos_args   = positional_args(v);
+    static node_task execute_verify() {
+        auto const head_lines = head_lines_or_throw();
+        auto       pos_args   = positional_args();
         // positional_args drops --no-dedup; verify forwards it to git-dirty so the
         // escape hatch reaches the prompt that actually emits the files.
-        if (std::ranges::any_of(v.args(),
+        if (std::ranges::any_of(context.args(),
                                 [](std::string_view const arg) {
                                     return arg == kNoDedupFlag;
                                 }))
@@ -495,10 +495,10 @@ than inventing missing source or hunk coordinates.
         // ones, and a scope becomes an extra AND group. git-dirty inherits the
         // chain facts itself, so the forwarded arguments only need the flags
         // given to `.verify`.
-        file_filter const chain = file_filter::from(v.prior(), v.env());
+        file_filter const chain = file_filter::from(context.prior(), context.env());
         std::string       scope_spec;
-        if (chain.has_root() && !v.env().git_root.empty()) {
-            scope_spec = chain.root().lexically_relative(v.env().git_root).generic_string();
+        if (chain.has_root() && !context.env().git_root.empty()) {
+            scope_spec = chain.root().lexically_relative(context.env().git_root).generic_string();
             if (scope_spec == ".") {
                 scope_spec.clear();
             }
@@ -514,7 +514,7 @@ than inventing missing source or hunk coordinates.
         // This is another AND group, so explicit `--only`/FILE arguments intersect
         // with the earlier selection instead of replacing it.
         std::vector<std::string> const prior_files =
-          opts.all ? std::vector<std::string>{} : prior_scope_files(v.prior());
+          opts.all ? std::vector<std::string>{} : prior_scope_files(context.prior());
         if (!prior_files.empty()) {
             filter = filter.with(prior_files, {});
         }
@@ -534,7 +534,7 @@ than inventing missing source or hunk coordinates.
             return arg == "--full" || arg == "-f" || arg == "--full-diff" || arg == "-F";
         });
         std::vector<symbol_range> const ranges =
-          (opts.all || opts.file || explicit_full) ? std::vector<symbol_range>{} : parse_symbol_ranges(v.prior());
+          (opts.all || opts.file || explicit_full) ? std::vector<symbol_range>{} : parse_symbol_ranges(context.prior());
 
         // Piped stdin wins; otherwise run git-dirty with the forwarded arguments.
         // Preserve context formatting: file rendering belongs to git-dirty, and
@@ -543,8 +543,8 @@ than inventing missing source or hunk coordinates.
         // A non-TTY harness (CI, an agent shell) attaches an empty pipe, so
         // `piped()` alone is not enough: only non-empty piped input replaces the
         // git-dirty context. Otherwise `.verify` would silently verify nothing.
-        std::string context;
-        bool const  piped = v.input().piped() && !v.input().text().empty();
+        std::string diff_text;
+        bool const  piped = context.input().piped() && !context.input().text().empty();
 
         // With nothing to verify, `.verify` contributes no block: the chain keeps
         // whatever earlier steps produced (a note, a file selection, a symbol) and
@@ -554,15 +554,15 @@ than inventing missing source or hunk coordinates.
         // `.files`/`.spp` step would otherwise leave behind, so `.spp X .verify
         // .ai.*` and `.files X .verify .chat.*` still fail.
         auto const no_changes = [&](std::string_view message) {
-            if (v.index() == 0 && !piped) [[unlikely]] {
+            if (context.index() == 0 && !piped) [[unlikely]] {
                 throw soft_error{std::string(message)};
             }
-            v.diagnostic_buffer() = std::string(message);
-            v.published().set(fact_keys::no_changes, "1");
+            context.diagnostic_buffer() = std::string(message);
+            context.published().set(fact_keys::no_changes, "1");
         };
 
         if (piped) {
-            context = v.input().text();
+            diff_text = context.input().text();
         } else {
             std::vector<std::string_view> args;
             args.reserve(parsed.forward.size() + parsed.opts.only.size() + parsed.opts.exclude.size() + 4);
@@ -607,8 +607,8 @@ than inventing missing source or hunk coordinates.
                 scope_facts = std::move(scoped);
             }
 
-            auto sub      = run_sub_tool(v, "git-dirty", args, std::nullopt, scope_facts ? &*scope_facts : nullptr);
-            v.published() = std::move(sub.published());
+            auto sub            = run_sub_tool("git-dirty", args, std::nullopt, scope_facts ? &*scope_facts : nullptr);
+            context.published() = std::move(sub.published());
 
             // Remove trailing line endings without copying the entire context.
             while (!sub.out().empty() && (sub.out().back() == '\n' || sub.out().back() == '\r')) {
@@ -620,28 +620,28 @@ than inventing missing source or hunk coordinates.
                 co_return;
             }
 
-            context = std::move(sub.out());
+            diff_text = std::move(sub.out());
         }
 
         // Piped input is filtered here; git-dirty already applied the same filter.
         if (piped && filter.has_patterns()) {
-            context = filter.filter_diff(context);
-            if (context.empty()) [[unlikely]] {
+            diff_text = filter.filter_diff(diff_text);
+            if (diff_text.empty()) [[unlikely]] {
                 no_changes("No changes left after applying --exclude/--only filters.\n");
                 co_return;
             }
         }
 
         if (!ranges.empty()) {
-            context = filter_symbol_context(context, ranges);
-            if (context.empty()) [[unlikely]] {
+            diff_text = filter_symbol_context(diff_text, ranges);
+            if (diff_text.empty()) [[unlikely]] {
                 no_changes("No changes left after narrowing to the selected symbols.\n");
                 co_return;
             }
         }
 
         std::string output{verify_instructions()};
-        output += trim_context_nl(context, head_lines);
+        output += trim_context_nl(diff_text, head_lines);
         if (!output.ends_with('\n')) {
             output.push_back('\n');
         }

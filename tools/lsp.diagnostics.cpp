@@ -13,9 +13,9 @@ namespace dana {
 
     namespace {
 
-        json diagnostic_to_json(basic_context const& v, std::filesystem::path const& path, json const& diagnostic) {
+        json diagnostic_to_json(std::filesystem::path const& path, json const& diagnostic) {
             json out{
-              {"path", lsp_prompt::display_path(v, path)}
+              {"path", lsp_prompt::display_path(path)}
             };
             if (diagnostic.contains("range") && diagnostic.at("range").is_object()) {
                 auto const& range = diagnostic.at("range");
@@ -38,8 +38,8 @@ namespace dana {
             return out;
         }
 
-        node_task execute_lsp_diagnostics(basic_context& v) {
-            auto opt = lsp_prompt::parse_common(v.args());
+        node_task execute_lsp_diagnostics() {
+            auto opt = lsp_prompt::parse_common(context.args());
 
             std::vector<std::filesystem::path> explicit_files;
             for (std::size_t i = 0; i < opt.rest.size(); ++i) {
@@ -53,12 +53,12 @@ namespace dana {
                 }
             }
 
-            auto const files = lsp_prompt::target_files(v, explicit_files);
+            auto const files = lsp_prompt::target_files(explicit_files);
             if (files.empty()) {
                 throw usage_error("lsp.diagnostics: expected at least one FILE (or a preceding `.read`)\n");
             }
 
-            auto const resolved   = lsp_prompt::resolve_server(v, opt, files.front());
+            auto const resolved   = lsp_prompt::resolve_server(opt, files.front());
             auto const timeout_ms = static_cast<std::int64_t>(opt.timeout.count());
 
             std::vector<std::pair<std::string, json>> steps;
@@ -74,7 +74,7 @@ namespace dana {
                 });
             }
 
-            auto const results = lsp_prompt::run_sequence(v, opt, resolved, steps);
+            auto const results = lsp_prompt::run_sequence(opt, resolved, steps);
 
             json all = json::array();
             for (std::size_t i = 0; i < results.size() && i < files.size(); ++i) {
@@ -82,7 +82,7 @@ namespace dana {
                     continue;
                 }
                 for (auto const& diagnostic : results[i]) {
-                    all.push_back(diagnostic_to_json(v, files[i], diagnostic));
+                    all.push_back(diagnostic_to_json(files[i], diagnostic));
                 }
             }
 

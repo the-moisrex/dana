@@ -10,19 +10,19 @@
 
 namespace dana {
 
-    static node_task execute_list(basic_context& v) {
+    static node_task execute_list() {
         // This prompt embeds no files, so --head is validated (and stripped) but
         // its value is never used.
-        head_lines_or_throw(v);
+        head_lines_or_throw();
 
         bool names_only = false;
-        for (std::size_t i = 0; i < v.args().size(); ++i) {
-            if (v.args()[i] == "--head") {
+        for (std::size_t i = 0; i < context.args().size(); ++i) {
+            if (context.args()[i] == "--head") {
                 ++i;
-            } else if (v.args()[i] == "--names") {
+            } else if (context.args()[i] == "--names") {
                 names_only = true;
             } else {
-                throw usage_error{"prompt list: unknown argument: " + std::string(v.args()[i]) + "\n", {}, true};
+                throw usage_error{"prompt list: unknown argument: " + std::string(context.args()[i]) + "\n", {}, true};
             }
         }
 
@@ -61,7 +61,7 @@ namespace dana {
 
         output += std::format("\n{} prompts\n", sorted.size());
         co_yield output;
-        v.set_no_clipboard(true);
+        context.set_no_clipboard(true);
     }
 
     constexpr std::string_view help_list = R"HELP(Usage: prompt list [--names]

@@ -32,15 +32,15 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_git_worktree_diff(basic_context& v) {
-        auto const head_lines = head_lines_or_throw(v);
+    static node_task execute_git_worktree_diff() {
+        auto const head_lines = head_lines_or_throw();
 
         if (!git::is_inside_worktree()) [[unlikely]] {
             throw soft_error{"prompt git.worktree.diff: Error: Not inside a git repository.\n"};
         }
 
         // Custom flags: --not <commit>, --base <branch>; everything else is a file.
-        auto rest = positional_args(v);
+        auto rest = positional_args();
 
         std::string              base_branch;
         std::string              not_commit;
@@ -66,9 +66,9 @@ namespace dana {
 
         base_branch = detect_base_branch(base_branch);
 
-        file_filter const filter = file_filter::from(v.prior(), v.env());
+        file_filter const filter = file_filter::from(context.prior(), context.env());
         std::string       spec;
-        if (filter.has_root() && !v.env().git_root.empty()) {
+        if (filter.has_root() && !context.env().git_root.empty()) {
             spec = filter.root().string();
         }
 
@@ -78,7 +78,7 @@ namespace dana {
         request.exclude_revision = not_commit;
         if (!files.empty()) {
             for (auto const& f : files) {
-                if (filter.selected(v.env().git_root / f)) {
+                if (filter.selected(context.env().git_root / f)) {
                     request.pathspec.push_back(f);
                 }
             }
@@ -97,7 +97,7 @@ namespace dana {
             co_yield output;
             co_return;
         }
-        v.diagnostic_buffer() = "No diffs found between current branch and " + base_branch + ".\n";
+        context.diagnostic_buffer() = "No diffs found between current branch and " + base_branch + ".\n";
     }
 
     constexpr std::string_view help_git_worktree_diff =

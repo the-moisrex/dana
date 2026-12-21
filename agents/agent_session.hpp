@@ -39,7 +39,7 @@ namespace dana::agents {
     };
 
     struct [[nodiscard]] agent_session {
-        agent_session(basic_context& ctx, agent_flags flags);
+        agent_session(agent_flags flags);
 
         agent_session(agent_session const&)            = delete;
         agent_session& operator=(agent_session const&) = delete;
@@ -73,6 +73,10 @@ namespace dana::agents {
 
         [[nodiscard]] std::string const& initial_prompt() const noexcept {
             return initial_;
+        }
+
+        [[nodiscard]] basic_context& agent_view() noexcept {
+            return agent_view_;
         }
 
         [[nodiscard]] basic_context const& agent_view() const noexcept {
@@ -109,10 +113,6 @@ namespace dana::agents {
 
         [[nodiscard]] agent_ui& ui() noexcept {
             return ui_;
-        }
-
-        [[nodiscard]] basic_context& ctx() noexcept {
-            return *ctx_;
         }
 
         [[nodiscard]] catalog_snapshot const* snapshot() const noexcept {

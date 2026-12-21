@@ -23,17 +23,17 @@ Examples:
   prompt .note "first task" .chat.grok .clear .note "unrelated second task" .chat.grok
 )HELP";
 
-    static node_task clear_node(basic_context& ctx) {
-        if (!ctx.args().empty()) [[unlikely]] {
+    static node_task clear_node() {
+        if (!context.args().empty()) [[unlikely]] {
             throw usage_error{"prompt clear: does not take arguments\n" + std::string(help_clear)};
         }
 
         // A silent passthrough-like sink: it emits nothing and clears the
         // accumulated chain context immediately. Already-emitted output and the
         // clipboard are untouched.
-        ctx.set_no_clipboard(true);
-        ctx.clear();
-        co_await ctx.next();
+        context.set_no_clipboard(true);
+        context.clear();
+        co_await context.next();
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

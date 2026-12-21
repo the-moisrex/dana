@@ -98,8 +98,8 @@ namespace dana {
             return out;
         }
 
-        std::filesystem::path derived_name(basic_context const& v) {
-            std::filesystem::path const hinted{std::string(v.prior().get(fact_keys::save_stem).value_or(""))};
+        std::filesystem::path derived_name() {
+            std::filesystem::path const hinted{std::string(context.prior().get(fact_keys::save_stem).value_or(""))};
             std::filesystem::path       name{safe_stem(hinted.filename().string())};
             if (name.extension().empty()) {
                 name += ".md";
@@ -120,8 +120,8 @@ namespace dana {
         // The directory a `.skill.gen` chain saves into: the same layout the `skill`
         // prompt loads (`<XDG_DATA_HOME>/agents/skills/<name>/SKILL.md`). Nullopt when
         // the chain is not saving a skill or the home directory is unknown.
-        std::optional<std::filesystem::path> skill_directory(basic_context const& v) {
-            auto const kind = v.prior().get(fact_keys::save_kind);
+        std::optional<std::filesystem::path> skill_directory() {
+            auto const kind = context.prior().get(fact_keys::save_kind);
             if (!kind || *kind != "skill") {
                 return std::nullopt;
             }
@@ -129,7 +129,7 @@ namespace dana {
             if (base.empty()) {
                 return std::nullopt;
             }
-            std::string raw = std::string(v.prior().get(fact_keys::save_stem).value_or(""));
+            std::string raw = std::string(context.prior().get(fact_keys::save_stem).value_or(""));
             if (raw.empty()) {
                 raw = "skill-" + now_stamp();
             }
@@ -251,7 +251,7 @@ namespace dana {
             }
         }
 
-        save_config parse_args(basic_context const& v, command_info const& cmd) {
+        save_config parse_args(command_info const& cmd) {
             save_config cfg;
             bool        options = true;
             auto        help    = [&] {
@@ -264,7 +264,7 @@ namespace dana {
                 cfg.kind = kind;
             };
 
-            for (std::string_view const arg : v.args()) {
+            for (std::string_view const arg : context.args()) {
                 if (options && arg == "--") {
                     options = false;
                     continue;
@@ -304,8 +304,8 @@ namespace dana {
             return cfg;
         }
 
-        void preflight_impl(basic_context const& v, command_info const& cmd) {
-            save_config const cfg  = parse_args(v, cmd);
+        void preflight_impl(command_info const& cmd) {
+            save_config const cfg  = parse_args(cmd);
             target_plan const plan = plan_target(cfg);
 
             ensure_directory(plan.directory, cmd);
@@ -325,12 +325,12 @@ namespace dana {
             check_writable_directory(plan.directory, cmd);
         }
 
-        void preflight_save(basic_context const& v) {
-            preflight_impl(v, kSave);
+        void preflight_save() {
+            preflight_impl(kSave);
         }
 
-        void preflight_flush(basic_context const& v) {
-            preflight_impl(v, kFlush);
+        void preflight_flush() {
+            preflight_impl(kFlush);
         }
 
         // Whether the arguments name an explicit file/directory. `--dir`/`--file` take
@@ -365,9 +365,9 @@ namespace dana {
             }
         }
 
-        void run_save(basic_context& v, command_info const& cmd) {
-            save_config const cfg = parse_args(v, cmd);
-            std::string const content(v.text());
+        void run_save(command_info const& cmd) {
+            save_config const cfg = parse_args(cmd);
+            std::string const content(context.text());
             if (content.empty() && !cfg.allow_empty) {
                 throw soft_error{
                   std::format("{}no context to save (pass --allow-empty to write an empty file)\n", prefix(cmd))};
@@ -382,14 +382,14 @@ namespace dana {
             if (plan.file) {
                 target = *plan.file;
             } else if (!cfg.target) {
-                if (auto skill_dir = skill_directory(v)) {
+                if (auto skill_dir = skill_directory()) {
                     ensure_directory(*skill_dir, cmd);
                     target = *skill_dir / "SKILL.md";
                 } else {
-                    target = plan.directory / derived_name(v);
+                    target = plan.directory / derived_name();
                 }
             } else {
-                target = plan.directory / derived_name(v);
+                target = plan.directory / derived_name();
             }
             std::error_code ec;
             if (std::filesystem::is_directory(target, ec)) {
@@ -433,23 +433,23 @@ namespace dana {
                 throw soft_error{std::format("{}cannot write {}: {}\n", prefix(cmd), target.string(), ec.message())};
             }
 
-            v.set_no_clipboard(true);
-            v.diagnostic_buffer() = std::format("{}wrote {}\n", prefix(cmd), target.string());
+            context.set_no_clipboard(true);
+            context.diagnostic_buffer() = std::format("{}wrote {}\n", prefix(cmd), target.string());
             // `.flush` is `.save` + `.clear`: only a completed write discards the
             // context (a failed save throws above and leaves it intact).
-            v.set_clear(cmd.clear_after);
+            context.set_clear(cmd.clear_after);
         }
 
     } // namespace
 
-    static node_task execute_save(basic_context& v) {
-        run_save(v, kSave);
+    static node_task execute_save() {
+        run_save(kSave);
 
         co_return;
     }
 
-    static node_task execute_flush(basic_context& v) {
-        run_save(v, kFlush);
+    static node_task execute_flush() {
+        run_save(kFlush);
 
         co_return;
     }

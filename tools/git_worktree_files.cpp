@@ -37,14 +37,14 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_git_worktree_files(basic_context& v) {
-        auto opts = file_options_or_throw(v);
+    static node_task execute_git_worktree_files() {
+        auto opts = file_options_or_throw();
 
         if (!git::is_inside_worktree()) [[unlikely]] {
             throw soft_error{"prompt git.worktree.files: Error: Not inside a git repository.\n"};
         }
 
-        auto rest = positional_args(v);
+        auto rest = positional_args();
 
         std::string              base_branch;
         std::string              not_commit;
@@ -70,9 +70,9 @@ namespace dana {
 
         base_branch = detect_base_branch(base_branch);
 
-        file_filter const filter = file_filter::from(v.prior(), v.env());
+        file_filter const filter = file_filter::from(context.prior(), context.env());
         std::string       spec;
-        if (filter.has_root() && !v.env().git_root.empty()) {
+        if (filter.has_root() && !context.env().git_root.empty()) {
             spec = filter.root().string();
         }
 
@@ -93,25 +93,25 @@ namespace dana {
 
         if (filter.has_patterns()) {
             std::erase_if(changed_files, [&](std::string_view file) {
-                return !filter.selected(v.env().git_root / file);
+                return !filter.selected(context.env().git_root / file);
             });
         }
 
         if (changed_files.empty()) {
-            v.diagnostic_buffer() = "No changed files found between current branch and " + base_branch + ".\n";
+            context.diagnostic_buffer() = "No changed files found between current branch and " + base_branch + ".\n";
             co_return;
         }
 
         std::optional<std::filesystem::path> git_root;
-        if (!v.env().git_root.empty()) {
-            git_root = v.env().git_root;
+        if (!context.env().git_root.empty()) {
+            git_root = context.env().git_root;
         }
 
         std::string output;
         std::string error;
-        file_scope  scope(v.prior());
+        file_scope  scope(context.prior());
         for (auto const& file : changed_files) {
-            auto resolved = resolve_input_file(v.env(), file);
+            auto resolved = resolve_input_file(context.env(), file);
             if (!resolved) {
                 error += std::format("prompt git.worktree.files: file not found: {}\n", file);
                 continue;
@@ -145,14 +145,14 @@ namespace dana {
             header += "\n\n";
             std::string const body =
               fenced_file_body(lang, number_lines(trim_context_nl(raw, opts.head_lines), opts.numbered), true);
-            output += render_file_block(rel.string(), header, body, attrs, v.api_mode());
+            output += render_file_block(rel.string(), header, body, attrs, context.api_mode());
         }
 
         if (!error.empty()) {
-            v.diagnostic_buffer() = std::move(error);
+            context.diagnostic_buffer() = std::move(error);
         }
         co_yield output;
-        v.published().set(fact_keys::files, scope.fact());
+        context.published().set(fact_keys::files, scope.fact());
     }
 
     static void render_help_git_worktree_files(std::ostream& os) {

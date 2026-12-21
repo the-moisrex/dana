@@ -11,47 +11,51 @@ Companion skills: `tool-development`, `file-filter`, `sinks`, `history`.
 
 One type owns the invocation: `dana::basic_context` (`runtime/basic_context.hpp`)
 is everything a segment may **read** and everything it may **produce**. Tools
-are middleware nodes (`dana::node_task node(dana::basic_context& ctx)`) that
-emit typed output events (`co_yield chunk`, `co_yield out(chunk)`,
-`co_yield err(chunk)`) or write through the context directly. Today independent
+are middleware nodes (`dana::node_task node()`) that emit typed output events
+(`co_yield chunk`, `co_yield out(chunk)`, `co_yield err(chunk)`) or write
+through the ambient context directly. The current context is accessed through
+the dynamically scoped `dana::context` proxy with `.` syntax
+(`context.args()`, `context.out()`, `context.emit(...)`); the dispatcher binds
+it at each synchronous resume boundary via `runtime/dynamic_scope.hpp`. Never
+store a `dynamic_scope` across a real coroutine suspension. Today independent
 segments without piped stdin still run in forked parallel batches on independent
 per-segment contexts and never share mutable chain state; the middleware target
 is sequential execution by default, with any parallel batch opt-in behind the
 executor seam.
 
-- **Reading** (`ctx.`): `ctx.name()`, `ctx.args()` (a span — `.empty()`,
-  `.size()`, indexed), `ctx.text()` (the accumulated chain context, which a
-  sink reads), `ctx.body()` (the raw `.each` body tokens, empty for every tool
-  that is not registered with `takes_body`; `ctx.body_plan()` exposes the parsed
-  structured body invocations) and `ctx.stream()` (the
+- **Reading** (`context.`): `context.name()`, `context.args()` (a span — `.empty()`,
+  `.size()`, indexed), `context.text()` (the accumulated chain context, which a
+  sink reads), `context.body()` (the raw `.each` body tokens, empty for every tool
+  that is not registered with `takes_body`; `context.body_plan()` exposes the parsed
+  structured body invocations) and `context.stream()` (the
   live-terminal writers, set by the dispatcher for a streaming sink only).
-  `ctx.prior()` holds facts earlier segments declared or published,
-  `ctx.env()` (`git_root`/`exe_path`/…), `ctx.input()` is the shared stdin, and
-  `ctx.chain()` is the chain state when the invocation runs inside a chain.
+  `context.prior()` holds facts earlier segments declared or published,
+  `context.env()` (`git_root`/`exe_path`/…), `context.input()` is the shared stdin, and
+  `context.chain()` is the chain state when the invocation runs inside a chain.
   `declaration`/`finalize_view` follow the same pattern with
   `prior_of`/`env_of`/`declared_of` and `env_of`/`known_of`.
-- **Writing** (`ctx.`): `ctx.emit(...)`/`ctx.write_stdout(...)`/`ctx.out()`
-  (stdout — sanitised, piped onward, clipboarded), `ctx.write_stderr(...)`/
-  `ctx.err()` (stderr, exit stays 0), `ctx.diagnostic_buffer()` (old
-  `result.err` diagnostics), `ctx.published()` (facts later segments read),
-  `ctx.set_no_clipboard(...)`, `ctx.clear_requested()`, and the direct chain
-  operations `ctx.append_context(...)`, `ctx.replace_context(...)`,
-  `ctx.clear()`, `ctx.restore(...)`.
+- **Writing** (`context.`): `context.emit(...)`/`context.write_stdout(...)`/`context.out()`
+  (stdout — sanitised, piped onward, clipboarded), `context.write_stderr(...)`/
+  `context.err()` (stderr, exit stays 0), `context.diagnostic_buffer()` (old
+  `result.err` diagnostics), `context.published()` (facts later segments read),
+  `context.set_no_clipboard(...)`, `context.clear_requested()`, and the direct chain
+  operations `context.append_context(...)`, `context.replace_context(...)`,
+  `context.clear()`, `context.restore(...)`.
 - **Fail by throwing** (`runtime/errors.hpp`): `usage_error` (exit 2),
   `soft_error` (exit 1), or `tool_error` with `message`, `partial_output`,
   `no_clipboard`, `stdin_consumed`. `main.cpp` catches them once; a failed
   tool's partial stdout is still accumulated and the chain continues.
 - **Stdin:** chained tools share the **original** piped stdin, and it is
-  spend-once: a tool that reads it calls `ctx.input().spend()`
-  (`ctx.input().text()`, then `ctx.input().spend()`, with
-  `embed_stdin(ctx.input().text(), …)` formatting it). `ctx.input().piped()`
-  says a pipe was attached at all; `ctx.input().available()` says nobody has
+  spend-once: a tool that reads it calls `context.input().spend()`
+  (`context.input().text()`, then `context.input().spend()`, with
+  `embed_stdin(context.input().text(), …)` formatting it). `context.input().piped()`
+  says a pipe was attached at all; `context.input().available()` says nobody has
   read it yet.
 - **Parallelism:** with no piped stdin the dispatcher currently runs independent
   segments in parallel (forked children; tools must not assume they are the only
   segment running) and emits their results in argv order. Piped stdin keeps the
   chain sequential. A forked segment sees the **declarations** collected before
-  the batch (that is what they are for) but never a sibling's `ctx.published()`
+  the batch (that is what they are for) but never a sibling's `context.published()`
   artifacts: those are folded back by the parent once the batch completes, and
   only later runs read them. A batch containing a file source (`file_effect::embeds`)
   or a file-filter step (`file_effect::filters`) is therefore run **sequentially**, in
@@ -72,7 +76,7 @@ points, with two merge rules:
   identity derived purely from `d.args`/`d.env` (cheap: no I/O, no fzf, no
   network; a failing declaration is swallowed and the segment falls back to its
   own arguments).
-- **Artifacts** — `ctx.published().set(key, value)` after a successful segment, with
+- **Artifacts** — `context.published().set(key, value)` after a successful segment, with
   the **last** writer winning, i.e. the nearest successful preceding segment.
   That is exactly what `.save`'s filename wants.
 
@@ -84,7 +88,7 @@ order resolve the same instrument. `.delegate` and `.expect` publish
 `keys::save_wants_name` (a presence-only marker, with no target of its own) so
 `.delegate` can ask the AI to name the file. File tools share `keys::files`
 (`files.emitted`), the newline-separated canonical paths whose content the chain
-has already embedded: a tool builds a `file_scope` from `ctx.prior()`
+has already embedded: a tool builds a `file_scope` from `context.prior()`
 (`runtime/file_scope.hpp`), skips `seen()` files, `mark()`s what it embeds and
 publishes the ordered union as its artifact, so
 `prompt .read.grep X .files.grep X .files X .read X` embeds each file once. A
@@ -101,7 +105,7 @@ newline-separated OR patterns), `.files.exclude` publishes
 `keys::excluded_files` (`files.excluded`, newline-separated patterns that
 accumulate) and `.files.scope` publishes `keys::file_root` (`files.root`, an
 absolute directory, last writer wins). Every file tool builds a
-`file_filter` from `ctx.prior()` (`runtime/file_filter.hpp`) and applies
+`file_filter` from `context.prior()` (`runtime/file_filter.hpp`) and applies
 `selected()` before `file_scope` dedup and emission; a filter step sets
 `.files = file_effect::filters` (also serializing a batch). See the `file-filter` skill.
 

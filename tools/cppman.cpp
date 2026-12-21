@@ -3,14 +3,15 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
+#include <format>
 #include <string>
 #include <vector>
 
 namespace {
-    dana::node_task execute_cppman(dana::basic_context& v) {
-        auto const head_lines = head_lines_or_throw(v);
+    dana::node_task execute_cppman() {
+        auto const head_lines = dana::head_lines_or_throw();
 
-        auto const pages = positional_args(v);
+        auto const pages = dana::positional_args();
 
         if (!dana::process::tool_exists("cppman")) {
             throw dana::soft_error{
@@ -27,7 +28,7 @@ namespace {
 
             // cppman "$page" 2>/dev/null | col -bx — col's status gates the branch;
             // cppman's stderr is discarded exactly like the script.
-            std::vector<std::string> storage = {"bash", "-c", "cppman \"$0\" 2>/dev/null | col -bx", page};
+            std::vector<std::string> storage = {"bash", "-c", "cppman \"$0\" 2>/dev/null | col -bx", std::string(page)};
             auto const               result  = dana::process::run_command(storage);
 
             if (result.exit_code == 0) {

@@ -40,7 +40,6 @@ namespace dana {
     // through context::write_stderr. The command still returns its captured result
     // as usual.
     process::command_result run_sink_tool(
-      basic_context&            out,
       std::vector<std::string>  argv,
       std::string               stdin_data,
       std::chrono::milliseconds timeout = std::chrono::milliseconds{0});

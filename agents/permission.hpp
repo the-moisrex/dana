@@ -22,10 +22,6 @@
 #include <string>
 #include <vector>
 
-namespace dana {
-    struct basic_context;
-}
-
 namespace dana::agents {
 
     // The agent's own execution boundary. Empty predicate allows every call;
@@ -70,11 +66,9 @@ namespace dana::agents {
     // grant is a fallback that can only settle an ask (never widen a deny or
     // override an allow). User and project permission files are layered over the
     // defaults, then the agent's own rules.
-    [[nodiscard]] permission::policy build_user_policy(basic_context const&              v,
-                                                       std::span<permission::rule const> agent_rules = {});
+    [[nodiscard]] permission::policy build_user_policy(std::span<permission::rule const> agent_rules = {});
 
     // Join the agent's gate with the transport's callbacks and the user policy.
-    [[nodiscard]] resolved_permission
-    compose_gate(permission_gate agent, transport_policy transport, basic_context const& chain);
+    [[nodiscard]] resolved_permission compose_gate(permission_gate agent, transport_policy transport);
 
 } // namespace dana::agents

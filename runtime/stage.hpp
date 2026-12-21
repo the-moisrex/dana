@@ -154,7 +154,6 @@ namespace dana {
     // usual.
     struct basic_context;
     [[nodiscard]] basic_context run_sub_tool(
-      basic_context const&            parent,
       std::string_view                name,
       text::string_views              args,
       std::optional<std::string_view> stdin_text         = std::nullopt,
@@ -165,7 +164,6 @@ namespace dana {
     // empty. A tool that runs a nested prompt (a subagent) needs this because
     // the AI prompts read their task from the chain text, not stdin.
     [[nodiscard]] basic_context run_sub_tool_text(
-      basic_context const&            parent,
       std::string_view                name,
       text::string_views              args,
       std::string_view                text,

@@ -49,8 +49,8 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_fs8_test(basic_context& v) {
-        auto const head_lines = head_lines_or_throw(v);
+    static node_task execute_fs8_test() {
+        auto const head_lines = head_lines_or_throw();
 
         auto const root = find_foresight_root();
         if (root.empty()) {
@@ -118,16 +118,21 @@ namespace dana {
           "   - col[i] provides indexed access\n";
 
         out += "\n## Example test file (scale_test.cxx)\n";
-        embed_file(out, err, root / "tests/scale_test.cxx", "tests/scale_test.cxx", head_lines, v.api_mode());
+        embed_file(out, err, root / "tests/scale_test.cxx", "tests/scale_test.cxx", head_lines, context.api_mode());
 
         out += "\n## Example: time-dependent test (debounce_test.cxx)\n";
-        embed_file(out, err, root / "tests/debounce_test.cxx", "tests/debounce_test.cxx", head_lines, v.api_mode());
+        embed_file(out,
+                   err,
+                   root / "tests/debounce_test.cxx",
+                   "tests/debounce_test.cxx",
+                   head_lines,
+                   context.api_mode());
 
         out += "\n## Mod source being tested (for reference)\n";
-        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, v.api_mode());
+        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, context.api_mode());
 
         co_yield out;
-        v.diagnostic_buffer() = std::move(err);
+        context.diagnostic_buffer() = std::move(err);
     }
 
     constexpr std::string_view help_fs8_test = R"HELP(Usage: prompt fs8.test [--head N]

@@ -9,6 +9,10 @@
 
 namespace {
 
+    using dana::context;
+    using dana::file_options_or_throw;
+    using dana::positional_args;
+    using dana::resolve_input_file;
 
     // The fenced-block form the native tools use for embedded context.
     std::string embed_text(
@@ -37,12 +41,12 @@ namespace {
           api_mode);
     }
 
-    dana::node_task execute_new(dana::basic_context& v) {
-        auto opts = file_options_or_throw(v);
+    dana::node_task execute_new() {
+        auto opts = file_options_or_throw();
 
         std::string output;
-        if (v.input().piped()) {
-            std::string content(v.input().text());
+        if (context.input().piped()) {
+            std::string content(context.input().text());
             while (!content.empty() && content.back() == '\n') {
                 content.pop_back();
             }
@@ -58,7 +62,7 @@ Create a complete, ready-to-use implementation in `tools/<name>.cpp` that genera
 The dispatcher in `tools/` implements one file per tool; match the style, structure, and helpers of the tools already there.
 
 Requirements for the generated tool:
-- Implement `static dana::node_task execute_<name>(dana::basic_context& ctx)` (or a `node_task` that emits typed output events) and `static void render_help_<name>(std::ostream&)`, then register the tool at the end of the file:
+- Implement `static dana::node_task execute_<name>()` (a `node_task` that emits typed output events) and `static void render_help_<name>(std::ostream&)`, then register the tool at the end of the file:
     DANA_TOOL({
         .name = "<name>",
         .summary = "<summary>",
@@ -68,15 +72,15 @@ Requirements for the generated tool:
   CMake globs tools/*.cpp, so the file registers itself and no other file changes.
 - "<summary>" is the first paragraph of render_help_<name>'s help (verbatim), and it is what `prompt list` prints; it must read as a complete standalone summary.
 - The tool is invoked as `prompt <name> ...`, so the help's Usage line must say `Usage: prompt <name>`.
-- The context is the invocation state: `ctx.args()`, `ctx.input().text()`, `ctx.env().git_root`/`ctx.env().exe_path`, `ctx.text()` (the chain context when this tool is a sink) and `ctx.prior()` (facts earlier segments declared or published). Mutate chain state only through the direct context operations (`ctx.append_context`, `ctx.replace_context`, `ctx.clear`).
-- Write output through the context: `ctx.emit(...)` / `ctx.out()` for stdout (sanitised, piped onward and copied to the clipboard), `ctx.write_stderr(...)` / `ctx.err()` for stderr (the exit status stays 0). Call `ctx.set_no_clipboard(true)` to opt this output out of the clipboard.
+- The ambient `dana::context` proxy is the invocation state (`context.args()`, `context.input().text()`, `context.env().git_root`/`context.env().exe_path`, `context.text()` (the chain context when this tool is a sink) and `context.prior()` (facts earlier segments declared or published)). The dispatcher binds it around every resume boundary; nodes take no `basic_context&` parameter. Mutate chain state only through the direct context operations (`context.append_context`, `context.replace_context`, `context.clear`).
+- Write output through the context: `co_yield chunk` / `context.emit(...)` / `context.out()` for stdout (sanitised, piped onward and copied to the clipboard), `co_yield dana::err(chunk)` / `context.write_stderr(...)` / `context.err()` for stderr (the exit status stays 0). Call `context.set_no_clipboard(true)` to opt this output out of the clipboard.
 DANA_TOOL({
     .name = ...,
     .files = file_effect::embeds,
 });` so the dispatcher runs a batch containing it in argv order. `--no-dedup` (parsed by `file_options`) bypasses the skip for a continuation read.
-- To tell later segments something, publish facts on the context: `ctx.published().set(key, value)`, with the key spelled as a `dana::keys::` constant when one exists. Sibling tools that must agree before they fork (like the `tse` family's instrument) also register a cheap `declare_fn` that publishes argv-derived facts; see `facts.hpp`/`stage.hpp` below.
+- To tell later segments something, publish facts on the context: `context.published().set(key, value)`, with the key spelled as a `dana::keys::` constant when one exists. Sibling tools that must agree before they fork (like the `tse` family's instrument) also register a cheap `declare_fn` that publishes argv-derived facts; see `facts.hpp`/`stage.hpp` below.
 - Report failures by throwing usage_error (exit 2) or soft_error (exit 1) with a message ending in a newline; never call std::exit and never return a non-zero status directly. A segment may run in parallel with unrelated siblings in a forked child: it must not assume it is alone or that it runs first.
-- Accept `--head N`, the value-less `--num`/`--numbered` and `--no-dedup` with file_options_or_throw(v); pass the returned file_options to the embedding helpers (embed_file_block, or number_lines + trim_context_nl + infer_lang) so --num prefixes each embedded line with its line number; split the file arguments with collect_file_args(v) (or positional_args(v) when each token needs custom handling) and embed stdin with embed_stdin(in_of(v).text(), opts.head_lines) when in_of(v).piped().
+- Accept `--head N`, the value-less `--num`/`--numbered` and `--no-dedup` with file_options_or_throw(); pass the returned file_options to the embedding helpers (embed_file_block, or number_lines + trim_context_nl + infer_lang) so --num prefixes each embedded line with its line number; split the file arguments with collect_file_args() (or positional_args() when each token needs custom handling) and embed stdin with embed_stdin(context.input().text(), opts.head_lines) when context.input().piped().
 - Render the help from the shared pieces: file_usage_help("<name>"[, tail, pipe, prefix]) for the usage lines and file_options_help("<what>"[, show_help]) for the --head/--num options, so they stay consistent with the other file tools.
 - Locate repository tools with dana::fs::bin_tool and run subprocesses with dana::process::command / run_command (argv arrays, no shell quoting).
 - Optional shell completion: a tool that knows its own operands can register a fifth argument, a `completion_fn` (`void complete_<name>(dana::completion_request const&, std::ostream&)`), and print `value<TAB>description` candidates for `prompt <name> --complete <prefix> [args...]`. Flags are completed automatically from the help's Options block, so the callback only adds positional/flag-value candidates (see completion.hpp below).
@@ -93,25 +97,25 @@ Return:
 )NEWTEXT";
 
         for (auto const& asset : dana::tool_assets::assets) {
-            output += embed_text(asset.text, asset.lang, asset.label, opts.head_lines, false, v.api_mode());
+            output += embed_text(asset.text, asset.lang, asset.label, opts.head_lines, false, context.api_mode());
         }
 
         std::string error;
-        for (auto const& wanted : positional_args(v)) {
+        for (auto const& wanted : positional_args()) {
             std::filesystem::path resolved;
-            if (auto found = resolve_input_file(v.env(), wanted)) {
+            if (auto found = resolve_input_file(context.env(), wanted)) {
                 resolved = *found;
             }
             if (!resolved.empty() && std::filesystem::is_regular_file(resolved)) {
-                output += embed_block(resolved, opts, v.api_mode());
+                output += embed_block(resolved, opts, context.api_mode());
             } else if (std::filesystem::is_regular_file(std::filesystem::path(wanted))) {
-                output += embed_block(std::filesystem::path(wanted), opts, v.api_mode());
+                output += embed_block(std::filesystem::path(wanted), opts, context.api_mode());
             } else {
                 error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(wanted));
             }
         }
 
-        v.diagnostic_buffer() = std::move(error);
+        context.diagnostic_buffer() = std::move(error);
         co_yield output;
     }
 

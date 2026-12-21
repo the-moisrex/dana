@@ -14,27 +14,27 @@ namespace dana {
 
     namespace {
 
-        void publish_project(project::info const& p, basic_context& r) {
+        void publish_project(project::info const& p) {
             if (!p.languages.empty()) {
-                r.published().set(fact_keys::project_language, project::to_string(p.languages.front()));
+                context.published().set(fact_keys::project_language, project::to_string(p.languages.front()));
             }
-            r.published().set(fact_keys::project_build, project::to_string(p.build));
+            context.published().set(fact_keys::project_build, project::to_string(p.build));
             if (p.build_dir) {
-                r.published().set(fact_keys::project_build_dir, p.build_dir->string());
+                context.published().set(fact_keys::project_build_dir, p.build_dir->string());
             }
-            r.published().set(fact_keys::project_package, project::to_string(p.package));
-            r.published().set(fact_keys::project_tests, project::to_string(p.tests));
+            context.published().set(fact_keys::project_package, project::to_string(p.package));
+            context.published().set(fact_keys::project_tests, project::to_string(p.tests));
         }
 
     } // namespace
 
-    static node_task execute_project(basic_context& v) {
-        std::filesystem::path root = v.env().git_root;
+    static node_task execute_project() {
+        std::filesystem::path root = context.env().git_root;
         if (root.empty()) {
             root = std::filesystem::current_path();
         }
 
-        for (auto const& arg : v.args()) {
+        for (auto const& arg : context.args()) {
             if (arg == "-h" || arg == "--help") {
                 co_yield std::string_view("Usage: prompt project [ROOT]");
                 co_return;
@@ -45,8 +45,8 @@ namespace dana {
             }
         }
 
-        project::info const info = project::detect(root, v.env());
-        publish_project(info, v);
+        project::info const info = project::detect(root, context.env());
+        publish_project(info);
 
         co_yield project::summary_line(info);
         co_yield std::string_view("\n");

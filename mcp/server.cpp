@@ -77,11 +77,8 @@ namespace dana::mcp {
             return tools;
         }
 
-        json call_tool(basic_context const&   current,
-                       catalog_context const& ctx,
-                       json const&            params,
-                       server_options const&  opts,
-                       policy::engine*        engine) {
+        json
+        call_tool(catalog_context const& ctx, json const& params, server_options const& opts, policy::engine* engine) {
             if (!params.is_object()) {
                 return json{
                   {"content", json::array({{{"type", "text"}, {"text", "tools/call: params must be an object"}}})},
@@ -106,7 +103,7 @@ namespace dana::mcp {
             run_opts.max_content_bytes = opts.max_content_bytes;
             run_opts.engine            = engine;
 
-            tool_result const result = execute_tool(current, call, ctx, run_opts);
+            tool_result const result = execute_tool(call, ctx, run_opts);
 
             json content = json::array();
             content.push_back(json{
@@ -139,11 +136,8 @@ namespace dana::mcp {
             };
         }
 
-        json handle(basic_context const&   current,
-                    catalog_context const& ctx,
-                    json const&            request,
-                    server_options const&  opts,
-                    policy::engine*        engine) {
+        json
+        handle(catalog_context const& ctx, json const& request, server_options const& opts, policy::engine* engine) {
             if (!request.is_object()) {
                 return error_for(request, kInvalidRequest, "request must be an object");
             }
@@ -184,7 +178,7 @@ namespace dana::mcp {
                 });
             }
             if (method == "tools/call") {
-                return make_response(request.at("id"), call_tool(current, ctx, params, opts, engine));
+                return make_response(request.at("id"), call_tool(ctx, params, opts, engine));
             }
             return error_for(request, kMethodNotFound, "method not found: " + std::string(method));
         }
@@ -226,7 +220,7 @@ namespace dana::mcp {
           .workspace  = env.working_dir.string(),
           .prior      = &prior,
         };
-        basic_context const current(std::string_view{}, text::string_views{}, prior, env, in);
+        basic_context current(std::string_view{}, text::string_views{}, prior, env, in);
         // One engine for the whole session, so an `[a]lways` approval persists
         // across calls instead of asking again for every request.
         policy::engine engine(env);
@@ -248,7 +242,8 @@ namespace dana::mcp {
             if (!has_id(request)) {
                 continue;
             }
-            std::cout << encode(handle(current, ctx, request, opts, &engine));
+            dynamic_scope scope{current};
+            std::cout << encode(handle(ctx, request, opts, &engine));
             std::cout.flush();
         }
         return 0;

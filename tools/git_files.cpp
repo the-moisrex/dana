@@ -22,21 +22,21 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_git_files(basic_context& v) {
-        auto opts = file_options_or_throw(v);
+    static node_task execute_git_files() {
+        auto opts = file_options_or_throw();
 
-        auto              file_args = positional_args(v);
-        file_filter const filter    = file_filter::from(v.prior(), v.env());
+        auto              file_args = positional_args();
+        file_filter const filter    = file_filter::from(context.prior(), context.env());
 
         // Resolve inputs. With no args the script falls back to `select_files`
         // (fzf -m); the native dispatcher wires select_files(env_of(v)) to that.
         std::vector<std::filesystem::path> selected;
         std::string                        errors;
         if (file_args.empty()) {
-            selected = filter.empty() ? select_files(v.env()) : select_files(v.env(), filter);
+            selected = filter.empty() ? select_files(context.env()) : select_files(context.env(), filter);
         } else {
             for (auto const& arg : file_args) {
-                auto resolved = filter.resolve(v.env(), arg);
+                auto resolved = filter.resolve(context.env(), arg);
                 if (!resolved) {
                     errors += std::format("prompt git.files: file not found: {}\n", arg);
                     continue;
@@ -51,12 +51,12 @@ namespace dana {
         }
 
         std::optional<std::filesystem::path> git_root;
-        if (!v.env().git_root.empty()) {
-            git_root = v.env().git_root;
+        if (!context.env().git_root.empty()) {
+            git_root = context.env().git_root;
         }
 
         std::string output;
-        file_scope  scope(v.prior());
+        file_scope  scope(context.prior());
         for (auto const& file : selected) {
             if (!std::filesystem::exists(file) || !std::filesystem::is_regular_file(file)) {
                 continue;
@@ -87,14 +87,14 @@ namespace dana {
             header += "\n\n";
             std::string const body =
               fenced_file_body(lang, number_lines(trim_context_nl(raw, opts.head_lines), opts.numbered), true);
-            output += render_file_block(rel.string(), header, body, attrs, v.api_mode());
+            output += render_file_block(rel.string(), header, body, attrs, context.api_mode());
         }
 
         if (!errors.empty()) {
-            v.diagnostic_buffer() = std::move(errors);
+            context.diagnostic_buffer() = std::move(errors);
         }
         co_yield output;
-        v.published().set(fact_keys::files, scope.fact());
+        context.published().set(fact_keys::files, scope.fact());
     }
 
     static void render_help_git_files(std::ostream& os) {

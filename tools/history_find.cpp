@@ -37,11 +37,11 @@ namespace dana {
             bool                                here        = false;
         };
 
-        find_options parse_find(basic_context const& v) {
+        find_options parse_find() {
             find_options opts;
-            opts.head = head_lines_or_throw(v);
-            for (std::size_t i = 0; i < v.args().size(); ++i) {
-                std::string_view const arg = v.args()[i];
+            opts.head = head_lines_or_throw();
+            for (std::size_t i = 0; i < context.args().size(); ++i) {
+                std::string_view const arg = context.args()[i];
                 if (arg == "--head") {
                     ++i;
                     continue;
@@ -67,10 +67,10 @@ namespace dana {
                     continue;
                 }
                 if (arg == "--name" || arg == "--since" || arg == "--limit" || arg == "--context") {
-                    if (i + 1 >= v.args().size()) {
+                    if (i + 1 >= context.args().size()) {
                         throw usage_error{std::format("prompt history.find: {} needs a value\n", arg)};
                     }
-                    std::string_view const value = v.args()[++i];
+                    std::string_view const value = context.args()[++i];
                     if (arg == "--name") {
                         opts.segment_name = std::string(value);
                     } else if (arg == "--since") {
@@ -164,8 +164,8 @@ namespace dana {
             return out;
         }
 
-        node_task execute_history_find(basic_context& v) {
-            find_options const opts = parse_find(v);
+        node_task execute_history_find() {
+            find_options const opts = parse_find();
 
             std::optional<std::regex> pattern;
             if (opts.regex) {

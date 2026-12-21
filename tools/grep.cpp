@@ -13,6 +13,7 @@
 #include <system_error>
 #include <vector>
 
+using dana::context;
 using dana::file_filter;
 using dana::usage_error;
 using dana::process::run_script;
@@ -28,32 +29,32 @@ namespace {
         std::size_t              head = 0;
     };
 
-    grep_options parse_grep(dana::basic_context const& v) {
+    grep_options parse_grep() {
         grep_options opts;
-        for (std::size_t i = 0; i < v.args().size(); ++i) {
-            std::string_view const arg = v.args()[i];
+        for (std::size_t i = 0; i < context.args().size(); ++i) {
+            std::string_view const arg = context.args()[i];
             if (arg == "-i" || arg == "--ignore-case") {
                 opts.ignore_case = true;
             } else if (arg == "--include") {
-                if (++i >= v.args().size()) {
+                if (++i >= context.args().size()) {
                     throw usage_error{"grep: --include needs a glob"};
                 }
-                opts.include.emplace_back(v.args()[i]);
+                opts.include.emplace_back(context.args()[i]);
             } else if (arg == "--max") {
-                if (++i >= v.args().size()) {
+                if (++i >= context.args().size()) {
                     throw usage_error{"grep: --max needs a number"};
                 }
                 try {
-                    opts.max = static_cast<std::size_t>(std::stoull(std::string(v.args()[i])));
+                    opts.max = static_cast<std::size_t>(std::stoull(std::string(context.args()[i])));
                 } catch (...) {
                     throw usage_error{"grep: --max needs a number"};
                 }
             } else if (arg == "--head") {
-                if (++i >= v.args().size()) {
+                if (++i >= context.args().size()) {
                     throw usage_error{"grep: --head needs a number"};
                 }
                 try {
-                    opts.head = static_cast<std::size_t>(std::stoull(std::string(v.args()[i])));
+                    opts.head = static_cast<std::size_t>(std::stoull(std::string(context.args()[i])));
                 } catch (...) {
                     throw usage_error{"grep: --head needs a number"};
                 }
@@ -193,9 +194,9 @@ namespace {
           });
     }
 
-    dana::node_task execute_grep(dana::basic_context& inp) {
-        file_filter const filter = file_filter::from(inp.prior(), inp.env());
-        grep_options      opts   = parse_grep(inp);
+    dana::node_task execute_grep() {
+        file_filter const filter = file_filter::from(context.prior(), context.env());
+        grep_options      opts   = parse_grep();
         if (opts.path.empty()) {
             opts.path = filter.has_root() ? filter.root().string() : ".";
         }

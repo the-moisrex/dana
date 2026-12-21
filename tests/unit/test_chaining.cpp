@@ -182,8 +182,9 @@ namespace {
 
         stdin_source in;
         {
-            basic_context const sibling("tse.codal", none, declared, env, in);
-            auto const          id = tse_data::prior_identifier(sibling);
+            basic_context       sibling("tse.codal", none, declared, env, in);
+            dana::dynamic_scope scope{sibling};
+            auto const          id = tse_data::prior_identifier();
             check(id && *id == "foolad", "tse declare: a sibling with no identifier borrows the declared one");
         }
 

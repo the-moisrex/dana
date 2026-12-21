@@ -228,22 +228,22 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_read(basic_context& v) {
-        file_options const opts   = file_options_or_throw(v);
-        std::size_t const  offset = parse_offset(v.args());
+    static node_task execute_read() {
+        file_options const opts   = file_options_or_throw();
+        std::size_t const  offset = parse_offset(context.args());
 
         // Preserve the existing --head 0 behavior.
         std::size_t const limit = opts.head_lines == 0 ? 1 : opts.head_lines.value_or(2000);
 
         std::string output;
         std::string error;
-        auto const  paths = read_positionals(v.args());
-        bool const  force = has_force_flag(v.args());
+        auto const  paths = read_positionals(context.args());
+        bool const  force = has_force_flag(context.args());
 
         // Piped stdin is consumed once and shared with subsequent chain segments.
-        if (v.input().available() && paths.empty()) {
-            std::string_view const text = v.input().text();
-            v.input().spend();
+        if (context.input().available() && paths.empty()) {
+            std::string_view const text = context.input().text();
+            context.input().spend();
 
             std::vector<std::string_view> lines;
             lines.reserve(static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1);
@@ -284,9 +284,9 @@ namespace dana {
                 }
             }
 
-            std::string out       = render_file_block("stdin", header, body, attrs, v.api_mode());
-            v.diagnostic_buffer() = std::move(error);
-            v.set_folded(!out.empty());
+            std::string out             = render_file_block("stdin", header, body, attrs, context.api_mode());
+            context.diagnostic_buffer() = std::move(error);
+            context.set_folded(!out.empty());
             co_yield out;
             co_return;
         }
@@ -295,20 +295,20 @@ namespace dana {
             throw usage_error("read: no FILE or DIRECTORY arguments\n");
         }
 
-        file_scope        scope(v.prior());
-        file_filter const filter = file_filter::from(v.prior(), v.env());
+        file_scope        scope(context.prior());
+        file_filter const filter = file_filter::from(context.prior(), context.env());
 
         for (auto const& original_path : paths) {
             std::string const&                   path_str = original_path;
             std::optional<std::filesystem::path> resolved;
             if (path_str.starts_with("http://") || path_str.starts_with("https://")) {
-                if (!has(v.granted(), access::network_read)) {
+                if (!has(context.granted(), access::network_read)) {
                     error += "read: network access is not granted\n";
                     continue;
                 }
                 resolved = download_url(path_str, error);
             } else {
-                resolved = filter.resolve(v.env(), path_str);
+                resolved = filter.resolve(context.env(), path_str);
             }
             if (!resolved) {
                 warn_missing_file(error, path_str);
@@ -371,7 +371,7 @@ namespace dana {
                         append_truncation(body, end + 1);
                     }
                 }
-                output += render_directory_block(path_str, header, body, attrs, v.api_mode());
+                output += render_directory_block(path_str, header, body, attrs, context.api_mode());
             } else if (std::filesystem::is_regular_file(status)) {
                 if (!filter.selected(path)) {
                     continue;
@@ -496,16 +496,16 @@ namespace dana {
                     }
                 }
 
-                output += render_file_block(path_str, header, body, attrs, v.api_mode());
+                output += render_file_block(path_str, header, body, attrs, context.api_mode());
                 scope.mark(path);
             } else [[unlikely]] {
                 error += std::format("read: {}: unsupported file type: \"{}\"\n", path_str, path.string());
             }
         }
 
-        v.diagnostic_buffer() = std::move(error);
-        v.set_folded(!output.empty());
-        v.published().set(fact_keys::files, scope.fact());
+        context.diagnostic_buffer() = std::move(error);
+        context.set_folded(!output.empty());
+        context.published().set(fact_keys::files, scope.fact());
         co_yield output;
     }
 
@@ -579,13 +579,13 @@ namespace dana {
                              tool_result const&       result,
                              tool_hook_context const& ctx,
                              tool_hook_output&        out) {
-            if (!ok(result) || ctx.chain == nullptr) {
+            if (!ok(result)) {
                 return;
             }
             auto& state = file_read_state_for(ctx);
             if (!state.instructions_seeded) {
                 state.instructions_seeded = true;
-                for (auto const& dir : upward_chain(ctx.chain->env().working_dir, ctx.chain->env().git_root)) {
+                for (auto const& dir : upward_chain(context.env().working_dir, context.env().git_root)) {
                     for (auto const name : kInstructionNames) {
                         state.seen_instructions.insert(canonical_key(dir / name));
                     }
@@ -599,7 +599,7 @@ namespace dana {
                 }
 
                 std::filesystem::path const path{file};
-                for (auto const& dir : upward_chain(path.parent_path(), ctx.chain->env().git_root)) {
+                for (auto const& dir : upward_chain(path.parent_path(), context.env().git_root)) {
                     for (auto const name : kInstructionNames) {
                         auto const      candidate = dir / name;
                         std::error_code ec;
@@ -610,7 +610,7 @@ namespace dana {
                         if (!state.seen_instructions.insert(canonical).second) {
                             continue;
                         }
-                        out.extra += read_instruction(candidate, ctx.chain->api_mode());
+                        out.extra += read_instruction(candidate, context.api_mode());
                     }
                 }
             }

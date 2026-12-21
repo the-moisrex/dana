@@ -12,8 +12,8 @@ namespace dana {
 
     namespace {
 
-        node_task execute_lsp_request(basic_context& v) {
-            auto opt = lsp_prompt::parse_common(v.args());
+        node_task execute_lsp_request() {
+            auto opt = lsp_prompt::parse_common(context.args());
 
             std::string                        method;
             std::optional<json>                params;
@@ -40,9 +40,9 @@ namespace dana {
                 throw usage_error("lsp.request: expected an LSP METHOD\n");
             }
 
-            auto const files    = lsp_prompt::target_files(v, explicit_files);
+            auto const files    = lsp_prompt::target_files(explicit_files);
             auto const hint     = files.empty() ? std::filesystem::path{} : files.front();
-            auto const resolved = lsp_prompt::resolve_server(v, opt, hint);
+            auto const resolved = lsp_prompt::resolve_server(opt, hint);
 
             std::vector<std::pair<std::string, json>> steps;
             steps.reserve(files.size() + 1);
@@ -61,7 +61,7 @@ namespace dana {
                 {"params", params.value_or(json::object())},
             });
 
-            auto const results = lsp_prompt::run_sequence(v, opt, resolved, steps);
+            auto const results = lsp_prompt::run_sequence(opt, resolved, steps);
 
             co_yield results.back().dump(2);
             co_yield std::string_view("\n");

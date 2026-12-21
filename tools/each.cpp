@@ -386,7 +386,6 @@ namespace dana {
         }
 
         void run_invocation_list(
-          basic_context const&                    parent,
           std::vector<resolved_invocation> const& invocations,
           std::string_view                        stdin_text,
           bool                                    feed_stdin,
@@ -454,7 +453,7 @@ namespace dana {
                     body.push_back(token);
                 }
 
-                facts prior = parent.prior();
+                facts prior = context.prior();
                 prior.merge(state.known, true);
 
                 bool const  is_sink = desc->role == chain_role::sink;
@@ -491,15 +490,15 @@ namespace dana {
                   desc->name,
                   text::string_views(args),
                   prior,
-                  parent.env(),
+                  context.env(),
                   in,
                   input_text,
                   j,
                   text::string_views(body),
                   &state,
                   std::nullopt,
-                  parent.granted(),
-                  parent.api_mode(),
+                  context.granted(),
+                  context.api_mode(),
                   invocation_options{.chain = &state, .cursor = &cursor});
                 bool        failed         = false;
                 int         failure_code   = 0;
@@ -592,34 +591,34 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_each(basic_context& ctx) {
-        auto const opts = parse_each_args(ctx.args());
+    static node_task execute_each() {
+        auto const opts = parse_each_args(context.args());
         if (g_each_depth >= 2) {
             throw usage_error{"prompt each: loops nested more than 2 deep (max 2)\n"};
         }
 
-        auto const body_plan = ctx.body_plan();
-        if (ctx.body().empty() && !opts.list) {
+        auto const body_plan = context.body_plan();
+        if (context.body().empty() && !opts.list) {
             throw usage_error{"prompt each: a body is required (end it with .end)\n" + help_text(render_help_each)};
         }
-        if (ctx.body().empty() && opts.print_only) {
+        if (context.body().empty() && opts.print_only) {
             throw usage_error{"prompt each: --print needs a body\n" + help_text(render_help_each)};
         }
 
         std::optional<extract::selection> sel;
         if (!opts.selector.empty()) {
             sel = extract::parse_selection(opts.selector);
-        } else if (auto expected = ctx.prior().get(fact_keys::expect)) {
+        } else if (auto expected = context.prior().get(fact_keys::expect)) {
             sel = extract::primary(*expected);
         }
         if (!sel.has_value()) {
             sel = extract::parse_selection(opts.list ? "any" : "auto");
         }
-        if (ctx.text().empty()) {
+        if (context.text().empty()) {
             throw soft_error{"prompt each: no accumulated context to take items from\n"};
         }
 
-        auto const             matches = extract::run(ctx.text(), *sel);
+        auto const             matches = extract::run(context.text(), *sel);
         nlohmann::ordered_json items   = extract::items_to_json(matches, false);
         if (opts.limit != 0 && items.size() > opts.limit) {
             items.erase(items.begin() + static_cast<nlohmann::ordered_json::difference_type>(opts.limit), items.end());
@@ -635,14 +634,14 @@ namespace dana {
             for (std::size_t i = 0; i < total; ++i) {
                 listing += std::format("{:>3}  {}\n", i + 1, label_for(items[i], i + 1));
             }
-            ctx.set_no_clipboard(true);
+            context.set_no_clipboard(true);
             co_yield err(listing);
             co_return;
         }
 
         std::vector<std::string> body_tokens;
-        body_tokens.reserve(ctx.body().size());
-        for (auto token : ctx.body()) {
+        body_tokens.reserve(context.body().size());
+        for (auto token : context.body()) {
             body_tokens.emplace_back(token);
         }
 
@@ -663,13 +662,13 @@ namespace dana {
                 files[i] = workspace.write(item_text(items[i]), i + 1);
             }
             if (opts.keep_files) {
-                ctx.emit(err(std::format("prompt each: kept item files in {}\n", workspace.directory().string())));
+                context.emit(err(std::format("prompt each: kept item files in {}\n", workspace.directory().string())));
             }
         }
 
         std::vector<std::string> grants;
         if (!opts.print_only) {
-            policy::engine policy_engine(ctx.env());
+            policy::engine policy_engine(context.env());
             policy_engine.set_yes(opts.yes);
             for (auto const& command : agent::static_exec_commands(body_tokens)) {
                 if (command.empty() || command.front().contains('{')) {
@@ -687,7 +686,7 @@ namespace dana {
         for (std::size_t i = 0; i < total; ++i) {
             std::vector<std::string> argv;
             argv.reserve(body_tokens.size() + 1);
-            argv.push_back(ctx.env().exe_path.string());
+            argv.push_back(context.env().exe_path.string());
             for (auto const& token : body_tokens) {
                 argv.push_back(substitute(token, items[i], i + 1, total, files[i]));
             }
@@ -703,7 +702,7 @@ namespace dana {
                 printed += '\n';
             }
             co_yield printed;
-            co_await ctx.next();
+            co_await context.next();
             co_return;
         }
 
@@ -752,7 +751,7 @@ namespace dana {
                 for (auto const& inv : body_plan) {
                     body.push_back(resolve_invocation(inv, items[i], i + 1, total, files[i]));
                 }
-                run_invocation_list(ctx, body, item_text(items[i]), opts.stdin_item, deadline, results[i]);
+                run_invocation_list(body, item_text(items[i]), opts.stdin_item, deadline, results[i]);
                 if (results[i].timed_out) {
                     results[i].exit_code = 124;
                 }
@@ -795,7 +794,7 @@ namespace dana {
                 throw tool_error{failure_code, failure, json_out};
             }
             co_yield json_out;
-            co_await ctx.next();
+            co_await context.next();
             co_return;
         }
 
@@ -834,13 +833,13 @@ namespace dana {
         }
 
         if (!err_text.empty()) {
-            ctx.emit(err(err_text));
+            context.emit(err(err_text));
         }
         if (failed) {
             throw tool_error{failure_code, failure, out};
         }
         co_yield out;
-        co_await ctx.next();
+        co_await context.next();
     }
 
     static void render_help_each(std::ostream& os) {

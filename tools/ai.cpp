@@ -170,9 +170,9 @@ namespace {
     // A change prompt (`.verify`, `.git-dirty`) that found nothing publishes
     // `no_changes`. An AI sink must not spend a turn on the context a selector
     // step leaves behind (`.spp X .verify .ai.*`, `.files X .verify .chat.*`).
-    void refuse_if_no_changes(basic_context const& v) {
-        if (auto const flag = v.prior().get(fact_keys::no_changes); flag && !flag->empty()) {
-            throw soft_error{std::string(v.name()) + ": no changes to verify; nothing to send\n"};
+    void refuse_if_no_changes() {
+        if (auto const flag = context.prior().get(fact_keys::no_changes); flag && !flag->empty()) {
+            throw soft_error{std::string(context.name()) + ": no changes to verify; nothing to send\n"};
         }
     }
 
@@ -515,19 +515,18 @@ namespace {
     // channel. The styled/JSON stream still goes to the terminal through
     // write_stdout/write_stderr, and the plain answer replaces out() afterwards, so
     // the chain and clipboard never see frames.
-    void
-    execute_ai_native(basic_context& v, std::string_view provider, text::string_views args, std::string_view context) {
+    void execute_ai_native(std::string_view provider, text::string_views args, std::string_view chain_text) {
         auto setup = ai::prepare_sink(provider, args);
         if (setup.options.print_prompt) {
-            v.out() = std::string(context);
+            context.out() = std::string(chain_text);
             return;
         }
         if (setup.options.list) {
-            v.out() = ai::list_models_text(*setup.instance, setup.options);
+            context.out() = ai::list_models_text(*setup.instance, setup.options);
             return;
         }
         if (setup.options.print_session) {
-            v.out() = ai::session_report_text(*setup.instance, setup.options);
+            context.out() = ai::session_report_text(*setup.instance, setup.options);
             return;
         }
 
@@ -542,28 +541,28 @@ namespace {
             }
         };
 
-        auto out = [&v](std::string_view chunk) {
-            v.write_stdout(chunk);
+        auto out = [](std::string_view chunk) {
+            context.write_stdout(chunk);
         };
-        auto err = [&v](std::string_view chunk) {
-            v.write_stderr(chunk);
+        auto err = [](std::string_view chunk) {
+            context.write_stderr(chunk);
         };
-        auto const outcome = ai::run_turn(*session.chat, *session.instance, std::string(context), turn, out, err);
-        v.out()            = outcome.answer;
+        auto const outcome = ai::run_turn(*session.chat, *session.instance, std::string(chain_text), turn, out, err);
+        context.out()      = outcome.answer;
 
         if (outcome.status == 0) {
             ai::save_sink_state(session);
-            v.published().set(fact_keys::ai_provider, provider);
-            if (!v.out().empty()) {
-                v.published().set(fact_keys::ai_answer, v.out());
+            context.published().set(fact_keys::ai_provider, provider);
+            if (!context.out().empty()) {
+                context.published().set(fact_keys::ai_answer, context.out());
             }
             return;
         }
         throw tool_error{1,
                          "ai." + std::string(provider) + ": the turn failed\n",
-                         v.out(),
-                         v.no_clipboard(),
-                         v.input().piped()};
+                         context.out(),
+                         context.no_clipboard(),
+                         context.input().piped()};
     }
 
     // Resolve a provider token in the mode the prompt name selected: `ai.gap`
@@ -582,39 +581,38 @@ namespace {
         return std::string(name);
     }
 
-    void
-    execute_ai_argv(basic_context& v, std::string_view provider, text::string_views args, std::string_view context) {
+    void execute_ai_argv(std::string_view provider, text::string_views args, std::string_view chain_text) {
         // A `.paths.hide` earlier in the chain published the mapping: hide what the
         // model reads, reveal what the user gets back. `--print-prompt` must show
         // exactly what would be sent, so it keeps the hidden form.
         alias::table aliases;
-        if (auto const fact = v.prior().get(fact_keys::path_alias)) {
+        if (auto const fact = context.prior().get(fact_keys::path_alias)) {
             if (auto decoded = alias::decode(*fact)) {
                 aliases = std::move(*decoded);
             }
         }
         bool const        inspect        = inspect_only(args);
-        std::string const hidden_context = inspect ? std::string(context) : aliases.hide(context);
+        std::string const hidden_context = inspect ? std::string(chain_text) : aliases.hide(chain_text);
 
         if (!inspect) {
-            refuse_if_no_changes(v);
+            refuse_if_no_changes();
             if (text::strip_newlines(hidden_context).empty()) {
-                throw soft_error{std::string(v.name()) + ": no chain context to send\n"};
+                throw soft_error{std::string(context.name()) + ": no chain context to send\n"};
             }
         }
 
         if (native_ai_provider(provider)) {
-            execute_ai_native(v, provider, args, hidden_context);
+            execute_ai_native(provider, args, hidden_context);
             if (!inspect && !aliases.empty()) {
-                v.out() = aliases.reveal(v.out());
-                if (!v.out().empty()) {
-                    v.published().set(fact_keys::ai_answer, v.out());
+                context.out() = aliases.reveal(context.out());
+                if (!context.out().empty()) {
+                    context.published().set(fact_keys::ai_answer, context.out());
                 }
             }
             return;
         }
         std::string const tool_name = "ai." + std::string(provider);
-        auto const        tool      = fs::bin_tool(tool_name, v.env().exe_path, v.env().git_root);
+        auto const        tool      = fs::bin_tool(tool_name, context.env().exe_path, context.env().git_root);
         if (tool.empty() || !std::filesystem::exists(tool)) {
             throw soft_error{"ai." + std::string(provider) + ": " + tool_name + " not found\n"};
         }
@@ -649,14 +647,14 @@ namespace {
             argv.emplace_back(arg);
         }
 
-        auto const result = run_sink_tool(v, std::move(argv), hidden_context, std::chrono::milliseconds{0});
+        auto const result = run_sink_tool(std::move(argv), hidden_context, std::chrono::milliseconds{0});
 
         if (chainable) {
             // The styled stream already reached the terminal; the chain context and
             // the clipboard take the plain answer instead. An empty answer still
             // replaces the (styled) stream, so no frames leak onward.
             if (auto plain = answer.take()) {
-                v.out() = std::move(*plain);
+                context.out() = std::move(*plain);
             }
         }
 
@@ -671,7 +669,7 @@ namespace {
             } else {
                 message += "exited with status " + std::to_string(result.exit_code) + "\n";
             }
-            throw tool_error{code, std::move(message), v.out(), v.no_clipboard(), v.input().piped()};
+            throw tool_error{code, std::move(message), context.out(), context.no_clipboard(), context.input().piped()};
         }
 
         if (chainable) {
@@ -679,36 +677,36 @@ namespace {
             // answered, and the answer it already holds. The answer is revealed so
             // it matches the (revealed) chain context `.ai.reply` compares against.
             if (!aliases.empty()) {
-                v.out() = aliases.reveal(v.out());
+                context.out() = aliases.reveal(context.out());
             }
-            v.published().set(fact_keys::ai_provider, provider);
-            v.published().set(fact_keys::agent, "plain");
-            if (!v.out().empty()) {
-                v.published().set(fact_keys::ai_answer, v.out());
+            context.published().set(fact_keys::ai_provider, provider);
+            context.published().set(fact_keys::agent, "plain");
+            if (!context.out().empty()) {
+                context.published().set(fact_keys::ai_answer, context.out());
             }
         }
     }
 
-    void execute_ai(basic_context& v, std::string_view provider) {
-        execute_ai_argv(v, provider, v.args(), v.text());
+    void execute_ai(std::string_view provider) {
+        execute_ai_argv(provider, context.args(), context.text());
     }
 
     // `.ai.reply`: continue the chat this terminal talked to last (or the one the
     // previous AI sink in this chain started), sending only the newly appended
     // text. Provider options are forwarded unchanged; `-c` and `--reply` are ours.
-    node_task execute_ai_reply(basic_context& v) {
+    node_task execute_ai_reply() {
         std::string const             prefix = "ai.reply: ";
         std::string                   provider;
         bool                          global = false;
         std::vector<std::string_view> forward;
 
-        for (std::size_t i = 0; i < v.args().size(); ++i) {
-            std::string_view const arg = v.args()[i];
+        for (std::size_t i = 0; i < context.args().size(); ++i) {
+            std::string_view const arg = context.args()[i];
             if (arg == "--provider") {
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{prefix + "--provider needs a name\n"};
                 }
-                provider = std::string(v.args()[++i]);
+                provider = std::string(context.args()[++i]);
                 continue;
             }
             if (arg.starts_with("--provider=")) {
@@ -734,7 +732,7 @@ namespace {
             }
         }
 
-        facts prior = v.prior();
+        facts prior = context.prior();
         // The TUI exports the previous answer when a direct reply token runs in
         // a fresh child process; use it to drop the duplicated context prefix.
         std::string env_answer;
@@ -780,7 +778,7 @@ namespace {
         // The chat already holds the previous answer, so sending it again would
         // duplicate it. Drop it when it is exactly the context prefix (the usual
         // `<answer> + blank line + new instruction` shape) and send only the rest.
-        std::string_view context = v.text();
+        std::string_view chain_text = context.text();
         if (auto const previous = prior.get(fact_keys::ai_answer)) {
             std::string_view answer = *previous;
             while (!answer.empty() && (answer.back() == '\n' || answer.back() == '\r')) {
@@ -789,17 +787,17 @@ namespace {
             auto const is_space = [](char c) {
                 return c == '\n' || c == '\r' || c == ' ' || c == '\t';
             };
-            if (!answer.empty() && context.starts_with(answer)) {
-                std::string_view rest = context.substr(answer.size());
+            if (!answer.empty() && chain_text.starts_with(answer)) {
+                std::string_view rest = chain_text.substr(answer.size());
                 if (rest.empty() || is_space(rest.front())) {
                     while (!rest.empty() && is_space(rest.front())) {
                         rest.remove_prefix(1);
                     }
-                    context = rest;
+                    chain_text = rest;
                 }
             }
         }
-        if (context.empty()) {
+        if (chain_text.empty()) {
             throw usage_error{prefix + "nothing new to send; put the reply in a .note before .ai.reply\n"};
         }
 
@@ -812,7 +810,7 @@ namespace {
             args.emplace_back("--reply");
         }
         args.insert(args.end(), forward.begin(), forward.end());
-        execute_ai_argv(v, provider, args, context);
+        execute_ai_argv(provider, args, chain_text);
 
         co_return;
     }
@@ -1175,8 +1173,8 @@ namespace {
     };
     constexpr ai_provider kDebate{.name = "debate", .label = "a panel of AIs"};
 
-    node_task execute_ai_debate(basic_context& v) {
-        execute_ai(v, kDebate.name);
+    node_task execute_ai_debate() {
+        execute_ai(kDebate.name);
 
         co_return;
     }
@@ -1272,13 +1270,13 @@ namespace dana {
     // The entry point behind the bare provider sinks. It preserves the legacy
     // external `bin/ai.<provider>` path for the offline sink/reply tests; every
     // other invocation dispatches to the ordinary agent node.
-    node_task run_agent_prompt_node(basic_context& ctx) {
-        auto const parsed = agents::parse_agent_prompt(ctx.name());
+    node_task run_agent_prompt_node() {
+        auto const parsed = agents::parse_agent_prompt(context.name());
         if (agents::legacy_external_tool_forced() && !parsed.agent_explicit && !parsed.provider.empty()) {
-            execute_ai(ctx, canonical_for_mode(parsed.mode, parsed.provider));
+            execute_ai(canonical_for_mode(parsed.mode, parsed.provider));
             co_return;
         }
-        co_await agents::dispatch_agent_node(ctx);
+        co_await agents::dispatch_agent_node();
     }
 
 } // namespace dana

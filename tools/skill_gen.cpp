@@ -56,18 +56,18 @@ skill is saved under, so keep it short and kebab-case.
 
     } // namespace
 
-    static node_task execute_skill_gen(basic_context& v) {
-        (void) head_lines_or_throw(v); // no embedded files to cap here
+    static node_task execute_skill_gen() {
+        (void) head_lines_or_throw(); // no embedded files to cap here
 
         // `.save` with no explicit target wants a derived name, so ask the AI for
         // one and publish the binding; `.save` itself is skill-aware because of the
         // `save.kind` fact below.
-        bool const want_name = v.prior().get(fact_keys::save_wants_name).has_value();
+        bool const want_name = context.prior().get(fact_keys::save_wants_name).has_value();
 
         std::string out;
-        if (v.input().available()) {
-            std::string_view const task = v.input().text();
-            v.input().spend();
+        if (context.input().available()) {
+            std::string_view const task = context.input().text();
+            context.input().spend();
             if (!task.empty()) {
                 out += "The skill should cover the following task:\n\n";
                 out += std::string(task);
@@ -82,8 +82,8 @@ skill is saved under, so keep it short and kebab-case.
             plan += to_string(fact_keys::save_stem);
             plan += "=field:filename";
         }
-        v.published().set(fact_keys::expect, plan);
-        v.published().set(fact_keys::save_kind, "skill");
+        context.published().set(fact_keys::expect, plan);
+        context.published().set(fact_keys::save_kind, "skill");
         co_yield out;
     }
 

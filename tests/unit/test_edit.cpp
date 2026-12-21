@@ -55,9 +55,10 @@ namespace {
             argv.emplace_back(arg);
         }
         text::string_views const args(argv);
-        basic_context const      v("test", {}, ctx.prior, ctx.env, ctx.in);
+        basic_context            v("test", {}, ctx.prior, ctx.env, ctx.in);
+        dana::dynamic_scope      scope{v};
         try {
-            return {std::string(run_sub_tool(v, "edit", args, std::nullopt, nullptr, false).out()), {}};
+            return {std::string(run_sub_tool("edit", args, std::nullopt, nullptr, false).out()), {}};
         } catch (tool_error const& err) {
             return {{}, err.what()};
         }

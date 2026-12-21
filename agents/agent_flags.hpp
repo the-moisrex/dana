@@ -12,10 +12,6 @@
 #include <string_view>
 #include <vector>
 
-namespace dana {
-    struct basic_context;
-}
-
 namespace dana::agents {
 
     inline constexpr char const kActiveAgentEnv[] = "DANA_ACTIVE_AGENT";
@@ -59,7 +55,7 @@ namespace dana::agents {
         agent_mode  mode = agent_mode::ai;
     };
 
-    [[nodiscard]] agent_flags parse_agent_flags(basic_context const& ctx);
+    [[nodiscard]] agent_flags parse_agent_flags();
 
     // Make `name` the active session agent for the rest of this chain process.
     // Returns true when it changed from the previous value; the caller decides

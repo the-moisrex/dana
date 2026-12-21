@@ -64,20 +64,20 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_opportunities(basic_context& v) {
+    static node_task execute_opportunities() {
         // CATEGORY="${1:-}"; shift; EXTRA="$*"
-        if (v.args().empty() || v.args()[0].empty()) {
+        if (context.args().empty() || context.args()[0].empty()) {
             co_yield opportunities_help();
             co_return;
         }
 
-        std::string category(v.args()[0]);
+        std::string category(context.args()[0]);
         std::string extra;
-        for (std::size_t i = 1; i < v.args().size(); ++i) {
+        for (std::size_t i = 1; i < context.args().size(); ++i) {
             if (!extra.empty()) {
                 extra += ' ';
             }
-            extra += std::string(v.args()[i]);
+            extra += std::string(context.args()[i]);
         }
 
         std::string out;

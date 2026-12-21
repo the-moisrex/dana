@@ -15,14 +15,14 @@ namespace dana {
         constexpr std::string_view kSummary =
           "Restrict every file prompt in the same batch to one directory (fuzzy-picked when no directory is given).";
 
-        node_task execute_files_scope(basic_context& v) {
-            file_filter const filter = file_filter::from(v.prior(), v.env());
+        node_task execute_files_scope() {
+            file_filter const filter = file_filter::from(context.prior(), context.env());
 
             bool        clear = false;
             bool        list  = false;
             std::string wanted;
 
-            for (auto const arg : v.args()) {
+            for (auto const arg : context.args()) {
                 if (arg == "--clear") {
                     clear = true;
                 } else if (arg == "--list") {
@@ -40,7 +40,7 @@ namespace dana {
             if (clear) {
                 root.clear();
             } else if (!wanted.empty()) {
-                auto const resolved = filter.resolve(v.env(), wanted);
+                auto const resolved = filter.resolve(context.env(), wanted);
                 if (!resolved) {
                     throw usage_error{"files.scope: directory not found: " + wanted};
                 }
@@ -53,9 +53,9 @@ namespace dana {
                     root = resolved->lexically_normal();
                 }
             } else {
-                auto const picked = select_directories(v.env(), filter);
+                auto const picked = select_directories(context.env(), filter);
                 if (picked.empty()) {
-                    v.diagnostic_buffer() = "files.scope: no directory selected\n";
+                    context.diagnostic_buffer() = "files.scope: no directory selected\n";
                     co_return;
                 }
                 std::error_code ec;
@@ -65,10 +65,10 @@ namespace dana {
                 }
             }
 
-            v.published().set(fact_keys::file_root, root.generic_string());
+            context.published().set(fact_keys::file_root, root.generic_string());
 
             if (list || clear) {
-                v.diagnostic_buffer() =
+                context.diagnostic_buffer() =
                   clear ? "files.scope: cleared\n" : "files.scope: " + root.generic_string() + "\n";
             }
         }

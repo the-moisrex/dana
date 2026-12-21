@@ -499,12 +499,12 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_gtest_case(basic_context& v) {
-        auto const head_lines = head_lines_or_throw(v, false);
+    static node_task execute_gtest_case() {
+        auto const head_lines = head_lines_or_throw(false);
 
         bool                     exact = false;
         std::vector<std::string> raw_args;
-        for (auto arg_it = v.args().begin(); arg_it != v.args().end(); ++arg_it) {
+        for (auto arg_it = context.args().begin(); arg_it != context.args().end(); ++arg_it) {
             auto const argument = *arg_it;
             if (argument == "--head") {
                 ++arg_it;
@@ -518,8 +518,8 @@ namespace dana {
         // gtest-case.sh embeds stdin before it validates the test names, so a
         // usage error still ships the piped context on stdout.
         std::string output;
-        if (v.input().piped()) {
-            output += embed_stdin(v.input().text(), head_lines);
+        if (context.input().piped()) {
+            output += embed_stdin(context.input().text(), head_lines);
         }
 
         if (raw_args.empty()) {
@@ -569,7 +569,7 @@ namespace dana {
         std::string tests_output;
         std::string errors;
 
-        if (files.empty() && v.env().git_root.empty()) {
+        if (files.empty() && context.env().git_root.empty()) {
             errors += "Error: Not in a git repository; provide files explicitly\n";
         } else {
             try {
@@ -627,7 +627,7 @@ namespace dana {
         output += "\n```\n\nUse the test case context above when analyzing the issue.";
 
         co_yield output;
-        v.diagnostic_buffer() = std::move(errors);
+        context.diagnostic_buffer() = std::move(errors);
     }
 
     constexpr std::string_view help_gtest_case =

@@ -28,8 +28,8 @@ namespace dana {
 
         // The text a selector takes out of the chain context, rendered exactly as
         // `md.extract --select` would (a command is its command line).
-        [[nodiscard]] std::string extract_text(basic_context const& v, extract::selection const& sel) {
-            auto const matches = extract::run(v.text(), sel);
+        [[nodiscard]] std::string extract_text(extract::selection const& sel) {
+            auto const matches = extract::run(context.text(), sel);
             return extract::render_selection(matches, sel, false, {});
         }
 
@@ -56,18 +56,18 @@ namespace dana {
             return lines;
         }
 
-        [[nodiscard]] bool is_prompt_command(std::string_view program, basic_context const& v) {
+        [[nodiscard]] bool is_prompt_command(std::string_view program) {
             if (program == "prompt") {
                 return true;
             }
-            return program == agent::program_name(v.env().exe_path.string());
+            return program == agent::program_name(context.env().exe_path.string());
         }
 
         // `.extract .exec` leaves the context as exactly the selected command. Running
         // that directly keeps the two-stage flow, while a multi-line AI answer still
         // goes through the extractor. Only a `prompt` command is recognised this way:
         // one line of prose must never become one.
-        [[nodiscard]] std::optional<std::string> direct_prompt_command(std::string_view text, basic_context const& v) {
+        [[nodiscard]] std::optional<std::string> direct_prompt_command(std::string_view text) {
             while (!text.empty() && std::isspace(static_cast<std::uint8_t>(text.front())) != 0) {
                 text.remove_prefix(1);
             }
@@ -88,7 +88,7 @@ namespace dana {
                     return std::nullopt;
                 }
             }
-            std::string const exe = agent::program_name(v.env().exe_path.string());
+            std::string const exe = agent::program_name(context.env().exe_path.string());
             bool const        prompt_line =
               first == "prompt" || first.starts_with("prompt ") || first == exe || first.starts_with(exe + " ");
             if (!prompt_line) {
@@ -130,14 +130,14 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_exec(basic_context& v) {
-        auto spec = agent::parse_exec_args(v.args());
+    static node_task execute_exec() {
+        auto spec = agent::parse_exec_args(context.args());
 
-        policy::engine policy_engine(v.env());
+        policy::engine policy_engine(context.env());
         policy_engine.set_yes(spec.yes);
 
         std::optional<std::string> const direct =
-          spec.selector.empty() ? direct_prompt_command(v.text(), v) : std::nullopt;
+          spec.selector.empty() ? direct_prompt_command(context.text()) : std::nullopt;
 
         std::vector<std::vector<std::string>> commands;
         if (!spec.command.empty()) {
@@ -155,16 +155,16 @@ namespace dana {
             std::optional<extract::selection> sel;
             if (!spec.selector.empty()) {
                 sel = extract::parse_selection(spec.selector);
-            } else if (auto expected = v.prior().get(fact_keys::expect)) {
+            } else if (auto expected = context.prior().get(fact_keys::expect)) {
                 sel = extract::primary(*expected);
             }
             if (!sel.has_value()) {
                 sel = extract::parse_selection("auto");
             }
-            if (v.text().empty()) {
+            if (context.text().empty()) {
                 throw soft_error{"prompt exec: no accumulated context to extract a command from\n"};
             }
-            for (auto& line : command_lines(extract_text(v, *sel))) {
+            for (auto& line : command_lines(extract_text(*sel))) {
                 commands.push_back(agent::split_command(line));
             }
             if (commands.empty()) {
@@ -174,7 +174,7 @@ namespace dana {
 
         // `prompt` alone means the outer chain parser split the intended child
         // chain (`prompt .exec prompt .note hi`): point at the `--` escape.
-        if (commands.size() == 1 && commands.front().size() == 1 && is_prompt_command(commands.front().front(), v)) {
+        if (commands.size() == 1 && commands.front().size() == 1 && is_prompt_command(commands.front().front())) {
             throw usage_error{
               "prompt exec: put `--` before a `prompt` command so its prompts stay its own:\n"
               "  prompt ... .exec -- prompt .tse foolad .tse.analyze\n"};
@@ -197,11 +197,11 @@ namespace dana {
             }
 
             std::vector<std::string> extra_env;
-            if (is_prompt_command(argv.front(), v)) {
+            if (is_prompt_command(argv.front())) {
                 std::vector<std::string> tokens(argv.begin() + 1, argv.end());
                 validate_chain(tokens);
                 policy_engine.require_chain(tokens);
-                argv.front() = v.env().exe_path.string();
+                argv.front() = context.env().exe_path.string();
                 extra_env    = {"PROMPT_INNER=1", "PROMPT_INNER_DEPTH=" + child_depth()};
                 if (char const* current = std::getenv("PROMPT_HISTORY_CURRENT"); current != nullptr && *current != '\0')
                 {
@@ -217,7 +217,7 @@ namespace dana {
                 command.env(extra_env);
             }
             if (spec.stdin_data) {
-                command.stdin_data(std::string(v.text()));
+                command.stdin_data(std::string(context.text()));
             }
 
             auto const result = command.run();
@@ -230,7 +230,7 @@ namespace dana {
             if (result.exit_code != 0) {
                 throw tool_error{result.exit_code, result.stderr_data, output};
             }
-            v.diagnostic_buffer() += result.stderr_data;
+            context.diagnostic_buffer() += result.stderr_data;
             append_command_output(output, result.stdout_data);
         }
         co_yield output;

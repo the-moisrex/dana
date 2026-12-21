@@ -10,8 +10,8 @@ Companion skills: `tool-calling` (schemas, executor, policy), `sinks`,
 `tool-development`, `agentic-chains`.
 
 Agents are **ordinary middleware node functions**, not classes or registered
-controllers. Every agent implements `dana::node_task node(dana::basic_context&)`
-and owns its own turn/tool loop. There is no `agent` base class, no agent
+controllers. Every agent implements `dana::node_task node()` (using the ambient
+`dana::context` proxy) and owns its own turn/tool loop. There is no `agent` base class, no agent
 registry, no `DANA_AGENT` macro, and no `standard_loop`/`standard` engine. The
 complete built-in list is a constexpr table in `agents/nodes.cpp`.
 
@@ -57,27 +57,27 @@ namespace dana::agents {
 struct agent_node_info {
     std::string_view name;
     std::string_view description;
-    node_task (*fn)(basic_context&) = nullptr;
+    node_task (*fn)() = nullptr;
 };
 
 std::span<agent_node_info const> agent_nodes() noexcept;
 agent_node_info const*           find_agent_node(std::string_view name) noexcept;
 
-node_task plain_node(basic_context& ctx);
-node_task plan_node(basic_context& ctx);
-node_task build_node(basic_context& ctx);
-node_task explore_node(basic_context& ctx);
-node_task dispatch_agent_node(basic_context& ctx);
-node_task invoke_agent_node(std::string_view name, basic_context& ctx);
+node_task plain_node();
+node_task plan_node();
+node_task build_node();
+node_task explore_node();
+node_task dispatch_agent_node();
+node_task invoke_agent_node(std::string_view name);
 
 } // namespace dana::agents
 ```
 
 - `agent_nodes()` returns the complete built-in table:
   `plain`, `plan`, `build`, `explore`.
-- `invoke_agent_node(name, ctx)` looks up the table and awaits its node; an
+- `invoke_agent_node(name)` looks up the table and awaits its node; an
   unknown name throws `usage_error`.
-- `dispatch_agent_node(ctx)` parses the prompt name/flags and delegates to the
+- `dispatch_agent_node()` parses the prompt name/flags and delegates to the
   selected node. Every generated `.ai.*`/`.chat.*` descriptor and every bare
   provider sink points at this node.
 - Each built-in node parses its own flags, constructs an `agent_session`,
@@ -90,7 +90,7 @@ session and the per-turn mechanics the node drives:
 
 ```cpp
 struct agent_session {
-    agent_session(basic_context& ctx, agent_flags flags);
+    agent_session(agent_flags flags);
 
     bool prepare();              // resolve provider/options/display; false on --list/--print-session
     void configure(toolset base_tools, access granted_mask, std::string instructions);
@@ -110,14 +110,13 @@ struct agent_session {
     agent_flags const&   flags() const noexcept;
     toolset const&       tools() const noexcept;
     agent_ui&            ui() noexcept;
-    basic_context&       ctx() noexcept;
     bridge&              operations() const noexcept;
     // plus provider/native/chat/snapshot/session_context accessors
 };
 ```
 
 `agent_flags` is a plain value struct parsed from the invocation's arguments
-(`parse_agent_flags(basic_context const&)`): `--agent`, `--provider`,
+(`parse_agent_flags()`): `--agent`, `--provider`,
 `--max-turns`, `--max-calls`, `--tool-head`, `--tool-bytes`, `--context-tokens`,
 `--reserve-tokens`, `--tool-preview`, `--verify`, `--tools`, `--fallback-model`,
 `--mcp`/`--mcp-server`, `--read-only`, `--real-paths`, `--show-tools`,
@@ -134,19 +133,20 @@ The runtime task type is `dana::co_task<T>` (`runtime/co_task.hpp`), with
 `co_await`, typed `co_yield` output events, and `sync_wait` drives a top-level
 task when a synchronous caller (ACP, tests, callbacks) needs a result. Node
 functions are resumed by the dispatcher/`invoke_tool`; they can `co_await
-ctx.next()` to advance to the next invocation in the chain.
+context.next()` to advance to the next invocation in the chain.
 
 ```cpp
-node_task custom_node(basic_context& ctx) {
-    // do work, emit/write through ctx
-    co_yield ctx.out(); // or ctx.emit(out_event{...})
-    co_await ctx.next();
+node_task custom_node() {
+    // do work, emit/write through the ambient context
+    co_yield context.out(); // or context.emit(out_event{...})
+    co_await context.next();
 }
 ```
 
-Lifetime rule: `basic_context&` must outlive the node task. The dispatcher owns
-it for the duration of the invocation; do not store a reference to a temporary
-context in a coroutine frame.
+Lifetime rule: the active `basic_context` is dynamically scoped at each
+synchronous resume boundary (`runtime/dynamic_scope.hpp`); do not store a
+`dynamic_scope` across a real coroutine suspension. The dispatcher owns the
+context for the duration of the invocation.
 
 ## Bridges — chat vs API
 
@@ -234,8 +234,8 @@ These are called by agent nodes and never call back into them:
   supplies refusal retries, no-action nudging and the DONE completion marker.
   `truncate_tool_result`/`truncate_tool_blocks` apply the per-result budget.
 - **`agent_ui`** — writes status/usage/prose/tool results through the
-  invocation context's typed output pipeline (`ctx.emit`, `ctx.write_stdout`,
-  `ctx.write_stderr`) so streaming, filters and `--head` apply uniformly.
+  invocation context's typed output pipeline (`context.emit`, `context.write_stdout`,
+  `context.write_stderr`) so streaming, filters and `--head` apply uniformly.
 
 `plain` does not use `run_turn_driver`: `run_single_turn()` sends one turn with
 no tools and no instructions. `plan`, `build` and `explore` all construct an
@@ -271,7 +271,7 @@ explicit `--provider` overrides that. `.ai.loop` and `.chat.loop` are
 `parse_agent_prompt(name)` splits a generated name:
 
 ```text
-name = ctx.name()              // e.g. "ai.gap.build"
+name = context.name()          // e.g. "ai.gap.build"
 mode = prefix before first '.' // ai | chat
 rest = remainder               // "gap.build" | "gap" | "build"
 two parts        -> provider = part0, agent = part1
@@ -281,7 +281,7 @@ rest is agent    -> provider = "",    agent = rest (providerless)
 
 `agent_flags` resolves an omitted agent to `DANA_ACTIVE_AGENT`, then `plain`.
 An explicit `--agent NAME` overrides the name; a node whose `flags.agent` is
-not itself delegates with `co_await invoke_agent_node(flags.agent, ctx)`.
+not itself delegates with `co_await invoke_agent_node(flags.agent)`.
 
 Registration mechanics:
 
@@ -308,9 +308,9 @@ A turn is self-describing even if the session agent later changes.
 
 ## Facts
 
-`ctx.prior()` is the same facts channel the chain uses: read
+`context.prior()` is the same facts channel the chain uses: read
 `fact_keys::ai_provider`, `fact_keys::focus`, `fact_keys::path_alias`, etc.
-`ctx.published().set(...)` writes the agent's own keys: `ai_provider`, `agent`,
+`context.published().set(...)` writes the agent's own keys: `ai_provider`, `agent`,
 `path_alias` (when non-empty) and `ai_answer` (when non-empty). Facts are per
 session and survive a resume through the store's facts timeline
 (`state::facts_at`).
@@ -346,14 +346,14 @@ session and survive a resume through the store's facts timeline
 
 ## Adding an agent
 
-1. Add a node function `node_task <name>_node(basic_context& ctx)` (in
+1. Add a node function `node_task <name>_node()` (in
    `agents/nodes.cpp` or a new `agents/<name>.cpp` linked into `dana_lib`).
-2. Parse flags with `parse_agent_flags(ctx)`, construct an `agent_session`,
+2. Parse flags with `parse_agent_flags()`, construct an `agent_session`,
    call `prepare()`, choose the base `toolset`, capability grant and
    instructions, call `configure(...)`, handle `print_prompt(...)`, call
    `start()`, build a `tool_batch_state` and await `run_turn_driver(...)` (or
    drive `session.turn(...)` yourself).
-3. Write the result to `ctx` (`ctx.set_output(...)`), publish the facts
+3. Write the result to `context` (`context.set_output(...)`), publish the facts
    (`ai_provider`, `agent`, `path_alias`, `ai_answer`) and map failures to
    `soft_error`/`tool_error` as the built-ins do.
 4. Add one entry to the `agent_nodes()` table in `agents/nodes.cpp`.
@@ -412,7 +412,7 @@ placeholders, the header, the codec, the environment mapping).
   `cli` itself), so the built-in read-only allowlist applies to `git status`,
   `rg`, `find`, and so on. `run` asks. `--yes` turns asks into allows but never
   overrides a deny. A deny or a cancelled ask always aborts, whatever
-  `--on-error` says. The agent's capability grant (`ctx.granted() &
+  `--on-error` says. The agent's capability grant (`context.granted() &
   granted_mask`, minus write/executable under `--read-only`) is the hard
   boundary; plan/explore start from `read_only_access()`.
 - **Budgets.** `--max-turns N` (25 for chat, unlimited for native/API),

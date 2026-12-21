@@ -409,11 +409,11 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_length(basic_context& v) {
+    static node_task execute_length() {
         // Any argument may hold a whole phrase ("200 words", "a letter"), so every
         // argv token is split into words and lower-cased before matching.
         std::vector<std::string> tokens;
-        for (std::string_view arg : v.args()) {
+        for (std::string_view arg : context.args()) {
             for (auto& word : dana::text::words(arg)) {
                 std::ranges::transform(word, word.begin(), [](std::uint8_t c) {
                     return static_cast<char>(std::tolower(c));

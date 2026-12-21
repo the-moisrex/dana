@@ -16,6 +16,8 @@
 
 namespace {
 
+    using dana::context;
+
     int failures = 0;
 
     void check(bool condition, std::string_view what) {
@@ -62,69 +64,69 @@ namespace {
         }
     };
 
-    dana::node_task echo_node(dana::basic_context& ctx) {
-        ctx.emit("out:");
-        ctx.emit(std::string_view{ctx.name()});
+    dana::node_task echo_node() {
+        context.emit("out:");
+        context.emit(std::string_view{context.name()});
         co_yield dana::err("err:");
-        co_yield dana::err(std::string_view{ctx.args().empty() ? "" : ctx.args()[0]});
-        co_await ctx.next();
+        co_yield dana::err(std::string_view{context.args().empty() ? "" : context.args()[0]});
+        co_await context.next();
     }
 
-    dana::node_task head_node(dana::basic_context& ctx) {
+    dana::node_task head_node() {
         // Emit across chunks to verify the head limiter is streaming-safe.
-        ctx.emit("a\nb\n");
+        context.emit("a\nb\n");
         co_yield "c\nd\n";
-        co_await ctx.next();
+        co_await context.next();
     }
 
-    dana::node_task args_node(dana::basic_context& ctx) {
+    dana::node_task args_node() {
         std::string joined;
-        for (auto const arg : ctx.args()) {
+        for (auto const arg : context.args()) {
             if (!joined.empty()) {
                 joined += '|';
             }
             joined.append(arg);
         }
-        ctx.emit(joined);
-        co_await ctx.next();
+        context.emit(joined);
+        co_await context.next();
     }
 
-    dana::node_task cursor_node(dana::basic_context& ctx) {
-        ctx.emit(ctx.at_end() ? "end" : "not-end");
-        co_await ctx.next();
-        ctx.emit(ctx.at_end() ? "|end" : "|not-end");
-        co_await ctx.next_all();
-        ctx.emit(ctx.at_end() ? "|all-end" : "|all-not-end");
-        co_await ctx.next(); // past-end is a no-op
-        ctx.emit("|done");
+    dana::node_task cursor_node() {
+        context.emit(context.at_end() ? "end" : "not-end");
+        co_await context.next();
+        context.emit(context.at_end() ? "|end" : "|not-end");
+        co_await context.next_all();
+        context.emit(context.at_end() ? "|all-end" : "|all-not-end");
+        co_await context.next(); // past-end is a no-op
+        context.emit("|done");
     }
 
-    dana::node_task chain_node(dana::basic_context& ctx) {
-        ctx.append_context("added", false);
-        ctx.replace_context("replaced\n\n");
-        ctx.clear();
-        ctx.append_context("after-clear", true);
-        co_await ctx.next();
+    dana::node_task chain_node() {
+        context.append_context("added", false);
+        context.replace_context("replaced\n\n");
+        context.clear();
+        context.append_context("after-clear", true);
+        co_await context.next();
     }
 
-    dana::node_task introspect_node(dana::basic_context& ctx) {
-        auto const* prev = ctx.previous_tool();
-        auto const* next = ctx.next_tool();
+    dana::node_task introspect_node() {
+        auto const* prev = context.previous_tool();
+        auto const* next = context.next_tool();
         std::string out;
         out += prev != nullptr ? prev->name : "none";
         out += "|";
         out += next != nullptr ? next->name : "none";
-        out += ctx.at_end() ? "|end" : "|not-end";
-        out += ctx.at_body_end() ? "|body-end" : "|body-not-end";
-        ctx.emit(out);
-        co_await ctx.next();
+        out += context.at_end() ? "|end" : "|not-end";
+        out += context.at_body_end() ? "|body-end" : "|body-not-end";
+        context.emit(out);
+        co_await context.next();
     }
 
-    dana::node_task middleware_echo(dana::basic_context& ctx) {
-        ctx.emit("out:");
-        ctx.emit(std::string_view{ctx.name()});
+    dana::node_task middleware_echo() {
+        context.emit("out:");
+        context.emit(std::string_view{context.name()});
         co_yield dana::err("err:");
-        co_yield dana::err(std::string_view{ctx.args().empty() ? "" : ctx.args()[0]});
+        co_yield dana::err(std::string_view{context.args().empty() ? "" : context.args()[0]});
         co_return;
     }
 

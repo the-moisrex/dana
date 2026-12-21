@@ -56,13 +56,13 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_delegate(basic_context& v) {
-        auto head_lines = head_lines_or_throw(v);
+    static node_task execute_delegate() {
+        auto head_lines = head_lines_or_throw();
         (void) head_lines; // the command-construction prompt embeds no head-capped files
 
         // `.save` without an explicit target declares that it needs a derived file
         // name, so this prompt asks the AI to supply one and publishes the binding.
-        bool const want_name = v.prior().get(fact_keys::save_wants_name).has_value();
+        bool const want_name = context.prior().get(fact_keys::save_wants_name).has_value();
 
         std::string out;
 
@@ -152,10 +152,11 @@ namespace dana {
               "Use the `.prompt` extension so the saved file can be run again with\n"
               "`prompt <name>.prompt`. Keep the name short and descriptive, and use the exact\n"
               "`filename:` label.\n";
-            v.published().set(fact_keys::expect,
-                              std::string("command:prompt\n") + to_string(fact_keys::save_stem) + "=field:filename");
+            context.published().set(
+              fact_keys::expect,
+              std::string("command:prompt\n") + to_string(fact_keys::save_stem) + "=field:filename");
         } else {
-            v.published().set(fact_keys::expect, "command:prompt");
+            context.published().set(fact_keys::expect, "command:prompt");
         }
 
         // No clipboard opt-out: delegate's own output copies like every other

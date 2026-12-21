@@ -67,9 +67,10 @@ namespace {
         std::vector<std::string> argv{path.string()};
         argv.insert(argv.end(), extra.begin(), extra.end());
         text::string_views const args(argv);
-        basic_context const
-                   v("test", {}, ctx.prior, ctx.env, ctx.in, {}, 0, {}, nullptr, std::nullopt, access::all, api_mode);
-        auto const child = run_sub_tool(v, "read", args, std::nullopt, nullptr, false);
+        basic_context
+          v("test", {}, ctx.prior, ctx.env, ctx.in, {}, 0, {}, nullptr, std::nullopt, access::all, api_mode);
+        dana::dynamic_scope scope{v};
+        auto const          child = run_sub_tool("read", args, std::nullopt, nullptr, false);
         return std::string(child.out());
     }
 
@@ -119,11 +120,11 @@ namespace {
         check_contains(read, "1: alpha", "api read: body kept");
 
         std::vector<std::string> const files_args{path.string()};
-        basic_context const
+        basic_context
           files_ctx("test", {}, ctx.prior, ctx.env, ctx.in, {}, 0, {}, nullptr, std::nullopt, access::all, true);
-        auto const files_child =
-          run_sub_tool(files_ctx, "files", text::string_views(files_args), std::nullopt, nullptr, false);
-        auto const files_out = std::string(files_child.out());
+        dana::dynamic_scope scope{files_ctx};
+        auto const files_child = run_sub_tool("files", text::string_views(files_args), std::nullopt, nullptr, false);
+        auto const files_out   = std::string(files_child.out());
         check_contains(files_out, "<file name=\"", "api files: open tag");
         check_contains(files_out, "sample.txt\">", "api files: open tag path");
         check_not_contains(files_out, "File ", "api files: inner header omitted");
@@ -131,15 +132,14 @@ namespace {
 
         std::vector<std::string> const head_args{path.string(), "--input-head", "1"};
         auto const                     files_head_child =
-          run_sub_tool(files_ctx, "files", text::string_views(head_args), std::nullopt, nullptr, false);
+          run_sub_tool("files", text::string_views(head_args), std::nullopt, nullptr, false);
         auto const files_head = std::string(files_head_child.out());
         check_contains(files_head, "lines=\"1-1\">", "api files --head: lines attribute");
         check_not_contains(files_head, "(first 1 lines)", "api files --head: inner header omitted");
 
         std::vector<std::string> const grep_args{"alpha", dir.string()};
-        auto const                     grep_child =
-          run_sub_tool(files_ctx, "files.grep", text::string_views(grep_args), std::nullopt, nullptr, false);
-        auto const grep_out = std::string(grep_child.out());
+        auto const grep_child = run_sub_tool("files.grep", text::string_views(grep_args), std::nullopt, nullptr, false);
+        auto const grep_out   = std::string(grep_child.out());
         check_contains(grep_out, "<file name=\"", "api files.grep: open tag");
         check_contains(grep_out, "sample.txt\">", "api files.grep: open tag path");
         check_not_contains(grep_out, "File ", "api files.grep: inner header omitted");

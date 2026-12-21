@@ -6,16 +6,16 @@
 
 namespace dana {
 
-    static node_task execute_metadata(basic_context& v) {
+    static node_task execute_metadata() {
         // metadata.sh's loop walks the ORIGINAL arguments, ignoring everything
         // that is not --format/-f.
         std::string format = "json";
-        for (std::size_t i = 0; i < v.args().size(); ++i) {
-            if (v.args()[i] == "--format" || v.args()[i] == "-f") {
-                if (i + 1 >= v.args().size()) {
+        for (std::size_t i = 0; i < context.args().size(); ++i) {
+            if (context.args()[i] == "--format" || context.args()[i] == "-f") {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{"Missing value for --format\n"};
                 }
-                format = std::string(v.args()[i + 1]);
+                format = std::string(context.args()[i + 1]);
                 ++i;
             }
         }

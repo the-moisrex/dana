@@ -1059,8 +1059,9 @@ Notes:
 
         auto const prior = prior_for_batch();
         try {
-            segments.at(i).desc->preflight(
-              make_context(chain.invocations.at(i).name, segments.at(i).args, segments.at(i).body, prior, i));
+            auto ctx = make_context(chain.invocations.at(i).name, segments.at(i).args, segments.at(i).body, prior, i);
+            dana::dynamic_scope scope{ctx};
+            segments.at(i).desc->preflight();
         } catch (dana::tool_error const& err) {
             if (!err.partial_output().empty()) {
                 std::print(std::cout, "{}", err.partial_output());

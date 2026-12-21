@@ -58,11 +58,11 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_cmake(basic_context& v) {
+    static node_task execute_cmake() {
         // init_prompt -> parse_arguments runs first (validates --head); the script
         // then walks the remaining args for its own flags.
-        auto const opts      = file_options_or_throw(v);
-        auto       remaining = positional_args(v);
+        auto const opts      = file_options_or_throw();
+        auto       remaining = positional_args();
 
         std::vector<std::string> exclude_patterns;
         bool                     strip_lists = false;
@@ -87,13 +87,13 @@ Please review the build setup, dependencies, and target structures.
 
         std::vector<std::string> files;
         std::string              search_dir;
-        if (!v.env().git_root.empty()) {
+        if (!context.env().git_root.empty()) {
             try {
-                files = git::tracked_files(v.env().git_root.string(), {"*CMakeLists.txt", "*.cmake"});
+                files = git::tracked_files(context.env().git_root.string(), {"*CMakeLists.txt", "*.cmake"});
             } catch (...) {
                 files.clear();
             }
-            search_dir = v.env().git_root.string();
+            search_dir = context.env().git_root.string();
         } else {
             for (auto& f :
                  split_lines(dana::process::run_command(
@@ -137,7 +137,7 @@ Please review the build setup, dependencies, and target structures.
               number_lines(trim_context_nl(content, opts.head_lines), opts.numbered),
               true,
               "    ");
-            output += render_file_block(f, header, body, {}, v.api_mode());
+            output += render_file_block(f, header, body, {}, context.api_mode());
         }
 
         co_yield output;

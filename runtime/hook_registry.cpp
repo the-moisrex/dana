@@ -29,17 +29,17 @@ namespace dana {
         // It is registered at startup like any other output filter and keeps its
         // per-invocation line budget in the filter closure.
         [[maybe_unused]] bool const registered_head_filter = [] {
-            register_output_filter([](basic_context& ctx) {
+            register_output_filter([] {
                 struct head_state {
                     std::optional<std::size_t> remaining;
                     bool                       stopped = false;
                 };
                 auto state = std::make_shared<head_state>();
-                if (auto const head = ctx.head_lines()) {
+                if (auto const head = context.head_lines()) {
                     state->remaining = *head;
                     state->stopped   = *head == 0;
                 }
-                return [state](basic_context&, output_stream const stream, std::string& chunk) {
+                return [state](output_stream const stream, std::string& chunk) {
                     if (stream != output_stream::out || !state->remaining) {
                         return;
                     }
@@ -92,17 +92,17 @@ namespace dana {
         }
     }
 
-    invocation_hooks::invocation_hooks(basic_context& ctx) : m_context(&ctx) {
+    invocation_hooks::invocation_hooks() {
         auto const& all = hooks();
         m_input.reserve(all.input_filters.size());
         for (auto const& factory : all.input_filters) {
-            if (auto filter = factory(ctx)) {
+            if (auto filter = factory()) {
                 m_input.push_back(std::move(filter));
             }
         }
         m_output.reserve(all.output_filters.size());
         for (auto const& factory : all.output_filters) {
-            if (auto filter = factory(ctx)) {
+            if (auto filter = factory()) {
                 m_output.push_back(std::move(filter));
             }
         }
@@ -110,29 +110,29 @@ namespace dana {
 
     void invocation_hooks::apply_input(std::string& text) {
         for (auto& filter : m_input) {
-            filter(*m_context, text);
+            filter(text);
         }
     }
 
     void invocation_hooks::apply_output(output_stream const stream, std::string& chunk) {
         for (auto& filter : m_output) {
-            filter(*m_context, stream, chunk);
+            filter(stream, chunk);
         }
     }
 
-    void run_tool_pre(basic_context& ctx) {
+    void run_tool_pre() {
         for (auto const& hook : hooks().tool_hooks) {
             if (hook.pre != nullptr) {
-                hook.pre(ctx);
+                hook.pre();
             }
         }
     }
 
-    void run_tool_post(basic_context& ctx) {
+    void run_tool_post() {
         auto const& all = hooks().tool_hooks;
         for (auto it = all.rbegin(); it != all.rend(); ++it) {
             if (it->post != nullptr) {
-                it->post(ctx);
+                it->post();
             }
         }
     }

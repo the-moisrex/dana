@@ -10,8 +10,11 @@ Companion skills: `chain-contract`, `file-filter`, `sinks`, `agentic-chains`,
 
 Use these instead of re-open-coding the same loops:
 
-- `basic_context.hpp`: the single invocation type (`dana::basic_context`). It
-  owns the read side (`name()`, `args()`, `text()`, `index()`, `body()`,
+- `basic_context.hpp`: the single invocation type (`dana::basic_context`),
+  reached through the dynamically scoped `dana::context` proxy (`.` syntax) that
+  the dispatcher binds at synchronous resume boundaries; `dynamic_scope.hpp`
+  provides `thread_binding<T>` and the non-movable RAII `dynamic_scope<T>`.
+  `basic_context` owns the read side (`name()`, `args()`, `text()`, `index()`, `body()`,
   `prior()`, `env()`, `input()`, `chain()`, `head()`, `granted()`, `api_mode()`,
   `cancellation()`, `exec()`, `presentation()`, `head_lines()`, plan/cursor
   introspection) and the write side (`out()`, `err()`, `diagnostic_buffer()`,
@@ -26,7 +29,8 @@ Use these instead of re-open-coding the same loops:
   `using node_task = co_task<void>`, typed `co_yield` output events
   (`out_event`, `err_event`), and `sync_wait` for synchronous callers.
 - `invoke.hpp`: `invoke_tool(tool_descriptor const&, basic_context&)` — the one
-  invocation adapter. `chaining.hpp`: `parse_chain`, `chain_plan`,
+  invocation adapter; it binds `dynamic_scope` around each synchronous resume
+  and hook call. `chaining.hpp`: `parse_chain`, `chain_plan`,
   `prompt_invocation` with raw `body` plus structured `body_invocations`.
   `step_boundary.hpp`: `step_input`/`step_update`/`step_boundary` — the pure
   merge/failure/restore/clear/passthrough/stdin state machine the dispatcher
@@ -50,19 +54,19 @@ Use these instead of re-open-coding the same loops:
   work.
 - `args.hpp`:
     - `parse_head_option(args, head_lines, strict)` — the raw `--head` validator.
-    - `head_lines_or_throw(ctx, strict = true)` — the parser plus the
+    - `head_lines_or_throw(strict = true)` — the parser plus the
       `throw usage_error{...}` preamble, for tools that only cap output.
     - `parse_input_head_option(args, head_lines, strict)` /
-      `input_head_lines_or_throw(ctx, strict = true)` — the tool-specific
+      `input_head_lines_or_throw(strict = true)` — the tool-specific
       embedded-content cap (`--input-head N`), because `--head` is the universal
       output-only presentation flag.
-    - `file_options_or_throw(ctx, strict = true)` — the file tools' whole CLI:
+    - `file_options_or_throw(strict = true)` — the file tools' whole CLI:
       the validated `--input-head N` cap plus the value-less `--num`/`--numbered`
       flag and `--no-dedup`, returned as a
       `file_options {head_lines, numbered, dedup}` (built on
       `is_number_flag(arg)`, whose spellings live in `kNumberFlags`, and
       `kNoDedupFlag`).
-    - `positional_args(ctx)` / `collect_file_args(ctx)` (and `string_views`
+    - `positional_args()` / `collect_file_args()` (and `string_views`
       overloads) — the FILE arguments with the `--head`/`--input-head <value>`
       pairs, the `--num`/`--numbered` flags and `--no-dedup` removed.
       `collect_file_args` splits them into `files` (regular files) and `missing`;
@@ -75,7 +79,7 @@ Use these instead of re-open-coding the same loops:
 - `file_scope.hpp`: the chain-wide file record behind `keys::files` —
   `file_key(path)` (the canonical absolute key), and `file_scope` with
   `seen(path)`, `mark(path)`, `files()` and `fact()` (the ordered union to
-  publish). A file tool constructs it from `ctx.prior()`, skips `seen()` files,
+  publish). A file tool constructs it from `context.prior()`, skips `seen()` files,
   marks what it emits and publishes `fact()`; `--no-dedup` (`opts.dedup == false`)
   bypasses the skip.
 - `file_filter.hpp`: the chain-wide file selection filter behind
@@ -94,9 +98,9 @@ Use these instead of re-open-coding the same loops:
 - `stage.hpp`: `environment`, `stream_config`, `stdin_source`, the cheap
   pre-pass `declaration` and post-chain `finalize_view` aggregates, their free
   accessors (`env_of`/`prior_of`/`declared_of`/`known_of`/`access_of`), and
-  `run_sub_tool(parent, name, args, stdin_text)` / `run_sub_tool_text(...)`,
-  which run another registered tool in-process and return a fresh
-  `basic_context` by value (how `auto`, `verify`, `run`, `paths`, `reply` and
+  `run_sub_tool(name, args, stdin_text)` / `run_sub_tool_text(...)`,
+  which run another registered tool in-process under the ambient parent context
+  and return a fresh `basic_context` by value (how `auto`, `verify`, `run`, `paths`, `reply` and
   `files.grep` compose other tools). The free services taking an `environment`
   are `clipboard_content(env)`, `clipboard_identifier(env)`, `select_files(env)`
   and `resolve_input_file(env, wanted)`. `environment` is a plain data bag built
@@ -152,8 +156,8 @@ Use these instead of re-open-coding the same loops:
   JSON lives here so tool translation units do not pay for nlohmann.
 - `sink.hpp` / `sink_types.hpp`: sink support — `parse_sink_args`,
   `render_sink_help`, `trim_context_lines` and the legacy `run_sink_tool` (a
-  pending cleanup; new code writes through `ctx.write_stdout`/
-  `ctx.write_stderr`). See the `sinks` skill.
+  pending cleanup; new code writes through `context.write_stdout`/
+  `context.write_stderr`). See the `sinks` skill.
 - `core/process.hpp`: `process::command` / `run_command(argv, stdin, env,
   timeout)` — fork/exec, no shell, no quoting. `on_stdout`/`on_stderr` tee each
   chunk while still accumulating it, and the poll loop enforces the timeout

@@ -56,19 +56,19 @@ namespace dana {
         out_files.insert(out_files.end(), dir_files.begin(), dir_files.end());
     }
 
-    static node_task execute_files(basic_context& v) {
-        auto              opts      = file_options_or_throw(v);
-        auto const        file_args = positional_args(v);
-        file_filter const filter    = file_filter::from(v.prior(), v.env());
+    static node_task execute_files() {
+        auto              opts      = file_options_or_throw();
+        auto const        file_args = positional_args();
+        file_filter const filter    = file_filter::from(context.prior(), context.env());
 
         std::vector<fs_std::path> selected_files;
         std::string               errors;
 
         if (file_args.empty()) [[unlikely]] {
-            selected_files = filter.empty() ? select_files(v.env()) : select_files(v.env(), filter);
+            selected_files = filter.empty() ? select_files(context.env()) : select_files(context.env(), filter);
         } else {
             for (auto const& arg : file_args) {
-                auto resolved = filter.resolve(v.env(), arg);
+                auto resolved = filter.resolve(context.env(), arg);
                 if (!resolved) {
                     errors += std::format("prompt files: file or directory not found: {}\n", std::string(arg));
                     continue;
@@ -98,7 +98,7 @@ namespace dana {
 
         std::string              output;
         std::vector<std::string> embedded_paths;
-        file_scope               scope(v.prior());
+        file_scope               scope(context.prior());
 
         for (auto const& file : selected_files) {
             if (!fs_std::exists(file) || !fs_std::is_regular_file(file)) {
@@ -112,7 +112,8 @@ namespace dana {
             }
 
             auto rel =
-              fs::relative_path(file, v.env().git_root.empty() ? std::nullopt : std::optional(v.env().git_root));
+              fs::relative_path(file,
+                                context.env().git_root.empty() ? std::nullopt : std::optional(context.env().git_root));
             auto lang    = infer_lang(file);
             auto content = read_file(file);
 
@@ -129,18 +130,18 @@ namespace dana {
                 }
                 std::string const body =
                   fenced_file_body(lang, number_lines(trim_context(content, opts.head_lines), opts.numbered), true);
-                output += render_file_block(rel.string(), header, body, attrs, v.api_mode());
+                output += render_file_block(rel.string(), header, body, attrs, context.api_mode());
             }
         }
 
         if (!errors.empty()) {
-            v.diagnostic_buffer() = std::move(errors);
+            context.diagnostic_buffer() = std::move(errors);
         }
         co_yield output;
         if (!embedded_paths.empty()) {
-            v.published().set(fact_keys::save_stem, fs_std::path(embedded_paths.front()).stem().string());
+            context.published().set(fact_keys::save_stem, fs_std::path(embedded_paths.front()).stem().string());
         }
-        v.published().set(fact_keys::files, scope.fact());
+        context.published().set(fact_keys::files, scope.fact());
     }
 
     static void render_help_files(std::ostream& os) {

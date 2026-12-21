@@ -20,6 +20,8 @@
 #include <string_view>
 #include <vector>
 
+using dana::context;
+using dana::head_lines_or_throw;
 using dana::usage_error;
 using nlohmann::json;
 
@@ -44,14 +46,14 @@ namespace {
         bool any  = false;
     };
 
-    get_options parse_get(dana::basic_context const& v) {
+    get_options parse_get() {
         get_options       opts;
-        std::string const prefix = std::format("prompt .{}", v.name());
-        opts.here =
-          v.name() == "last" || v.name() == "history.last" || v.name() == "last.ai" || v.name() == "history.ai";
-        opts.head = head_lines_or_throw(v);
-        for (std::size_t i = 0; i < v.args().size(); ++i) {
-            std::string_view const arg = v.args()[i];
+        std::string const prefix = std::format("prompt .{}", context.name());
+        opts.here = context.name() == "last" || context.name() == "history.last" || context.name() == "last.ai" ||
+                    context.name() == "history.ai";
+        opts.head = head_lines_or_throw();
+        for (std::size_t i = 0; i < context.args().size(); ++i) {
+            std::string_view const arg = context.args()[i];
             if (arg == "--head") {
                 ++i;
                 continue;
@@ -69,10 +71,10 @@ namespace {
                 continue;
             }
             if (arg == "--provider") {
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{std::format("{}: --provider needs a name\n", prefix)};
                 }
-                opts.provider = std::string(v.args()[++i]);
+                opts.provider = std::string(context.args()[++i]);
                 continue;
             }
             if (arg == "--meta") {
@@ -84,10 +86,10 @@ namespace {
                 continue;
             }
             if (arg == "--segment") {
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{std::format("{}: --segment needs a name or index\n", prefix)};
                 }
-                std::string value(v.args()[++i]);
+                std::string value(context.args()[++i]);
                 bool const  digits = !value.empty() && value.find_first_not_of("0123456789") == std::string::npos;
                 if (digits) {
                     try {
@@ -390,9 +392,9 @@ namespace {
         return out;
     }
 
-    dana::node_task execute_history(dana::basic_context& v) {
-        get_options const opts      = parse_get(v);
-        std::string const prefix    = std::format("prompt .{}", v.name());
+    dana::node_task execute_history() {
+        get_options const opts      = parse_get();
+        std::string const prefix    = std::format("prompt .{}", context.name());
         bool              fell_back = false;
         auto              run       = resolve_run(opts, fell_back);
         if (!run) {
@@ -404,7 +406,7 @@ namespace {
             throw dana::soft_error{std::format("{}: no run matches '{}'\n", prefix, opts.key)};
         }
         if (fell_back) {
-            v.diagnostic_buffer() =
+            context.diagnostic_buffer() =
               std::format("{}: no run from this terminal; using the newest overall (add --here to require one)\n",
                           prefix);
         }
@@ -449,7 +451,7 @@ namespace {
         if (out.empty() || out.back() != '\n') {
             out += '\n';
         }
-        v.published().set(dana::fact_keys::save_stem, run_stem(*run));
+        context.published().set(dana::fact_keys::save_stem, run_stem(*run));
         co_yield out;
     }
 
@@ -474,9 +476,9 @@ namespace {
     // terminal, so a later invocation can chain it without naming the run. It skips
     // runs that carry no AI answer at all, so an intervening failed `.extract` does
     // not hide the answer.
-    dana::node_task execute_last_ai(dana::basic_context& v) {
-        get_options       opts   = parse_get(v);
-        std::string const prefix = std::format("prompt .{}", v.name());
+    dana::node_task execute_last_ai() {
+        get_options       opts   = parse_get();
+        std::string const prefix = std::format("prompt .{}", context.name());
 
         // A bare provider name (`prompt .last.ai dseek`) is friendlier than
         // `--provider`; only treat the key as a provider when it is a known one, so
@@ -540,7 +542,7 @@ namespace {
                   opts.provider.empty() ? "" : std::format(" for '{}'", opts.provider))};
             }
             if (fell_back) {
-                v.diagnostic_buffer() = std::format(
+                context.diagnostic_buffer() = std::format(
                   "{}: no AI answer from this terminal; using the newest overall (add --here to require one)\n",
                   prefix);
             }
@@ -559,7 +561,7 @@ namespace {
         if (out.empty() || out.back() != '\n') {
             out += '\n';
         }
-        v.published().set(dana::fact_keys::save_stem, run_id + "-ai");
+        context.published().set(dana::fact_keys::save_stem, run_id + "-ai");
         co_yield out;
     }
 
@@ -575,11 +577,11 @@ namespace {
         bool all                                  = false;
     };
 
-    list_options parse_list(dana::basic_context const& v) {
+    list_options parse_list() {
         list_options opts;
-        opts.head = head_lines_or_throw(v);
-        for (std::size_t i = 0; i < v.args().size(); ++i) {
-            std::string_view const arg = v.args()[i];
+        opts.head = head_lines_or_throw();
+        for (std::size_t i = 0; i < context.args().size(); ++i) {
+            std::string_view const arg = context.args()[i];
             if (arg == "--head") {
                 ++i;
                 continue;
@@ -601,10 +603,10 @@ namespace {
                 continue;
             }
             if (arg == "--limit" || arg == "--since") {
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{std::format("prompt history.list: {} needs a value\n", arg)};
                 }
-                std::string_view const value = v.args()[++i];
+                std::string_view const value = context.args()[++i];
                 if (arg == "--limit") {
                     try {
                         opts.limit = static_cast<std::size_t>(std::stoull(std::string(value)));
@@ -625,8 +627,8 @@ namespace {
         return opts;
     }
 
-    dana::node_task execute_history_list(dana::basic_context& v) {
-        list_options const opts = parse_list(v);
+    dana::node_task execute_history_list() {
+        list_options const opts = parse_list();
         auto               runs = dana::load_all();
         auto const         now  = std::chrono::system_clock::now();
         auto const         who  = dana::terminal::current();
@@ -704,8 +706,8 @@ namespace {
         co_yield out;
     }
 
-    dana::node_task execute_history_dir(dana::basic_context& v) {
-        if (!v.args().empty()) {
+    dana::node_task execute_history_dir() {
+        if (!context.args().empty()) {
             throw usage_error{"prompt history.dir takes no arguments\n"};
         }
         auto const dir = dana::runs_dir();

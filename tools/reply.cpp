@@ -18,7 +18,7 @@ namespace dana {
     // (`.ai.reply`/`.chat.reply`) so the existing conversation continues. Run
     // outside a session (or before any actor), it explains what is missing
     // instead of guessing.
-    static node_task execute_reply(basic_context& v) {
+    static node_task execute_reply() {
         char const* const raw   = std::getenv("DANA_REPLY_ACTOR");
         std::string const actor = (raw != nullptr) ? raw : "";
         if (actor.empty()) [[unlikely]] {
@@ -42,7 +42,7 @@ namespace dana {
         // The continued chat already holds the previous answer; tell the actor
         // so it drops that prefix and sends only the newly appended text. An
         // in-chain actor (e.g. `.chat.gap … .reply`) already published the fact.
-        facts prior = v.prior();
+        facts prior = context.prior();
         if (!prior.get(fact_keys::ai_answer)) {
             std::string answer;
             if (char const* const path = std::getenv("DANA_REPLY_ANSWER_FILE"); path != nullptr && *path != '\0') {
@@ -63,10 +63,11 @@ namespace dana {
             }
         }
 
-        basic_context child(desc->name, v.args(), prior, v.env(), v.input(), v.text(), v.index());
-        child.set_stream(v.stream());
+        basic_context
+          child(desc->name, context.args(), prior, context.env(), context.input(), context.text(), context.index());
+        child.set_stream(context.stream());
         invoke_tool(*desc, child);
-        v.adopt_output(std::move(child));
+        context.adopt_output(std::move(child));
 
         co_return;
     }

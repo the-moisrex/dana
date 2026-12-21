@@ -123,19 +123,16 @@ namespace dana {
         return text.substr(0, start);
     }
 
-    process::command_result run_sink_tool(
-      basic_context&            out,
-      std::vector<std::string>  argv,
-      std::string               stdin_data,
-      std::chrono::milliseconds timeout) {
+    process::command_result
+    run_sink_tool(std::vector<std::string> argv, std::string stdin_data, std::chrono::milliseconds timeout) {
         process::command cmd{std::move(argv)};
         cmd.stdin_data(std::move(stdin_data));
         cmd.timeout(timeout);
-        cmd.on_stdout([&out](std::string_view chunk) {
-            out.write_stdout(chunk);
+        cmd.on_stdout([](std::string_view chunk) {
+            context.write_stdout(chunk);
         });
-        cmd.on_stderr([&out](std::string_view chunk) {
-            out.write_stderr(chunk);
+        cmd.on_stderr([](std::string_view chunk) {
+            context.write_stderr(chunk);
         });
         return cmd.run();
     }

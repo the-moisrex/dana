@@ -43,6 +43,6 @@ namespace dana::agents {
         void turn_start(int number, int max_turns);
     };
 
-    [[nodiscard]] agent_ui make_agent_ui(basic_context& ctx, bool no_color, bool json, bool raw, bool no_tools);
+    [[nodiscard]] agent_ui make_agent_ui(bool no_color, bool json, bool raw, bool no_tools);
 
 } // namespace dana::agents

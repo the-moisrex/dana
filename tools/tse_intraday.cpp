@@ -79,18 +79,18 @@ Options:
             std::string                    error;
         };
 
-        tse_intraday_prompt_config parse_tse_intraday_args(basic_context const& v) {
+        tse_intraday_prompt_config parse_tse_intraday_args() {
             tse_intraday_prompt_config config;
             std::string const          pfx = "prompt tse.intraday: ";
 
-            if (auto msg = parse_head_option(v.args(), config.head_lines); !msg.empty()) {
+            if (auto msg = parse_head_option(context.args(), config.head_lines); !msg.empty()) {
                 config.failed = true;
                 config.error  = std::move(msg);
                 return config;
             }
 
             auto store_value = [&](std::size_t& i, std::string_view flag) {
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     config.failed = true;
                     config.error  = pfx + std::string(flag) + " requires a value\n";
                     return false;
@@ -99,19 +99,19 @@ Options:
                 return true;
             };
 
-            for (std::size_t i = 0; i < v.args().size(); ++i) {
-                std::string_view arg = v.args()[i];
+            for (std::size_t i = 0; i < context.args().size(); ++i) {
+                std::string_view arg = context.args()[i];
                 if (arg == "--head") {
                     ++i; // value consumed by parse_head_option
                     continue;
                 }
                 if (arg == "--days") {
-                    if (i + 1 >= v.args().size() || !tse_data::is_positive_int(v.args()[i + 1])) {
+                    if (i + 1 >= context.args().size() || !tse_data::is_positive_int(context.args()[i + 1])) {
                         config.failed = true;
                         config.error  = pfx + "--days requires a positive integer\n";
                         return config;
                     }
-                    config.options.days = std::stoi(std::string(v.args()[i + 1]));
+                    config.options.days = std::stoi(std::string(context.args()[i + 1]));
                     ++i;
                     continue;
                 }
@@ -119,7 +119,7 @@ Options:
                     if (!store_value(i, arg)) {
                         return config;
                     }
-                    std::string value(v.args()[i]);
+                    std::string value(context.args()[i]);
                     if (arg == "--date") {
                         config.options.date = value;
                     } else if (arg == "--from") {
@@ -174,11 +174,11 @@ Options:
             }
 
             if (config.symbol.empty()) {
-                if (auto id = tse_data::prior_identifier(v)) {
+                if (auto id = tse_data::prior_identifier()) {
                     config.symbol = *id;
                 }
                 if (config.symbol.empty()) {
-                    if (auto id = clipboard_identifier(v.env())) {
+                    if (auto id = clipboard_identifier(context.env())) {
                         config.symbol = *id;
                     }
                 }
@@ -199,8 +199,8 @@ Options:
     // or chained into any workflow (`prompt .tse.intraday فولاد .note "compare with
     // فخوز"`). The verdict lens is a separate, data-free prompt:
     // `prompt .tse.intraday فولاد .tse.intraday.analysis`.
-    static node_task execute_tse_intraday(basic_context& v) {
-        auto config = parse_tse_intraday_args(v);
+    static node_task execute_tse_intraday() {
+        auto config = parse_tse_intraday_args();
         if (config.failed) {
             throw tool_error{config.exit_code, std::move(config.error), ""};
         }
@@ -214,8 +214,8 @@ Options:
             throw soft_error{std::format("prompt tse.intraday: {}\n", exc.what())};
         }
 
-        v.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
-        tse_data::publish_identity(v, config.symbol);
+        context.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
+        tse_data::publish_identity(config.symbol);
         co_yield trim_context(output, config.head_lines);
     }
 

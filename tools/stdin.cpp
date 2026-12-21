@@ -5,14 +5,14 @@
 
 namespace dana {
 
-    static node_task execute_stdin(basic_context& v) {
+    static node_task execute_stdin() {
         // bash's `if ! embed_stdin` branch: no piped stdin is a hard error.
-        if (!v.input().piped()) {
+        if (!context.input().piped()) {
             throw soft_error{"prompt stdin: No input. Pipe something to stdin.\n"};
         }
 
-        std::string out = embed_stdin(v.input().text(), std::nullopt);
-        v.input().spend();
+        std::string out = embed_stdin(context.input().text(), std::nullopt);
+        context.input().spend();
         co_yield out;
     }
 

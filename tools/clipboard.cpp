@@ -45,14 +45,14 @@ See also: `.c.c` copies the accumulated chain context.
 
         // Paste is a source: read the clipboard and embed it as context. `clipboard`
         // and its `.c.p` alias share this path; only `v.name` and the help differ.
-        node_task run_paste(basic_context& v, std::string_view help) {
-            auto head_lines = head_lines_or_throw(v);
+        node_task run_paste(std::string_view help) {
+            auto head_lines = head_lines_or_throw();
 
             // An optional `paste` subcommand mirrors `.c.p`/`.c.c`. `copy` cannot run
             // here: a source prompt never receives the accumulated chain context, so
             // copying is the sink `.c.c`.
-            for (std::size_t i = 0; i < v.args().size(); ++i) {
-                std::string_view const arg = v.args()[i];
+            for (std::size_t i = 0; i < context.args().size(); ++i) {
+                std::string_view const arg = context.args()[i];
                 if (arg == "--head") {
                     ++i; // value validated by head_lines_or_throw
                     continue;
@@ -63,11 +63,11 @@ See also: `.c.c` copies the accumulated chain context.
                 if (arg == "copy") {
                     throw usage_error{std::format(
                       "prompt {}: `copy` writes the chain context and runs as a sink; use `.c.c` instead\n{}",
-                      v.name(),
+                      context.name(),
                       std::string(help))};
                 }
                 throw usage_error{
-                  std::format("prompt {}: unexpected argument: {}\n{}", v.name(), arg, std::string(help))};
+                  std::format("prompt {}: unexpected argument: {}\n{}", context.name(), arg, std::string(help))};
             }
 
             // bash: content="$(clipboard_content)" — the command substitution strips
@@ -75,9 +75,9 @@ See also: `.c.c` copies the accumulated chain context.
             // both sides here too, so `--head N` counts real content lines rather than
             // the blank edges a terminal copy carries (the dispatcher trims the emitted
             // block the same way).
-            std::string content(dana::text::strip_newlines(clipboard_content(v.env())));
+            std::string content(dana::text::strip_newlines(clipboard_content(context.env())));
             if (content.empty()) {
-                throw soft_error{std::format("prompt {}: Clipboard is empty or unavailable.\n", v.name())};
+                throw soft_error{std::format("prompt {}: Clipboard is empty or unavailable.\n", context.name())};
             }
 
             std::string out = trim_context_nl(content, head_lines);
@@ -86,25 +86,25 @@ See also: `.c.c` copies the accumulated chain context.
 
     } // namespace
 
-    static node_task execute_clipboard(basic_context& v) {
-        return run_paste(v, help_clipboard);
+    static node_task execute_clipboard() {
+        return run_paste(help_clipboard);
     }
 
-    static node_task execute_cp(basic_context& v) {
-        return run_paste(v, help_cp);
+    static node_task execute_cp() {
+        return run_paste(help_cp);
     }
 
     // `.c.c` is a passthrough sink: it writes the accumulated chain context to the
     // system clipboard and leaves the context unchanged, so it can sit before
     // another sink such as `.chat.grok`.
-    static node_task execute_cc(basic_context& v) {
-        if (!v.args().empty()) {
+    static node_task execute_cc() {
+        if (!context.args().empty()) {
             throw usage_error{std::format("prompt c.c: does not take arguments\n{}", help_text(render_help_cc))};
         }
 
         // --head (and the other sink flags) are dispatcher-owned: the context this
         // sink receives is already trimmed. The bytes are copied verbatim.
-        std::string const content(v.text());
+        std::string const content(context.text());
         if (content.empty()) {
             throw soft_error{"prompt c.c: no chain context to copy\n"};
         }
@@ -114,7 +114,7 @@ See also: `.c.c` copies the accumulated chain context.
 
         // No stdout, so the dispatcher treats it as a passthrough tap and keeps the
         // context (and any failure taint) for later segments.
-        v.set_no_clipboard(true);
+        context.set_no_clipboard(true);
 
         co_return;
     }

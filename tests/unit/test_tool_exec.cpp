@@ -64,6 +64,13 @@ namespace {
         [[nodiscard]] basic_context make() {
             return basic_context("test", {}, prior, env, in);
         }
+
+        template <typename Fn>
+        decltype(auto) with_context(Fn&& fn) {
+            auto                c = make();
+            dana::dynamic_scope scope{c};
+            return fn();
+        }
     };
 
     std::string read_call(std::filesystem::path const& path, int offset) {
@@ -81,7 +88,9 @@ namespace {
 
         tool_batch_options opts;
         opts.max_calls     = 1;
-        auto const outcome = run_tools_in_text(ctx.make(), answer, opts);
+        auto const outcome = ctx.with_context([&] {
+            return run_tools_in_text(answer, opts);
+        });
 
         check(outcome.calls.size() == 1, "cap: only max_calls ran");
         check_contains(outcome.blocks, "dropped 2 call(s)", "cap: drop count");
@@ -100,7 +109,9 @@ namespace {
         std::string const answer = read_call(path, 1) + "\n";
 
         tool_batch_options opts;
-        auto const         outcome = run_tools_in_text(ctx.make(), answer, opts);
+        auto const         outcome = ctx.with_context([&] {
+            return run_tools_in_text(answer, opts);
+        });
 
         check(outcome.calls.size() == 1, "no cap: the call ran");
         check_not_contains(outcome.blocks, "dropped", "no cap: no drop note");
@@ -127,7 +138,9 @@ namespace {
             }
             return true;
         };
-        auto const outcome = run_tools_in_text(ctx.make(), answer, opts);
+        auto const outcome = ctx.with_context([&] {
+            return run_tools_in_text(answer, opts);
+        });
 
         check(outcome.calls.size() == 1, "guard: the call was seen");
         check(outcome.failed_calls.size() == 1, "guard: the call failed");
@@ -156,7 +169,9 @@ namespace {
         opts.on_result = [&finished](tool_call::call const& call, tool_result const& result) {
             finished.push_back(call.name + ":" + std::to_string(to_exit_code(result.status)));
         };
-        auto const outcome = run_tools_in_text(ctx.make(), answer, opts);
+        auto const outcome = ctx.with_context([&] {
+            return run_tools_in_text(answer, opts);
+        });
 
         check(outcome.calls.size() == 1, "progress: the call ran");
         check(started == std::vector<std::string>{"read"}, "progress: start fired once");
@@ -190,7 +205,9 @@ namespace {
         std::string const answer = R"({"tool": "write", "input": {"file": ")" + (outside / "x.txt").string() + R"("}})";
         bool              aborted = false;
         try {
-            (void) run_tools_in_text(ctx.make(), answer, opts);
+            (void) ctx.with_context([&] {
+                return run_tools_in_text(answer, opts);
+            });
         } catch (tool_error const& err) {
             aborted = std::string_view{err.what()} == "no";
         }
@@ -224,7 +241,9 @@ namespace {
         opts.on_result = [&finished](tool_call::call const& call, tool_result const& result) {
             finished.push_back(call.name + ":" + std::to_string(to_exit_code(result.status)));
         };
-        auto const outcome = run_tools_in_text(ctx.make(), answer, opts);
+        auto const outcome = ctx.with_context([&] {
+            return run_tools_in_text(answer, opts);
+        });
 
         check(outcome.failed_calls.size() == 1, "guard progress: the call failed");
         check(started == std::vector<std::string>{"write"}, "guard progress: start fired");

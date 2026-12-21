@@ -87,15 +87,15 @@ namespace dana {
             return value;
         }
 
-        repo_options parse_repo_args(basic_context const& v) {
+        repo_options parse_repo_args() {
             repo_options opts;
-            for (std::size_t i = 0; i < v.args().size();) {
-                std::string_view const arg = v.args()[i];
+            for (std::size_t i = 0; i < context.args().size();) {
+                std::string_view const arg = context.args()[i];
                 if (arg == "--format") {
-                    if (i + 1 >= v.args().size()) {
+                    if (i + 1 >= context.args().size()) {
                         throw usage_error{"repo: --format needs a value"};
                     }
-                    opts.format  = parse_format(v.args()[i + 1]);
+                    opts.format  = parse_format(context.args()[i + 1]);
                     i           += 2;
                 } else if (arg.starts_with("--format=")) {
                     opts.format = parse_format(arg.substr(std::string_view{"--format="}.size()));
@@ -104,10 +104,10 @@ namespace dana {
                     opts.format = repo_format::tree;
                     ++i;
                 } else if (arg == "--depth") {
-                    if (i + 1 >= v.args().size()) {
+                    if (i + 1 >= context.args().size()) {
                         throw usage_error{"repo: --depth needs a value"};
                     }
-                    opts.depth_str  = v.args()[i + 1];
+                    opts.depth_str  = context.args()[i + 1];
                     opts.depth      = parse_depth(opts.depth_str);
                     i              += 2;
                 } else if (arg.starts_with("--depth=")) {
@@ -268,7 +268,7 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_repo(basic_context& v) {
+    static node_task execute_repo() {
         // repo.sh scans every arg for --help/-h itself (before the git check);
         // the native dispatcher already intercepted those before we run.
 
@@ -276,7 +276,7 @@ namespace dana {
             throw soft_error{"prompt repo: Not inside a git repository.\n"};
         }
 
-        repo_options const opts = parse_repo_args(v);
+        repo_options const opts = parse_repo_args();
 
         if (opts.format == repo_format::tree) {
             std::vector<std::string_view> tree_args;

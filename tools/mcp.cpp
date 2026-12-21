@@ -67,59 +67,59 @@ namespace dana {
             return opts;
         }
 
-        void print_config(basic_context& v) {
+        void print_config() {
             std::string error;
-            auto const  servers  = mcp::load_servers(v.env().git_root, error);
-            v.out()             += "config: ";
-            v.out()             += mcp::config_path(v.env().git_root).string();
-            v.out()             += '\n';
+            auto const  servers  = mcp::load_servers(context.env().git_root, error);
+            context.out()       += "config: ";
+            context.out()       += mcp::config_path(context.env().git_root).string();
+            context.out()       += '\n';
             if (servers.empty()) {
-                v.out() += "no servers configured\n";
+                context.out() += "no servers configured\n";
                 return;
             }
             for (auto const& server : servers) {
-                v.out() += "  ";
-                v.out() += server.name;
-                v.out() += "  ";
+                context.out() += "  ";
+                context.out() += server.name;
+                context.out() += "  ";
                 for (std::size_t i = 0; i < server.command.size(); ++i) {
                     if (i != 0) {
-                        v.out() += ' ';
+                        context.out() += ' ';
                     }
-                    v.out() += server.command[i];
+                    context.out() += server.command[i];
                 }
-                v.out() += '\n';
+                context.out() += '\n';
             }
         }
 
-        void print_connect(mcp::connect_report const& report, basic_context& r) {
+        void print_connect(mcp::connect_report const& report) {
             if (report.servers.empty()) {
-                r.out() = "no servers connected\n";
+                context.out() = "no servers connected\n";
                 return;
             }
             for (auto const& server : report.servers) {
-                r.out() += server;
-                r.out() += '\n';
+                context.out() += server;
+                context.out() += '\n';
             }
-            r.out() += std::to_string(report.tools);
-            r.out() += " tool(s) registered\n";
+            context.out() += std::to_string(report.tools);
+            context.out() += " tool(s) registered\n";
         }
 
-        node_task execute_mcp(basic_context& v) {
-            mcp_options const opts = parse_args(v.args());
+        node_task execute_mcp() {
+            mcp_options const opts = parse_args(context.args());
 
             if (opts.mode == mcp_options::mode::list) {
-                print_config(v);
+                print_config();
                 co_return;
             }
 
             std::string         error;
             mcp::connect_report report;
-            if (!mcp::connect_servers(v.env().git_root, opts.servers, report, error)) {
+            if (!mcp::connect_servers(context.env().git_root, opts.servers, report, error)) {
                 throw soft_error{error + "\n"};
             }
 
             if (opts.mode == mcp_options::mode::connect) {
-                print_connect(report, v);
+                print_connect(report);
                 co_return;
             }
 
@@ -139,13 +139,13 @@ namespace dana {
 
             catalog_context const ctx{
               .session_id = {},
-              .workspace  = v.env().working_dir.string(),
-              .prior      = &v.prior(),
-              .granted    = v.granted(),
+              .workspace  = context.env().working_dir.string(),
+              .prior      = &context.prior(),
+              .granted    = context.granted(),
             };
             tool_execute_options run_opts;
             run_opts.yes             = opts.yes;
-            tool_result const result = execute_tool(v, call, ctx, run_opts);
+            tool_result const result = execute_tool(call, ctx, run_opts);
             co_yield result.content;
             if (!ok(result)) [[unlikely]] {
                 throw tool_error{to_exit_code(result.status), result.content};

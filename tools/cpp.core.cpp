@@ -369,12 +369,12 @@ Examples:
 
     } // namespace
 
-    static node_task execute_cpp_core(basic_context& v) {
-        auto const flags = parse_flags(v.args());
+    static node_task execute_cpp_core() {
+        auto const flags = parse_flags(context.args());
 
         // Listing and completion are cheap paths that do not need a snippet.
-        source_file source = load_guidelines(v.env(), flags.refresh);
-        auto const  idx    = build_index(source, v.env(), flags);
+        source_file source = load_guidelines(context.env(), flags.refresh);
+        auto const  idx    = build_index(source, context.env(), flags);
 
         if (flags.list) {
             std::string filter;
@@ -455,10 +455,10 @@ Examples:
             snippet = read_snippet_file(*flags.suggest_file);
         } else if (flags.snippet_file) {
             snippet = read_snippet_file(*flags.snippet_file);
-        } else if (!v.text().empty()) {
-            snippet = std::string(v.text());
-        } else if (v.input().available()) {
-            snippet = std::string(v.input().text());
+        } else if (!context.text().empty()) {
+            snippet = std::string(context.text());
+        } else if (context.input().available()) {
+            snippet = std::string(context.input().text());
         }
 
         if (snippet.empty()) {

@@ -277,7 +277,8 @@ authorization, so a direct call to a hidden tool still goes through policy.
 
 ## 14. The executor (`runtime/tool_exec.hpp`)
 
-`execute(current, call, ctx, opts)` is the single per-call path. Order:
+`execute_tool(call, ctx, opts)` is the single per-call path, using the ambient
+context for the in-process execution environment. Order:
 
 1. Resolve the descriptor (`find_tool`); missing → `unknown_tool`.
 2. Availability (`tool_available_fn`; remote tools) → `unavailable`.

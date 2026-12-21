@@ -53,15 +53,15 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_de_export(basic_context& v) {
-        auto const opts = file_options_or_throw(v);
+    static node_task execute_de_export() {
+        auto const opts = file_options_or_throw();
 
         // de-export.sh reads $stdin_content, which the dispatcher never exports and
         // the script never fills (it has no read_stdin), so piped stdin never
         // reaches all_content — mirror that here.
         std::vector<std::filesystem::path> cpp_files;
         std::string                        all_content;
-        for (auto const& arg : positional_args(v)) {
+        for (auto const& arg : positional_args()) {
             std::filesystem::path const file(arg);
             if (std::filesystem::is_regular_file(file) && is_cpp_file(arg)) {
                 cpp_files.push_back(file);
@@ -112,7 +112,7 @@ namespace dana {
         output += '\n';
 
         for (auto const& file : cpp_files) {
-            output += embed_file_block(file, opts, v.api_mode());
+            output += embed_file_block(file, opts, context.api_mode());
         }
 
         co_yield output;

@@ -37,7 +37,6 @@ namespace dana::agents {
 
     struct [[nodiscard]] tool_batch_state {
         tool_batch_state(
-          basic_context const&    chain,
           alias::table const&     aliases,
           agent_flags const&      flags,
           agent_ui&               ui,
@@ -60,7 +59,7 @@ namespace dana::agents {
       private:
         [[nodiscard]] std::optional<tool_batch> execute_batch(std::vector<tool_call::call> calls, std::size_t found);
 
-        basic_context const*    chain_;
+        basic_context*          chain_;
         alias::table const*     aliases_;
         agent_flags const*      flags_;
         agent_ui*               ui_;

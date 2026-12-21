@@ -5,13 +5,13 @@
 
 namespace dana {
 
-    static node_task execute_tweets(basic_context& v) {
+    static node_task execute_tweets() {
         std::string output;
 
         // bash's `embed_stdin || true` prints a blank block for an empty (but
         // still piped) stdin too — the separator tweets.sh relies on.
-        if (v.input().piped()) {
-            output += embed_stdin(v.input().text(), std::nullopt);
+        if (context.input().piped()) {
+            output += embed_stdin(context.input().text(), std::nullopt);
         }
 
         output += R"PROMPT(Based on the input content, generate several high-quality tweet ideas.

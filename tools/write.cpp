@@ -35,21 +35,21 @@ namespace dana {
         // `.write` takes exactly one path. The dispatcher strips the shared sink flags
         // before the sink runs, but keeps a literal `--` in the remaining arguments, so
         // skip it before counting.
-        write_args parse_args(basic_context const& v) {
+        write_args parse_args() {
             std::size_t first = 0;
-            if (!v.args().empty() && v.args().front() == "--") {
+            if (!context.args().empty() && context.args().front() == "--") {
                 first = 1;
             }
 
             write_args                    parsed;
             std::vector<std::string_view> positional;
-            for (std::size_t i = first; i < v.args().size(); ++i) {
-                std::string_view const arg = v.args()[i];
+            for (std::size_t i = first; i < context.args().size(); ++i) {
+                std::string_view const arg = context.args()[i];
                 if (arg == "--content") {
-                    if (i + 1 >= v.args().size()) {
+                    if (i + 1 >= context.args().size()) {
                         throw usage_error{"prompt write: --content needs a value\n"};
                     }
-                    parsed.content = std::string{v.args()[++i]};
+                    parsed.content = std::string{context.args()[++i]};
                     continue;
                 }
                 if (arg.starts_with("--content=")) {
@@ -95,14 +95,14 @@ namespace dana {
             }
         }
 
-        void preflight_write(basic_context const& v) {
-            prepare_target(parse_args(v).target);
+        void preflight_write() {
+            prepare_target(parse_args().target);
         }
 
     } // namespace
 
-    static node_task execute_write(basic_context& v) {
-        auto const parsed = parse_args(v);
+    static node_task execute_write() {
+        auto const parsed = parse_args();
         prepare_target(parsed.target);
 
         std::ofstream file(parsed.target, std::ios::binary | std::ios::trunc);
@@ -115,8 +115,8 @@ namespace dana {
             // exactly this file, so no newline is appended behind its back.
             file.write(parsed.content->data(), static_cast<std::streamsize>(parsed.content->size()));
         } else {
-            file.write(v.text().data(), static_cast<std::streamsize>(v.text().size()));
-            if (!v.text().empty() && v.text().back() != '\n') {
+            file.write(context.text().data(), static_cast<std::streamsize>(context.text().size()));
+            if (!context.text().empty() && context.text().back() != '\n') {
                 file.put('\n');
             }
         }
@@ -127,8 +127,8 @@ namespace dana {
 
         // A silent passthrough sink: no stdout answer, so the dispatcher keeps the
         // chain context for later segments. Status goes to stderr only.
-        v.set_no_clipboard(true);
-        v.diagnostic_buffer() = std::format("prompt write: wrote {}\n", parsed.target.string());
+        context.set_no_clipboard(true);
+        context.diagnostic_buffer() = std::format("prompt write: wrote {}\n", parsed.target.string());
 
         co_return;
     }

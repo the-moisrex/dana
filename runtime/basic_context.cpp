@@ -105,8 +105,11 @@ namespace dana {
         if (!m_presentation.head_lines && options.head_lines) {
             m_presentation.head_lines = options.head_lines;
         }
-        m_args  = std::move(parsed.rest);
-        m_hooks = std::make_unique<invocation_hooks>(*this);
+        m_args = std::move(parsed.rest);
+        {
+            dynamic_scope scope{*this};
+            m_hooks = std::make_unique<invocation_hooks>();
+        }
     }
 
     basic_context::basic_context(
@@ -145,8 +148,11 @@ namespace dana {
         if (!m_presentation.head_lines && options.head_lines) {
             m_presentation.head_lines = options.head_lines;
         }
-        m_args  = std::move(parsed.rest);
-        m_hooks = std::make_unique<invocation_hooks>(*this);
+        m_args = std::move(parsed.rest);
+        {
+            dynamic_scope scope{*this};
+            m_hooks = std::make_unique<invocation_hooks>();
+        }
     }
 
     basic_context::basic_context(basic_context const& source, access const granted, bool const api_mode)
@@ -166,7 +172,10 @@ namespace dana {
         m_executor(source.m_executor),
         m_presentation(source.m_presentation),
         m_args(source.m_args) {
-        m_hooks = std::make_unique<invocation_hooks>(*this);
+        {
+            dynamic_scope scope{*this};
+            m_hooks = std::make_unique<invocation_hooks>();
+        }
     }
 
     basic_context basic_context::derive(access const granted, bool const api_mode) const {
@@ -174,6 +183,8 @@ namespace dana {
     }
 
     void basic_context::move_from(basic_context& other) noexcept {
+        assert(&other != instance() && "cannot move a bound basic_context");
+        assert(this != instance() && "cannot overwrite a bound basic_context");
         auto const prior_owned = other.m_owned_prior.has_value() && other.m_prior == &*other.m_owned_prior;
         auto const env_owned   = other.m_owned_env.has_value() && other.m_env == &*other.m_owned_env;
         auto const in_owned    = other.m_owned_in.has_value() && other.m_in == &*other.m_owned_in;
@@ -211,9 +222,6 @@ namespace dana {
         m_presentation    = other.m_presentation;
         m_args            = std::move(other.m_args);
         m_hooks           = std::move(other.m_hooks);
-        if (m_hooks) {
-            m_hooks->rebind(*this);
-        }
     }
 
     basic_context::basic_context(basic_context&& other) noexcept {
@@ -253,7 +261,10 @@ namespace dana {
 
     void basic_context::emit(out_event const event) {
         std::string chunk(event.text);
-        m_hooks->apply_output(output_stream::out, chunk);
+        {
+            dynamic_scope scope{*this};
+            m_hooks->apply_output(output_stream::out, chunk);
+        }
         if (!chunk.empty()) {
             // Write without re-entering the result filter: this chunk already
             // passed through the pipeline above.
@@ -267,7 +278,10 @@ namespace dana {
 
     void basic_context::emit(err_event const event) {
         std::string chunk(event.text);
-        m_hooks->apply_output(output_stream::err, chunk);
+        {
+            dynamic_scope scope{*this};
+            m_hooks->apply_output(output_stream::err, chunk);
+        }
         if (!chunk.empty()) {
             m_stderr_buffer.append(chunk);
             if (m_stream.stream_stderr && m_stream.stderr_writer) {
@@ -278,6 +292,7 @@ namespace dana {
     }
 
     void basic_context::apply_output_filter(output_stream const stream, std::string& chunk) {
+        dynamic_scope scope{*this};
         m_hooks->apply_output(stream, chunk);
     }
 

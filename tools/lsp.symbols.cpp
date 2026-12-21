@@ -13,8 +13,8 @@ namespace dana {
 
     namespace {
 
-        node_task execute_lsp_symbols(basic_context& v) {
-            auto opt = lsp_prompt::parse_common(v.args());
+        node_task execute_lsp_symbols() {
+            auto opt = lsp_prompt::parse_common(context.args());
 
             std::vector<std::filesystem::path> explicit_files;
             std::optional<std::size_t>         limit;
@@ -40,16 +40,15 @@ namespace dana {
                 }
             }
 
-            auto const files    = lsp_prompt::target_files(v, explicit_files);
+            auto const files    = lsp_prompt::target_files(explicit_files);
             auto const hint     = files.empty() ? std::filesystem::path{} : files.front();
-            auto const resolved = lsp_prompt::resolve_server(v, opt, hint);
+            auto const resolved = lsp_prompt::resolve_server(opt, hint);
 
             std::vector<lsp::symbol_info> symbols;
             if (!workspace && !files.empty()) {
                 for (auto const& file : files) {
                     auto const language = lsp::language_id_for(resolved.server, file.string());
                     auto const result   = lsp_prompt::run(
-                      v,
                       opt,
                       resolved,
                       "documentSymbols",
@@ -65,7 +64,6 @@ namespace dana {
                 }
             } else {
                 auto const result = lsp_prompt::run(
-                  v,
                   opt,
                   resolved,
                   "symbols",
@@ -82,7 +80,7 @@ namespace dana {
             if (opt.json) {
                 json out = json::array();
                 for (auto const& symbol : symbols) {
-                    out.push_back(lsp_prompt::symbol_to_json(v, symbol));
+                    out.push_back(lsp_prompt::symbol_to_json(symbol));
                 }
                 co_yield out.dump(2);
                 co_yield std::string_view("\n");
@@ -90,7 +88,7 @@ namespace dana {
             }
 
             for (auto const& symbol : symbols) {
-                co_yield lsp_prompt::format_symbol(v, symbol);
+                co_yield lsp_prompt::format_symbol(symbol);
                 co_yield std::string_view("\n");
             }
         }

@@ -8,9 +8,9 @@
 
 namespace dana::agents {
 
-    permission::policy build_user_policy(basic_context const& v, std::span<permission::rule const> const agent_rules) {
+    permission::policy build_user_policy(std::span<permission::rule const> const agent_rules) {
         std::string                   error;
-        auto const&                   env     = v.env();
+        auto const&                   env     = context.env();
         auto const                    project = env.working_dir.string();
         auto const                    saved   = state::permission_list(project, error);
         std::vector<permission::rule> grants;
@@ -44,9 +44,9 @@ namespace dana::agents {
         return permission::with_saved_grants(std::move(base), grants);
     }
 
-    resolved_permission compose_gate(permission_gate agent, transport_policy transport, basic_context const& chain) {
+    resolved_permission compose_gate(permission_gate agent, transport_policy transport) {
         resolved_permission resolved;
-        resolved.policy       = std::make_shared<permission::policy const>(build_user_policy(chain, agent.rules));
+        resolved.policy       = std::make_shared<permission::policy const>(build_user_policy(agent.rules));
         resolved.gate         = std::move(agent);
         resolved.ask          = std::move(transport.ask);
         resolved.on_always    = std::move(transport.on_always);

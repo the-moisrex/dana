@@ -92,7 +92,7 @@ namespace dana::agents {
             return out;
         }
 
-        void write_prose(basic_context& ctx, std::string_view prose, bool no_color, bool raw) {
+        void write_prose(std::string_view prose, bool no_color, bool raw) {
             if (text::strip_newlines(prose).empty()) {
                 return;
             }
@@ -102,11 +102,11 @@ namespace dana::agents {
             options.show_thinking = false;
             ai::renderer view(
               options,
-              [&ctx](std::string_view chunk) {
-                  ctx.emit(out_event{chunk});
+              [](std::string_view chunk) {
+                  context.emit(out_event{chunk});
               },
-              [&ctx](std::string_view chunk) {
-                  ctx.emit(err_event{chunk});
+              [](std::string_view chunk) {
+                  context.emit(err_event{chunk});
               });
             view.handle(ai::text(prose));
             view.finish();
@@ -122,15 +122,11 @@ namespace dana::agents {
             return count;
         }
 
-        void write_tool_results(
-          basic_context&           ctx,
-          tool_batch_result const& outcome,
-          std::size_t              preview_lines,
-          bool                     full,
-          bool                     color) {
+        void write_tool_results(tool_batch_result const& outcome, std::size_t preview_lines, bool full, bool color) {
             for (auto const& call : outcome.results) {
                 if (!call.ok) {
-                    ctx.emit(err_event{dimmed("    (failed, exit " + std::to_string(call.exit_code) + ")\n", color)});
+                    context.emit(
+                      err_event{dimmed("    (failed, exit " + std::to_string(call.exit_code) + ")\n", color)});
                 }
 
                 std::string_view body = call.output;
@@ -147,13 +143,13 @@ namespace dana::agents {
                     auto const        newline = body.find('\n', position);
                     auto const        end     = newline == std::string_view::npos ? body.size() : newline;
                     std::string const line    = "    " + std::string(body.substr(position, end - position)) + "\n";
-                    ctx.emit(err_event{dimmed(line, color)});
+                    context.emit(err_event{dimmed(line, color)});
                     position = newline == std::string_view::npos ? body.size() : newline + 1;
                 }
                 if (shown < total) {
                     std::string const note =
                       "    … " + std::to_string(total - shown) + " more lines (--show-tools for the full result)\n";
-                    ctx.emit(err_event{dimmed(note, color)});
+                    context.emit(err_event{dimmed(note, color)});
                 }
             }
         }
@@ -177,7 +173,8 @@ namespace dana::agents {
 
     void agent_ui::status(std::string_view const text) {
         if (ctx != nullptr) {
-            ctx->emit(err_event{dimmed(text, color)});
+            dynamic_scope scope{*ctx};
+            context.emit(err_event{dimmed(text, color)});
         }
     }
 
@@ -191,13 +188,15 @@ namespace dana::agents {
             return;
         }
         if (ctx != nullptr) {
-            ctx->emit(err_event{chunk});
+            dynamic_scope scope{*ctx};
+            context.emit(err_event{chunk});
         }
     }
 
     void agent_ui::flush_usage() {
         if (!pending_usage.empty() && ctx != nullptr) {
-            ctx->emit(err_event{pending_usage});
+            dynamic_scope scope{*ctx};
+            context.emit(err_event{pending_usage});
             pending_usage.clear();
         }
     }
@@ -206,13 +205,15 @@ namespace dana::agents {
         if (json || ctx == nullptr) {
             return;
         }
-        write_prose(*ctx, prose_of(answer), no_color, raw);
+        dynamic_scope scope{*ctx};
+        write_prose(prose_of(answer), no_color, raw);
     }
 
     void agent_ui::results(tool_batch_result const& outcome, std::size_t const preview_lines, bool const full) {
         flush_usage();
         if (!no_tools && ctx != nullptr) {
-            write_tool_results(*ctx, outcome, preview_lines, full, color);
+            dynamic_scope scope{*ctx};
+            write_tool_results(outcome, preview_lines, full, color);
         }
     }
 
@@ -221,7 +222,8 @@ namespace dana::agents {
             return;
         }
         if (ctx != nullptr) {
-            ctx->emit(err_event{dimmed("  ⚙ " + tool_call::describe(call) + "\n", color)});
+            dynamic_scope scope{*ctx};
+            context.emit(err_event{dimmed("  ⚙ " + tool_call::describe(call) + "\n", color)});
         }
         ask_bridge::tool_started(call);
     }
@@ -234,10 +236,9 @@ namespace dana::agents {
         status(label + "\n");
     }
 
-    agent_ui
-    make_agent_ui(basic_context& ctx, bool const no_color, bool const json, bool const raw, bool const no_tools) {
+    agent_ui make_agent_ui(bool const no_color, bool const json, bool const raw, bool const no_tools) {
         agent_ui ui;
-        ui.ctx      = &ctx;
+        ui.ctx      = context.ptr();
         ui.no_color = no_color;
         ui.json     = json;
         ui.raw      = raw;

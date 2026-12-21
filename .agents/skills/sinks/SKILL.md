@@ -23,7 +23,7 @@ DANA_TOOL({
 
 Contiguous sinks chain in argv order, each answer feeding the next. Adding a
 sink does not touch the AI code or the dispatcher: the descriptor role makes
-`main.cpp` batch everything before it, hand the sink the accumulated `ctx.text()`,
+`main.cpp` batch everything before it, hand the sink the accumulated `context.text()`,
 and let its answer become the context later segments see.
 
 > **Transitional role:** `chain_role::sink` is still what the dispatcher and
@@ -37,23 +37,23 @@ and let its answer become the context later segments see.
   `--on-error abort|continue|skip` (default abort), `--with-context`,
   `--show-context` and `--head N`. `parse_sink_args` removes them once in
   `main.cpp`; the sink implementation only sees its own arguments.
-- **Reading the barrier:** the sink reads `ctx.text()`; `--head` has already been
+- **Reading the barrier:** the sink reads `context.text()`; `--head` has already been
   applied to it by the dispatcher — do not trim it again (`trim_context_lines`
   is the shared helper behind it, applied before the redaction legend is
   prepended). A barrier's stderr is printed by the dispatcher and is never part
   of the chain context.
-- **Streaming:** use `ctx.write_stdout(chunk)` and `ctx.write_stderr(chunk)`
+- **Streaming:** use `context.write_stdout(chunk)` and `context.write_stderr(chunk)`
   (or `co_yield chunk` / `co_yield err(chunk)` in coroutine nodes). They append
-  to `ctx.out()`/`ctx.err()` and, when the dispatcher enabled streaming, call
-  `ctx.stream().stdout_writer`/`ctx.stream().stderr_writer` immediately. The
-  legacy `run_sink_tool(ctx, argv, stdin, timeout)` helper still wires both to
+  to `context.out()`/`context.err()` and, when the dispatcher enabled streaming, call
+  `context.stream().stdout_writer`/`context.stream().stderr_writer` immediately. The
+  legacy `run_sink_tool(argv, stdin, timeout)` helper (using the ambient context) still wires both to
   `process::command`'s `on_stdout`/`on_stderr` tee callbacks, but is slated for
   removal; new code uses the context helpers directly.
 - **Terminal rendering:** a tool-backed sink's stdout is a pipe, so a tool that
   checks `isatty()` would drop its color/Markdown. Pass its force-terminal flag
   when `isatty(STDOUT_FILENO)`, keep the styled bytes display-only, and take the
   chain context from a plain side channel (a `--context-file` read back into
-  `ctx.out()`), so rich frames never reach the clipboard or the next tool. Forward
+  `context.out()`), so rich frames never reach the clipboard or the next tool. Forward
   the terminal size too (`--width`/`--height`, from `TIOCGWINSZ`): the child
   cannot measure a terminal it is not attached to. The native `ai.*` sinks now
   render in-process, but the same split applies to any external tool sink.
@@ -78,14 +78,14 @@ and let its answer become the context later segments see.
   failure taint unchanged. Register such a silent sink with `stream_output=false`
   so the dispatcher does not open an output separator for it; piped stdin is
   kept in the accumulated context instead of being spent by that sink. A sink
-  that must reset the context calls `ctx.set_clear(true)` (or `ctx.clear()`
+  that must reset the context calls `context.set_clear(true)` (or `context.clear()`
   directly): once that sink succeeds, the dispatcher drops the accumulated text,
   the filename hint, the redaction flag, the barrier stderr and the source-batch
   taint, while emitted output, the clipboard and the exit status stay untouched.
   `.clear` (`tools/clear.cpp`) does only that;
   `.flush` (`tools/save.cpp`) does it after a completed write, so a failed
   save keeps the context. A tool that knows a good filename publishes the
-  basename stem as the `keys::save_stem` fact (`ctx.published().set(keys::save_stem,
+  basename stem as the `keys::save_stem` fact (`context.published().set(keys::save_stem,
   stem)`), which the dispatcher carries through parallel children to later
   sinks; a tool with no preferred name simply publishes nothing. `.save`
   (`tools/save.cpp`) is the reference passthrough sink: it writes the same
@@ -103,15 +103,15 @@ and let its answer become the context later segments see.
   source tools — a source never receives the chain context, which is exactly
   why copying has to be a sink.
 - **Stash snapshots:** `.stash` (`tools/stash.cpp`) is a silent sink that
-  reads `ctx.chain()` (the raw `chain_state`, not the legend-prefixed
-  `ctx.text()`) and `ctx.prior()`, and writes one JSON file per name through
+  reads `context.chain()` (the raw `chain_state`, not the legend-prefixed
+  `context.text()`) and `context.prior()`, and writes one JSON file per name through
   `runtime/stash.{hpp,cpp}`. `.stashed` (`tools/stashed.cpp`) is the restore
-  sink: it calls `ctx.set_restore(chain_state)` (and optionally
-  `ctx.set_restore_append(true)`); the dispatcher assigns it in
+  sink: it calls `context.set_restore(chain_state)` (and optionally
+  `context.set_restore_append(true)`); the dispatcher assigns it in
   `update_from_sink` without deriving anything from the sink's output. It
   registers `keeps_stdin=true` (`tool_descriptor::keeps_stdin`), so a pending
   pipe is left for a later sink instead of being folded into the context it
-  replaces; `ctx.set_silent(true)` keeps `--quiet` out of stdout/clipboard while
+  replaces; `context.set_silent(true)` keeps `--quiet` out of stdout/clipboard while
   the context is still restored. `.stash.list`/`.stash.show`/`.stash.drop` are
   ordinary `record=false` tools.
 - **Path transforms:** `.paths.hide` and `.paths.reveal`

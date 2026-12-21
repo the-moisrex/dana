@@ -150,9 +150,9 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_yt(basic_context& v) {
+    static node_task execute_yt() {
         bool fallback = false;
-        for (auto const arg : v.args()) {
+        for (auto const arg : context.args()) {
             if (arg == "--fallback") {
                 fallback = true;
             } else [[unlikely]] {
@@ -162,10 +162,10 @@ namespace dana {
 
         // bash checks `[ -t 0 ]`: a piped stdin wins over the clipboard.
         std::string input;
-        if (v.input().piped()) {
-            input = strip_trailing_newlines(v.input().text());
+        if (context.input().piped()) {
+            input = strip_trailing_newlines(context.input().text());
         } else {
-            input = strip_trailing_newlines(clipboard_content(v.env()));
+            input = strip_trailing_newlines(clipboard_content(context.env()));
             if (input.empty()) {
                 throw soft_error{"No input. Pipe a URL or clipboard content.\n"};
             }
@@ -202,7 +202,7 @@ namespace dana {
             if (reasons.empty()) {
                 reasons = "no subtitles found";
             }
-            v.diagnostic_buffer() = std::format(
+            context.diagnostic_buffer() = std::format(
               "prompt yt: could not fetch subtitles ({}); falling back to the raw {}\n",
               reasons,
               file ? "file" : "URL");

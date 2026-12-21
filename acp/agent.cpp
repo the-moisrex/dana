@@ -930,7 +930,8 @@ namespace dana::acp {
 
         [[nodiscard]] std::string build_catalog(session_state& session, std::string_view mode) {
             std::vector<std::string> const args = catalog_args(mode);
-            return run_sub_tool(*session.current, "tools", text::string_views(args)).out();
+            dynamic_scope                  scope{*session.current};
+            return run_sub_tool("tools", text::string_views(args)).out();
         }
 
         // The tool names a read-only agent may use. The catalog itself is shared;
@@ -1789,9 +1790,13 @@ namespace dana::acp {
                 run_options.ask_question      = [this, &session](std::vector<question::item> const& items) {
                     return request_question(session, items);
                 };
-                auto const        tool_start  = std::chrono::steady_clock::now();
-                tool_result const executed    = execute_tool(*session.current, call, session.ctx, run_options);
-                auto const        duration_ms = elapsed_ms(tool_start);
+                auto const  tool_start = std::chrono::steady_clock::now();
+                tool_result executed;
+                {
+                    dynamic_scope scope{*session.current};
+                    executed = execute_tool(call, session.ctx, run_options);
+                }
+                auto const duration_ms = elapsed_ms(tool_start);
 
                 std::string const status = ok(executed) ? "completed" : "failed";
                 m_connection.write(session_update(

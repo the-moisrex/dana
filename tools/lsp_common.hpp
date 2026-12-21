@@ -88,10 +88,9 @@ namespace dana::lsp_prompt {
         std::filesystem::path root;
     };
 
-    [[nodiscard]] inline resolved
-    resolve_server(basic_context const& v, common const& opt, std::filesystem::path const& file_hint) {
+    [[nodiscard]] inline resolved resolve_server(common const& opt, std::filesystem::path const& file_hint) {
         std::string error;
-        auto const  config_root = v.env().git_root.empty() ? v.env().working_dir : v.env().git_root;
+        auto const  config_root = context.env().git_root.empty() ? context.env().working_dir : context.env().git_root;
         auto        cfg         = lsp::load_config(config_root, opt.config, error);
         if (!error.empty()) {
             throw soft_error(error + "\n");
@@ -111,7 +110,8 @@ namespace dana::lsp_prompt {
               std::format("lsp: no language server configured for {} (pass --lang or --server)\n", detail));
         }
 
-        auto const root = lsp::find_root(*found, file_hint.empty() ? v.env().working_dir : file_hint, v.env().git_root);
+        auto const root =
+          lsp::find_root(*found, file_hint.empty() ? context.env().working_dir : file_hint, context.env().git_root);
         return resolved{
           .config = std::move(cfg),
           .server = *found,
@@ -119,11 +119,8 @@ namespace dana::lsp_prompt {
         };
     }
 
-    [[nodiscard]] inline std::vector<json> run_sequence(
-      basic_context const&                             v,
-      common const&                                    opt,
-      resolved const&                                  r,
-      std::vector<std::pair<std::string, json>> const& steps) {
+    [[nodiscard]] inline std::vector<json>
+    run_sequence(common const& opt, resolved const& r, std::vector<std::pair<std::string, json>> const& steps) {
         std::string       error;
         std::vector<json> results;
         results.reserve(steps.size());
@@ -136,7 +133,7 @@ namespace dana::lsp_prompt {
                 if (!path.is_absolute()) {
                     std::error_code ec;
                     auto const      base =
-                      v.env().working_dir.empty() ? std::filesystem::current_path(ec) : v.env().working_dir;
+                      context.env().working_dir.empty() ? std::filesystem::current_path(ec) : context.env().working_dir;
                     params["path"] = (base / path).lexically_normal().string();
                 }
             }
@@ -180,10 +177,8 @@ namespace dana::lsp_prompt {
         return results;
     }
 
-    [[nodiscard]] inline json
-    run(basic_context const& v, common const& opt, resolved const& r, std::string_view method, json params) {
+    [[nodiscard]] inline json run(common const& opt, resolved const& r, std::string_view method, json params) {
         auto results = run_sequence(
-          v,
           opt,
           r,
           {
@@ -192,8 +187,7 @@ namespace dana::lsp_prompt {
         return results.empty() ? json{} : std::move(results.front());
     }
 
-    [[nodiscard]] inline std::string query_encoding(basic_context const& v, common const& opt, resolved const& r) {
-        (void) v;
+    [[nodiscard]] inline std::string query_encoding(common const& opt, resolved const& r) {
         std::string error;
         if (!opt.no_broker && r.server.shared) {
             auto conn = lsp::broker_connection::acquire(r.root, r.server, r.config.idle_seconds, opt.verbose, error);
@@ -221,17 +215,17 @@ namespace dana::lsp_prompt {
         return encoding;
     }
 
-    [[nodiscard]] inline std::string display_path(basic_context const& v, std::filesystem::path const& path) {
+    [[nodiscard]] inline std::string display_path(std::filesystem::path const& path) {
         std::optional<std::filesystem::path> root =
-          v.env().git_root.empty() ? std::nullopt : std::optional<std::filesystem::path>(v.env().git_root);
+          context.env().git_root.empty() ? std::nullopt : std::optional<std::filesystem::path>(context.env().git_root);
         return fs::relative_path(path, root).generic_string();
     }
 
     // Resolve a FILE argument through the chain's `.files.scope`, falling back to
     // the normal resolver. A path that does not exist is returned unchanged.
-    [[nodiscard]] inline std::filesystem::path resolve_file(basic_context const& v, std::filesystem::path const& path) {
-        file_filter const filter = file_filter::from(v.prior(), v.env());
-        if (auto const resolved = filter.resolve(v.env(), path.string())) {
+    [[nodiscard]] inline std::filesystem::path resolve_file(std::filesystem::path const& path) {
+        file_filter const filter = file_filter::from(context.prior(), context.env());
+        if (auto const resolved = filter.resolve(context.env(), path.string())) {
             return *resolved;
         }
         return path;
@@ -241,21 +235,20 @@ namespace dana::lsp_prompt {
     // `.read a.cpp .lsp.diagnostics`), minus the chain's exclusions. This mirrors
     // `.clang-tidy`'s selection so the `lsp.*` prompts compose with `.read`.
     [[nodiscard]] inline std::vector<std::filesystem::path> target_files(
-      basic_context const&                      v,
       std::vector<std::filesystem::path> const& explicit_files) {
-        file_filter const                  filter = file_filter::from(v.prior(), v.env());
+        file_filter const                  filter = file_filter::from(context.prior(), context.env());
         std::vector<std::filesystem::path> files;
         if (!explicit_files.empty()) {
             files.reserve(explicit_files.size());
             for (auto const& path : explicit_files) {
-                if (auto const resolved = filter.resolve(v.env(), path.string())) {
+                if (auto const resolved = filter.resolve(context.env(), path.string())) {
                     files.push_back(*resolved);
                 } else {
                     files.push_back(path);
                 }
             }
         } else {
-            for (auto const& key : file_scope(v.prior()).files()) {
+            for (auto const& key : file_scope(context.prior()).files()) {
                 files.emplace_back(key);
             }
         }
@@ -267,21 +260,18 @@ namespace dana::lsp_prompt {
 
     // The first file the chain mentioned, if any. Used by the position-based
     // prompts when no FILE positional was given.
-    [[nodiscard]] inline std::filesystem::path chain_file(basic_context const& v) {
-        auto const files = target_files(v, {});
+    [[nodiscard]] inline std::filesystem::path chain_file() {
+        auto const files = target_files({});
         return files.empty() ? std::filesystem::path{} : files.front();
     }
 
-    [[nodiscard]] inline std::string format_location(basic_context const& v, lsp::location const& loc) {
-        return std::format("{}:{}:{}",
-                           display_path(v, loc.path),
-                           loc.range.start.line + 1,
-                           loc.range.start.character + 1);
+    [[nodiscard]] inline std::string format_location(lsp::location const& loc) {
+        return std::format("{}:{}:{}", display_path(loc.path), loc.range.start.line + 1, loc.range.start.character + 1);
     }
 
-    [[nodiscard]] inline std::string format_symbol(basic_context const& v, lsp::symbol_info const& sym) {
+    [[nodiscard]] inline std::string format_symbol(lsp::symbol_info const& sym) {
         auto const kind = lsp::symbol_kind_name(sym.kind);
-        auto const path = sym.path.empty() ? std::string{"<unknown>"} : display_path(v, sym.path);
+        auto const path = sym.path.empty() ? std::string{"<unknown>"} : display_path(sym.path);
         if (sym.container.empty()) {
             return std::format(
               "{}:{}:{}: {} {}",
@@ -301,25 +291,25 @@ namespace dana::lsp_prompt {
           sym.container);
     }
 
-    [[nodiscard]] inline json symbol_to_json(basic_context const& v, lsp::symbol_info const& sym) {
+    [[nodiscard]] inline json symbol_to_json(lsp::symbol_info const& sym) {
         return json{
-          {"name", sym.name},
-          {"kind", lsp::symbol_kind_name(sym.kind)},
-          {"kind_id", sym.kind},
-          {"container", sym.container},
-          {"path", sym.path.empty() ? std::string{} : display_path(v, sym.path)},
-          {"line", sym.range.start.line + 1},
-          {"column", sym.range.start.character + 1},
+          {     "name",                                                  sym.name},
+          {     "kind",                           lsp::symbol_kind_name(sym.kind)},
+          {  "kind_id",                                                  sym.kind},
+          {"container",                                             sym.container},
+          {     "path", sym.path.empty() ? std::string{} : display_path(sym.path)},
+          {     "line",                                  sym.range.start.line + 1},
+          {   "column",                             sym.range.start.character + 1},
         };
     }
 
-    [[nodiscard]] inline json location_to_json(basic_context const& v, lsp::location const& loc) {
+    [[nodiscard]] inline json location_to_json(lsp::location const& loc) {
         return json{
-          {"path", display_path(v, loc.path)},
-          {"line", loc.range.start.line + 1},
-          {"column", loc.range.start.character + 1},
-          {"end_line", loc.range.end.line + 1},
-          {"end_column", loc.range.end.character + 1},
+          {      "path",        display_path(loc.path)},
+          {      "line",      loc.range.start.line + 1},
+          {    "column", loc.range.start.character + 1},
+          {  "end_line",        loc.range.end.line + 1},
+          {"end_column",   loc.range.end.character + 1},
         };
     }
 
@@ -433,11 +423,9 @@ namespace dana::lsp_prompt {
         return out;
     }
 
-    [[nodiscard]] inline target
-    resolve_symbol_target(basic_context const& v, common const& opt, resolved const& r, std::string_view name) {
+    [[nodiscard]] inline target resolve_symbol_target(common const& opt, resolved const& r, std::string_view name) {
         auto const result =
-          run(v,
-              opt,
+          run(opt,
               r,
               "symbols",
               json{

@@ -81,7 +81,7 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_paths(basic_context& v) {
+    static node_task execute_paths() {
         // paths.sh parses its own args (no init_prompt): --context/--head are NOT
         // integer-validated, and --head is only consumed so it is not a path.
         std::string                mode          = "context";
@@ -91,21 +91,21 @@ namespace dana {
         std::string                sed_error;
         std::string                sed_warnings;
         std::vector<std::string>   file_args;
-        for (std::size_t i = 0; i < v.args().size(); ++i) {
-            std::string a(v.args()[i]);
+        for (std::size_t i = 0; i < context.args().size(); ++i) {
+            std::string a(context.args()[i]);
             if (a == "--context") {
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{"Missing value for --context\n"};
                 }
-                context_lines = dana::text::to_ll(v.args()[i + 1], 0); // bash $((word)) treats a bare word as 0
+                context_lines = dana::text::to_ll(context.args()[i + 1], 0); // bash $((word)) treats a bare word as 0
                 ++i;
             } else if (a == "--full") {
                 mode = "full";
             } else if (a == "--head") {
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{"Missing value for --head\n"};
                 }
-                head_value = std::string(v.args()[i + 1]);
+                head_value = std::string(context.args()[i + 1]);
                 if (head_value.find_first_not_of("0123456789") != std::string::npos) {
                     sed_error = "sed: -e expression #1, char 3: unexpected ','\n";
                 } else {
@@ -122,13 +122,13 @@ namespace dana {
         }
 
         std::string output;
-        if (v.input().piped()) {
-            output += embed_stdin(v.input().text(), head_lines);
+        if (context.input().piped()) {
+            output += embed_stdin(context.input().text(), head_lines);
         }
 
-        std::string                          stdin_content = strip_trailing_newlines(v.input().text());
+        std::string                          stdin_content = strip_trailing_newlines(context.input().text());
         std::optional<std::filesystem::path> git_root_opt =
-          v.env().git_root.empty() ? std::nullopt : std::optional(v.env().git_root);
+          context.env().git_root.empty() ? std::nullopt : std::optional(context.env().git_root);
 
         // First-seen path -> line number, stdin hits first, then args.
         std::vector<std::string>                         order;
@@ -173,10 +173,10 @@ namespace dana {
         }
 
         // Resolve each unique path and keep only readable, git-tracked files.
-        file_filter const        filter = file_filter::from(v.prior(), v.env());
+        file_filter const        filter = file_filter::from(context.prior(), context.env());
         std::vector<std::string> resolved_files;
         for (auto const& clean : order) {
-            auto resolved = filter.resolve(v.env(), clean);
+            auto resolved = filter.resolve(context.env(), clean);
             if (!resolved) {
                 continue;
             }
@@ -204,7 +204,7 @@ namespace dana {
             for (auto const& resolved : resolved_files) {
                 sub_args.push_back(resolved);
             }
-            auto sub      = run_sub_tool(v, "files", sub_args);
+            auto sub      = run_sub_tool("files", sub_args);
             output       += sub.out();
             sed_warnings += sub.err();
             co_yield output;
@@ -249,7 +249,7 @@ namespace dana {
                   {"line", std::to_string(ln)},
                   {"lines", std::format("{}-{}", start, end)},
                 };
-                output += render_file_block(rel.string(), header, fenced, attrs, v.api_mode());
+                output += render_file_block(rel.string(), header, fenced, attrs, context.api_mode());
             } else {
                 // embed_file "$resolved" "$rel": no blank after the heading, then
                 // the trimmed file and its closing fence, wrapped in <file>.
@@ -261,7 +261,7 @@ namespace dana {
                     content = trim_context_nl(read_file(std::filesystem::path(resolved)), head_lines);
                 }
                 std::string const body  = fenced_file_body(lang, content);
-                output                 += render_file_block(rel.string(), header, body, {}, v.api_mode());
+                output                 += render_file_block(rel.string(), header, body, {}, context.api_mode());
             }
         }
 

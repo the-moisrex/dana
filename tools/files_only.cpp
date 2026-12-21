@@ -15,14 +15,14 @@ namespace dana {
           "Restrict every file prompt in the same batch to the given files or directories (fuzzy-picked when no "
           "pattern is given).";
 
-        node_task execute_files_only(basic_context& v) {
-            file_filter const filter = file_filter::from(v.prior(), v.env());
+        node_task execute_files_only() {
+            file_filter const filter = file_filter::from(context.prior(), context.env());
 
             bool                     clear = false;
             bool                     list  = false;
             std::vector<std::string> patterns;
 
-            for (auto const arg : v.args()) {
+            for (auto const arg : context.args()) {
                 if (arg == "--clear") {
                     clear = true;
                 } else if (arg == "--list") {
@@ -39,17 +39,17 @@ namespace dana {
             } else if (patterns.empty() && !list) {
                 // Add another AND group: the picker must show every non-excluded
                 // candidate, not only the files the earlier groups already allow.
-                for (auto const& picked : select_files(v.env(), filter.without_includes())) {
-                    patterns.push_back(display_path(v.env(), picked));
+                for (auto const& picked : select_files(context.env(), filter.without_includes())) {
+                    patterns.push_back(display_path(context.env(), picked));
                 }
                 if (patterns.empty()) {
-                    v.diagnostic_buffer() = "files.only: no files selected\n";
+                    context.diagnostic_buffer() = "files.only: no files selected\n";
                     co_return;
                 }
             }
 
             auto const fact = clear ? std::string{} : filter.include_fact(patterns);
-            v.published().set(fact_keys::included_files, fact);
+            context.published().set(fact_keys::included_files, fact);
 
             if (list || clear) {
                 std::string report = clear ? "files.only: cleared\n" : "files.only:\n";
@@ -74,7 +74,7 @@ namespace dana {
                         }
                     }
                 }
-                v.diagnostic_buffer() = std::move(report);
+                context.diagnostic_buffer() = std::move(report);
             }
         }
 

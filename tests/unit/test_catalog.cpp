@@ -64,12 +64,26 @@ namespace {
               .granted    = granted,
             };
         }
+
+        template <typename Fn>
+        decltype(auto) with_context(dana::access granted, Fn&& fn) {
+            auto                c = make(granted);
+            dana::dynamic_scope scope{c};
+            return std::forward<Fn>(fn)();
+        }
+
+        template <typename Fn>
+        decltype(auto) with_context(Fn&& fn) {
+            return with_context(dana::access::all, std::forward<Fn>(fn));
+        }
     };
 
     std::string tool_names(fixture& ctx) {
         std::vector<std::string> const args{"--for", "chat", "--format", "names"};
         text::string_views const       views(args);
-        return std::string(run_sub_tool(ctx.make(), "tools", views, std::nullopt, nullptr, false).out());
+        return ctx.with_context([&] {
+            return std::string(run_sub_tool("tools", views, std::nullopt, nullptr, false).out());
+        });
     }
 
     bool names_contain(std::string const& names, std::string_view wanted) {
@@ -129,7 +143,9 @@ namespace {
         auto read_names =
           [&](dana::access granted, std::vector<std::string> args = {"--for", "chat", "--format", "names"}) {
               text::string_views const views(args);
-              return std::string(run_sub_tool(ctx.make(granted), "tools", views, std::nullopt, nullptr, false).out());
+              return ctx.with_context(granted, [&] {
+                  return std::string(run_sub_tool("tools", views, std::nullopt, nullptr, false).out());
+              });
           };
 
         auto const read_only = read_names(dana::access::read);
@@ -191,14 +207,18 @@ namespace {
         catalog_snapshot fresh;
         fresh.entries.push_back({.name = "read", .fingerprint = tool_schema_fingerprint(*read)});
         opts.snapshot        = &fresh;
-        auto const fresh_res = execute_tool(ctx.make(), call, ctx.context(), opts);
+        auto const fresh_res = ctx.with_context([&] {
+            return execute_tool(call, ctx.context(), opts);
+        });
         check(ok(fresh_res), "snapshot: matching entry runs");
 
         // A changed schema is a stale catalog: unavailable, not executed.
         catalog_snapshot stale;
         stale.entries.push_back({.name = "read", .fingerprint = "not-the-current-schema"});
         opts.snapshot        = &stale;
-        auto const stale_res = execute_tool(ctx.make(), call, ctx.context(), opts);
+        auto const stale_res = ctx.with_context([&] {
+            return execute_tool(call, ctx.context(), opts);
+        });
         check(stale_res.status == tool_status::unavailable, "snapshot: changed tool is unavailable");
 
         // A tool that was advertised and then disappeared is unavailable too.
@@ -208,14 +228,18 @@ namespace {
         tool_call::call missing;
         missing.id             = "call_1";
         missing.name           = "no-such-tool";
-        auto const missing_res = execute_tool(ctx.make(), missing, ctx.context(), opts);
+        auto const missing_res = ctx.with_context([&] {
+            return execute_tool(missing, ctx.context(), opts);
+        });
         check(missing_res.status == tool_status::unavailable, "snapshot: disappeared tool is unavailable");
 
         // A tool never advertised is not rejected by the snapshot: it still goes
         // through the executor (and its policy allow rule).
         catalog_snapshot empty;
         opts.snapshot       = &empty;
-        auto const open_res = execute_tool(ctx.make(), call, ctx.context(), opts);
+        auto const open_res = ctx.with_context([&] {
+            return execute_tool(call, ctx.context(), opts);
+        });
         check(ok(open_res), "snapshot: a hidden tool called directly still runs through policy");
 
         // The same holds when the catalog fact hides it: facts shape the catalog,
@@ -225,7 +249,9 @@ namespace {
         excluded.prior.set(fact_keys::tool_exclude, "read");
         tool_execute_options direct;
         direct.yes            = true;
-        auto const direct_res = execute_tool(excluded.make(), call, excluded.context(), direct);
+        auto const direct_res = excluded.with_context([&] {
+            return execute_tool(call, excluded.context(), direct);
+        });
         check(ok(direct_res), "exclude: a directly called hidden tool still runs through policy");
 
         // Availability is different: a session-scoped tool that cannot run here
@@ -237,7 +263,9 @@ namespace {
         tidy_call.input = {
           {"FILE", path.string()}
         };
-        auto const tidy_res = execute_tool(plain.make(), tidy_call, plain.context(), direct);
+        auto const tidy_res = plain.with_context([&] {
+            return execute_tool(tidy_call, plain.context(), direct);
+        });
         check(tidy_res.status == tool_status::unavailable, "availability: a session-scoped tool is unavailable");
 
         std::error_code ec;
@@ -255,7 +283,9 @@ namespace {
         fixture                        ctx;
         std::vector<std::string> const args{"--for", "native"};
         text::string_views const       views(args);
-        auto const                     catalog = run_sub_tool(ctx.make(), "tools", views, std::nullopt, nullptr, false);
+        auto const                     catalog = ctx.with_context([&] {
+            return run_sub_tool("tools", views, std::nullopt, nullptr, false);
+        });
         auto const                     parsed  = nlohmann::json::parse(catalog.out(), nullptr, false);
         check(!parsed.is_discarded() && parsed.is_array(), "native catalog: parses");
 
@@ -279,7 +309,9 @@ namespace {
         tool_execute_options opts;
         opts.yes       = true;
         opts.snapshot  = &snapshot;
-        auto const res = execute_tool(ctx.make(), call, ctx.context(), opts);
+        auto const res = ctx.with_context([&] {
+            return execute_tool(call, ctx.context(), opts);
+        });
         check(ok(res), "native catalog: snapshot fingerprint matches execution");
 
         std::error_code ec;

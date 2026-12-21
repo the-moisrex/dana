@@ -34,38 +34,43 @@ Companion skills: `chain-contract` (basic_context/facts), `sinks`,
 The execution model is a coroutine middleware pipeline:
 
 - **Node shape.** Every tool/agent is a lazy coroutine
-  `dana::node_task node(dana::basic_context& ctx)`, where
-  `using node_task = co_task<void>` (`runtime/co_task.hpp`). `co_task<T>` is
-  move-only, propagates exceptions, and is driven by `sync_wait` when a
-  synchronous caller needs a result.
-- **One context.** `dana::basic_context` (`runtime/basic_context.hpp`) merges
-  invocation input, captured output, result flags, published facts and the chain
-  cursor. `view` and `result` no longer exist. Fields are private; tools use
-  accessors/mutators and direct chain operations (`ctx.clear()`,
-  `ctx.replace_context()`, `ctx.append_context()`, `ctx.restore()`). Context
-  mutations are immediate and non-transactional: do fallible work before
-  mutating.
+  `dana::node_task node()`, where `using node_task = co_task<void>`
+  (`runtime/co_task.hpp`). `co_task<T>` is move-only, propagates exceptions, and
+  is driven by `sync_wait` when a synchronous caller needs a result. Nodes take
+  no context parameter.
+- **One context, dynamically scoped.** `dana::basic_context`
+  (`runtime/basic_context.hpp`) merges invocation input, captured output, result
+  flags, published facts and the chain cursor. Code reaches the active context
+  through the ambient `dana::context` proxy with `.` syntax (`context.args()`,
+  `context.out()`, `context.emit(...)`). The dispatcher binds it at synchronous
+  resume boundaries with `runtime/dynamic_scope.hpp`; never keep a
+  `dynamic_scope` local across a real coroutine suspension. `view` and `result`
+  no longer exist. Fields are private; tools use accessors/mutators and direct
+  chain operations (`context.clear()`, `context.replace_context()`,
+  `context.append_context()`, `context.restore()`). Context mutations are
+  immediate and non-transactional: do fallible work before mutating.
 - **Typed output.** Nodes emit `out_event`/`err_event` via `co_yield chunk`,
   `co_yield out(chunk)`, `co_yield err(chunk)` or the callback bridge
-  `ctx.emit(...)`. `ctx.out()`/`ctx.err()`/`ctx.diagnostic_buffer()` are the
-  captured buckets; `ctx.write_stdout`/`write_stderr` route through the same
-  pipeline. Streaming is order-preserving; parallel outcomes are emitted in argv
-  order.
-- **Continuation.** `co_await ctx.next()` runs the next invocation through the
-  dispatcher step boundary, then resumes the caller; `co_await ctx.next_all()`
+  `context.emit(...)`. `context.out()`/`context.err()`/`context.diagnostic_buffer()`
+  are the captured buckets; `context.write_stdout`/`write_stderr` route through the
+  same pipeline. Streaming is order-preserving; parallel outcomes are emitted in
+  argv order.
+- **Continuation.** `co_await context.next()` runs the next invocation through the
+  dispatcher step boundary, then resumes the caller; `co_await context.next_all()`
   runs all remaining invocations. A node that never calls `next*` ends the chain
   at the current step. The dispatcher owns the step boundary
   (`runtime/step_boundary.*`): output flush/finish, facts merge, failure policy,
   restore/clear/passthrough/stdin rules. Hooks never own continuations.
-- **Plan/cursor introspection.** `ctx.previous_tool()`, `ctx.next_tool()`,
-  `ctx.at_end()`, `ctx.at_body_end()` and `ctx.body_plan()` expose flattened
-  read-only chain/body navigation; no wrapper structs or barrier accessors.
+- **Plan/cursor introspection.** `context.previous_tool()`, `context.next_tool()`,
+  `context.at_end()`, `context.at_body_end()` and `context.body_plan()` expose
+  flattened read-only chain/body navigation; no wrapper structs or barrier
+  accessors.
 - **Hooks.** Tool-specific hooks stay on `tool_descriptor` (`preflight`,
   `declare`, `finalize`, guards, after-call/batch). Cross-cutting hooks live in
   `runtime/hook_registry.*`: `on_tool` pre/post, typed `on_input`/`on_output`
   filters, and `on_exit`. There is no `on_sink`.
 - **Universal cosmetic flags.** `--head` is parsed once before invocation,
-  stripped from `ctx.args()`, exposed via `ctx.presentation()`/`ctx.head_lines()`,
+  stripped from `context.args()`, exposed via `context.presentation()`/`context.head_lines()`,
   and applied as an output-only `on_output` filter for every invocation. It never
   limits stdin, embedded files or chain context; tools needing an input cap use
   `--input-head`.
@@ -142,8 +147,8 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
 ## Adding or changing a tool
 
 - **One file = one tool.** A tool is `tools/<name>.cpp` implementing
-  `static dana::node_task execute_<name>(dana::basic_context& ctx)` and
-  `static void render_help_<name>(std::ostream&)`, ending with one registration:
+  `static dana::node_task execute_<name>()` (using the ambient `dana::context`)
+  and `static void render_help_<name>(std::ostream&)`, ending with one registration:
 
   ```cpp
   DANA_TOOL({

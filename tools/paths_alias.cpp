@@ -16,9 +16,9 @@ namespace dana {
         // `.paths.hide [PATH…]`: a silent transform sink. It rewrites the accumulated
         // context in place (so nothing is printed or copied) and publishes the mapping
         // for every later `.ai.*` sink.
-        node_task execute_paths_hide(basic_context& v) {
-            alias::table table = alias::for_environment(v.env());
-            if (auto const prior = v.prior().get(fact_keys::path_alias)) {
+        node_task execute_paths_hide() {
+            alias::table table = alias::for_environment(context.env());
+            if (auto const prior = context.prior().get(fact_keys::path_alias)) {
                 if (auto const decoded = alias::decode(*prior)) {
                     for (auto const& item : decoded->entries()) {
                         table.add(item.real, item.shown);
@@ -26,27 +26,27 @@ namespace dana {
                 }
             }
 
-            for (std::string_view const arg : v.args()) {
+            for (std::string_view const arg : context.args()) {
                 if (!arg.empty() && arg.front() == '-') {
                     throw usage_error{"prompt paths.hide: unknown option " + std::string(arg) + "\n"};
                 }
                 table.add_path(std::filesystem::path(arg));
             }
 
-            co_yield table.hide(v.text());
-            v.set_silent(true);
-            v.set_no_clipboard(true);
-            v.published().set(fact_keys::path_alias, alias::encode(table));
+            co_yield table.hide(context.text());
+            context.set_silent(true);
+            context.set_no_clipboard(true);
+            context.published().set(fact_keys::path_alias, alias::encode(table));
         }
 
         // `.paths.reveal`: the inverse transform, for the end of a chain or before a
         // prompt that needs the real paths.
-        node_task execute_paths_reveal(basic_context& v) {
-            if (!v.args().empty()) {
+        node_task execute_paths_reveal() {
+            if (!context.args().empty()) {
                 throw usage_error{"prompt paths.reveal: does not take arguments\n"};
             }
 
-            auto const fact = v.prior().get(fact_keys::path_alias);
+            auto const fact = context.prior().get(fact_keys::path_alias);
             if (!fact) {
                 throw soft_error{"prompt paths.reveal: no .paths.hide earlier in the chain\n"};
             }
@@ -56,9 +56,9 @@ namespace dana {
                 throw soft_error{"prompt paths.reveal: the path mapping is corrupt\n"};
             }
 
-            co_yield table->reveal(v.text());
-            v.set_silent(true);
-            v.set_no_clipboard(true);
+            co_yield table->reveal(context.text());
+            context.set_silent(true);
+            context.set_no_clipboard(true);
         }
 
         constexpr std::string_view help_paths_hide = R"HELP(Usage: prompt <other prompts...> .paths.hide [PATH...]

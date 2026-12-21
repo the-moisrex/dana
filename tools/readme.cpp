@@ -9,8 +9,8 @@
 
 namespace dana {
 
-    static node_task execute_readme(basic_context& v) {
-        auto opts = file_options_or_throw(v);
+    static node_task execute_readme() {
+        auto opts = file_options_or_throw();
 
         std::string output = R"PROMPT(You are a technical documentation expert.
 Generate or improve a comprehensive README.md based on the provided code and context.
@@ -37,9 +37,9 @@ Guidelines:
         // readme.sh: `git rev-parse --is-inside-work-tree` gates the project
         // structure block; the listing is the locale-collated `ls -1 <root> |
         // head -30` the script runs, so run it verbatim.
-        if (!v.env().git_root.empty()) {
+        if (!context.env().git_root.empty()) {
             output                           += "Project structure:\n\n```text\n";
-            std::string              root     = v.env().git_root.string();
+            std::string              root     = context.env().git_root.string();
             std::vector<std::string> storage  = {"bash", "-c", "ls -1 \"$1\" 2>/dev/null | head -30"};
             storage.push_back(root); // $0
             storage.push_back(root); // $1
@@ -48,14 +48,14 @@ Guidelines:
         }
 
         std::string error;
-        auto        sources = collect_file_args(v);
+        auto        sources = collect_file_args();
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode());
+            output += embed_file_block(file, opts, context.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
         co_yield output;
-        v.diagnostic_buffer() = std::move(error);
+        context.diagnostic_buffer() = std::move(error);
     }
 
     static void render_help_readme(std::ostream& os) {

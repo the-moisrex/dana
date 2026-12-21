@@ -95,13 +95,13 @@ namespace dana::agents {
         return value != previous;
     }
 
-    agent_flags parse_agent_flags(basic_context const& ctx) {
-        auto const  parsed = parse_agent_prompt(ctx.name());
+    agent_flags parse_agent_flags() {
+        auto const  parsed = parse_agent_prompt(context.name());
         agent_flags flags;
         flags.mode     = parsed.mode;
         flags.provider = parsed.provider.empty() ? std::string{} : canonical_for_mode(parsed.mode, parsed.provider);
 
-        auto const  args = ctx.args();
+        auto const  args = context.args();
         std::size_t i    = 0;
         if (flags.provider.empty() && !args.empty()) {
             std::string_view const first = args[0];
@@ -209,7 +209,7 @@ namespace dana::agents {
             }
         }
 
-        if (auto const prior = ctx.prior().get(fact_keys::focus)) {
+        if (auto const prior = context.prior().get(fact_keys::focus)) {
             flags.focus = signals::parse_focus(*prior);
         }
         flags.explicit_model = std::ranges::any_of(flags.forward, [](std::string_view arg) {
@@ -233,7 +233,7 @@ namespace dana::agents {
             return found == nullptr || found->info().api == (parsed.mode == agent_mode::ai);
         };
         if (flags.provider.empty()) {
-            if (auto const prior = ctx.prior().get(fact_keys::ai_provider); prior && *prior != "debate") {
+            if (auto const prior = context.prior().get(fact_keys::ai_provider); prior && *prior != "debate") {
                 if (auto const canonical = ai::canonical_provider(*prior); canonical && mode_ok(*canonical)) {
                     flags.provider = *canonical;
                 }

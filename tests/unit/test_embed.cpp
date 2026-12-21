@@ -46,6 +46,13 @@ namespace {
         [[nodiscard]] basic_context make() {
             return basic_context("test", args, prior, env, in);
         }
+
+        template <typename Fn>
+        decltype(auto) with_context(Fn&& fn) {
+            auto                c = make();
+            dana::dynamic_scope scope{c};
+            return fn();
+        }
     };
 
     fixture make_ctx(std::initializer_list<std::string_view> args) {
@@ -79,19 +86,25 @@ namespace {
     void test_file_options_or_throw() {
         {
             auto ctx  = make_ctx({"--num"});
-            auto opts = file_options_or_throw(ctx.make());
+            auto opts = ctx.with_context([&] {
+                return file_options_or_throw();
+            });
             check(opts.numbered, "--num sets numbered");
             check(!opts.head_lines.has_value(), "--num alone leaves --head unset");
         }
         {
             auto ctx  = make_ctx({"--numbered", "--input-head", "5"});
-            auto opts = file_options_or_throw(ctx.make());
+            auto opts = ctx.with_context([&] {
+                return file_options_or_throw();
+            });
             check(opts.numbered, "--numbered sets numbered");
             check(opts.head_lines == 5, "--input-head keeps its value");
         }
         {
             auto ctx  = make_ctx({"file.cpp", "--num"});
-            auto opts = file_options_or_throw(ctx.make());
+            auto opts = ctx.with_context([&] {
+                return file_options_or_throw();
+            });
             check(opts.numbered, "the flag is found among the FILE arguments");
         }
 
@@ -99,7 +112,9 @@ namespace {
           [](std::initializer_list<std::string_view> args, std::string_view want, char const* what) {
               try {
                   auto fixture = make_ctx(args);
-                  std::ignore  = file_options_or_throw(fixture.make());
+                  std::ignore  = fixture.with_context([&] {
+                      return file_options_or_throw();
+                  });
                   std::println(stderr, "FAIL: {} (no exception)", what);
                   ++failures;
               } catch (tool_error const& e) {
@@ -126,10 +141,14 @@ namespace {
     // prompt never treats them as paths.
     void test_argument_filtering() {
         auto ctx  = make_ctx({"--num", "a.cpp", "--input-head", "3", "--numbered", "b.cpp"});
-        auto args = positional_args(ctx.make());
+        auto args = ctx.with_context([&] {
+            return positional_args();
+        });
         check(args.size() == 2 && args[0] == "a.cpp" && args[1] == "b.cpp", "positional_args drops the flags");
 
-        auto files = collect_file_args(ctx.make());
+        auto files = ctx.with_context([&] {
+            return collect_file_args();
+        });
         check(files.files.empty(), "non-existent paths are not files");
         check(files.missing.size() == 2 && files.missing[0] == "a.cpp" && files.missing[1] == "b.cpp",
               "collect_file_args reports the missing ones without the flags");

@@ -19,10 +19,10 @@ Options:
   --head N   Keep only the first N lines of the man page output
 )HELP";
 
-    static node_task execute_man(basic_context& v) {
-        auto head_lines = head_lines_or_throw(v);
+    static node_task execute_man() {
+        auto head_lines = head_lines_or_throw();
 
-        auto pages = positional_args(v);
+        auto pages = positional_args();
 
         if (pages.empty()) {
             std::string help_os = std::string(help_man);

@@ -19,22 +19,19 @@
 namespace dana::agents {
 
     tool_batch_state::tool_batch_state(
-      basic_context const&    chain,
       alias::table const&     aliases,
       agent_flags const&      flags,
       agent_ui&               ui,
       resolved_permission     permission,
       catalog_snapshot const* snapshot,
       toolset                 tools)
-      : chain_(&chain),
+      : chain_(context.ptr()),
         aliases_(&aliases),
         flags_(&flags),
         ui_(&ui),
         permission_(std::move(permission)),
         snapshot_(snapshot),
-        tools_(std::move(tools)) {
-        hook_ctx_.chain = &chain;
-    }
+        tools_(std::move(tools)) {}
 
     co_task<std::optional<tool_batch>> tool_batch_state::run_text(std::string_view answer) {
         std::string const revealed = aliases_->reveal(answer);
@@ -116,6 +113,7 @@ namespace dana::agents {
     }
 
     std::optional<tool_batch> tool_batch_state::execute_batch(std::vector<tool_call::call> calls, std::size_t found) {
+        dynamic_scope scope{*chain_};
         last_cancelled_ = false;
         tool_batch_options exec_options;
         exec_options.yes       = flags_->yes;
@@ -188,7 +186,7 @@ namespace dana::agents {
 
         tool_batch_result outcome;
         try {
-            outcome = run_tool_calls(*chain_, std::move(calls), exec_options);
+            outcome = run_tool_calls(std::move(calls), exec_options);
         } catch (tool_error const& cancelled) {
             last_cancelled_ = true;
             last_failed_    = true;
@@ -263,9 +261,9 @@ namespace dana::agents {
             try {
                 std::vector<std::string> verify_args{flags_->verify_command};
                 text::string_views const verify_views(verify_args);
-                auto const  checked       = run_sub_tool(*chain_, "cli", verify_views, std::nullopt, nullptr, false);
-                std::string verify_block  = "### Tool: verify\n";
-                verify_block             += aliases_->hide(checked.out());
+                auto const               checked      = run_sub_tool("cli", verify_views, std::nullopt, nullptr, false);
+                std::string              verify_block = "### Tool: verify\n";
+                verify_block += aliases_->hide(checked.out());
                 if (!verify_block.ends_with('\n')) {
                     verify_block += '\n';
                 }

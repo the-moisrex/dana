@@ -81,8 +81,8 @@ Options:
         };
     } // namespace
 
-    static node_task execute_cli(basic_context& ctx) {
-        auto const               args = ctx.args();
+    static node_task execute_cli() {
+        auto const               args = context.args();
         std::vector<std::string> cmd_args;
         for (std::size_t i = 0; i < args.size(); ++i) {
             // todo: replace with cosmetic version of this.
@@ -113,12 +113,12 @@ Options:
 
         // Only read-only commands fold their output in the TUI; a build or test
         // run stays expanded so its progress is visible.
-        ctx.set_folded(permission::shell_input_is_read_only(nlohmann::json{
+        context.set_folded(permission::shell_input_is_read_only(nlohmann::json{
           {"command", command},
         }));
 
         std::vector<std::string> const argv{"bash", "-c", "eval \"$0\" 2>&1", command};
-        process::process_stream        stream(argv, std::string(ctx.input().text()), kCliTimeout);
+        process::process_stream        stream(argv, std::string(context.input().text()), kCliTimeout);
 
         output_normalizer normalizer;
         while (auto chunk = stream.read_stdout()) {
@@ -140,13 +140,13 @@ Options:
 
         auto const res = stream.wait();
         if (res.exit_code != 0) {
-            if (!ctx.out().empty() && !ctx.out().ends_with('\n')) {
+            if (!context.out().empty() && !context.out().ends_with('\n')) {
                 co_yield std::string_view("\n");
             }
             std::string const message = std::format("(Exited with status: {})\n", res.exit_code);
             co_yield std::string_view(message);
         }
-        co_await ctx.next();
+        co_await context.next();
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

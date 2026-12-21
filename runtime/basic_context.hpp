@@ -3,6 +3,7 @@
 #include "cancel.hpp"
 #include "chain_state.hpp"
 #include "chaining.hpp"
+#include "dynamic_scope.hpp"
 #include "errors.hpp"
 #include "events.hpp"
 #include "hook_registry.hpp"
@@ -15,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dana {
@@ -78,7 +80,7 @@ namespace dana {
      * enforceable. The legacy `view`/`result` adapter builds temporary DTOs at
      * the boundary, but the context owns the invocation state.
      */
-    struct [[nodiscard]] basic_context {
+    struct [[nodiscard]] basic_context : thread_binding<basic_context> {
         basic_context(
           std::string_view           name,
           text::string_views         args,
@@ -452,5 +454,294 @@ namespace dana {
 
         void move_from(basic_context& other) noexcept;
     };
+
+    // Ambient accessor: `context.args()`, `context.out()`, etc. operate on the
+    // currently bound invocation context. The proxy forwards every public
+    // operation so tools no longer take a `basic_context&` parameter.
+    struct [[nodiscard]] context_proxy {
+        [[nodiscard]] basic_context* ptr() const noexcept {
+            auto* const active = basic_context::instance();
+            assert(active != nullptr && "dana::context accessed without a bound basic_context");
+            return active;
+        }
+
+        [[nodiscard]] std::string_view name() const noexcept {
+            return ptr()->name();
+        }
+
+        [[nodiscard]] text::string_views args() const noexcept {
+            return ptr()->args();
+        }
+
+        [[nodiscard]] std::string_view text() const noexcept {
+            return ptr()->text();
+        }
+
+        [[nodiscard]] std::size_t index() const noexcept {
+            return ptr()->index();
+        }
+
+        [[nodiscard]] text::string_views body() const noexcept {
+            return ptr()->body();
+        }
+
+        [[nodiscard]] facts const& prior() const noexcept {
+            return ptr()->prior();
+        }
+
+        [[nodiscard]] environment const& env() const noexcept {
+            return ptr()->env();
+        }
+
+        [[nodiscard]] stdin_source& input() const noexcept {
+            return ptr()->input();
+        }
+
+        [[nodiscard]] chain_state const* chain() const noexcept {
+            return ptr()->chain();
+        }
+
+        [[nodiscard]] std::optional<std::size_t> head() const noexcept {
+            return ptr()->head();
+        }
+
+        [[nodiscard]] access granted() const noexcept {
+            return ptr()->granted();
+        }
+
+        [[nodiscard]] bool api_mode() const noexcept {
+            return ptr()->api_mode();
+        }
+
+        [[nodiscard]] cancel_token cancellation() const noexcept {
+            return ptr()->cancellation();
+        }
+
+        void set_cancel_token(cancel_token token) const noexcept {
+            ptr()->set_cancel_token(std::move(token));
+        }
+
+        void check_cancelled() const {
+            ptr()->check_cancelled();
+        }
+
+        [[nodiscard]] executor* exec() const noexcept {
+            return ptr()->exec();
+        }
+
+        void set_executor(executor* value) const noexcept {
+            ptr()->set_executor(value);
+        }
+
+        void set_granted(access const value) const noexcept {
+            ptr()->set_granted(value);
+        }
+
+        void set_api_mode(bool const value) const noexcept {
+            ptr()->set_api_mode(value);
+        }
+
+        [[nodiscard]] basic_context derive(access granted, bool api_mode) const {
+            return ptr()->derive(granted, api_mode);
+        }
+
+        [[nodiscard]] std::string& out() const noexcept {
+            return ptr()->out();
+        }
+
+        [[nodiscard]] std::string& err() const noexcept {
+            return ptr()->err();
+        }
+
+        [[nodiscard]] std::string& diagnostic_buffer() const noexcept {
+            return ptr()->diagnostic_buffer();
+        }
+
+        [[nodiscard]] bool out_streamed() const noexcept {
+            return ptr()->out_streamed();
+        }
+
+        [[nodiscard]] bool err_streamed() const noexcept {
+            return ptr()->err_streamed();
+        }
+
+        [[nodiscard]] stream_config const& stream() const noexcept {
+            return ptr()->stream();
+        }
+
+        void set_stream(stream_config stream) const {
+            ptr()->set_stream(std::move(stream));
+        }
+
+        void set_output(std::string_view text) const {
+            ptr()->set_output(text);
+        }
+
+        void set_diagnostic(std::string_view text) const {
+            ptr()->set_diagnostic(text);
+        }
+
+        [[nodiscard]] facts& published() const noexcept {
+            return ptr()->published();
+        }
+
+        [[nodiscard]] bool no_clipboard() const noexcept {
+            return ptr()->no_clipboard();
+        }
+
+        void set_no_clipboard(bool const value) const noexcept {
+            ptr()->set_no_clipboard(value);
+        }
+
+        [[nodiscard]] bool silent() const noexcept {
+            return ptr()->silent();
+        }
+
+        void set_silent(bool const value) const noexcept {
+            ptr()->set_silent(value);
+        }
+
+        [[nodiscard]] bool folded() const noexcept {
+            return ptr()->folded();
+        }
+
+        void set_folded(bool const value) const noexcept {
+            ptr()->set_folded(value);
+        }
+
+        [[nodiscard]] bool clear_requested() const noexcept {
+            return ptr()->clear_requested();
+        }
+
+        void set_clear(bool const value) const noexcept {
+            ptr()->set_clear(value);
+        }
+
+        [[nodiscard]] std::optional<chain_state> const& restore_snapshot() const noexcept {
+            return ptr()->restore_snapshot();
+        }
+
+        void set_restore(chain_state snapshot, bool const append = false) const {
+            ptr()->set_restore(std::move(snapshot), append);
+        }
+
+        void set_restore_append(bool const value) const noexcept {
+            ptr()->set_restore_append(value);
+        }
+
+        [[nodiscard]] bool restore_append() const noexcept {
+            return ptr()->restore_append();
+        }
+
+        void set_stdout_streamed(bool const value) const noexcept {
+            ptr()->set_stdout_streamed(value);
+        }
+
+        void set_stderr_streamed(bool const value) const noexcept {
+            ptr()->set_stderr_streamed(value);
+        }
+
+        void adopt_output(basic_context&& other) const noexcept {
+            ptr()->adopt_output(std::move(other));
+        }
+
+        void set_head(std::optional<std::size_t> head) const noexcept {
+            ptr()->set_head(head);
+        }
+
+        void set_chain(chain_state* chain) const noexcept {
+            ptr()->set_chain(chain);
+        }
+
+        void write_stdout(std::string_view chunk) const {
+            ptr()->write_stdout(chunk);
+        }
+
+        void write_stderr(std::string_view chunk) const {
+            ptr()->write_stderr(chunk);
+        }
+
+        void finish_streams() const {
+            ptr()->finish_streams();
+        }
+
+        void emit(output_event event) const {
+            ptr()->emit(std::move(event));
+        }
+
+        void emit(out_event event) const {
+            ptr()->emit(std::move(event));
+        }
+
+        void emit(err_event event) const {
+            ptr()->emit(std::move(event));
+        }
+
+        void emit(std::string_view chunk) const {
+            ptr()->emit(chunk);
+        }
+
+        void apply_output_filter(output_stream stream, std::string& chunk) const {
+            ptr()->apply_output_filter(stream, chunk);
+        }
+
+        void clear() const {
+            ptr()->clear();
+        }
+
+        void replace_context(std::string_view text) const {
+            ptr()->replace_context(text);
+        }
+
+        void append_context(std::string_view text, bool redacted = false) const {
+            ptr()->append_context(text, redacted);
+        }
+
+        void restore(chain_state const& snapshot) const {
+            ptr()->restore(snapshot);
+        }
+
+        void suppress_output() const {
+            ptr()->suppress_output();
+        }
+
+        [[nodiscard]] basic_context::next_awaiter next() const noexcept {
+            return ptr()->next();
+        }
+
+        [[nodiscard]] basic_context::next_awaiter next_all() const noexcept {
+            return ptr()->next_all();
+        }
+
+        [[nodiscard]] tool_descriptor const* previous_tool() const noexcept {
+            return ptr()->previous_tool();
+        }
+
+        [[nodiscard]] tool_descriptor const* next_tool() const noexcept {
+            return ptr()->next_tool();
+        }
+
+        [[nodiscard]] bool at_end() const noexcept {
+            return ptr()->at_end();
+        }
+
+        [[nodiscard]] bool at_body_end() const noexcept {
+            return ptr()->at_body_end();
+        }
+
+        [[nodiscard]] std::span<prompt_invocation const> body_plan() const noexcept {
+            return ptr()->body_plan();
+        }
+
+        [[nodiscard]] presentation_options const& presentation() const noexcept {
+            return ptr()->presentation();
+        }
+
+        [[nodiscard]] std::optional<std::size_t> head_lines() const noexcept {
+            return ptr()->head_lines();
+        }
+    };
+
+    inline context_proxy context{};
 
 } // namespace dana

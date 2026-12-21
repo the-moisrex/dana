@@ -46,30 +46,31 @@ namespace dana::agents {
 
     } // namespace
 
-    agent_session::agent_session(basic_context& ctx, agent_flags flags)
-      : ctx_(&ctx),
+    agent_session::agent_session(agent_flags flags)
+      : ctx_(context.ptr()),
         flags_(std::move(flags)),
-        agent_view_(ctx.derive(access::all, false)) {
+        agent_view_(context.derive(access::all, false)) {
         agent_changed_ = activate_agent(flags_.agent);
     }
 
     bool agent_session::prepare() {
+        dynamic_scope scope{*ctx_};
         if (flags_.provider.empty()) {
             throw usage_error{"ai.agent: no provider given and no chat found; name one, e.g. `.ai.gap.build`\n"};
         }
         provider_ = flags_.provider;
-        aliases_  = flags_.real_paths ? alias::table{} : alias::for_environment(ctx_->env());
+        aliases_  = flags_.real_paths ? alias::table{} : alias::for_environment(context.env());
 
         std::vector<std::string> forward = flags_.forward;
         text::string_views const forward_views(forward);
         setup_ = ai::prepare_sink(provider_, forward_views);
         model_ = setup_.options.model.empty() ? setup_.instance->info().default_model : setup_.options.model;
         if (setup_.options.list) {
-            ctx_->set_output(ai::list_models_text(*setup_.instance, setup_.options));
+            context.set_output(ai::list_models_text(*setup_.instance, setup_.options));
             return false;
         }
         if (setup_.options.print_session) {
-            ctx_->set_output(ai::session_report_text(*setup_.instance, setup_.options));
+            context.set_output(ai::session_report_text(*setup_.instance, setup_.options));
             return false;
         }
         if (agent_changed_) {
@@ -80,16 +81,16 @@ namespace dana::agents {
         if (flags_.mcp) {
             mcp::connect_report report;
             std::string         error;
-            if (!mcp::connect_servers(ctx_->env().git_root, flags_.mcp_servers, report, error)) {
+            if (!mcp::connect_servers(context.env().git_root, flags_.mcp_servers, report, error)) {
                 throw soft_error{"ai.agent: " + error + "\n"};
             }
         }
 
         if (!flags_.print_prompt) {
-            if (auto const flag = ctx_->prior().get(fact_keys::no_changes); flag && !flag->empty()) {
-                throw soft_error{std::string(ctx_->name()) + ": no changes to verify; nothing to send\n"};
+            if (auto const flag = context.prior().get(fact_keys::no_changes); flag && !flag->empty()) {
+                throw soft_error{std::string(context.name()) + ": no changes to verify; nothing to send\n"};
             }
-            if (text::strip_newlines(ctx_->text()).empty()) {
+            if (text::strip_newlines(context.text()).empty()) {
                 throw soft_error{"ai.agent: no chain context to send\n"};
             }
         }
@@ -97,11 +98,11 @@ namespace dana::agents {
         json_     = setup_.options.json;
         no_color_ = setup_.options.no_color;
         raw_      = setup_.options.raw;
-        ui_       = make_agent_ui(*ctx_, no_color_, json_, raw_, flags_.no_tools);
+        ui_       = make_agent_ui(no_color_, json_, raw_, flags_.no_tools);
 
         transport_policy_.ask          = &permission::tty_ask;
         transport_policy_.ask_question = &question::tty_ask;
-        auto const project             = ctx_->env().working_dir.string();
+        auto const project             = context.env().working_dir.string();
         transport_policy_.on_always    = [project](permission::request const& request) {
             std::string error;
             for (auto const& resource : request.save) {
@@ -112,15 +113,24 @@ namespace dana::agents {
     }
 
     void agent_session::configure(toolset base_tools, access const granted_mask, std::string instructions) {
-        native_        = provider_info_ != nullptr && provider_info_->native_tools;
-        access granted = ctx_->granted() & granted_mask;
+        native_ = provider_info_ != nullptr && provider_info_->native_tools;
+        access granted;
+        {
+            dynamic_scope scope{*ctx_};
+            granted = context.granted() & granted_mask;
+        }
         if (flags_.read_only) {
             granted &= ~(access::write | access::executable);
         }
         agent_view_.set_granted(granted);
         tools_ = effective_toolset(std::move(base_tools), flags_.read_only, flags_.tools);
         tools_.set_access(tools_.access_of() & granted);
-        catalog_      = native_ ? std::string{} : build_chat_catalog(agent_view_, tools_, flags_.tools);
+        if (native_) {
+            catalog_.clear();
+        } else {
+            dynamic_scope scope{agent_view_};
+            catalog_ = build_chat_catalog(tools_, flags_.tools);
+        }
         fingerprint_  = catalog_fingerprint(catalog_);
         instructions_ = std::move(instructions);
     }
@@ -129,22 +139,27 @@ namespace dana::agents {
         if (!flags_.print_prompt) {
             return false;
         }
+        dynamic_scope scope{*ctx_};
         if (single_turn) {
-            ctx_->set_output(ctx_->text());
+            context.set_output(context.text());
         } else {
-            ctx_->set_output(build_agent_message(
-              agent_view_,
-              tools_,
-              aliases_,
-              native_,
-              catalog_,
-              true,
-              !native_,
-              instructions_,
-              model_,
-              flags_.agents));
+            std::string message;
+            {
+                dynamic_scope view_scope{agent_view_};
+                message = build_agent_message(
+                  tools_,
+                  aliases_,
+                  native_,
+                  catalog_,
+                  true,
+                  !native_,
+                  instructions_,
+                  model_,
+                  flags_.agents);
+            }
+            context.set_output(message);
         }
-        ctx_->set_diagnostic(aliases_.describe());
+        context.set_diagnostic(aliases_.describe());
         return true;
     }
 
@@ -199,7 +214,7 @@ namespace dana::agents {
             bridge_io wiring;
             wiring.out = [this](std::string_view chunk) {
                 if (json_) {
-                    ctx_->emit(out_event{chunk});
+                    context.emit(out_event{chunk});
                 }
             };
             wiring.err = [this](std::string_view chunk) {
@@ -222,24 +237,26 @@ namespace dana::agents {
     }
 
     void agent_session::start() {
-        native_defs_ = build_native_tools(agent_view_, tools_, flags_.tools);
-        system_ = native_
-                    ? build_agent_system(agent_view_, tools_, aliases_, native_, instructions_, model_, flags_.agents)
-                    : std::string{};
-        full_initial_ =
-          native_
-            ? build_agent_user(agent_view_, tools_, aliases_, native_, catalog_, true, false)
-            : build_agent_message(
-                agent_view_,
-                tools_,
-                aliases_,
-                native_,
-                catalog_,
-                true,
-                true,
-                instructions_,
-                model_,
-                flags_.agents);
+        dynamic_scope scope{*ctx_};
+        {
+            dynamic_scope view_scope{agent_view_};
+            native_defs_ = build_native_tools(tools_, flags_.tools);
+            system_      = native_ ? build_agent_system(tools_, aliases_, native_, instructions_, model_, flags_.agents)
+                                   : std::string{};
+            full_initial_ =
+              native_
+                ? build_agent_user(tools_, aliases_, native_, catalog_, true, false)
+                : build_agent_message(
+                    tools_,
+                    aliases_,
+                    native_,
+                    catalog_,
+                    true,
+                    true,
+                    instructions_,
+                    model_,
+                    flags_.agents);
+        }
 
         tspec_.catalog_fingerprint = fingerprint_;
         if (native_) {
@@ -250,9 +267,9 @@ namespace dana::agents {
         transport_ = open_transport({}, tspec_, false);
         if (transport_ == nullptr) {
             throw soft_error{"ai.agent: agent: no provider bridge is open\n\n",
-                             std::string(ctx_->out()),
-                             ctx_->no_clipboard(),
-                             ctx_->input().piped()};
+                             std::string(context.out()),
+                             context.no_clipboard(),
+                             context.input().piped()};
         }
         agent_view_.set_api_mode(transport_->mode() == bridge_mode::api);
 
@@ -267,19 +284,20 @@ namespace dana::agents {
 
         bool const resumed         = transport_->owns_history() && !transport_->conversation().history().empty();
         bool const catalog_changed = transport_->conversation().catalog_fingerprint() != fingerprint_;
-        initial_ =
-          resumed
-            ? build_resume_message(
-                agent_view_,
-                tools_,
-                aliases_,
-                native_,
-                catalog_,
-                catalog_changed,
-                instructions_,
-                model_,
-                flags_.agents)
-            : full_initial_;
+        if (resumed) {
+            dynamic_scope view_scope{agent_view_};
+            initial_ = build_resume_message(
+              tools_,
+              aliases_,
+              native_,
+              catalog_,
+              catalog_changed,
+              instructions_,
+              model_,
+              flags_.agents);
+        } else {
+            initial_ = full_initial_;
+        }
         transport_->conversation().set_catalog_fingerprint(fingerprint_);
 
         chat_mode_ = transport_->mode() == bridge_mode::chat;
@@ -294,40 +312,43 @@ namespace dana::agents {
           "Do not repeat a call whose result is already shown.\n\n";
 
         chat_policy_ = chat_context_policy(loop_.context_tokens, loop_.reserved_completion, loop_.safety_margin);
-        chat_setup_ =
-          chat_mode_
-            ? build_agent_system(agent_view_, tools_, aliases_, native_, instructions_, model_, flags_.agents) + "\n" +
-                catalog_
-            : std::string{};
-        original_task_ = std::string(ctx_->text());
+        if (chat_mode_) {
+            dynamic_scope view_scope{agent_view_};
+            chat_setup_ =
+              build_agent_system(tools_, aliases_, native_, instructions_, model_, flags_.agents) + "\n" + catalog_;
+        } else {
+            chat_setup_.clear();
+        }
+        original_task_ = std::string(context.text());
         fallback_      = flags_.fallback_model;
     }
 
     void agent_session::run_single_turn() {
-        auto transport = open_transport({}, {}, false);
+        dynamic_scope scope{*ctx_};
+        auto          transport = open_transport({}, {}, false);
         if (transport == nullptr) {
             throw soft_error{"ai.agent: agent: no provider bridge is open\n\n",
-                             std::string(ctx_->out()),
-                             ctx_->no_clipboard(),
-                             ctx_->input().piped()};
+                             std::string(context.out()),
+                             context.no_clipboard(),
+                             context.input().piped()};
         }
-        auto const result = transport->operations().send(ctx_->text(), {});
+        auto const result = transport->operations().send(context.text(), {});
         transport->operations().save();
         if (result.status != 0) {
             throw soft_error{"ai.agent: the turn failed\n",
-                             std::string(ctx_->out()),
-                             ctx_->no_clipboard(),
-                             ctx_->input().piped()};
+                             std::string(context.out()),
+                             context.no_clipboard(),
+                             context.input().piped()};
         }
         std::string const answer = flags_.transcript ? std::string{} : aliases_.reveal(result.answer);
-        ctx_->set_output(answer);
-        ctx_->published().set(fact_keys::ai_provider, provider_);
-        ctx_->published().set(fact_keys::agent, flags_.agent);
+        context.set_output(answer);
+        context.published().set(fact_keys::ai_provider, provider_);
+        context.published().set(fact_keys::agent, flags_.agent);
         if (!aliases_.empty()) {
-            ctx_->published().set(fact_keys::path_alias, alias::encode(aliases_));
+            context.published().set(fact_keys::path_alias, alias::encode(aliases_));
         }
         if (!answer.empty()) {
-            ctx_->published().set(fact_keys::ai_answer, answer);
+            context.published().set(fact_keys::ai_answer, answer);
         }
     }
 
@@ -454,7 +475,8 @@ namespace dana::agents {
     }
 
     resolved_permission agent_session::resolve(permission_gate gate) {
-        return compose_gate(std::move(gate), std::move(transport_policy_), agent_view_);
+        dynamic_scope scope{agent_view_};
+        return compose_gate(std::move(gate), std::move(transport_policy_));
     }
 
     void agent_session::append_session_text(std::string_view const text) {

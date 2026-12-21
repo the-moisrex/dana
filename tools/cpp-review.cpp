@@ -5,10 +5,10 @@
 
 namespace dana {
 
-    static node_task execute_cpp_reviewer(basic_context& v) {
+    static node_task execute_cpp_reviewer() {
         std::string output;
-        if (v.input().piped()) {
-            output += embed_stdin(v.input().text(), std::nullopt);
+        if (context.input().piped()) {
+            output += embed_stdin(context.input().text(), std::nullopt);
         }
 
         output +=

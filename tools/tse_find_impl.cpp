@@ -221,34 +221,34 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             int                        exit_code = 0;
         };
 
-        parsed_args parse_args(basic_context const& v) {
+        parsed_args parse_args() {
             parsed_args       parsed;
-            std::vector<bool> consumed(v.args().size(), false);
+            std::vector<bool> consumed(context.args().size(), false);
 
             // --help prints the help and exits 0, --head is validated here, everything
             // else survives into this prompt's own loop.
-            for (std::size_t i = 0; i < v.args().size();) {
-                if (v.args().at(i) == "--help" || v.args().at(i) == "-h") {
+            for (std::size_t i = 0; i < context.args().size();) {
+                if (context.args().at(i) == "--help" || context.args().at(i) == "-h") {
                     std::string help  = help_text(render_help_tse_find_impl);
                     parsed.wants_help = true;
                     parsed.help_text  = help;
                     return parsed;
                 }
-                if (v.args().at(i) != "--head") {
+                if (context.args().at(i) != "--head") {
                     ++i;
                     continue;
                 }
-                if (i + 1 >= v.args().size()) {
+                if (i + 1 >= context.args().size()) {
                     parsed.error     = "Missing value for --head\n";
                     parsed.exit_code = 2;
                     return parsed;
                 }
-                if (!text::is_all_digits(v.args().at(i + 1))) {
+                if (!text::is_all_digits(context.args().at(i + 1))) {
                     parsed.error     = "--head requires a non-negative integer\n";
                     parsed.exit_code = 2;
                     return parsed;
                 }
-                parsed.head_lines   = text::parse_head_value(v.args().at(i + 1));
+                parsed.head_lines   = text::parse_head_value(context.args().at(i + 1));
                 consumed.at(i)      = true;
                 consumed.at(i + 1)  = true;
                 i                  += 2;
@@ -258,18 +258,18 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             constexpr std::string_view kModeChoice = "prompt tse.find: --mode must be chat or agentic\n";
             constexpr std::string_view kMaxIter    = "prompt tse.find: --max-iter requires a positive integer\n";
 
-            for (std::size_t i = 0; i < v.args().size(); ++i) {
+            for (std::size_t i = 0; i < context.args().size(); ++i) {
                 if (consumed.at(i)) {
                     continue;
                 }
-                auto const arg = v.args().at(i);
+                auto const arg = context.args().at(i);
                 if (arg == "--mode") {
-                    if (i + 1 >= v.args().size() || consumed.at(i + 1)) {
+                    if (i + 1 >= context.args().size() || consumed.at(i + 1)) {
                         parsed.error     = kModeUsage;
                         parsed.exit_code = 2;
                         return parsed;
                     }
-                    auto const value = v.args().at(i + 1);
+                    auto const value = context.args().at(i + 1);
                     if (value != "chat" && value != "agentic") {
                         parsed.error     = kModeChoice;
                         parsed.exit_code = 2;
@@ -281,14 +281,14 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
                     continue;
                 }
                 if (arg == "--max-iter") {
-                    if (i + 1 >= v.args().size() || consumed.at(i + 1) ||
-                        !text::is_positive_int_token(v.args().at(i + 1)))
+                    if (i + 1 >= context.args().size() || consumed.at(i + 1) ||
+                        !text::is_positive_int_token(context.args().at(i + 1)))
                     {
                         parsed.error     = kMaxIter;
                         parsed.exit_code = 2;
                         return parsed;
                     }
-                    parsed.max_iter    = std::string(v.args().at(i + 1));
+                    parsed.max_iter    = std::string(context.args().at(i + 1));
                     consumed.at(i)     = true;
                     consumed.at(i + 1) = true;
                     continue;
@@ -299,8 +299,8 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
                 }
                 if (arg == "--") {
                     // Everything after `--` is collected verbatim, flags included.
-                    for (std::size_t j = i + 1; j < v.args().size(); ++j) {
-                        parsed.rest_args.emplace_back(v.args()[j]);
+                    for (std::size_t j = i + 1; j < context.args().size(); ++j) {
+                        parsed.rest_args.emplace_back(context.args()[j]);
                     }
                     break;
                 }
@@ -343,7 +343,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             return std::nullopt;
         }
 
-        classified_input classify_input(basic_context const& v, parsed_args const& parsed) {
+        classified_input classify_input(parsed_args const& parsed) {
             classified_input out;
 
             std::vector<std::string> screen_files;
@@ -386,7 +386,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
                         out.run_args    = std::move(screen_files);
                     } else {
                         for (auto const& file : screen_files) {
-                            auto resolved = resolve_exact_file(file, v.env().git_root);
+                            auto resolved = resolve_exact_file(file, context.env().git_root);
                             if (!resolved) {
                                 out.error     = "prompt tse.find: screen file not found: " + file + "\n";
                                 out.exit_code = 2;
@@ -413,7 +413,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             } else {
                 out.read_stdin     = true;
                 // read_stdin captures through `$(cat)`, which drops trailing newlines.
-                out.review_payload = text::strip_trailing_newlines(v.input().text());
+                out.review_payload = text::strip_trailing_newlines(context.input().text());
                 if (out.review_payload.empty()) {
                     out.error     = no_query();
                     out.exit_code = 2;
@@ -570,8 +570,8 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
 
     } // namespace
 
-    node_task execute_tse_find(basic_context& v) {
-        auto parsed = parse_args(v);
+    node_task execute_tse_find() {
+        auto parsed = parse_args();
         if (parsed.wants_help) {
             co_yield parsed.help_text;
             co_return;
@@ -580,8 +580,8 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             throw tool_error{parsed.exit_code, std::move(parsed.error)};
         }
 
-        auto const input          = classify_input(v, parsed);
-        bool const stdin_consumed = input.read_stdin && v.input().piped();
+        auto const input          = classify_input(parsed);
+        bool const stdin_consumed = input.read_stdin && context.input().piped();
         if (!input.error.empty()) {
             throw tool_error{input.exit_code, std::move(input.error)};
         }
@@ -594,7 +594,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
                     auto const payload  = text::strip_trailing_newlines(read_file(file));
                     auto       rendered = emit_review(
                       "doc",
-                      fs::relative_path(file, v.env().git_root).string(),
+                      fs::relative_path(file, context.env().git_root).string(),
                       payload,
                       parsed.head_lines);
                     output += rendered.output;
@@ -612,7 +612,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
                 }
             }
             if (stdin_consumed) {
-                v.input().spend();
+                context.input().spend();
             }
             co_yield output;
             co_return;
@@ -633,7 +633,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
                 throw usage_error{std::move(rendered.error), std::move(output)};
             }
             if (stdin_consumed) {
-                v.input().spend();
+                context.input().spend();
             }
             co_yield output;
             co_return;
@@ -659,7 +659,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
         output += kGroundRules;
 
         if (stdin_consumed) {
-            v.input().spend();
+            context.input().spend();
         }
         co_yield output;
     }

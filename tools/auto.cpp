@@ -156,14 +156,14 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_auto(basic_context& v) {
+    static node_task execute_auto() {
         std::string input_buffer;
-        bool        has_stdin = v.input().piped();
+        bool        has_stdin = context.input().piped();
 
         if (has_stdin) {
             // Command substitution strips every trailing newline; drop a trailing
             // carriage return too.
-            input_buffer = v.input().text();
+            input_buffer = context.input().text();
             while (!input_buffer.empty() && input_buffer.back() == '\n') {
                 input_buffer.pop_back();
             }
@@ -173,7 +173,7 @@ namespace dana {
         }
 
         if (input_buffer.empty()) {
-            input_buffer = clipboard_content(v.env());
+            input_buffer = clipboard_content(context.env());
         }
 
         std::string target_script              = "summarize";
@@ -225,7 +225,7 @@ namespace dana {
             }
         }
 
-        for (auto const arg : v.args()) {
+        for (auto const arg : context.args()) {
             std::string arg_stock;
             if (is_stock_identifier(arg, arg_stock)) {
                 // The identifier is passed along as this prompt's argument.
@@ -277,8 +277,8 @@ namespace dana {
             }
         }
 
-        if (!v.input().piped() && target_script != "tse") {
-            if (auto id = clipboard_identifier(v.env())) {
+        if (!context.input().piped() && target_script != "tse") {
+            if (auto id = clipboard_identifier(context.env())) {
                 target_script = "tse";
                 want_analysis = true;
                 extra_args.push_back(*id);
@@ -326,7 +326,7 @@ namespace dana {
                             sub_args.push_back(a);
                         }
                     }
-                    for (auto const& a : v.args()) {
+                    for (auto const& a : context.args()) {
                         sub_args.push_back(a);
                     }
                 }
@@ -340,7 +340,7 @@ namespace dana {
 
                 std::optional<basic_context> sub;
                 try {
-                    sub.emplace(run_sub_tool(v, targets[t], sub_args, stdin_text));
+                    sub.emplace(run_sub_tool(targets[t], sub_args, stdin_text));
                 } catch (tool_error const& err) {
                     combined += err.partial_output();
                     throw tool_error{err.exit_code(), err.what(), std::move(combined), err.no_clipboard(), has_stdin};
@@ -354,16 +354,16 @@ namespace dana {
                 first_segment  = false;
                 errors        += sub->diagnostic_buffer();
                 no_clipboard   = no_clipboard || sub->no_clipboard();
-                v.published().merge(sub->published(), true);
+                context.published().merge(sub->published(), true);
             }
             // The echoed decision line comes first, then the dataset and, for a
             // stock identifier, the analysis instructions. The chain's stdin is
             // spent regardless of what the targets did.
             co_yield combined;
-            v.diagnostic_buffer() = std::move(errors);
-            v.set_no_clipboard(no_clipboard);
+            context.diagnostic_buffer() = std::move(errors);
+            context.set_no_clipboard(no_clipboard);
             if (has_stdin) {
-                v.input().spend();
+                context.input().spend();
             }
             co_return;
         }

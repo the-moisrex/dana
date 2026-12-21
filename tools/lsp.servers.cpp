@@ -12,8 +12,8 @@ namespace dana {
 
     namespace {
 
-        node_task execute_lsp_servers(basic_context& v) {
-            auto opt = lsp_prompt::parse_common(v.args());
+        node_task execute_lsp_servers() {
+            auto opt = lsp_prompt::parse_common(context.args());
 
             bool        stop     = false;
             bool        stop_all = false;
@@ -31,7 +31,8 @@ namespace dana {
                 }
             }
 
-            auto const  config_root = v.env().git_root.empty() ? v.env().working_dir : v.env().git_root;
+            auto const config_root =
+              context.env().git_root.empty() ? context.env().working_dir : context.env().git_root;
             std::string error;
             auto        cfg = lsp::load_config(config_root, opt.config, error);
             if (!error.empty()) {
@@ -45,8 +46,8 @@ namespace dana {
                     auto const override = lsp::make_command_override(*opt.server);
                     auto const root     = lsp::find_root(
                       override,
-                      file_hint.empty() ? v.env().working_dir : std::filesystem::path(file_hint),
-                      v.env().git_root);
+                      file_hint.empty() ? context.env().working_dir : std::filesystem::path(file_hint),
+                      context.env().git_root);
                     if (lsp::stop_broker(root, override, error)) {
                         stopped.push_back("override");
                     }
@@ -63,8 +64,8 @@ namespace dana {
                         }
                         auto const root = lsp::find_root(
                           server,
-                          file_hint.empty() ? v.env().working_dir : std::filesystem::path(file_hint),
-                          v.env().git_root);
+                          file_hint.empty() ? context.env().working_dir : std::filesystem::path(file_hint),
+                          context.env().git_root);
                         if (lsp::stop_broker(root, server, error)) {
                             stopped.push_back(key);
                         }
@@ -76,7 +77,7 @@ namespace dana {
                     co_return;
                 }
                 if (stopped.empty()) {
-                    v.diagnostic_buffer() = "lsp.servers: no running broker matched\n";
+                    context.diagnostic_buffer() = "lsp.servers: no running broker matched\n";
                     co_return;
                 }
                 for (auto const& key : stopped) {
@@ -96,7 +97,7 @@ namespace dana {
                       {  "transport",   server.transport},
                       {     "shared",      server.shared},
                     };
-                    auto const root  = lsp::find_root(server, v.env().working_dir, v.env().git_root);
+                    auto const root  = lsp::find_root(server, context.env().working_dir, context.env().git_root);
                     entry["running"] = lsp::broker_running(root, server);
                     out.push_back(std::move(entry));
                 }

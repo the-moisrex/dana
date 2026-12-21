@@ -28,9 +28,9 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_gh_issue(basic_context& v) {
+    static node_task execute_gh_issue() {
         // init_prompt --no-files: everything is treated as the issue number.
-        auto rest = positional_args(v);
+        auto rest = positional_args();
 
         std::string       issue_number = rest.empty() ? std::string{} : rest.front();
         std::string       issue_url;
@@ -38,7 +38,7 @@ namespace dana {
         std::string       issue_body;
         std::string       issue_labels;
         std::string       issue_comments;
-        std::string const stdin_content = strip_trailing_newlines(v.input().text());
+        std::string const stdin_content = strip_trailing_newlines(context.input().text());
         std::string       error;
 
         if (!issue_number.empty()) {
@@ -110,7 +110,7 @@ Follow existing code conventions, patterns, and project structure.
         }
 
         co_yield output;
-        v.diagnostic_buffer() = error;
+        context.diagnostic_buffer() = error;
     }
 
     constexpr std::string_view help_gh_issue = R"HELP(Usage: prompt gh.issue <ISSUE_NUMBER>

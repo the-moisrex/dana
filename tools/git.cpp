@@ -34,11 +34,11 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_git(basic_context& v) {
-        auto opts = file_options_or_throw(v);
+    static node_task execute_git() {
+        auto opts = file_options_or_throw();
 
         // parse_arguments leaves the non-flag files in ARGS (with --head N removed).
-        auto files = positional_args(v);
+        auto files = positional_args();
 
         std::string output;
         output += R"PROMPT(You are a git expert. Help with the following git-related task.
@@ -84,14 +84,14 @@ Common scenarios you can help with:
                 std::string const header  = std::format("File: {}\n\n", name);
                 std::string const body =
                   fenced_file_body(lang, number_lines(trim_context_nl(content, opts.head_lines), opts.numbered), true);
-                output += render_file_block(name, header, body, {}, v.api_mode());
+                output += render_file_block(name, header, body, {}, context.api_mode());
             } else {
                 error += std::format("Warning: File '{}' not found.\n", file);
             }
         }
 
         if (!error.empty()) {
-            v.diagnostic_buffer() = std::move(error);
+            context.diagnostic_buffer() = std::move(error);
         }
         co_yield output;
     }

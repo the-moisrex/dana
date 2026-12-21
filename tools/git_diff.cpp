@@ -24,17 +24,17 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_git_diff(basic_context& v) {
-        auto opts = file_options_or_throw(v);
+    static node_task execute_git_diff() {
+        auto opts = file_options_or_throw();
 
         if (!git::is_inside_worktree()) [[unlikely]] {
             throw soft_error{"prompt git.diff: Error: Not inside a git repository.\n"};
         }
 
-        auto const        files  = positional_args(v);
-        file_filter const filter = file_filter::from(v.prior(), v.env());
+        auto const        files  = positional_args();
+        file_filter const filter = file_filter::from(context.prior(), context.env());
 
-        std::filesystem::path git_root = v.env().git_root;
+        std::filesystem::path git_root = context.env().git_root;
 
         // A scope is an implicit pathspec.
         std::string spec;
@@ -61,7 +61,7 @@ namespace dana {
                 output += trim_context_nl(diff_output, opts.head_lines);
                 output += "```\n";
             } else {
-                v.diagnostic_buffer() = "No diffs found for the specified files.\n";
+                context.diagnostic_buffer() = "No diffs found for the specified files.\n";
                 co_return;
             }
         } else {
@@ -109,7 +109,7 @@ namespace dana {
                           {
                             {"status", "new"}
                         },
-                          v.api_mode());
+                          context.api_mode());
                     }
                     if (nl == std::string::npos) {
                         break;
@@ -119,7 +119,7 @@ namespace dana {
             }
 
             if (unstaged_diff.empty() && untracked.empty()) {
-                v.diagnostic_buffer() = "No changes found in the working tree.\n";
+                context.diagnostic_buffer() = "No changes found in the working tree.\n";
                 co_return;
             }
         }

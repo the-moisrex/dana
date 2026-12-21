@@ -10,19 +10,19 @@
 
 namespace dana {
 
-    static node_task execute_diagram(basic_context& v) {
+    static node_task execute_diagram() {
         // diagram.sh runs init_prompt (which already validated --head) before its
         // own --type loop, so --head errors win.
-        auto opts = file_options_or_throw(v);
+        auto opts = file_options_or_throw();
 
         // diagram.sh's loop walks the ORIGINAL arguments, not the parsed ARGS.
         std::string diagram_type = "mermaid";
-        for (std::size_t i = 0; i < v.args().size(); ++i) {
-            if (v.args()[i] == "--type" || v.args()[i] == "-t") {
-                if (i + 1 >= v.args().size()) {
+        for (std::size_t i = 0; i < context.args().size(); ++i) {
+            if (context.args()[i] == "--type" || context.args()[i] == "-t") {
+                if (i + 1 >= context.args().size()) {
                     throw usage_error{"Missing value for --type\n"};
                 }
-                diagram_type = std::string(v.args()[i + 1]);
+                diagram_type = std::string(context.args()[i + 1]);
                 ++i;
             }
         }
@@ -48,14 +48,14 @@ If the code is complex, produce multiple focused diagrams rather than one overwh
         output += '\n';
 
         std::string error;
-        auto        sources = collect_file_args(v);
+        auto        sources = collect_file_args();
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode());
+            output += embed_file_block(file, opts, context.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
         co_yield output;
-        v.diagnostic_buffer() = std::move(error);
+        context.diagnostic_buffer() = std::move(error);
     }
 
     static void render_help_diagram(std::ostream& os) {

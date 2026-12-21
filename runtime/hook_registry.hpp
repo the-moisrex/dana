@@ -33,14 +33,14 @@ namespace dana {
         err,
     };
 
-    using output_filter         = std::function<void(basic_context&, output_stream, std::string&)>;
-    using output_filter_factory = std::function<output_filter(basic_context&)>;
-    using input_filter          = std::function<void(basic_context&, std::string&)>;
-    using input_filter_factory  = std::function<input_filter(basic_context&)>;
+    using output_filter         = std::function<void(output_stream, std::string&)>;
+    using output_filter_factory = std::function<output_filter()>;
+    using input_filter          = std::function<void(std::string&)>;
+    using input_filter_factory  = std::function<input_filter()>;
 
     struct [[nodiscard]] tool_hook {
-        void (*pre)(basic_context&)  = nullptr;
-        void (*post)(basic_context&) = nullptr;
+        void (*pre)()  = nullptr;
+        void (*post)() = nullptr;
     };
 
     struct [[nodiscard]] exit_info {
@@ -63,25 +63,20 @@ namespace dana {
     // context is constructed, so stateful filters keep their state only for that
     // invocation.
     struct [[nodiscard]] invocation_hooks {
-        explicit invocation_hooks(basic_context& ctx);
+        invocation_hooks();
         invocation_hooks(invocation_hooks const&)            = delete;
         invocation_hooks& operator=(invocation_hooks const&) = delete;
 
         void apply_input(std::string& text);
         void apply_output(output_stream stream, std::string& chunk);
 
-        void rebind(basic_context& ctx) noexcept {
-            m_context = &ctx;
-        }
-
       private:
-        basic_context*             m_context = nullptr;
         std::vector<input_filter>  m_input;
         std::vector<output_filter> m_output;
     };
 
-    void run_tool_pre(basic_context& ctx);
-    void run_tool_post(basic_context& ctx);
+    void run_tool_pre();
+    void run_tool_post();
     void run_exit_hooks(exit_info const& info);
 
 } // namespace dana

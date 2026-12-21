@@ -14,6 +14,8 @@
 
 namespace {
 
+    using dana::context;
+
     int failures = 0;
 
     void check(bool condition, std::string_view what) {
@@ -32,11 +34,11 @@ namespace {
 
     std::vector<std::string> order;
 
-    dana::node_task probe_node(dana::basic_context& ctx) {
-        ctx.emit("one\n");
-        ctx.emit("two\n");
+    dana::node_task probe_node() {
+        context.emit("one\n");
+        context.emit("two\n");
         co_yield dana::err("err\n");
-        co_await ctx.next();
+        co_await context.next();
     }
 
     struct fixture {
@@ -53,38 +55,38 @@ namespace {
         order.clear();
         dana::register_tool_hook(dana::tool_hook{
           .pre =
-            [](dana::basic_context&) {
+            []() {
                 order.emplace_back("pre1");
             },
           .post =
-            [](dana::basic_context&) {
+            []() {
                 order.emplace_back("post1");
             },
         });
         dana::register_tool_hook(dana::tool_hook{
           .pre =
-            [](dana::basic_context&) {
+            []() {
                 order.emplace_back("pre2");
             },
           .post =
-            [](dana::basic_context&) {
+            []() {
                 order.emplace_back("post2");
             },
         });
-        dana::register_output_filter([](dana::basic_context&) {
+        dana::register_output_filter([]() {
             struct state {
                 std::size_t chunks = 0;
             };
             auto st = std::make_shared<state>();
-            return [st](dana::basic_context&, dana::output_stream const stream, std::string& chunk) {
+            return [st](dana::output_stream const stream, std::string& chunk) {
                 if (stream == dana::output_stream::out) {
                     ++st->chunks;
                     chunk = "[" + std::to_string(st->chunks) + "]" + chunk;
                 }
             };
         });
-        dana::register_input_filter([](dana::basic_context&) {
-            return [](dana::basic_context&, std::string& text) {
+        dana::register_input_filter([]() {
+            return [](std::string& text) {
                 text += "!";
             };
         });

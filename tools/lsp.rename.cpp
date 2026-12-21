@@ -13,8 +13,8 @@ namespace dana {
 
     namespace {
 
-        node_task execute_lsp_rename(basic_context& v) {
-            auto opt = lsp_prompt::parse_common(v.args());
+        node_task execute_lsp_rename() {
+            auto opt = lsp_prompt::parse_common(context.args());
 
             bool                          dry_run = false;
             bool                          force   = false;
@@ -52,7 +52,7 @@ namespace dana {
 
             std::filesystem::path path;
             std::string           new_name;
-            auto const            fallback = lsp_prompt::chain_file(v);
+            auto const            fallback = lsp_prompt::chain_file();
 
             if (!symbol.empty()) {
                 if (positionals.empty()) {
@@ -79,12 +79,12 @@ namespace dana {
             }
 
             if (!path.empty()) {
-                path = lsp_prompt::resolve_file(v, path);
+                path = lsp_prompt::resolve_file(path);
             }
             auto const hint     = path.empty() ? fallback : path;
-            auto const resolved = lsp_prompt::resolve_server(v, opt, hint);
+            auto const resolved = lsp_prompt::resolve_server(opt, hint);
             if (!symbol.empty()) {
-                auto const target = lsp_prompt::resolve_symbol_target(v, opt, resolved, symbol);
+                auto const target = lsp_prompt::resolve_symbol_target(opt, resolved, symbol);
                 path              = target.path;
                 pos               = target.pos;
                 has_position      = true;
@@ -94,9 +94,8 @@ namespace dana {
             }
 
             auto const language = lsp::language_id_for(resolved.server, path.string());
-            auto const encoding = lsp_prompt::query_encoding(v, opt, resolved);
+            auto const encoding = lsp_prompt::query_encoding(opt, resolved);
             auto const edit     = lsp_prompt::run(
-              v,
               opt,
               resolved,
               "rename",
@@ -109,7 +108,7 @@ namespace dana {
             });
 
             if (!edit.is_object() || edit.empty()) {
-                v.diagnostic_buffer() = "lsp.rename: the server returned no edits\n";
+                context.diagnostic_buffer() = "lsp.rename: the server returned no edits\n";
                 co_return;
             }
 
@@ -119,7 +118,7 @@ namespace dana {
                 throw soft_error(parse_error + "\n");
             }
             if (!force) {
-                auto const      base = v.env().git_root.empty() ? resolved.root : v.env().git_root;
+                auto const      base = context.env().git_root.empty() ? resolved.root : context.env().git_root;
                 std::error_code ec;
                 auto const      canonical_base = std::filesystem::weakly_canonical(base, ec);
                 auto const      base_path      = ec ? base : canonical_base;
@@ -150,7 +149,7 @@ namespace dana {
                 co_return;
             }
             if (!applied) {
-                v.diagnostic_buffer() = "lsp.rename: no changes\n";
+                context.diagnostic_buffer() = "lsp.rename: no changes\n";
                 co_return;
             }
             if (dry_run) {

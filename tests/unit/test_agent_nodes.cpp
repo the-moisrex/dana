@@ -25,6 +25,8 @@
 
 namespace {
 
+    using dana::context;
+
     int failures = 0;
 
     void check(bool condition, std::string_view what) {
@@ -54,14 +56,14 @@ namespace {
 
     // A custom two-phase node: phase 1 yields, awaits a task, phase 2 replaces
     // the chain context and yields again. No loop engine is involved.
-    dana::node_task two_phase_node(dana::basic_context& ctx) {
-        ctx.emit("phase1|");
+    dana::node_task two_phase_node() {
+        context.emit("phase1|");
         int const value = co_await phase_value();
-        ctx.emit(std::to_string(value));
-        ctx.replace_context("phase2-context\n");
+        context.emit(std::to_string(value));
+        context.replace_context("phase2-context\n");
         co_yield "|phase2";
-        co_await ctx.next(); // past-end is a defined no-op
-        ctx.emit("|done");
+        co_await context.next(); // past-end is a defined no-op
+        context.emit("|done");
     }
 
     struct fake_conversation final : dana::ai::conversation {
@@ -106,6 +108,56 @@ namespace {
 
         dana::ai::provider_info description;
         std::string             last_prompt;
+    };
+
+    struct scripted_conversation final : dana::ai::conversation {
+        scripted_conversation(int* sends, std::vector<std::string>* prompts)
+          : dana::ai::conversation(dana::ai::session::match{}, "test-model", dana::ai::open_options{}),
+            sends_(sends),
+            prompts_(prompts) {}
+
+        void send(std::string_view prompt, dana::text::string_views, dana::ai::event_sink const& sink) override {
+            prompts_->emplace_back(prompt);
+            ++*sends_;
+            if (*sends_ == 1) {
+                sink(dana::ai::text(R"({"tool": "cli", "input": {"command": "echo agent-tool-ok"}})"));
+            } else {
+                sink(dana::ai::text("tool done"));
+            }
+            sink(dana::ai::done());
+        }
+
+        int*                      sends_;
+        std::vector<std::string>* prompts_;
+    };
+
+    struct scripted_provider final : dana::ai::provider {
+        scripted_provider() {
+            description.name                = "mocktools";
+            description.label               = "Mock tools";
+            description.origin              = "http://mock.invalid";
+            description.default_model       = "test-model";
+            description.models              = {"test-model"};
+            description.needs_session       = false;
+            description.api                 = true;
+            description.native_tools        = false;
+            description.recordable          = false;
+            description.prompt_file_upload  = false;
+            description.auto_attach_by_size = false;
+        }
+
+        [[nodiscard]] dana::ai::provider_info const& info() const override {
+            return description;
+        }
+
+        std::unique_ptr<dana::ai::conversation>
+        open(dana::ai::session::match const&, std::string_view, dana::ai::open_options const&) override {
+            return std::make_unique<scripted_conversation>(&sends, &prompts);
+        }
+
+        dana::ai::provider_info  description;
+        int                      sends = 0;
+        std::vector<std::string> prompts;
     };
 
     struct fixture {
@@ -173,7 +225,8 @@ namespace {
           { "agent",  "plain"},
           {"prompt", "say hi"},
         };
-        auto const result = subagent->remote_exec_fn(call, catalog);
+        dana::dynamic_scope scope{ctx};
+        auto const          result = subagent->remote_exec_fn(call, catalog);
         check(result.status == dana::tool_status::ok, "subagent runs the plain node successfully");
         check_equal(result.content, "subagent ok", "subagent returns the child node output");
         check(result.value.has_value() && result.value->is_object() && result.value->value("agent", "") == "plain",
@@ -258,18 +311,42 @@ namespace {
               "the agent node publishes its provider");
     }
 
+    void test_build_tool_execution_under_agent_view(scripted_provider& provider) {
+        fixture                       f;
+        std::vector<std::string_view> args  = {"--provider", "mocktools", "--yes"};
+        auto const*                   build = dana::find_tool("ai.build");
+        check(build != nullptr, "ai.build descriptor exists");
+        if (build == nullptr) {
+            return;
+        }
+        provider.sends = 0;
+        provider.prompts.clear();
+        auto ctx = f.make_context("ai.build", args, "run the tool\n");
+        dana::invoke_tool(*build, ctx);
+        check_equal(ctx.out(), "tool done", "build returns the final answer");
+        check_contains(ctx.err(), "cli echo agent-tool-ok", "tool UI output goes to the original context");
+        check(provider.prompts.size() == 2, "build runs a second turn after the tool call");
+        if (provider.prompts.size() == 2) {
+            check_contains(provider.prompts[1], "agent-tool-ok", "the tool result feeds back to the model");
+        }
+    }
+
 } // namespace
 
 int main() {
     auto           provider_owner = std::make_unique<fake_provider>();
     fake_provider* provider       = provider_owner.get();
     dana::ai::register_provider(std::move(provider_owner));
+    auto               scripted_owner = std::make_unique<scripted_provider>();
+    scripted_provider* scripted       = scripted_owner.get();
+    dana::ai::register_provider(std::move(scripted_owner));
     dana::agents::register_agent_prompts();
 
     test_custom_two_phase_node();
     test_subagent_call_local_context(*provider);
     test_print_prompt_node();
     test_end_of_chain_agent_trace(*provider);
+    test_build_tool_execution_under_agent_view(*scripted);
 
     if (failures != 0) {
         std::cerr << failures << " agent node test(s) failed\n";

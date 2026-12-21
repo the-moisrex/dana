@@ -493,27 +493,27 @@ namespace dana {
 
     } // namespace
 
-    static node_task execute_skill(basic_context& v) {
+    static node_task execute_skill() {
         using namespace std::string_literals;
-        auto opts = file_options_or_throw(v);
-        auto dirs = search_dirs(v.env());
+        auto opts = file_options_or_throw();
+        auto dirs = search_dirs(context.env());
 
-        std::string first = v.args().empty() ? std::string() : std::string(v.args()[0]);
+        std::string first = context.args().empty() ? std::string() : std::string(context.args()[0]);
 
         // Build the positional arg list (parse_arguments drops --head + value and
         // the value-less --num/--numbered line-number flags).
         auto positionals = [&] {
             std::vector<std::string> pos;
-            for (std::size_t i = 0; i < v.args().size();) {
-                if (v.args()[i] == "--head") {
+            for (std::size_t i = 0; i < context.args().size();) {
+                if (context.args()[i] == "--head") {
                     ++i;
-                    if (i < v.args().size()) {
+                    if (i < context.args().size()) {
                         ++i;
                     }
-                } else if (is_number_flag(v.args()[i])) {
+                } else if (is_number_flag(context.args()[i])) {
                     ++i;
                 } else {
-                    pos.emplace_back(v.args()[i++]);
+                    pos.emplace_back(context.args()[i++]);
                 }
             }
             return pos;
@@ -528,7 +528,7 @@ namespace dana {
                 out += "Cached skills:\n\n";
                 list_cached_skills(out, dirs);
                 co_yield out;
-                v.set_folded(true);
+                context.set_folded(true);
                 co_return;
             }
 
@@ -553,7 +553,7 @@ namespace dana {
                     throw soft_error{"error: skill '" + name + "' not found in any cache directory\n"};
                 }
                 co_yield out;
-                v.set_folded(true);
+                context.set_folded(true);
                 co_return;
             }
 
@@ -574,10 +574,10 @@ namespace dana {
                     throw soft_error{err + "error: failed to download SKILL.md for '" + skill_name + "'\n"};
                 }
                 std::string out;
-                out                   += "\nInstalled skill content:\n\n";
-                out                   += read_file(std::filesystem::path(skills_dir()) / skill_name / "SKILL.md");
-                v.diagnostic_buffer()  = std::move(err);
-                v.set_folded(true);
+                out                         += "\nInstalled skill content:\n\n";
+                out                         += read_file(std::filesystem::path(skills_dir()) / skill_name / "SKILL.md");
+                context.diagnostic_buffer()  = std::move(err);
+                context.set_folded(true);
                 co_yield out;
                 co_return;
             }
@@ -634,8 +634,8 @@ namespace dana {
             }
         }
 
-        if (v.input().piped()) {
-            std::string content(v.input().text());
+        if (context.input().piped()) {
+            std::string content(context.input().text());
             while (!content.empty() && content.back() == '\n') {
                 content.pop_back();
             }
@@ -655,14 +655,14 @@ namespace dana {
                 std::string const body =
                   fenced_file_body(infer_lang(std::string_view{file_name}),
                                    number_lines(trim_context_nl(read_file(file_p), opts.head_lines), opts.numbered));
-                out += render_file_block(file_name, header, body, {}, v.api_mode());
+                out += render_file_block(file_name, header, body, {}, context.api_mode());
             } else {
                 err += std::format("Warning: File '{}' not found.\n", file);
             }
         }
 
-        v.diagnostic_buffer() = std::move(err);
-        v.set_folded(!out.empty());
+        context.diagnostic_buffer() = std::move(err);
+        context.set_folded(!out.empty());
         co_yield out;
     }
 

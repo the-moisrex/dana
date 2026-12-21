@@ -7,11 +7,11 @@
 
 namespace dana {
 
-    static node_task note(basic_context& ctx) {
+    static node_task note() {
         bool                          prepend = false;
         std::vector<std::string_view> notes;
 
-        auto const args = ctx.args();
+        auto const args = context.args();
         for (std::size_t i = 0; i < args.size(); ++i) {
             if (args[i] == "--prepend" || args[i] == "-p") {
                 prepend = true;
@@ -21,7 +21,7 @@ namespace dana {
         }
 
         std::string output;
-        auto&       in = ctx.input();
+        auto&       in = context.input();
 
         if (prepend) {
             for (auto note_text : notes) {
@@ -46,8 +46,8 @@ namespace dana {
             }
         }
 
-        ctx.emit(output);
-        co_await ctx.next();
+        context.emit(output);
+        co_await context.next();
     }
 
     constexpr std::string_view help_note = R"HELP(Usage: prompt note [--head N] [NOTE...]
