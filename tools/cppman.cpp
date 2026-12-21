@@ -50,8 +50,7 @@ namespace {
         co_yield output;
     }
 
-    void render_help_cppman(std::ostream& os) {
-        os << R"EOF(Usage: prompt cppman [--head N] [PAGE...]
+    constexpr std::string_view help_cppman = R"HELP(Usage: prompt cppman [--head N] [PAGE...]
        some-command | prompt cppman [--head N] [PAGE...]
 
 Fetches C++ documentation for the specified standard library components using `cppman`
@@ -59,8 +58,7 @@ Fetches C++ documentation for the specified standard library components using `c
 
 Options:
   --head N   Keep only the first N lines of the embedded context
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -68,7 +66,7 @@ Options:
       .name           = "cppman",
       .summary        = "Fetches C++ documentation for the specified standard library components using `cppman` "
                         "(which pulls from cppreference.com) and appends it to the prompt context.",
-      .render_help_fn = &render_help_cppman,
+      .render_help_fn = help_cppman | dana::as_prompt,
       .step_fn        = &execute_cppman,
       .category       = dana::tool_category::code,
     });

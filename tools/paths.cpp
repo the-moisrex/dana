@@ -268,8 +268,7 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_paths(std::ostream& os) {
-        os << R"EOF(Usage: prompt paths [--context N] [--full] [--head N] [FILE...]
+    constexpr std::string_view help_paths = R"HELP(Usage: prompt paths [--context N] [--full] [--head N] [FILE...]
        make 2>&1 | prompt paths [--context N] [--full] [--head N]
 
 Extracts file paths from stdin and/or arguments, resolves each, and embeds only Git-tracked files.
@@ -282,15 +281,14 @@ Options:
   --context N  Lines of context before/after each hit (default: 10)
   --full       Embed full files instead of context windows
   --head N     Keep only the first N lines (full mode only)
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name    = "paths",
       .summary = "Extracts file paths from stdin and/or arguments, resolves each, and embeds only Git-tracked files.",
-      .render_help_fn = &render_help_paths,
+      .render_help_fn = help_paths | dana::as_prompt,
       .step_fn        = &execute_paths,
       .category       = dana::tool_category::core,
     });

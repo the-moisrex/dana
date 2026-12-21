@@ -122,11 +122,8 @@ namespace dana {
         // The registry requires every static prompt to have a chain executor.
         // `todowrite` is tool-only: the raw-JSON `remote_exec_fn` above is the
         // real path, and a bare chain invocation just explains the contract.
-        node_task execute_todos_prompt(basic_context&) {
-            std::string_view const dana_yield_chunk(
-              "todowrite is a tool: pass a JSON `todos` array through the tool-call interface.\n");
-            co_yield dana_yield_chunk;
-        }
+        constexpr std::string_view prompt =
+          "todowrite is a tool: pass a JSON `todos` array through the tool-call interface.\n";
 
 
     } // namespace
@@ -142,7 +139,7 @@ namespace dana {
       .name              = "todowrite",
       .summary           = "Replace the session's todo list and get a compact summary back.",
       .tool_summary      = "Replace the session's todo list and get a compact summary back.",
-      .step_fn           = &execute_todos_prompt,
+      .step_fn           = prompt | dana::as_prompt,
       .role              = chain_role::sink,
       .permission_action = "todowrite",
       .guidance_fn       = &todo_guidance,

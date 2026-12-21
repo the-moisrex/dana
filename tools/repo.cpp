@@ -307,10 +307,7 @@ namespace dana {
                 }
                 visible.push_back(f);
             }
-            {
-                std::string const dana_yield_chunk(render_paths(visible));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield render_paths(visible);
             co_return;
         }
 
@@ -331,8 +328,8 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_repo(std::ostream& os) {
-        os << R"EOF(Usage: prompt repo [--format compact|tree|paths|dirs] [--depth N] [DIR...]
+    constexpr std::string_view help_repo =
+      R"HELP(Usage: prompt repo [--format compact|tree|paths|dirs] [--depth N] [DIR...]
 
 Displays the repository's file structure using only git-tracked files.
 Useful for giving an AI a high-level view of the codebase.
@@ -355,8 +352,7 @@ Formats:
 
 Arguments:
   DIR...        Optional directory prefixes to limit the view (e.g., bin/ tools/)
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -364,7 +360,7 @@ Arguments:
       .name    = "repo",
       .summary = "Displays the repository's file structure using only git-tracked files. Useful for giving an AI "
                  "a high-level view of the codebase.",
-      .render_help_fn = &render_help_repo,
+      .render_help_fn = help_repo | dana::as_prompt,
       .step_fn        = &execute_repo,
       .category       = dana::tool_category::git,
     });

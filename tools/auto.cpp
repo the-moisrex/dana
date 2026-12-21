@@ -378,8 +378,7 @@ namespace dana {
                          has_stdin};
     }
 
-    static void render_help_auto(std::ostream& os) {
-        os << R"EOF(Usage: prompt auto [FILE...]
+    constexpr std::string_view help_auto = R"HELP(Usage: prompt auto [FILE...]
        some-command | prompt auto [FILE...]
 
 Automatically chooses and executes the most appropriate prompt script based on the input.
@@ -390,8 +389,7 @@ Defaults to 'summarize' for English and Farsi text, or 'english' (translate) for
 
 Options:
   --help, -h   Show this help message
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -403,7 +401,7 @@ Options:
                         "easytrader/tsetmc/codal URL) delegates to 'tse' + 'tse.analyze'. Defaults to 'summarize' for English "
                         "and Farsi "
                         "text, or 'english' (translate) for other languages like Arabic.",
-      .render_help_fn = &render_help_auto,
+      .render_help_fn = help_auto | dana::as_prompt,
       .step_fn        = &execute_auto,
       .category       = dana::tool_category::catalog,
     });

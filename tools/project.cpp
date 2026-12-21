@@ -36,10 +36,7 @@ namespace dana {
 
         for (auto const& arg : v.args()) {
             if (arg == "-h" || arg == "--help") {
-                {
-                    std::string const dana_yield_chunk("Usage: prompt project [ROOT]");
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield std::string_view("Usage: prompt project [ROOT]");
                 co_return;
             }
             if (!arg.starts_with('-') && !arg.empty()) {
@@ -51,53 +48,31 @@ namespace dana {
         project::info const info = project::detect(root, v.env());
         publish_project(info, v);
 
-        {
-            std::string const dana_yield_chunk(project::summary_line(info));
-            co_yield std::string_view(dana_yield_chunk);
-        }
+        co_yield project::summary_line(info);
         co_yield std::string_view("\n");
 
         if (!info.languages.empty()) {
-            {
-                std::string const dana_yield_chunk("languages: ");
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield std::string_view("languages: ");
             for (std::size_t i = 0; i < info.languages.size(); ++i) {
                 if (i != 0) {
-                    {
-                        std::string const dana_yield_chunk(", ");
-                        co_yield std::string_view(dana_yield_chunk);
-                    }
+                    co_yield std::string_view(", ");
                 }
-                {
-                    std::string const dana_yield_chunk(project::to_string(info.languages[i]));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield project::to_string(info.languages[i]);
             }
             co_yield std::string_view("\n");
         }
         if (info.build_dir) {
-            {
-                std::string const dana_yield_chunk("build dir: " + info.build_dir->string() + "\n");
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield "build dir: " + info.build_dir->string() + "\n";
         }
         if (info.tools.universal_ctags) {
-            {
-                std::string const dana_yield_chunk("ctags: yes\n");
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield std::string_view("ctags: yes\n");
         }
         if (info.tools.compile_commands) {
-            {
-                std::string const dana_yield_chunk("compile commands: yes\n");
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield std::string_view("compile commands: yes\n");
         }
     }
 
-    static void render_help_project(std::ostream& os) {
-        os << R"EOF(Usage: prompt project [ROOT]
+    constexpr std::string_view help_project = R"HELP(Usage: prompt project [ROOT]
 
 Detects the project shape at ROOT (the git root by default) and publishes it as
 the `project.*` facts for later segments. Prints a compact summary.
@@ -107,13 +82,12 @@ framework, build directory and the presence of ctags/clangd tooling.
 
 Options:
   -h, --help  Show this help
-)EOF";
-    }
+)HELP";
 
     DANA_TOOL({
       .name           = "project",
       .summary        = "Detects the project shape and publishes the `project.*` facts.",
-      .render_help_fn = &render_help_project,
+      .render_help_fn = help_project | dana::as_prompt,
       .step_fn        = &execute_project,
       .category       = dana::tool_category::core,
     });

@@ -69,8 +69,7 @@ namespace dana {
             }
         }
 
-        void render_help_files_exclude(std::ostream& os) {
-            os << R"EOF(Usage: prompt .files.exclude [PATTERN...]
+        constexpr std::string_view help_files_exclude = R"HELP(Usage: prompt .files.exclude [PATTERN...]
        prompt .files.exclude --clear | --list
 
 Exclude files from every file prompt in the same batch: `.files`, `.read`,
@@ -97,15 +96,14 @@ Examples:
   prompt .files.exclude '*.test.cpp' .files src
   prompt .files.exclude tests/ vendor/ .read.grep TODO
   prompt .files.exclude .files src            # pick the exclusions with fzf
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
     DANA_TOOL({
       .name           = "files.exclude",
       .summary        = kSummary,
-      .render_help_fn = &render_help_files_exclude,
+      .render_help_fn = help_files_exclude | dana::as_prompt,
       .step_fn        = &execute_files_exclude,
       .files          = file_effect::filters,
       .category       = dana::tool_category::core,

@@ -58,10 +58,7 @@ namespace dana {
                 for (auto const& loc : locations) {
                     out.push_back(lsp_prompt::location_to_json(v, loc));
                 }
-                {
-                    std::string const dana_yield_chunk(out.dump(2));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield out.dump(2);
                 co_yield std::string_view("\n");
                 co_return;
             }
@@ -71,16 +68,12 @@ namespace dana {
                 co_return;
             }
             for (auto const& loc : locations) {
-                {
-                    std::string const dana_yield_chunk(lsp_prompt::format_location(v, loc));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield lsp_prompt::format_location(v, loc);
                 co_yield std::string_view("\n");
             }
         }
 
-        void render_help_lsp_definition(std::ostream& os) {
-            os << R"EOF(Usage: prompt lsp.definition FILE:LINE:COL [--json]
+        constexpr std::string_view help_lsp_definition = R"HELP(Usage: prompt lsp.definition FILE:LINE:COL [--json]
        prompt lsp.definition --symbol NAME [--json]
 
 Asks the language server where the symbol at the position (or the named symbol)
@@ -99,15 +92,14 @@ Options:
   --no-broker       Run a one-shot server instead of the reusable broker
   --verbose         Show server log messages on stderr
   -h, --help        Show this help
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
     DANA_TOOL({
       .name           = "lsp.definition",
       .summary        = "Ask the language server where a symbol is defined.",
-      .render_help_fn = &render_help_lsp_definition,
+      .render_help_fn = help_lsp_definition | dana::as_prompt,
       .step_fn        = &execute_lsp_definition,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

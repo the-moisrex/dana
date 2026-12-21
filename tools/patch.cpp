@@ -372,13 +372,8 @@ namespace dana {
             return out;
         }
 
-        node_task execute_patch_prompt(basic_context&) {
-            {
-                std::string const dana_yield_chunk(
-                  "patch is a tool: pass a JSON `patchText` unified diff through the tool-call interface.\n");
-                co_yield std::string_view(dana_yield_chunk);
-            }
-        }
+        constexpr std::string_view prompt =
+          "patch is a tool: pass a JSON `patchText` unified diff through the tool-call interface.\n";
 
 
     } // namespace
@@ -388,7 +383,7 @@ namespace dana {
       .name              = "patch",
       .summary           = "Apply a multi-file unified diff in one call.",
       .tool_summary      = "Apply a multi-file unified diff in one call.",
-      .step_fn           = &execute_patch_prompt,
+      .step_fn           = prompt | dana::as_prompt,
       .role              = chain_role::sink,
       .permission_action = "edit",
       .edits_files       = true,

@@ -95,13 +95,11 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_summarize(std::ostream& os) {
-        os << R"EOF(Usage: prompt summarize
+    constexpr std::string_view help_summarize = R"HELP(Usage: prompt summarize
 
 Builds a prompt that summarizes stdin.
 If stdin is a single URL, it tries to fetch subtitles/text first.
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -109,7 +107,7 @@ If stdin is a single URL, it tries to fetch subtitles/text first.
       .name           = "summarize",
       .summary        = "Builds a prompt that summarizes stdin. If stdin is a single URL, it tries to "
                         "fetch subtitles/text first.",
-      .render_help_fn = &render_help_summarize,
+      .render_help_fn = help_summarize | dana::as_prompt,
       .step_fn        = &execute_summarize,
       .category       = dana::tool_category::other,
     });

@@ -1,19 +1,6 @@
-#include "../runtime/args.hpp"
-#include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <cstdint>
-#include <filesystem>
-#include <string>
-#include <vector>
-
-namespace dana {
-
-    static node_task execute_table_lookup(basic_context& v) {
-        auto opts = file_options_or_throw(v);
-
-        std::string output;
-        output += R"PROMPT(Replace conditional logic in this C++ code with precomputed table lookups.
+constexpr std::string_view prompt = R"PROMPT(Replace conditional logic in this C++ code with precomputed table lookups.
 
 TECHNIQUES:
 - Small enum/bool switch → array indexed by value. const T table[] = {...}; result = table[expr];
@@ -40,38 +27,15 @@ RULES:
 OUTPUT:
 - Briefly explain what conditional logic you replaced and why a table is faster.
 - Provide a git diff for the changes.
+
 )PROMPT";
-        output += '\n';
 
-        std::string error;
-        auto        sources = collect_file_args(v);
-        for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode());
-        }
-        for (auto arg : sources.missing) {
-            error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
-        }
+constexpr std::string_view summary = R"PROMPT(Replace conditional logic with precomputed table lookups.)PROMPT";
 
-        co_yield output;
-        v.diagnostic_buffer() = std::move(error);
-    }
-
-    static void render_help_table_lookup(std::ostream& os) {
-        os << file_usage_help("table-lookup") << R"EOF(
-Replace conditional logic with precomputed table lookups.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
-
-    // This file is the prompt: it implements it and registers it at static-init time
-    // (no central list — see sdk/tool_registry.hpp).
-    DANA_TOOL({
-      .name           = "table-lookup",
-      .summary        = "Replace conditional logic with precomputed table lookups.",
-      .render_help_fn = &render_help_table_lookup,
-      .step_fn        = &execute_table_lookup,
-      .category       = dana::tool_category::code,
-    });
-
-} // namespace dana
+DANA_TOOL({
+  .name           = "table-lookup",
+  .summary        = summary,
+  .render_help_fn = summary | dana::as_prompt,
+  .step_fn        = prompt | dana::as_prompt,
+  .category       = dana::tool_category::code,
+});

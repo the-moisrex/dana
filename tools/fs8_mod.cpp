@@ -135,8 +135,7 @@ namespace dana {
         v.diagnostic_buffer() = std::move(err);
     }
 
-    static void render_help_fs8_mod(std::ostream& os) {
-        os << R"EOF(Usage: prompt fs8.mod [--head N]
+    constexpr std::string_view help_fs8_mod = R"HELP(Usage: prompt fs8.mod [--head N]
        prompt fs8.mod | prompt note "Create a mod that ..."
 
 Builds a prompt for writing a new pipeline mod for the foresight project.
@@ -147,8 +146,7 @@ so the AI has enough context to generate correct, buildable code.
 
 Options:
   --head N   Keep only the first N lines of each embedded context file
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -156,7 +154,7 @@ Options:
       .name           = "fs8.mod",
       .summary        = "Builds a prompt for writing a new pipeline mod for the foresight project. Must be run from "
                         "inside the foresight git repo (or a subdirectory of it).",
-      .render_help_fn = &render_help_fs8_mod,
+      .render_help_fn = help_fs8_mod | dana::as_prompt,
       .step_fn        = &execute_fs8_mod,
       .category       = dana::tool_category::code,
     });

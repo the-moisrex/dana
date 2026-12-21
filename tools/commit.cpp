@@ -255,9 +255,8 @@ Do not wrap the message in a code fence or add any other formatting.
         }
     }
 
-    static void render_help_commit(std::ostream& os) {
-        os
-          << R"EOF(Usage: prompt commit [--head N] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only] [+apply | +apply-all]
+    constexpr std::string_view help_commit =
+      R"HELP(Usage: prompt commit [--head N] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only] [+apply | +apply-all]
 
 Asks the AI to write a Git commit message based on current changes.
 It prioritizes staged changes (git diff --cached). If no changes are staged,
@@ -277,15 +276,14 @@ Options:
 
 The chain-wide `.files.only` / `.files.exclude` / `.files.scope` filters apply
 as well, and shell completion offers only changed files.
-)EOF";
-    }
+)HELP";
 
     DANA_TOOL({
       .name             = "commit",
       .summary          = "Asks the AI to write a Git commit message based on current changes. It prioritizes staged "
                           "changes (git diff --cached). If no changes are staged, it evaluates all unstaged and untracked "
                           "changes. With +apply it also commits the changes after the AI writes the message.",
-      .render_help_fn   = &render_help_commit,
+      .render_help_fn   = help_commit | dana::as_prompt,
       .step_fn          = &execute_commit,
       .complete_fn      = &completion::write_changed_file_values,
       .finalize         = &finalize_commit,

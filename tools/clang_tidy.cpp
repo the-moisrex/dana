@@ -532,8 +532,7 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_clang_tidy(std::ostream& os) {
-        os << R"EOF(Usage: prompt clang-tidy [--head N] [+flags] [FILE...]
+    constexpr std::string_view help_clang_tidy = R"HELP(Usage: prompt clang-tidy [--head N] [+flags] [FILE...]
        some-command | prompt clang-tidy [--head N] [+flags] [FILE...]
 
 Runs `clang-tidy` on the provided files and outputs a prompt to fix the identified issues.
@@ -553,8 +552,7 @@ Options:
   +suppress     Emit ready-to-paste NOLINT suppressions per file
   --head N      Keep only the first N lines of the reported output
   -h, --help    Show this help
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -664,7 +662,7 @@ Options:
       .tool_summary      = "Run clang-tidy on source files and report the diagnostics for those files (included-header "
                            "warnings are dropped unless `headers` is set). `fix` applies clang-tidy's auto-fixes and "
                            "reports what remains; `worklist` and `suppress` change the report shape.",
-      .render_help_fn    = &render_help_clang_tidy,
+      .render_help_fn    = help_clang_tidy | dana::as_prompt,
       .step_fn           = &execute_clang_tidy,
       .permission_action = "shell",
       .input             = schema::make_input(

@@ -58,8 +58,8 @@ Ensure that any code, fixes, or analysis strictly adhere to these standard algor
         co_yield output;
     }
 
-    static void render_help_whatwg_url_specs(std::ostream& os) {
-        os << R"EOF(Usage: prompt whatwg-url-specs [--input-head N] [SECTIONS...]
+    constexpr std::string_view help_whatwg_url_specs =
+      R"HELP(Usage: prompt whatwg-url-specs [--input-head N] [SECTIONS...]
 
 Fetches relevant sections of the WHATWG URL specification and adds them to the prompt context.
 
@@ -68,15 +68,14 @@ Several sections can be requested in a single call:
 
 Options:
   --input-head N   Keep only the first N lines of the embedded context
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name    = "whatwg-url-specs",
       .summary = "Fetches relevant sections of the WHATWG URL specification and adds them to the prompt context.",
-      .render_help_fn = &render_help_whatwg_url_specs,
+      .render_help_fn = help_whatwg_url_specs | dana::as_prompt,
       .step_fn        = &execute_whatwg_url_specs,
       .category       = dana::tool_category::code,
     });

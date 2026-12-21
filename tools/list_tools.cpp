@@ -54,16 +54,14 @@ namespace dana {
         v.set_no_clipboard(true);
     }
 
-    static void render_help_list_tools(std::ostream& os) {
-        os << R"EOF(Usage: prompt list.tools
+    constexpr std::string_view help_list_tools = R"HELP(Usage: prompt list.tools
 
 Print the full help text of every available prompt, one after another.
 Bash prompts are shown via their --help output; .txt/.md prompts are
 printed in full.
 
 See also: prompt list (short descriptions, one line per prompt).
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -71,7 +69,7 @@ See also: prompt list (short descriptions, one line per prompt).
       .name           = "list.tools",
       .summary        = "Print the full help text of every available prompt, one after another. Bash prompts are shown "
                         "via their --help output; .txt/.md prompts are printed in full.",
-      .render_help_fn = &render_help_list_tools,
+      .render_help_fn = help_list_tools | dana::as_prompt,
       .step_fn        = &execute_list_tools,
       .category       = dana::tool_category::catalog,
     });

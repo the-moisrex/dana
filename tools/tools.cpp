@@ -447,8 +447,8 @@ without a tool block.
         co_yield out;
     }
 
-    static void render_help_tools(std::ostream& os) {
-        os << R"EOF(Usage: prompt tools [--category NAME[,NAME...]] [--only NAME[,NAME...]]
+    constexpr std::string_view help_tools =
+      R"HELP(Usage: prompt tools [--category NAME[,NAME...]] [--only NAME[,NAME...]]
                     [--exclude NAME[,NAME...]] [--compact]
                     [--for human|chat|native] [--format markdown|json|names]
 
@@ -484,13 +484,12 @@ Examples:
 See also: `.list` (short descriptions), `.list.tools` (full help),
 `.tools.run` (execute the tool calls in an AI answer), and `.compress.list`.
 
-)EOF";
-    }
+)HELP";
 
     DANA_TOOL({
       .name           = "tools",
       .summary        = "Describe the prompt catalog as tool schemas (markdown, JSON Schema or names).",
-      .render_help_fn = &render_help_tools,
+      .render_help_fn = help_tools | dana::as_prompt,
       .step_fn        = &execute_tools,
       .category       = dana::tool_category::catalog,
     });

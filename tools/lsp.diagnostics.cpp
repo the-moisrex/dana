@@ -87,37 +87,28 @@ namespace dana {
             }
 
             if (opt.json) {
-                {
-                    std::string const dana_yield_chunk(all.dump(2));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield all.dump(2);
                 co_yield std::string_view("\n");
                 co_return;
             }
 
             for (auto const& diagnostic : all) {
-                {
-                    std::string const dana_yield_chunk(std::format(
-                      "{}:{}:{}: {} {}",
-                      diagnostic.value("path", std::string{}),
-                      diagnostic.value("line", 0),
-                      diagnostic.value("column", 0),
-                      diagnostic.value("severity", std::string{"diagnostic"}),
-                      diagnostic.value("message", std::string{})));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield std::format(
+                  "{}:{}:{}: {} {}",
+                  diagnostic.value("path", std::string{}),
+                  diagnostic.value("line", 0),
+                  diagnostic.value("column", 0),
+                  diagnostic.value("severity", std::string{"diagnostic"}),
+                  diagnostic.value("message", std::string{}));
                 if (diagnostic.contains("source") && diagnostic.at("source").is_string()) {
-                    {
-                        std::string const dana_yield_chunk(" [" + diagnostic.at("source").get<std::string>() + "]");
-                        co_yield std::string_view(dana_yield_chunk);
-                    }
+                    co_yield " [" + diagnostic.at("source").get<std::string>() + "]";
                 }
                 co_yield std::string_view("\n");
             }
         }
 
-        void render_help_lsp_diagnostics(std::ostream& os) {
-            os << R"EOF(Usage: prompt lsp.diagnostics FILE... [--json] [--timeout SEC]
+        constexpr std::string_view help_lsp_diagnostics =
+          R"HELP(Usage: prompt lsp.diagnostics FILE... [--json] [--timeout SEC]
 
 Opens the files in the language server and prints the diagnostics it publishes
 (errors, warnings, hints). With no FILE, the files the chain already mentioned
@@ -133,15 +124,14 @@ Options:
   --no-broker       Run a one-shot server instead of the reusable broker
   --verbose         Show server log messages on stderr
   -h, --help        Show this help
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
     DANA_TOOL({
       .name           = "lsp.diagnostics",
       .summary        = "Print the diagnostics the language server reports for the given files.",
-      .render_help_fn = &render_help_lsp_diagnostics,
+      .render_help_fn = help_lsp_diagnostics | dana::as_prompt,
       .step_fn        = &execute_lsp_diagnostics,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

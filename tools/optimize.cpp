@@ -1,18 +1,7 @@
-#include "../runtime/args.hpp"
-#include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <filesystem>
-#include <string>
-#include <vector>
-
-namespace dana {
-
-    static node_task execute_optimize_prompt(basic_context& v) {
-        auto opts = file_options_or_throw(v);
-
-        std::string output =
-          R"PROMPT(Act as an expert prompt engineer. Review the provided prompt(s) or instructions below.
+constexpr std::string_view prompt =
+  R"PROMPT(Act as an expert prompt engineer. Review the provided prompt(s) or instructions below.
 Your goal is to optimize the input to create a clearer, more effective, and more robust prompt for an AI assistant.
 
 Provide:
@@ -24,33 +13,12 @@ Here is the input to optimize:
 
 )PROMPT";
 
-        std::string error;
-        auto        sources = collect_file_args(v);
-        for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode());
-        }
-        warn_missing_files(error, sources.missing);
+constexpr std::string_view summary = R"PROMPT(Ask the AI to analyze and improve an input prompt.)PROMPT";
 
-        co_yield output;
-        v.diagnostic_buffer() = std::move(error);
-    }
-
-    static void render_help_optimize_prompt(std::ostream& os) {
-        os << file_usage_help("optimize-prompt", "[FILE...]", "echo \"my rough prompt\"") << R"EOF(
-Ask the AI to analyze and improve an input prompt.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
-
-    // This file is the prompt: it implements it and registers it at static-init time
-    // (no central list — see sdk/tool_registry.hpp).
-    DANA_TOOL({
-      .name           = "optimize-prompt",
-      .summary        = "Ask the AI to analyze and improve an input prompt.",
-      .render_help_fn = &render_help_optimize_prompt,
-      .step_fn        = &execute_optimize_prompt,
-      .category       = dana::tool_category::code,
-    });
-
-} // namespace dana
+DANA_TOOL({
+  .name           = "optimize-prompt",
+  .summary        = summary,
+  .render_help_fn = summary | dana::as_prompt,
+  .step_fn        = prompt | dana::as_prompt,
+  .category       = dana::tool_category::code,
+});

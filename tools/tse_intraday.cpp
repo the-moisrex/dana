@@ -15,8 +15,58 @@
 
 namespace dana {
 
-    static void render_help_tse_intraday(std::ostream& os);
-    static void render_help_tse_intraday_analysis(std::ostream& os);
+    constexpr std::string_view help_tse_intraday =
+      R"HELP(Usage: prompt tse.intraday [<symbol|finglish|ISIN|insCode|URL>] [--days N | --date DATE | --from DATE --to DATE] [--interval auto|M] [--depth] [--no-live] [--refresh|--no-cache|--offline] [--head N]
+
+Fetch per-minute OHLCV bars for an Iranian بورس instrument with `tse.intraday` — rebuilt from the per-trade tape and aggregated locally (the live session falling back to TSETMC's native 2-minute bars), with each bar's VWAP, the official daily row, each session's high/low times, opening ranges, value area (POC/VAH/VAL) and largest prints, the daily حقیقی/حقوقی breakdown, the order-book summaries, market breadth and instrument statistics, today's static price limits and, with --depth, five-level order-book depth — as Markdown, with no analysis instructions attached (append `.tse.intraday.analysis` for the same-day trade verdict). Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite `فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data prompts in the chain are searched, then the clipboard.
+
+An Iranian IP is required for the public data sources. Prices are in rial, volume in shares, dates Jalali.
+
+Examples:
+  prompt tse.intraday فولاد
+  prompt tse.intraday foolad
+  prompt tse.intraday اهرم
+  prompt tse.intraday IRT1DARA0001
+  prompt tse.intraday https://d.easytrader.ir/easy-chart/IRT1DARA0001
+  prompt tse.intraday فولاد --days 5
+  prompt tse.intraday فولاد --interval 5
+  prompt tse.intraday فولاد --depth
+  prompt .tse foolad .tse.intraday .tse.intraday.analysis
+  prompt .tse.intraday فولاد .tse.intraday.analysis
+
+Options:
+  --days N         Last N trading sessions (1-30; default: 1, the live session counts as the most recent)
+  --date DATE      One session, as a Jalali date (YYYY/MM/DD)
+  --from DATE      First Jalali date (with --to)
+  --to DATE        Last Jalali date (with --from)
+  --interval M     Bar size in minutes, or auto (default: finest that fits the tool's row budget)
+  --depth          Add order-book depth columns to every bar
+  --no-live        Skip the current (live) session
+  --refresh        Refetch tapes and order books instead of using the cache
+  --no-cache       Bypass the on-disk cache entirely (neither read nor write)
+  --offline        Use only cached data; fail if the session is not cached
+  --head N         Limit lines of collected context
+  -h, --help   Show this help
+
+Completed tapes and order books are cached under
+${TSE_CACHE_DIR:-${XDG_CACHE_HOME:-~/.cache}/tse}, so re-running a session only
+fetches what is missing.
+)HELP";
+    constexpr std::string_view help_tse_intraday_analysis = R"HELP(Usage: prompt tse.intraday.analysis
+
+Print the same-day intraday trading instructions for the dataset collected by `tse.intraday`. This prompt carries no data and takes no arguments: chain it after the data prompt, whose dataset precedes these instructions.
+
+The data prompt fetches per-minute bars (live, or a cached session range) with each session's structure (high/low times, opening ranges, value area, largest prints), today's price limits and its default context extras; this prompt turns that dataset into a LONG or NO-TRADE verdict with a numeric rial plan. An Iranian IP is required for the public data sources. Prices are in rial.
+
+Examples:
+  prompt .tse.intraday فولاد .tse.intraday.analysis
+  prompt tse.intraday فولاد .tse.intraday.analysis
+  prompt .tse.intraday فولاد --days 5 --depth .tse.intraday.analysis
+  prompt .tse.intraday اهرم .tse.intraday.analysis .tse.rigor
+
+Options:
+  -h, --help   Show this help
+)HELP";
 
     namespace {
 
@@ -135,7 +185,7 @@ namespace dana {
                 if (config.symbol.empty()) {
                     config.failed  = true;
                     config.error   = pfx + "no symbol given and no identifier found in the chain or clipboard\n";
-                    config.error  += help_text(render_help_tse_intraday);
+                    config.error  += std::string(help_tse_intraday);
                     return config;
                 }
             }
@@ -166,50 +216,7 @@ namespace dana {
 
         v.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
         tse_data::publish_identity(v, config.symbol);
-        {
-            std::string const dana_yield_chunk(trim_context(output, config.head_lines));
-            co_yield std::string_view(dana_yield_chunk);
-        }
-    }
-
-    static void render_help_tse_intraday(std::ostream& os) {
-        os
-          << R"EOF(Usage: prompt tse.intraday [<symbol|finglish|ISIN|insCode|URL>] [--days N | --date DATE | --from DATE --to DATE] [--interval auto|M] [--depth] [--no-live] [--refresh|--no-cache|--offline] [--head N]
-
-Fetch per-minute OHLCV bars for an Iranian بورس instrument with `tse.intraday` — rebuilt from the per-trade tape and aggregated locally (the live session falling back to TSETMC's native 2-minute bars), with each bar's VWAP, the official daily row, each session's high/low times, opening ranges, value area (POC/VAH/VAL) and largest prints, the daily حقیقی/حقوقی breakdown, the order-book summaries, market breadth and instrument statistics, today's static price limits and, with --depth, five-level order-book depth — as Markdown, with no analysis instructions attached (append `.tse.intraday.analysis` for the same-day trade verdict). Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite `فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data prompts in the chain are searched, then the clipboard.
-
-An Iranian IP is required for the public data sources. Prices are in rial, volume in shares, dates Jalali.
-
-Examples:
-  prompt tse.intraday فولاد
-  prompt tse.intraday foolad
-  prompt tse.intraday اهرم
-  prompt tse.intraday IRT1DARA0001
-  prompt tse.intraday https://d.easytrader.ir/easy-chart/IRT1DARA0001
-  prompt tse.intraday فولاد --days 5
-  prompt tse.intraday فولاد --interval 5
-  prompt tse.intraday فولاد --depth
-  prompt .tse foolad .tse.intraday .tse.intraday.analysis
-  prompt .tse.intraday فولاد .tse.intraday.analysis
-
-Options:
-  --days N         Last N trading sessions (1-30; default: 1, the live session counts as the most recent)
-  --date DATE      One session, as a Jalali date (YYYY/MM/DD)
-  --from DATE      First Jalali date (with --to)
-  --to DATE        Last Jalali date (with --from)
-  --interval M     Bar size in minutes, or auto (default: finest that fits the tool's row budget)
-  --depth          Add order-book depth columns to every bar
-  --no-live        Skip the current (live) session
-  --refresh        Refetch tapes and order books instead of using the cache
-  --no-cache       Bypass the on-disk cache entirely (neither read nor write)
-  --offline        Use only cached data; fail if the session is not cached
-  --head N         Limit lines of collected context
-  -h, --help   Show this help
-
-Completed tapes and order books are cached under
-${TSE_CACHE_DIR:-${XDG_CACHE_HOME:-~/.cache}/tse}, so re-running a session only
-fetches what is missing.
-)EOF";
+        co_yield trim_context(output, config.head_lines);
     }
 
     // The analysis instructions for the dataset collected by `tse.intraday`. This
@@ -238,23 +245,7 @@ fetches what is missing.
 ---
 )EOF";
 
-    static void render_help_tse_intraday_analysis(std::ostream& os) {
-        os << R"EOF(Usage: prompt tse.intraday.analysis
 
-Print the same-day intraday trading instructions for the dataset collected by `tse.intraday`. This prompt carries no data and takes no arguments: chain it after the data prompt, whose dataset precedes these instructions.
-
-The data prompt fetches per-minute bars (live, or a cached session range) with each session's structure (high/low times, opening ranges, value area, largest prints), today's price limits and its default context extras; this prompt turns that dataset into a LONG or NO-TRADE verdict with a numeric rial plan. An Iranian IP is required for the public data sources. Prices are in rial.
-
-Examples:
-  prompt .tse.intraday فولاد .tse.intraday.analysis
-  prompt tse.intraday فولاد .tse.intraday.analysis
-  prompt .tse.intraday فولاد --days 5 --depth .tse.intraday.analysis
-  prompt .tse.intraday اهرم .tse.intraday.analysis .tse.rigor
-
-Options:
-  -h, --help   Show this help
-)EOF";
-    }
 
     // This file registers two prompts: the data collector and its data-free lens
     // (the same split as `tse` / `tse.analyze`). Registration runs at static-init
@@ -273,7 +264,7 @@ Options:
         "(e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite `فولاد-IRO1FOLD0001` "
         "token — all resolved through `tse.resolve`; with no argument the other `.tse*` data prompts in the chain are "
         "searched, then the clipboard.",
-      .render_help_fn = &render_help_tse_intraday,
+      .render_help_fn = help_tse_intraday | dana::as_prompt,
       .step_fn        = &execute_tse_intraday,
       .complete_fn    = &tse_data::complete_instrument,
       .declare        = &tse_data::declare_identifier,
@@ -289,7 +280,7 @@ Options:
         "lines, the order-book summaries and the estimated flow, then end in exactly one `VERDICT: LONG` or "
         "`VERDICT: NO-TRADE` with a numeric rial plan. Carries no data and takes no arguments: chain it after the data "
         "prompt (`prompt .tse.intraday فولاد .tse.intraday.analysis`).",
-      .render_help_fn = &render_help_tse_intraday_analysis,
+      .render_help_fn = help_tse_intraday_analysis | dana::as_prompt,
       .step_fn        = analysis_prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });

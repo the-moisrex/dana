@@ -189,8 +189,8 @@ namespace dana {
             run_agent(v, opts);
         }
 
-        void render_help_acp(std::ostream& os) {
-            os << R"EOF(Usage: prompt acp [list | run AGENT [--cwd DIR] [--session ID] TEXT...]
+        constexpr std::string_view help_acp =
+          R"HELP(Usage: prompt acp [list | run AGENT [--cwd DIR] [--session ID] TEXT...]
 
 Connect to an external Agent Client Protocol (ACP) agent over stdio, run one
 prompt turn, and print the streamed session updates.
@@ -211,8 +211,7 @@ Options:
 
 A remote agent's session/request_permission request is answered by the local
 policy engine, so the remote agent cannot widen what this machine allows.
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
@@ -220,7 +219,7 @@ policy engine, so the remote agent cannot widen what this machine allows.
     DANA_TOOL({
       .name           = "acp",
       .summary        = "Connect to an external ACP agent, run a prompt, and stream its updates.",
-      .render_help_fn = &render_help_acp,
+      .render_help_fn = help_acp | dana::as_prompt,
       .step_fn        = &execute_acp,
       .category       = dana::tool_category::ai,
     });

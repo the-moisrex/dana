@@ -25,7 +25,50 @@
 
 namespace dana {
 
-    static void render_help_cpp_core(std::ostream& os);
+    constexpr std::string_view help_cpp_core = R"HELP(Usage: prompt cpp.core [QUERY...]
+       prompt cpp.core --list [FILTER]
+       prompt cpp.core --sections
+       prompt cpp.core --search TERMS
+       prompt cpp.core --info QUERY
+       prompt cpp.core --coverage
+       prompt cpp.core --suggest [FILE]
+       prompt cpp.core --snippet FILE
+       prompt <chain context...> .cpp.core
+
+Look up C++ Core Guidelines sections, or analyze a C++ snippet and append the
+related guideline sections to the chain context.
+
+A QUERY is a slug (`state-preconditions`), a rule key (`I.5`), an anchor
+(`ri-pre`), a title, or a prefix of one. With no query, the accumulated chain
+context (for example the output of `.spp`) is analyzed.
+
+The Guidelines Markdown is downloaded and cached on first use. Set
+PROMPT_CPP_GUIDELINES to a local CppCoreGuidelines.md, or place one at
+cpp/Guidelines.md. PROMPT_CPP_CACHE_DIR overrides the cache directory.
+
+Options:
+  --list [FILTER]      List every section, optionally filtered by text
+  --sections           List the top-level sections
+  --search TERMS       Search titles and bodies (all terms must match)
+  --info QUERY         Show the slug, key, anchor, aliases, and line range
+  --coverage           Show how each rule is detected (specific/title/category)
+  --suggest [FILE]     Analyze FILE (or the chain context) and list related rules
+  --snippet FILE       Analyze FILE instead of the chain context
+  --brief              Omit the full guideline text from analysis output
+  --required           Fail when a lookup or analysis finds no rule
+  --exhaustive         Also report every rule in a category the snippet exercises
+  --max-sections N     Cap the number of sections emitted (default 8)
+  +refresh             Re-download the Guidelines, then rebuild the index
+  +rebuild             Rebuild the index cache from the current source
+  +verify              Re-hash the source even when its size and mtime match
+
+Examples:
+  prompt .cpp.core state-preconditions
+  prompt .cpp.core "State preconditions"
+  prompt .cpp.core I.5
+  prompt .cpp.core --search ownership
+  prompt .spp function_name .cpp.core
+)HELP";
 
     namespace {
 
@@ -129,8 +172,7 @@ namespace dana {
                 } else if (arg == "+verify") {
                     flags.verify = true;
                 } else if (arg.starts_with('-') || arg.starts_with('+')) {
-                    throw usage_error{
-                      std::format("cpp.core: unknown option {}\n{}", arg, help_text(render_help_cpp_core))};
+                    throw usage_error{std::format("cpp.core: unknown option {}\n{}", arg, std::string(help_cpp_core))};
                 } else {
                     flags.positional.emplace_back(arg);
                 }
@@ -342,17 +384,11 @@ namespace dana {
                 }
                 filter += value;
             }
-            {
-                std::string const dana_yield_chunk(render_listing(idx, filter));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield render_listing(idx, filter);
             co_return;
         }
         if (flags.sections) {
-            {
-                std::string const dana_yield_chunk(render_sections(idx));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield render_sections(idx);
             co_return;
         }
         if (flags.coverage) {
@@ -378,10 +414,7 @@ namespace dana {
                 }
                 co_return;
             }
-            {
-                std::string const dana_yield_chunk(render_info(*rows.front()));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield render_info(*rows.front());
             co_return;
         }
         if (flags.search) {
@@ -393,10 +426,7 @@ namespace dana {
                 }
                 co_return;
             }
-            {
-                std::string const dana_yield_chunk(render_resolved(source.text, rows, flags.max_sections, flags.brief));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield render_resolved(source.text, rows, flags.max_sections, flags.brief);
             co_return;
         }
         if (!flags.positional.empty()) {
@@ -414,10 +444,7 @@ namespace dana {
                 }
                 co_return;
             }
-            {
-                std::string const dana_yield_chunk(render_resolved(source.text, rows, flags.max_sections, flags.brief));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield render_resolved(source.text, rows, flags.max_sections, flags.brief);
             co_return;
         }
 
@@ -436,8 +463,7 @@ namespace dana {
 
         if (snippet.empty()) {
             if (flags.required) {
-                throw usage_error{
-                  std::format("cpp.core: no C++ snippet to analyze\n{}", help_text(render_help_cpp_core))};
+                throw usage_error{std::format("cpp.core: no C++ snippet to analyze\n{}", std::string(help_cpp_core))};
             }
             co_return;
         }
@@ -447,57 +473,7 @@ namespace dana {
         if (hits.empty() && flags.required) {
             throw soft_error{"cpp.core: no Core Guidelines rule matched the snippet\n"};
         }
-        {
-            std::string const dana_yield_chunk(render_hits(source.text, hits, flags.brief, flags.max_sections));
-            co_yield std::string_view(dana_yield_chunk);
-        }
-    }
-
-    static void render_help_cpp_core(std::ostream& os) {
-        os << R"EOF(Usage: prompt cpp.core [QUERY...]
-       prompt cpp.core --list [FILTER]
-       prompt cpp.core --sections
-       prompt cpp.core --search TERMS
-       prompt cpp.core --info QUERY
-       prompt cpp.core --coverage
-       prompt cpp.core --suggest [FILE]
-       prompt cpp.core --snippet FILE
-       prompt <chain context...> .cpp.core
-
-Look up C++ Core Guidelines sections, or analyze a C++ snippet and append the
-related guideline sections to the chain context.
-
-A QUERY is a slug (`state-preconditions`), a rule key (`I.5`), an anchor
-(`ri-pre`), a title, or a prefix of one. With no query, the accumulated chain
-context (for example the output of `.spp`) is analyzed.
-
-The Guidelines Markdown is downloaded and cached on first use. Set
-PROMPT_CPP_GUIDELINES to a local CppCoreGuidelines.md, or place one at
-cpp/Guidelines.md. PROMPT_CPP_CACHE_DIR overrides the cache directory.
-
-Options:
-  --list [FILTER]      List every section, optionally filtered by text
-  --sections           List the top-level sections
-  --search TERMS       Search titles and bodies (all terms must match)
-  --info QUERY         Show the slug, key, anchor, aliases, and line range
-  --coverage           Show how each rule is detected (specific/title/category)
-  --suggest [FILE]     Analyze FILE (or the chain context) and list related rules
-  --snippet FILE       Analyze FILE instead of the chain context
-  --brief              Omit the full guideline text from analysis output
-  --required           Fail when a lookup or analysis finds no rule
-  --exhaustive         Also report every rule in a category the snippet exercises
-  --max-sections N     Cap the number of sections emitted (default 8)
-  +refresh             Re-download the Guidelines, then rebuild the index
-  +rebuild             Rebuild the index cache from the current source
-  +verify              Re-hash the source even when its size and mtime match
-
-Examples:
-  prompt .cpp.core state-preconditions
-  prompt .cpp.core "State preconditions"
-  prompt .cpp.core I.5
-  prompt .cpp.core --search ownership
-  prompt .spp function_name .cpp.core
-)EOF";
+        co_yield render_hits(source.text, hits, flags.brief, flags.max_sections);
     }
 
     // This file is the prompt: it implements it and registers it at static-init time
@@ -505,7 +481,7 @@ Examples:
     DANA_TOOL({
       .name             = "cpp.core",
       .summary          = "Look up C++ Core Guidelines sections or append the ones related to a snippet.",
-      .render_help_fn   = &render_help_cpp_core,
+      .render_help_fn   = help_cpp_core | dana::as_prompt,
       .step_fn          = &execute_cpp_core,
       .role             = chain_role::sink,
       .complete_fn      = &complete_cpp_core,

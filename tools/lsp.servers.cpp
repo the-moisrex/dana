@@ -71,10 +71,7 @@ namespace dana {
                     }
                 }
                 if (opt.json) {
-                    {
-                        std::string const dana_yield_chunk(json(stopped).dump(2));
-                        co_yield std::string_view(dana_yield_chunk);
-                    }
+                    co_yield json(stopped).dump(2);
                     co_yield std::string_view("\n");
                     co_return;
                 }
@@ -83,10 +80,7 @@ namespace dana {
                     co_return;
                 }
                 for (auto const& key : stopped) {
-                    {
-                        std::string const dana_yield_chunk("stopped " + key + "\n");
-                        co_yield std::string_view(dana_yield_chunk);
-                    }
+                    co_yield "stopped " + key + "\n";
                 }
                 co_return;
             }
@@ -106,10 +100,7 @@ namespace dana {
                     entry["running"] = lsp::broker_running(root, server);
                     out.push_back(std::move(entry));
                 }
-                {
-                    std::string const dana_yield_chunk(out.dump(2));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield out.dump(2);
                 co_yield std::string_view("\n");
                 co_return;
             }
@@ -122,11 +113,7 @@ namespace dana {
                     }
                     command += part;
                 }
-                {
-                    std::string const dana_yield_chunk(
-                      std::format("{:<16} {}\n", key, command.empty() ? "<endpoint>" : command));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield std::format("{:<16} {}\n", key, command.empty() ? "<endpoint>" : command);
                 if (!server.extensions.empty()) {
                     std::string extensions;
                     for (auto const& extension : server.extensions) {
@@ -135,16 +122,13 @@ namespace dana {
                         }
                         extensions += extension;
                     }
-                    {
-                        std::string const dana_yield_chunk(std::format("{:<16} .{}\n", "", extensions));
-                        co_yield std::string_view(dana_yield_chunk);
-                    }
+                    co_yield std::format("{:<16} .{}\n", "", extensions);
                 }
             }
         }
 
-        void render_help_lsp_servers(std::ostream& os) {
-            os << R"EOF(Usage: prompt lsp.servers [--json] [--stop | --stop-all] [--file FILE] [--lang ID]
+        constexpr std::string_view help_lsp_servers =
+          R"HELP(Usage: prompt lsp.servers [--json] [--stop | --stop-all] [--file FILE] [--lang ID]
 
 Lists the language servers in the registry and the configuration files that
 override them. `--stop` stops the reusable broker for one server; `--stop-all`
@@ -158,15 +142,14 @@ Options:
   --config PATH     Read the LSP configuration from PATH
   --json            Emit JSON
   -h, --help        Show this help
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
     DANA_TOOL({
       .name           = "lsp.servers",
       .summary        = "List the configured language servers and stop their reusable brokers.",
-      .render_help_fn = &render_help_lsp_servers,
+      .render_help_fn = help_lsp_servers | dana::as_prompt,
       .step_fn        = &execute_lsp_servers,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

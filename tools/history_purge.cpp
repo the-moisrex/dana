@@ -194,8 +194,8 @@ namespace dana {
             }
         }
 
-        void render_help_history_purge(std::ostream& os) {
-            os << R"EOF(Usage: prompt .history.purge [--older-than DUR] [--keep N] [--max-size SIZE]
+        constexpr std::string_view help_history_purge =
+          R"HELP(Usage: prompt .history.purge [--older-than DUR] [--keep N] [--max-size SIZE]
                                [--all] [--dry-run] [--head N]
 
 Delete recorded runs. With no selector the configured retention is applied
@@ -218,15 +218,14 @@ Examples:
   prompt .history.purge --max-size 512M
   prompt .history.purge --all --keep 5
 
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
     DANA_TOOL({
       .name           = "history.purge",
       .summary        = "Delete recorded prompt runs by age, count or total size (with --dry-run).",
-      .render_help_fn = &render_help_history_purge,
+      .render_help_fn = help_history_purge | dana::as_prompt,
       .step_fn        = &execute_history_purge,
       .complete_fn    = &complete_purge,
       .record         = false,

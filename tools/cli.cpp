@@ -17,7 +17,15 @@
 
 namespace dana {
 
-    static void render_help_cli(std::ostream& os);
+    constexpr std::string_view help_cli = R"HELP(Usage: prompt cli [--head N] <command> [args...]
+       some-input | prompt cli [--head N] <command> [args...]
+
+Executes the given CLI command and appends its output.
+Useful for appending the output of arbitrary commands to your prompt chain.
+
+Options:
+  --head N   Keep only the first N lines of the command output
+)HELP";
 
     namespace {
         constexpr auto kCliTimeout = std::chrono::seconds{30};
@@ -89,7 +97,7 @@ namespace dana {
         }
 
         if (cmd_args.empty()) [[unlikely]] {
-            auto const help_os = help_text(render_help_cli);
+            auto const help_os = std::string(help_cli);
             throw soft_error{"prompt cli: no command provided\n" + help_os};
         }
 
@@ -141,18 +149,6 @@ namespace dana {
         co_await ctx.next();
     }
 
-    static void render_help_cli(std::ostream& os) {
-        os << R"EOF(Usage: prompt cli [--head N] <command> [args...]
-       some-input | prompt cli [--head N] <command> [args...]
-
-Executes the given CLI command and appends its output.
-Useful for appending the output of arbitrary commands to your prompt chain.
-
-Options:
-  --head N   Keep only the first N lines of the command output
-)EOF";
-    }
-
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
@@ -174,7 +170,7 @@ Options:
       .name              = "cli",
       .summary           = "Executes the given CLI command and appends its output. Useful for "
                            "appending the output of arbitrary commands to your prompt chain.",
-      .render_help_fn    = &render_help_cli,
+      .render_help_fn    = help_cli | dana::as_prompt,
       .step_fn           = &execute_cli,
       .permission_action = "shell",
       .input             = schema::make_input(

@@ -1304,10 +1304,7 @@ namespace dana {
             }
 
             if (replacement == region) {
-                {
-                    std::string const dana_yield_chunk("No change: the edit leaves " + path + " unchanged.\n");
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield "No change: the edit leaves " + path + " unchanged.\n";
                 v.set_no_clipboard(true);
                 co_return;
             }
@@ -1391,12 +1388,8 @@ namespace dana {
             }
 
             if (replaced == source) {
-                {
-                    std::string const dana_yield_chunk(
-                      endings_only ? "No change: " + path + " already has those line endings.\n"
-                                   : "No change: the edit leaves " + path + " unchanged.\n");
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield endings_only ? "No change: " + path + " already has those line endings.\n"
+                                      : "No change: the edit leaves " + path + " unchanged.\n";
                 v.set_no_clipboard(true);
                 co_return;
             }

@@ -164,13 +164,8 @@ namespace dana {
 
         // The registry requires every static prompt to have a chain executor.
         // `question` is tool-only; a bare chain invocation explains the contract.
-        node_task execute_question_prompt(basic_context&) {
-            {
-                std::string const dana_yield_chunk(
-                  "question is a tool: pass a JSON `questions` array through the tool-call interface.\n");
-                co_yield std::string_view(dana_yield_chunk);
-            }
-        }
+        constexpr std::string_view prompt =
+          "question is a tool: pass a JSON `questions` array through the tool-call interface.\n";
 
 
     } // namespace
@@ -180,7 +175,7 @@ namespace dana {
       .name              = "question",
       .summary           = "Ask the user a structured question and return the answer.",
       .tool_summary      = "Ask the user a structured question and return the answer.",
-      .step_fn           = &execute_question_prompt,
+      .step_fn           = prompt | dana::as_prompt,
       .role              = chain_role::sink,
       .permission_action = "question",
       .tool_available_fn = &question_available,

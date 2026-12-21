@@ -41,15 +41,13 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_metadata(std::ostream& os) {
-        os << R"EOF(Usage: prompt metadata [--format FORMAT]
+    constexpr std::string_view help_metadata = R"HELP(Usage: prompt metadata [--format FORMAT]
 
 Analyze the provided inputs and generate structured metadata representing them.
 
 Options:
   --format, -f     Output format for the metadata (e.g., json, xml, yaml, toml, conf). Default: json
-)EOF";
-    }
+)HELP";
 
     // The output formats metadata.sh documents in its help text.
     static void complete_metadata(completion_request const& req, std::ostream& os) {
@@ -66,7 +64,7 @@ Options:
       .name           = "metadata",
       .summary        = "Analyze the provided inputs and generate structured metadata representing "
                         "them.",
-      .render_help_fn = &render_help_metadata,
+      .render_help_fn = help_metadata | dana::as_prompt,
       .step_fn        = &execute_metadata,
       .complete_fn    = &complete_metadata,
       .category       = dana::tool_category::other,

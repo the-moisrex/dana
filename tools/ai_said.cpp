@@ -181,10 +181,7 @@ namespace dana {
         for (std::size_t i = 0; i < v.args().size();) {
             std::string a(v.args()[i]);
             if (a == "--help" || a == "-h") {
-                {
-                    std::string const dana_yield_chunk(ai_said_help());
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield ai_said_help();
                 co_return;
             }
             if (a == "--head") {

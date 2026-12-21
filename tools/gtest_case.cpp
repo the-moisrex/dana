@@ -630,8 +630,8 @@ namespace dana {
         v.diagnostic_buffer() = std::move(errors);
     }
 
-    static void render_help_gtest_case(std::ostream& os) {
-        os << R"EOF(Usage: prompt gtest-case [--head N] [--exact] [FILE...] <test-name> [test-name...]
+    constexpr std::string_view help_gtest_case =
+      R"HELP(Usage: prompt gtest-case [--head N] [--exact] [FILE...] <test-name> [test-name...]
 
 Builds a debugging prompt and embeds the original source for Google Test cases.
 By default, test names are prefix matches.
@@ -643,8 +643,7 @@ omitted, tracked C/C++ sources are searched.
 Options:
   --head N   Keep only the first N lines of each test case
   --exact    Match each given test name exactly
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -652,7 +651,7 @@ Options:
       .name    = "gtest-case",
       .summary = "Builds a debugging prompt and embeds the original source for Google Test cases. By default, test "
                  "names are prefix matches.",
-      .render_help_fn = &render_help_gtest_case,
+      .render_help_fn = help_gtest_case | dana::as_prompt,
       .step_fn        = &execute_gtest_case,
       .category       = dana::tool_category::code,
     });

@@ -1,17 +1,6 @@
-#include "../runtime/args.hpp"
-#include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <filesystem>
-#include <string>
-#include <vector>
-
-namespace dana {
-
-    static node_task execute_migrate(basic_context& v) {
-        auto opts = file_options_or_throw(v);
-
-        std::string output = R"PROMPT(You are a code migration expert.
+constexpr std::string_view prompt = R"PROMPT(You are a code migration expert.
 Help migrate the provided code from its current state to the target framework, API, or language version.
 
 Approach:
@@ -20,42 +9,23 @@ Approach:
 3. List the breaking changes and deprecations that affect this code.
 4. Provide the migrated code as a git diff, preserving behavior.
 5. Note any manual steps required (config changes, dependency updates, data migrations).
+
+Guidelines:
+- Preserve existing behavior unless explicitly asked to change it
+- Make the smallest safe changes necessary
+- Prefer mechanical transformations that can be verified
+- Flag any semantic changes that cannot be done automatically
+- Update imports, function signatures, and deprecated patterns
+
 )PROMPT";
-        output +=
-          "\nGuidelines:\n- Preserve existing behavior unless explicitly asked to change it\n- Make the smallest safe "
-          "changes necessary\n- Prefer mechanical transformations that can be verified\n- Flag any semantic changes "
-          "that "
-          "cannot be done automatically\n- Update imports, function signatures, and deprecated patterns\n\n";
 
-        std::string error;
-        auto        sources = collect_file_args(v);
-        for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode());
-        }
-        warn_missing_files(error, sources.missing);
+constexpr std::string_view summary =
+  R"PROMPT(Code migration assistance prompt. Helps migrate code between frameworks, APIs, language versions, or patterns.)PROMPT";
 
-        co_yield output;
-        v.diagnostic_buffer() = std::move(error);
-    }
-
-    static void render_help_migrate(std::ostream& os) {
-        os << file_usage_help("migrate", "[FILE...]", "echo \"migration task\"") << R"EOF(
-Code migration assistance prompt.
-Helps migrate code between frameworks, APIs, language versions, or patterns.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
-
-    // This file is the prompt: it implements it and registers it at static-init time
-    // (no central list — see sdk/tool_registry.hpp).
-    DANA_TOOL({
-      .name           = "migrate",
-      .summary        = "Code migration assistance prompt. Helps migrate code between frameworks, "
-                        "APIs, language versions, or patterns.",
-      .render_help_fn = &render_help_migrate,
-      .step_fn        = &execute_migrate,
-      .category       = dana::tool_category::code,
-    });
-
-} // namespace dana
+DANA_TOOL({
+  .name           = "migrate",
+  .summary        = summary,
+  .render_help_fn = summary | dana::as_prompt,
+  .step_fn        = prompt | dana::as_prompt,
+  .category       = dana::tool_category::code,
+});

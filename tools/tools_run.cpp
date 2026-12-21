@@ -82,10 +82,7 @@ namespace dana {
                 std::vector<std::string> argv = tool_call::to_argv(call);
                 std::vector<std::string> chain{"prompt", call.name};
                 chain.insert(chain.end(), argv.begin(), argv.end());
-                {
-                    std::string const dana_yield_chunk(agent::join_argv(chain));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield agent::join_argv(chain);
                 co_yield std::string_view("\n");
             }
             co_return;
@@ -96,11 +93,7 @@ namespace dana {
         exec_options.abort_on_error = opts.abort_on_error;
         exec_options.json           = opts.json;
         auto const outcome          = run_tools_in_text(v, v.text(), exec_options);
-        {
-            std::string const dana_yield_chunk(
-              opts.json ? outcome.json_report : tool_call::replace_calls(v.text(), outcome.blocks));
-            co_yield std::string_view(dana_yield_chunk);
-        }
+        co_yield opts.json ? outcome.json_report : tool_call::replace_calls(v.text(), outcome.blocks);
     }
 
     static void render_help_tools_run(std::ostream& os) {

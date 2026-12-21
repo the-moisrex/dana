@@ -28,16 +28,14 @@ namespace dana {
 *Trading days for all categories: Sat–Wed (IRST).*
 )EOF";
 
-    static void render_help_tse_times(std::ostream& os) {
-        os << R"EOF(Usage: prompt tse.times
+    constexpr std::string_view help_tse_times = R"HELP(Usage: prompt tse.times
 
 The pre-open and continuous-trading session times for every Tehran Stock Exchange (TSE) and Iran Fara Bourse (IFB) instrument category, plus the Sat–Wed trading week. Reference data for reasoning about trading hours; works standalone or chained onto a data prompt.
 
 Examples:
   prompt tse.times
   prompt tse فولاد .tse.times
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -47,7 +45,7 @@ Examples:
         "The pre-open and continuous-trading session times for every Tehran Stock Exchange (TSE) and Iran Fara Bourse "
         "(IFB) instrument category, plus the Sat–Wed trading week. Reference data for reasoning about trading hours; "
         "works standalone or chained onto a data prompt.",
-      .render_help_fn = &render_help_tse_times,
+      .render_help_fn = help_tse_times | dana::as_prompt,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });

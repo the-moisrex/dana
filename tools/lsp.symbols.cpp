@@ -84,25 +84,19 @@ namespace dana {
                 for (auto const& symbol : symbols) {
                     out.push_back(lsp_prompt::symbol_to_json(v, symbol));
                 }
-                {
-                    std::string const dana_yield_chunk(out.dump(2));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield out.dump(2);
                 co_yield std::string_view("\n");
                 co_return;
             }
 
             for (auto const& symbol : symbols) {
-                {
-                    std::string const dana_yield_chunk(lsp_prompt::format_symbol(v, symbol));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield lsp_prompt::format_symbol(v, symbol);
                 co_yield std::string_view("\n");
             }
         }
 
-        void render_help_lsp_symbols(std::ostream& os) {
-            os << R"EOF(Usage: prompt lsp.symbols [QUERY] [--file FILE...] [--limit N] [--json]
+        constexpr std::string_view help_lsp_symbols =
+          R"HELP(Usage: prompt lsp.symbols [QUERY] [--file FILE...] [--limit N] [--json]
        some-command | prompt lsp.symbols [QUERY] [--file FILE...] [--limit N] [--json]
 
 Searches the language server for symbols. With no --file, it lists the symbols
@@ -122,8 +116,7 @@ Options:
   --no-broker       Run a one-shot server instead of the reusable broker
   --verbose         Show server log messages on stderr
   -h, --help        Show this help
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
@@ -131,7 +124,7 @@ Options:
       .name           = "lsp.symbols",
       .summary        = "Search the language server for symbols, either workspace-wide or inside the "
                         "given files.",
-      .render_help_fn = &render_help_lsp_symbols,
+      .render_help_fn = help_lsp_symbols | dana::as_prompt,
       .step_fn        = &execute_lsp_symbols,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

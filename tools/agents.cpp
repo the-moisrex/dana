@@ -149,8 +149,7 @@ namespace dana {
         v.published().set(fact_keys::files, scope.fact());
     }
 
-    static void render_help_agents(std::ostream& os) {
-        os << R"EOF(Usage: prompt agents [--head N]
+    constexpr std::string_view help_agents = R"HELP(Usage: prompt agents [--head N]
 
 Find and embed agent instruction files (AGENTS.md, CLAUDE.md, etc.) from the current Git repository root.
 This gives the AI project conventions, coding standards, and architectural context before it answers a question.
@@ -164,8 +163,7 @@ Options:
   --head N   Keep only the first N lines of each embedded file
   --no-dedup Embed a file even when an earlier prompt already emitted it
   -h, --help Show this help
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -174,7 +172,7 @@ Options:
       .summary        = "Find and embed agent instruction files (AGENTS.md, CLAUDE.md, etc.) from the current Git "
                         "repository root. This gives the AI project conventions, coding standards, and architectural "
                         "context before it answers a question.",
-      .render_help_fn = &render_help_agents,
+      .render_help_fn = help_agents | dana::as_prompt,
       .step_fn        = &execute_agents,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::core,

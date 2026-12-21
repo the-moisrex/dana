@@ -100,8 +100,8 @@ namespace dana {
         v.diagnostic_buffer() = "No diffs found between current branch and " + base_branch + ".\n";
     }
 
-    static void render_help_git_worktree_diff(std::ostream& os) {
-        os << R"EOF(Usage: prompt git.worktree.diff [--not <commit>] [--base <branch>] [--head N] [FILE...]
+    constexpr std::string_view help_git_worktree_diff =
+      R"HELP(Usage: prompt git.worktree.diff [--not <commit>] [--base <branch>] [--head N] [FILE...]
 
 Shows Git diffs for files changed since the upstream branch.
 By default, compares against the upstream tracking branch (or origin/main).
@@ -111,8 +111,7 @@ Options:
   --not <commit>   Exclude a commit (and its ancestors) from the diff
   --base <branch>  Base branch to compare against (default: upstream or origin/main)
   --head N         Keep only the first N lines of embedded context
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -121,7 +120,7 @@ Options:
       .summary        = "Shows Git diffs for files changed since the upstream branch. By default, compares against the "
                         "upstream tracking branch (or origin/main). Explicit FILE arguments restrict the diff to only "
                         "those files.",
-      .render_help_fn = &render_help_git_worktree_diff,
+      .render_help_fn = help_git_worktree_diff | dana::as_prompt,
       .step_fn        = &execute_git_worktree_diff,
       .category       = dana::tool_category::git,
     });

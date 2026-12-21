@@ -12,8 +12,10 @@
 // `await_resume` (or by the node driver after the frame finishes).
 //
 // `co_task<void>` doubles as the middleware node type (`node_task`) and supports
-// typed `co_yield` events. The yielded `string_view` must remain valid until the
-// coroutine resumes; named locals in the coroutine frame are safe.
+// typed `co_yield` events. A yielded `string_view` must remain valid until the
+// coroutine resumes; named locals in the coroutine frame are safe. An rvalue
+// `std::string` is moved into the promise frame and stays valid until the next
+// yield, so `co_yield std::format(...)` is safe too.
 
 #include "events.hpp"
 
@@ -22,6 +24,7 @@
 #include <functional>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -125,6 +128,17 @@ namespace dana {
                 return {};
             }
 
+            std::suspend_always yield_value(char const* const text) {
+                yielded.emplace(out_event{text});
+                return {};
+            }
+
+            std::suspend_always yield_value(std::string&& text) {
+                owned = std::move(text);
+                yielded.emplace(out_event{*owned});
+                return {};
+            }
+
             std::suspend_always yield_value(out_event const event) {
                 yielded.emplace(event);
                 return {};
@@ -148,6 +162,7 @@ namespace dana {
 
           private:
             std::exception_ptr                       error{};
+            std::optional<std::string>               owned{};
             std::optional<output_event>              yielded{};
             std::coroutine_handle<>                  continuation{};
             std::function<std::coroutine_handle<>()> completion_hook;

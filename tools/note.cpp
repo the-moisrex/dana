@@ -50,8 +50,7 @@ namespace dana {
         co_await ctx.next();
     }
 
-    static void render_help_note(std::ostream& os) {
-        os << R"EOF(Usage: prompt note [--head N] [NOTE...]
+    constexpr std::string_view help_note = R"HELP(Usage: prompt note [--head N] [NOTE...]
        some-command | prompt note [--head N] [NOTE...]
 
 Add a note to the prompt.
@@ -62,15 +61,14 @@ to place it before everything.
 Options:
   --head N      Keep only the first N lines of the output
   --prepend|-p  Add before everything
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name           = "note",
       .summary        = "Add a note to the prompt.",
-      .render_help_fn = &render_help_note,
+      .render_help_fn = help_note | dana::as_prompt,
       .step_fn        = &note,
       .category       = dana::tool_category::core,
     });

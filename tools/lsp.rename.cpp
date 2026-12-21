@@ -145,10 +145,7 @@ namespace dana {
             }
 
             if (opt.json) {
-                {
-                    std::string const dana_yield_chunk(edit.dump(2));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield edit.dump(2);
                 co_yield std::string_view("\n");
                 co_return;
             }
@@ -157,19 +154,13 @@ namespace dana {
                 co_return;
             }
             if (dry_run) {
-                {
-                    std::string const dana_yield_chunk("[dry-run] the files were not modified\n\n");
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield std::string_view("[dry-run] the files were not modified\n\n");
             }
-            {
-                std::string const dana_yield_chunk(diff);
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield diff;
         }
 
-        void render_help_lsp_rename(std::ostream& os) {
-            os << R"EOF(Usage: prompt lsp.rename FILE:LINE:COL NEW_NAME [--dry-run] [--json]
+        constexpr std::string_view help_lsp_rename =
+          R"HELP(Usage: prompt lsp.rename FILE:LINE:COL NEW_NAME [--dry-run] [--json]
        prompt lsp.rename --symbol NAME NEW_NAME [--dry-run] [--json]
 
 Asks the language server to rename the symbol at the position (or the named
@@ -192,8 +183,7 @@ Options:
   --no-broker       Run a one-shot server instead of the reusable broker
   --verbose         Show server log messages on stderr
   -h, --help        Show this help
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
@@ -201,7 +191,7 @@ Options:
       .name           = "lsp.rename",
       .summary        = "Rename a symbol through the language server and apply the edits (or preview "
                         "them with --dry-run).",
-      .render_help_fn = &render_help_lsp_rename,
+      .render_help_fn = help_lsp_rename | dana::as_prompt,
       .step_fn        = &execute_lsp_rename,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

@@ -161,8 +161,7 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_run(std::ostream& os) {
-        os << R"EOF(Usage: prompt run [--head N] [--gtest] [run-args...]
+    constexpr std::string_view help_run = R"HELP(Usage: prompt run [--head N] [--gtest] [run-args...]
        run target | prompt run [--head N] [--gtest]
 
 Runs `bin/run` with the provided arguments and builds a debugging prompt from its output.
@@ -172,8 +171,7 @@ Options:
   --head N   Keep only the first N lines of run output
   --gtest    Include source for failed Google Test cases
   -h, --help Show this help
-)EOF";
-    }
+)HELP";
 
     // The `bin/run` subcommands `run.sh`/the old fish completions offered, plus the
     // CMake targets `bin/run print-targets` knows (empty outside a build tree).
@@ -209,7 +207,7 @@ Options:
       .summary        = "Runs `bin/run` with the provided arguments and builds a debugging prompt from its output. If "
                         "stdin is piped in, it debugs the piped run output instead.",
       .tool_summary   = "Runs `bin/run` with the provided arguments and builds a debugging prompt from its output.",
-      .render_help_fn = &render_help_run,
+      .render_help_fn = help_run | dana::as_prompt,
       .step_fn        = &execute_run,
       .complete_fn    = &complete_run,
       .declare        = &declare_run,

@@ -113,15 +113,13 @@ Follow existing code conventions, patterns, and project structure.
         v.diagnostic_buffer() = error;
     }
 
-    static void render_help_gh_issue(std::ostream& os) {
-        os << R"EOF(Usage: prompt gh.issue <ISSUE_NUMBER>
+    constexpr std::string_view help_gh_issue = R"HELP(Usage: prompt gh.issue <ISSUE_NUMBER>
        echo "issue context" | prompt gh.issue [ISSUE_NUMBER]
 
 Fetch a GitHub issue and generate a prompt asking the AI to implement it.
 Uses `gh issue view` to retrieve issue details. If `gh` is unavailable,
 reads issue context from stdin or produces a generic implementation prompt.
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -130,7 +128,7 @@ reads issue context from stdin or produces a generic implementation prompt.
       .summary        = "Fetch a GitHub issue and generate a prompt asking the AI to implement it. Uses `gh issue "
                         "view` to retrieve issue details. If `gh` is unavailable, reads issue context from stdin "
                         "or produces a generic implementation prompt.",
-      .render_help_fn = &render_help_gh_issue,
+      .render_help_fn = help_gh_issue | dana::as_prompt,
       .step_fn        = &execute_gh_issue,
       .category       = dana::tool_category::git,
     });

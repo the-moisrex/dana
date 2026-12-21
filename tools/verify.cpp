@@ -649,9 +649,8 @@ than inventing missing source or hunk coordinates.
         co_yield output;
     }
 
-    static void render_help_verify(std::ostream& os) {
-        os
-          << R"EOF(Usage: prompt verify [--head N] [+all] [+file] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only] [GIT-DIRTY OPTIONS...]
+    constexpr std::string_view help_verify =
+      R"HELP(Usage: prompt verify [--head N] [+all] [+file] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only] [GIT-DIRTY OPTIONS...]
        some-command | prompt verify [--head N] [+all] [+file] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only]
 
 Verify uncommitted changes in the current Git repository for correctness.
@@ -700,13 +699,12 @@ Options:
 
 The chain-wide `.files.only` / `.files.exclude` / `.files.scope` filters apply
 as well, and shell completion offers only changed files.
-)EOF";
-    }
+)HELP";
 
     DANA_TOOL({
       .name             = "verify",
       .summary          = "Verify uncommitted changes in the current Git repository for correctness.",
-      .render_help_fn   = &render_help_verify,
+      .render_help_fn   = help_verify | dana::as_prompt,
       .step_fn          = &execute_verify,
       .complete_fn      = &completion::write_changed_file_values,
       .files            = file_effect::embeds,

@@ -238,10 +238,7 @@ namespace dana {
 
         if (explain) {
             for (auto const& line : compress::explain(document, base, opt)) {
-                {
-                    std::string const dana_yield_chunk(line);
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield line;
                 co_yield std::string_view("\n");
             }
             co_return;
@@ -249,10 +246,7 @@ namespace dana {
 
         compress::report const rep = files.empty() ? compress::compress_document(document, base, opt)
                                                    : compress::compress_files(files, base, opt, v.api_mode());
-        {
-            std::string const dana_yield_chunk(rep.text);
-            co_yield std::string_view(dana_yield_chunk);
-        }
+        co_yield rep.text;
     }
 
     // `.compress.delegate`: teach an AI *how* to compress the context. It runs the
@@ -398,8 +392,7 @@ namespace dana {
         co_yield out;
     }
 
-    static void render_help_compress(std::ostream& os) {
-        os << R"EOF(Usage: prompt compress [options] [FILE...]
+    constexpr std::string_view help_compress = R"HELP(Usage: prompt compress [options] [FILE...]
 
 Compress the given FILEs (or the piped input) for AI consumption: C/C++ function
 bodies are elided while declarations, doc comments and an include map of the
@@ -432,8 +425,7 @@ Options:
   --explain         Print what each region would do, without compressing
   --no-dedup        Compress a file even when an earlier prompt already emitted it
   -h, --help        Show this help message
-)EOF";
-    }
+)HELP";
 
     static void complete_compress(completion_request const& req, std::ostream& os) {
         static constexpr std::array<std::string_view, 4> kModes = {"general", "fix", "debug", "review"};
@@ -459,67 +451,36 @@ Options:
         }
 
         if (auto const lang = v.prior().get(fact_keys::project_language)) {
-            {
-                std::string const dana_yield_chunk("language: " + std::string(*lang));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield "language: " + std::string(*lang);
             if (auto const b = v.prior().get(fact_keys::project_build)) {
-                {
-                    std::string const dana_yield_chunk(" · build: " + std::string(*b));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield " · build: " + std::string(*b);
             }
             if (auto const d = v.prior().get(fact_keys::project_build_dir)) {
-                {
-                    std::string const dana_yield_chunk(" (" + std::string(*d) + ")");
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield " (" + std::string(*d) + ")";
             }
             if (auto const p = v.prior().get(fact_keys::project_package)) {
-                {
-                    std::string const dana_yield_chunk(" · pkg: " + std::string(*p));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield " · pkg: " + std::string(*p);
             }
             if (auto const t = v.prior().get(fact_keys::project_tests)) {
-                {
-                    std::string const dana_yield_chunk(" · tests: " + std::string(*t));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield " · tests: " + std::string(*t);
             }
         } else {
-            {
-                std::string const dana_yield_chunk(project::summary_line(project::detect(v.env().git_root, v.env())));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield project::summary_line(project::detect(v.env().git_root, v.env()));
         }
-        {
-            std::string const dana_yield_chunk("\n\n");
-            co_yield std::string_view(dana_yield_chunk);
-        }
+        co_yield std::string_view("\n\n");
 
         auto const units = compress::get_all_compressors();
         if (units.empty()) {
-            {
-                std::string const dana_yield_chunk("no compressors registered\n");
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield std::string_view("no compressors registered\n");
             co_return;
         }
-        {
-            std::string const dana_yield_chunk(std::format("{} compressors:\n", units.size()));
-            co_yield std::string_view(dana_yield_chunk);
-        }
+        co_yield std::format("{} compressors:\n", units.size());
         for (auto const& unit : units) {
-            {
-                std::string const dana_yield_chunk(std::format("  {:<14} {}\n", unit.name, unit.summary));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield std::format("  {:<14} {}\n", unit.name, unit.summary);
         }
     }
 
-    static void render_help_compress_list(std::ostream& os) {
-        os << R"EOF(Usage: prompt compress.list
+    constexpr std::string_view help_compress_list = R"HELP(Usage: prompt compress.list
 
 List the project shape and every registered compressor with its one-line summary.
 The project line comes from the `project.*` facts when `.project` (or `.compress`)
@@ -528,11 +489,9 @@ published them, and is re-detected otherwise, so the list reflects the project
 
 Options:
   -h, --help  Show this help
-)EOF";
-    }
+)HELP";
 
-    static void render_help_compress_delegate(std::ostream& os) {
-        os << R"EOF(Usage: prompt .compress.delegate [options] [FILE...]
+    constexpr std::string_view help_compress_delegate = R"HELP(Usage: prompt .compress.delegate [options] [FILE...]
 
 Ask an AI *how* to compress the given FILEs (or the piped context) and emit a
 ready-to-run `prompt .compress …` command. The prompt runs the same scanner and
@@ -556,15 +515,14 @@ Options are the same subset as `.compress`:
 
 See also: `.compress` (the command the AI composes), `.compress.list`, and
 `.delegate` (the same generate-a-command pattern).
-)EOF";
-    }
+)HELP";
 
     // `.compress` and its catalog lens `.compress.list` share one file: the lens is
     // the catalog face of the same subsystem.
     DANA_TOOL({
       .name           = "compress",
       .summary        = "Compress the given files (or the piped input) for AI consumption.",
-      .render_help_fn = &render_help_compress,
+      .render_help_fn = help_compress | dana::as_prompt,
       .step_fn        = &execute_compress,
       .complete_fn    = &complete_compress,
       .files          = file_effect::embeds,
@@ -574,7 +532,7 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
     DANA_TOOL({
       .name           = "compress.list",
       .summary        = "List the project shape and every registered compressor with its one-line summary.",
-      .render_help_fn = &render_help_compress_list,
+      .render_help_fn = help_compress_list | dana::as_prompt,
       .step_fn        = &execute_compress_list,
       .category       = dana::tool_category::core,
     });
@@ -582,7 +540,7 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
     DANA_TOOL({
       .name           = "compress.delegate",
       .summary        = "Ask an AI how to compress the given files and emit a ready-to-run `prompt .compress` command.",
-      .render_help_fn = &render_help_compress_delegate,
+      .render_help_fn = help_compress_delegate | dana::as_prompt,
       .step_fn        = &execute_compress_delegate,
       .complete_fn    = &complete_compress,
       .category       = dana::tool_category::core,

@@ -1,17 +1,6 @@
-#include "../runtime/args.hpp"
-#include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <filesystem>
-#include <string>
-#include <vector>
-
-namespace dana {
-
-    static node_task execute_benchmark(basic_context& v) {
-        auto opts = file_options_or_throw(v);
-
-        std::string output = R"PROMPT(You are a performance engineering expert.
+constexpr std::string_view prompt = R"PROMPT(You are a performance engineering expert.
 Analyze the provided code and design meaningful benchmarks to measure its performance.
 
 For each benchmark, provide:
@@ -35,35 +24,13 @@ Guidelines:
 
 )PROMPT";
 
-        std::string error;
-        auto        sources = collect_file_args(v);
-        for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode());
-        }
-        warn_missing_files(error, sources.missing);
+constexpr std::string_view summary =
+  R"PROMPT(Performance benchmarking prompt. Analyzes code and suggests concrete benchmarks to measure performance.)PROMPT";
 
-        co_yield output;
-        v.diagnostic_buffer() = std::move(error);
-    }
-
-    static void render_help_benchmark(std::ostream& os) {
-        os << file_usage_help("benchmark") << R"EOF(
-Performance benchmarking prompt.
-Analyzes code and suggests concrete benchmarks to measure performance.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
-
-    // This file is the prompt: it implements it and registers it at static-init time
-    // (no central list — see sdk/tool_registry.hpp).
-    DANA_TOOL({
-      .name           = "benchmark",
-      .summary        = "Performance benchmarking prompt. Analyzes code and suggests concrete "
-                        "benchmarks to measure performance.",
-      .render_help_fn = &render_help_benchmark,
-      .step_fn        = &execute_benchmark,
-      .category       = dana::tool_category::code,
-    });
-
-} // namespace dana
+DANA_TOOL({
+  .name           = "benchmark",
+  .summary        = summary,
+  .render_help_fn = summary | dana::as_prompt,
+  .step_fn        = prompt | dana::as_prompt,
+  .category       = dana::tool_category::code,
+});

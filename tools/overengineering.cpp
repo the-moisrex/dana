@@ -166,10 +166,7 @@ namespace dana {
             std::string_view arg = v.args()[i];
             if (arg == "--help" || arg == "-h") {
                 std::string help = help_text(render_help_overengineering);
-                {
-                    std::string const dana_yield_chunk(help);
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield help;
                 co_return;
             }
             if (arg == "--head") {
@@ -185,10 +182,7 @@ namespace dana {
                 continue;
             }
             if (arg == "list") {
-                {
-                    std::string const dana_yield_chunk(render_pattern_list());
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield render_pattern_list();
                 co_return;
             }
             if (arg.starts_with('-')) {

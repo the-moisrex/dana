@@ -172,13 +172,8 @@ namespace dana {
             }
         }
 
-        node_task execute_subagent_prompt(basic_context&) {
-            {
-                std::string const dana_yield_chunk(
-                  "subagent is a tool: pass a JSON `agent` and `prompt` through the tool-call interface.\n");
-                co_yield std::string_view(dana_yield_chunk);
-            }
-        }
+        constexpr std::string_view prompt =
+          "subagent is a tool: pass a JSON `agent` and `prompt` through the tool-call interface.\n";
 
 
     } // namespace
@@ -188,7 +183,7 @@ namespace dana {
       .name              = "subagent",
       .summary           = "Run another agent on a self-contained task and return its answer.",
       .tool_summary      = "Run another agent on a self-contained task and return its answer.",
-      .step_fn           = &execute_subagent_prompt,
+      .step_fn           = prompt | dana::as_prompt,
       .role              = chain_role::sink,
       .permission_action = "subagent",
       .tool_available_fn = &subagent_available,

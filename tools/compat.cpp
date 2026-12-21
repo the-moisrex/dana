@@ -1,23 +1,6 @@
-// tools/tools/compat.cpp
-#include "../runtime/args.hpp"
-#include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <filesystem>
-#include <format>
-#include <string>
-#include <string_view>
-
-namespace dana {
-
-    namespace {
-        inline constexpr std::string_view help_summary = "Find places where the code violates backward-compatibility.";
-    } // namespace
-
-    static node_task execute_compat(basic_context& v) {
-        auto opts = file_options_or_throw(v);
-
-        std::string output = R"PROMPT(Review this code for backward-compatibility violations.
+constexpr std::string_view prompt = R"PROMPT(Review this code for backward-compatibility violations.
 
 Flag changes that would break existing users, callers, clients, or persisted data, such as:
 - Removed or renamed public APIs, symbols, types, or headers
@@ -40,39 +23,12 @@ Report findings as a compact list, most severe first.
 
 )PROMPT";
 
-        std::string error;
-        auto        sources = collect_file_args(v);
-        for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode());
-        }
-        warn_missing_files(error, sources.missing);
+constexpr std::string_view summary = "Find places where the code violates backward-compatibility.";
 
-        if (v.input().piped()) {
-            std::string_view const in_text = v.input().text();
-            v.input().spend();
-            if (!in_text.empty()) {
-                output += embed_stdin(in_text, opts.head_lines);
-            }
-        }
-
-        co_yield output;
-        v.diagnostic_buffer() = std::move(error);
-    }
-
-    static void render_help_compat(std::ostream& os) {
-        os << file_usage_help("compat") << R"EOF(
-Find places where the code violates backward-compatibility.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
-
-    DANA_TOOL({
-      .name           = "compat",
-      .summary        = help_summary,
-      .render_help_fn = &render_help_compat,
-      .step_fn        = &execute_compat,
-      .category       = dana::tool_category::code,
-    });
-
-} // namespace dana
+DANA_TOOL({
+  .name           = "compat",
+  .summary        = summary,
+  .render_help_fn = summary | dana::as_prompt,
+  .step_fn        = prompt | dana::as_prompt,
+  .category       = dana::tool_category::code,
+});

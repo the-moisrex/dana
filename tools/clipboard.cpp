@@ -16,15 +16,36 @@
 
 namespace dana {
 
-    static void render_help_clipboard(std::ostream& os);
-    static void render_help_cp(std::ostream& os);
-    static void render_help_cc(std::ostream& os);
+    constexpr std::string_view help_clipboard = R"HELP(Usage: prompt clipboard [paste] [--head N]
+       prompt .clipboard paste [--head N]
+
+Read from the clipboard and embed the content as context for the AI. The
+optional `paste` subcommand is accepted for symmetry with `.c.p`.
+
+To copy the accumulated chain context to the clipboard, use the sink `.c.c`.
+
+Options:
+  --head N   Keep only the first N lines of the embedded content
+
+See also: `.c.p` pastes, and `.c.c` copies the chain context.
+)HELP";
+    constexpr std::string_view help_cp        = R"HELP(Usage: prompt .c.p [paste] [--head N]
+
+Paste alias for `.clipboard`: read the clipboard and embed the content as
+context for the AI.
+
+Options:
+  --head N   Keep only the first N lines of the embedded content
+
+See also: `.c.c` copies the accumulated chain context.
+)HELP";
+    static void                render_help_cc(std::ostream& os);
 
     namespace {
 
         // Paste is a source: read the clipboard and embed it as context. `clipboard`
         // and its `.c.p` alias share this path; only `v.name` and the help differ.
-        node_task run_paste(basic_context& v, void (*render_help)(std::ostream&)) {
+        node_task run_paste(basic_context& v, std::string_view help) {
             auto head_lines = head_lines_or_throw(v);
 
             // An optional `paste` subcommand mirrors `.c.p`/`.c.c`. `copy` cannot run
@@ -43,10 +64,10 @@ namespace dana {
                     throw usage_error{std::format(
                       "prompt {}: `copy` writes the chain context and runs as a sink; use `.c.c` instead\n{}",
                       v.name(),
-                      help_text(render_help))};
+                      std::string(help))};
                 }
                 throw usage_error{
-                  std::format("prompt {}: unexpected argument: {}\n{}", v.name(), arg, help_text(render_help))};
+                  std::format("prompt {}: unexpected argument: {}\n{}", v.name(), arg, std::string(help))};
             }
 
             // bash: content="$(clipboard_content)" — the command substitution strips
@@ -66,11 +87,11 @@ namespace dana {
     } // namespace
 
     static node_task execute_clipboard(basic_context& v) {
-        return run_paste(v, &render_help_clipboard);
+        return run_paste(v, help_clipboard);
     }
 
     static node_task execute_cp(basic_context& v) {
-        return run_paste(v, &render_help_cp);
+        return run_paste(v, help_cp);
     }
 
     // `.c.c` is a passthrough sink: it writes the accumulated chain context to the
@@ -98,35 +119,6 @@ namespace dana {
         co_return;
     }
 
-    static void render_help_clipboard(std::ostream& os) {
-        os << R"EOF(Usage: prompt clipboard [paste] [--head N]
-       prompt .clipboard paste [--head N]
-
-Read from the clipboard and embed the content as context for the AI. The
-optional `paste` subcommand is accepted for symmetry with `.c.p`.
-
-To copy the accumulated chain context to the clipboard, use the sink `.c.c`.
-
-Options:
-  --head N   Keep only the first N lines of the embedded content
-
-See also: `.c.p` pastes, and `.c.c` copies the chain context.
-)EOF";
-    }
-
-    static void render_help_cp(std::ostream& os) {
-        os << R"EOF(Usage: prompt .c.p [paste] [--head N]
-
-Paste alias for `.clipboard`: read the clipboard and embed the content as
-context for the AI.
-
-Options:
-  --head N   Keep only the first N lines of the embedded content
-
-See also: `.c.c` copies the accumulated chain context.
-)EOF";
-    }
-
     static void render_help_cc(std::ostream& os) {
         os << R"EOF(Usage: prompt <other prompts...> .c.c [--head N]
 
@@ -152,7 +144,7 @@ Examples:
     DANA_TOOL({
       .name           = "clipboard",
       .summary        = "Read from the clipboard and embed the content as context for the AI.",
-      .render_help_fn = &render_help_clipboard,
+      .render_help_fn = help_clipboard | dana::as_prompt,
       .step_fn        = &execute_clipboard,
       .category       = dana::tool_category::core,
       .required       = access::clipboard_read,
@@ -162,7 +154,7 @@ Examples:
     DANA_TOOL({
       .name           = "c.p",
       .summary        = "Paste alias for `.clipboard`: read the clipboard and embed the content as context.",
-      .render_help_fn = &render_help_cp,
+      .render_help_fn = help_cp | dana::as_prompt,
       .step_fn        = &execute_cp,
       .category       = dana::tool_category::core,
       .required       = access::clipboard_read,

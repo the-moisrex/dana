@@ -63,15 +63,12 @@ namespace dana {
 
             auto const results = lsp_prompt::run_sequence(v, opt, resolved, steps);
 
-            {
-                std::string const dana_yield_chunk(results.back().dump(2));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield results.back().dump(2);
             co_yield std::string_view("\n");
         }
 
-        void render_help_lsp_request(std::ostream& os) {
-            os << R"EOF(Usage: prompt lsp.request METHOD [--params JSON] [--file FILE...] [--json]
+        constexpr std::string_view help_lsp_request =
+          R"HELP(Usage: prompt lsp.request METHOD [--params JSON] [--file FILE...] [--json]
 
 Sends a raw LSP request to the language server and prints the JSON result. Use
 it for methods without a dedicated prompt (signatureHelp, codeAction, ...).
@@ -89,15 +86,14 @@ Options:
   --no-broker       Run a one-shot server instead of the reusable broker
   --verbose         Show server log messages on stderr
   -h, --help        Show this help
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
     DANA_TOOL({
       .name           = "lsp.request",
       .summary        = "Send a raw LSP request to the language server and print the JSON result.",
-      .render_help_fn = &render_help_lsp_request,
+      .render_help_fn = help_lsp_request | dana::as_prompt,
       .step_fn        = &execute_lsp_request,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

@@ -70,8 +70,7 @@ namespace dana {
             co_yield out;
         }
 
-        void render_help_lsp_hover(std::ostream& os) {
-            os << R"EOF(Usage: prompt lsp.hover FILE:LINE:COL [--json]
+        constexpr std::string_view help_lsp_hover = R"HELP(Usage: prompt lsp.hover FILE:LINE:COL [--json]
        prompt lsp.hover --symbol NAME [--json]
 
 Asks the language server for the hover text (type, documentation) of the symbol
@@ -91,15 +90,14 @@ Options:
   --no-broker       Run a one-shot server instead of the reusable broker
   --verbose         Show server log messages on stderr
   -h, --help        Show this help
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
     DANA_TOOL({
       .name           = "lsp.hover",
       .summary        = "Ask the language server for the hover text of a symbol.",
-      .render_help_fn = &render_help_lsp_hover,
+      .render_help_fn = help_lsp_hover | dana::as_prompt,
       .step_fn        = &execute_lsp_hover,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

@@ -13,51 +13,8 @@
 
 namespace dana {
 
-    static void render_help_expect(std::ostream& os);
-
-    static node_task execute_expect(basic_context& v) {
-        std::vector<extract::selection> entries;
-        for (auto arg : v.args()) {
-            if (arg.starts_with('-')) {
-                throw usage_error{
-                  std::format("prompt expect: unknown option {}\n{}", arg, help_text(render_help_expect))};
-            }
-            auto parsed = extract::parse_plan(arg);
-            if (parsed.empty()) {
-                throw usage_error{
-                  std::format("prompt expect: empty selector {}\n{}", arg, help_text(render_help_expect))};
-            }
-            for (auto& entry : parsed) {
-                entries.push_back(std::move(entry));
-            }
-        }
-        if (entries.empty()) {
-            throw usage_error{"prompt expect: a selector is required (e.g. table:symbol, command:prompt, none)\n" +
-                              help_text(render_help_expect)};
-        }
-        // The primary (unnamed) entry is the shape that replaces the context; the
-        // named entries are extra values `.extract` publishes as facts.
-        auto const primaries = std::count_if(entries.begin(), entries.end(), [](extract::selection const& entry) {
-            return entry.bind.empty();
-        });
-        if (primaries != 1) {
-            throw usage_error{
-              "prompt expect: the plan needs exactly one unnamed (primary) selector\n" + help_text(render_help_expect)};
-        }
-        std::stable_sort(entries.begin(), entries.end(), [](extract::selection const& a, extract::selection const& b) {
-            return a.bind.empty() && !b.bind.empty();
-        });
-
-        {
-            std::string const dana_yield_chunk(
-              entries.size() == 1 ? extract::contract_for(entries.front()) : extract::combined_contract(entries));
-            co_yield std::string_view(dana_yield_chunk);
-        }
-        v.published().set(fact_keys::expect, extract::format_plan(entries));
-    }
-
-    static void render_help_expect(std::ostream& os) {
-        os << R"EOF(Usage: prompt <prompts...> .expect [NAME=]SELECTOR [[NAME=]SELECTOR...] <ai sink>
+    constexpr std::string_view help_expect =
+      R"HELP(Usage: prompt <prompts...> .expect [NAME=]SELECTOR [[NAME=]SELECTOR...] <ai sink>
 
 State the shape of the answer the AI should return, and remember it for the
 extraction stage. The instruction is appended to the chain context (so the next
@@ -90,14 +47,48 @@ Examples:
 
 Options:
   -h, --help   Show this help.
-)EOF";
+)HELP";
+
+    static node_task execute_expect(basic_context& v) {
+        std::vector<extract::selection> entries;
+        for (auto arg : v.args()) {
+            if (arg.starts_with('-')) {
+                throw usage_error{std::format("prompt expect: unknown option {}\n{}", arg, std::string(help_expect))};
+            }
+            auto parsed = extract::parse_plan(arg);
+            if (parsed.empty()) {
+                throw usage_error{std::format("prompt expect: empty selector {}\n{}", arg, std::string(help_expect))};
+            }
+            for (auto& entry : parsed) {
+                entries.push_back(std::move(entry));
+            }
+        }
+        if (entries.empty()) {
+            throw usage_error{"prompt expect: a selector is required (e.g. table:symbol, command:prompt, none)\n" +
+                              std::string(help_expect)};
+        }
+        // The primary (unnamed) entry is the shape that replaces the context; the
+        // named entries are extra values `.extract` publishes as facts.
+        auto const primaries = std::count_if(entries.begin(), entries.end(), [](extract::selection const& entry) {
+            return entry.bind.empty();
+        });
+        if (primaries != 1) {
+            throw usage_error{
+              "prompt expect: the plan needs exactly one unnamed (primary) selector\n" + std::string(help_expect)};
+        }
+        std::stable_sort(entries.begin(), entries.end(), [](extract::selection const& a, extract::selection const& b) {
+            return a.bind.empty() && !b.bind.empty();
+        });
+
+        co_yield entries.size() == 1 ? extract::contract_for(entries.front()) : extract::combined_contract(entries);
+        v.published().set(fact_keys::expect, extract::format_plan(entries));
     }
 
     DANA_TOOL({
       .name           = "expect",
       .summary        = "State the exact response shape the AI should return and publish it for the following "
                         "extraction stage.",
-      .render_help_fn = &render_help_expect,
+      .render_help_fn = help_expect | dana::as_prompt,
       .step_fn        = &execute_expect,
       .complete_fn    = &extract::complete_selector,
       .category       = dana::tool_category::core,

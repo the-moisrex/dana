@@ -87,8 +87,8 @@ skill is saved under, so keep it short and kebab-case.
         co_yield out;
     }
 
-    static void render_help_skill_gen(std::ostream& os) {
-        os << R"EOF(Usage: prompt .note "<task>" .skill.gen [--head N] .ai.<provider> .extract .save
+    constexpr std::string_view help_skill_gen =
+      R"HELP(Usage: prompt .note "<task>" .skill.gen [--head N] .ai.<provider> .extract .save
 
 Generate a reusable skill with an AI. Appends the SKILL.md format and an output
 contract to the chain context, asks the AI for one skill, and marks the chain as
@@ -110,14 +110,13 @@ Options:
 
 See also: `.skill` (load and manage cached skills), `.delegate` (generate a
 `prompt` command) and `.expect`/`.extract` (the plan this prompt publishes).
-)EOF";
-    }
+)HELP";
 
     DANA_TOOL({
       .name           = "skill.gen",
       .summary        = "Generate a reusable skill with an AI and save it into the skills directory "
                         "($XDG_DATA_HOME/agents/skills/<name>/SKILL.md).",
-      .render_help_fn = &render_help_skill_gen,
+      .render_help_fn = help_skill_gen | dana::as_prompt,
       .step_fn        = &execute_skill_gen,
       .category       = dana::tool_category::core,
     });

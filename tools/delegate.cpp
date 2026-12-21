@@ -163,8 +163,7 @@ namespace dana {
         co_yield out;
     }
 
-    static void render_help_delegate(std::ostream& os) {
-        os << R"EOF(Usage: prompt delegate [--head N]
+    constexpr std::string_view help_delegate = R"HELP(Usage: prompt delegate [--head N]
        echo "I'm stuck on this problem..." | prompt delegate [--head N]
 
 Generates a ready-to-run `prompt` command line that bundles all the context needed to ask another AI for help with a coding problem.
@@ -177,8 +176,7 @@ summarization, and meta ones) so the AI can chain whatever context it needs.
 
 Options:
   --head N   Keep only the first N lines of each embedded context file
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -186,7 +184,7 @@ Options:
       .name           = "delegate",
       .summary        = "Generates a ready-to-run `prompt` command line that bundles all the context needed to ask "
                         "another AI for help with a coding problem.",
-      .render_help_fn = &render_help_delegate,
+      .render_help_fn = help_delegate | dana::as_prompt,
       .step_fn        = &execute_delegate,
       .category       = dana::tool_category::core,
     });

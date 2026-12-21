@@ -1,94 +1,45 @@
-#include "../runtime/args.hpp"
-#include "../runtime/embed.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/signals.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <filesystem>
-#include <span>
-#include <string>
-#include <string_view>
-#include <vector>
-
 namespace dana {
 
     namespace {
-
-        // The FILE arguments, ignoring the `--head <value>` pair and the line-number
-        // flags — enough to name the files under repair as the chain's focus.
-        std::vector<std::string> focus_files(text::string_views args) {
-            std::vector<std::string> files;
-            for (std::size_t i = 0; i < args.size(); ++i) {
-                std::string_view const arg = args[i];
-                if ((arg == "--head" || arg == "--input-head")) {
-                    ++i;
-                } else if (is_number_flag(arg) || (arg.size() > 1 && arg.front() == '-')) {
-                    continue;
-                } else {
-                    files.emplace_back(arg);
-                }
-            }
-            return files;
-        }
-
-        // A declaration (argv-only, pre-batch), so `.compress` in the same batch sees
-        // the intent without a sink barrier.
         void declare_debug(declaration& d) {
             if (!prior_of(d).get(fact_keys::mode)) {
                 declared_of(d).set(fact_keys::mode, signals::to_string(signals::intent::debug));
             }
-            std::vector<std::string> const files = focus_files(d.args);
-            if (!files.empty()) {
-                declared_of(d).set(fact_keys::focus, signals::join_focus(files));
-            }
         }
-
     } // namespace
 
-    static node_task execute_debug(basic_context& v) {
-        auto opts = file_options_or_throw(v);
-
-        std::string output = R"PROMPT(You are an expert debugger across all programming languages and runtimes.
+    constexpr std::string_view prompt =
+      R"PROMPT(You are an expert debugger across all programming languages and runtimes.
 Analyze the provided code, error messages, stack traces, or logs and identify the root cause of the issue.
+
+Approach:
+1. Identify the language, runtime, and environment from the context.
+2. Trace the error from its symptom back to its origin.
+3. Explain the root cause clearly and concisely.
+4. Provide the smallest useful fix as a git diff.
+5. If the issue is ambiguous, list the most likely causes ranked by probability.
+
+Focus on:
+- Actual bugs, not style issues
+- The first actionable fix rather than a list of everything wrong
+- Edge cases that could cause intermittent failures
+- Environmental issues (missing deps, wrong versions, path problems)
+- Race conditions, resource leaks, and off-by-one errors
+
 )PROMPT";
-        output +=
-          "\nApproach:\n1. Identify the language, runtime, and environment from the context.\n2. Trace the error from "
-          "its symptom back to its origin.\n3. Explain the root cause clearly and concisely.\n4. Provide the smallest "
-          "useful fix as a git diff.\n5. If the issue is ambiguous, list the most likely causes ranked by "
-          "probability.\n\nFocus on:\n- Actual bugs, not style issues\n- The first actionable fix rather than a list "
-          "of "
-          "everything wrong\n- Edge cases that could cause intermittent failures\n- Environmental issues (missing "
-          "deps, "
-          "wrong versions, path problems)\n- Race conditions, resource leaks, and off-by-one errors\n\n";
 
-        std::string error;
-        auto        sources = collect_file_args(v);
-        for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode());
-        }
-        warn_missing_files(error, sources.missing);
+    constexpr std::string_view summary =
+      R"PROMPT(General-purpose multi-language debugging prompt. Analyzes error messages, stack traces, or suspicious code and identifies the root cause.)PROMPT";
 
-        co_yield output;
-        v.diagnostic_buffer() = std::move(error);
-    }
-
-    static void render_help_debug(std::ostream& os) {
-        os << file_usage_help("debug") << R"EOF(
-General-purpose multi-language debugging prompt.
-Analyzes error messages, stack traces, or suspicious code and identifies the root cause.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
-
-    // This file is the prompt: it implements it and registers it at static-init time
-    // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name           = "debug",
-      .summary        = "General-purpose multi-language debugging prompt. Analyzes error messages, "
-                        "stack traces, or suspicious code and identifies the root cause.",
-      .render_help_fn = &render_help_debug,
-      .step_fn        = &execute_debug,
+      .summary        = summary,
+      .render_help_fn = summary | dana::as_prompt,
+      .step_fn        = prompt | dana::as_prompt,
       .declare        = &declare_debug,
       .category       = dana::tool_category::code,
     });

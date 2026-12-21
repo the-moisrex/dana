@@ -130,8 +130,7 @@ namespace dana {
         v.diagnostic_buffer() = std::move(err);
     }
 
-    static void render_help_fs8_test(std::ostream& os) {
-        os << R"EOF(Usage: prompt fs8.test [--head N]
+    constexpr std::string_view help_fs8_test = R"HELP(Usage: prompt fs8.test [--head N]
        prompt fs8.test | prompt note "Write tests for ..."
 
 Builds a prompt for writing GoogleTest tests for a foresight pipeline mod.
@@ -142,8 +141,7 @@ so the AI generates tests that follow the project's conventions.
 
 Options:
   --head N   Keep only the first N lines of each embedded context file
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -151,7 +149,7 @@ Options:
       .name           = "fs8.test",
       .summary        = "Builds a prompt for writing GoogleTest tests for a foresight pipeline mod. Must be run from "
                         "inside the foresight git repo (or a subdirectory of it).",
-      .render_help_fn = &render_help_fs8_test,
+      .render_help_fn = help_fs8_test | dana::as_prompt,
       .step_fn        = &execute_fs8_test,
       .category       = dana::tool_category::code,
     });

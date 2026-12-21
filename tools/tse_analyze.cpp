@@ -4,7 +4,23 @@
 
 namespace dana {
 
-    static void render_help_tse_analyze(std::ostream& os);
+    constexpr std::string_view help_tse_analyze = R"HELP(Usage: prompt tse.analyze
+
+Print the institutional-analyst instructions for the TSETMC dataset collected by `tse`. This prompt carries no data and takes no arguments: chain it after `tse`, whose dataset precedes these instructions in the prompt.
+
+`tse` fetches live TSETMC market data by default and renders legacy `.stock` snapshots from cache instead; Codal filings are a separate opt-in prompt, `.tse.codal`. This prompt analyzes whatever precedes it and treats absent Codal data as missing, not zero. An Iranian IP is required for the public data sources. Prices are in rial.
+
+Examples:
+  prompt .tse فولاد .tse.analyze
+  prompt tse فولاد .tse.analyze
+  prompt .tse foolad --days 30 .tse.analyze
+  prompt .tse فولاد .tse.codal .tse.analyze
+  prompt .tse stocks/14050717_فولاد_IRO1FOLD0009.stock .tse.analyze
+  prompt .tse فولاد .tse.analyze .tse.rigor
+
+Options:
+  -h, --help   Show this help
+)HELP";
 
     // The analysis instructions for the dataset collected by `tse`. This prompt is
     // deliberately data-free: it takes no arguments and never fetches, reads the
@@ -91,25 +107,7 @@ Treat these as descriptive statistics and reconcile them with the table. A null 
 ---
 )EOF";
 
-    static void render_help_tse_analyze(std::ostream& os) {
-        os << R"EOF(Usage: prompt tse.analyze
 
-Print the institutional-analyst instructions for the TSETMC dataset collected by `tse`. This prompt carries no data and takes no arguments: chain it after `tse`, whose dataset precedes these instructions in the prompt.
-
-`tse` fetches live TSETMC market data by default and renders legacy `.stock` snapshots from cache instead; Codal filings are a separate opt-in prompt, `.tse.codal`. This prompt analyzes whatever precedes it and treats absent Codal data as missing, not zero. An Iranian IP is required for the public data sources. Prices are in rial.
-
-Examples:
-  prompt .tse فولاد .tse.analyze
-  prompt tse فولاد .tse.analyze
-  prompt .tse foolad --days 30 .tse.analyze
-  prompt .tse فولاد .tse.codal .tse.analyze
-  prompt .tse stocks/14050717_فولاد_IRO1FOLD0009.stock .tse.analyze
-  prompt .tse فولاد .tse.analyze .tse.rigor
-
-Options:
-  -h, --help   Show this help
-)EOF";
-    }
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -121,7 +119,7 @@ Options:
         "order books, حقیقی/حقوقی flows, statistics, fundamentals, fund NAV, optional chained Codal filings and a "
         "bullish/bearish/neutral scenario plan. Carries no data and takes no arguments: chain it after the data "
         "prompt (`prompt .tse فولاد .tse.analyze`), adding `.tse.codal` when filings are needed.",
-      .render_help_fn = &render_help_tse_analyze,
+      .render_help_fn = help_tse_analyze | dana::as_prompt,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });

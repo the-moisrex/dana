@@ -73,8 +73,7 @@ namespace dana {
             }
         }
 
-        void render_help_files_scope(std::ostream& os) {
-            os << R"EOF(Usage: prompt .files.scope [DIRECTORY]
+        constexpr std::string_view help_files_scope = R"HELP(Usage: prompt .files.scope [DIRECTORY]
        prompt .files.scope --clear | --list
 
 Restrict every file prompt in the same batch to DIRECTORY: it becomes the
@@ -99,15 +98,14 @@ Examples:
   prompt .files.scope tools/src .files
   prompt .files.scope src .grep TODO
   prompt .files.scope .files src            # pick the scope with fzf
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
     DANA_TOOL({
       .name           = "files.scope",
       .summary        = kSummary,
-      .render_help_fn = &render_help_files_scope,
+      .render_help_fn = help_files_scope | dana::as_prompt,
       .step_fn        = &execute_files_scope,
       .files          = file_effect::filters,
       .category       = dana::tool_category::core,

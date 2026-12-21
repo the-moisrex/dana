@@ -71,8 +71,7 @@ namespace dana {
         co_return;
     }
 
-    static void render_help_reply(std::ostream& os) {
-        os << R"EOF(Usage: prompt reply [ARGS...]
+    constexpr std::string_view help_reply = R"HELP(Usage: prompt reply [ARGS...]
 
 Continue the last `.ai.*` or `.chat.*` used in this TUI session. The
 accumulated chain context is sent to that provider and its answer becomes the
@@ -80,13 +79,12 @@ new context. ARGS are forwarded to the provider unchanged.
 
 Outside a TUI session (or before any `.ai.*`/`.chat.*` has run), `.reply`
 reports that there is nothing to reply to.
-)EOF";
-    }
+)HELP";
 
     DANA_TOOL({
       .name           = "reply",
       .summary        = "Reply with the last .ai.*/.chat.* used in this session.",
-      .render_help_fn = &render_help_reply,
+      .render_help_fn = help_reply | dana::as_prompt,
       .step_fn        = &execute_reply,
       .role           = chain_role::sink,
       .category       = dana::tool_category::ai,

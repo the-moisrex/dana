@@ -11,18 +11,16 @@ namespace dana {
             throw soft_error{"prompt stdin: No input. Pipe something to stdin.\n"};
         }
 
-        std::string const dana_yield_chunk(embed_stdin(v.input().text(), std::nullopt));
+        std::string out = embed_stdin(v.input().text(), std::nullopt);
         v.input().spend();
-        co_yield std::string_view(dana_yield_chunk);
+        co_yield out;
     }
 
-    static void render_help_stdin(std::ostream& os) {
-        os << R"EOF(Usage: prompt stdin
+    constexpr std::string_view help_stdin = R"HELP(Usage: prompt stdin
 
 Read from stdin and embed the content as context for the AI.
 Pipe something into this prompt to include it in the AI context.
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -30,7 +28,7 @@ Pipe something into this prompt to include it in the AI context.
       .name           = "stdin",
       .summary        = "Read from stdin and embed the content as context for the AI. Pipe something into "
                         "this prompt to include it in the AI context.",
-      .render_help_fn = &render_help_stdin,
+      .render_help_fn = help_stdin | dana::as_prompt,
       .step_fn        = &execute_stdin,
       .category       = dana::tool_category::core,
     });

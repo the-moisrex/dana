@@ -67,10 +67,7 @@ namespace dana {
     static node_task execute_opportunities(basic_context& v) {
         // CATEGORY="${1:-}"; shift; EXTRA="$*"
         if (v.args().empty() || v.args()[0].empty()) {
-            {
-                std::string const dana_yield_chunk(opportunities_help());
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield opportunities_help();
             co_return;
         }
 

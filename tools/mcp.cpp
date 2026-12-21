@@ -146,17 +146,14 @@ namespace dana {
             tool_execute_options run_opts;
             run_opts.yes             = opts.yes;
             tool_result const result = execute_tool(v, call, ctx, run_opts);
-            {
-                std::string const dana_yield_chunk(result.content);
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield result.content;
             if (!ok(result)) [[unlikely]] {
                 throw tool_error{to_exit_code(result.status), result.content};
             }
         }
 
-        void render_help_mcp(std::ostream& os) {
-            os << R"EOF(Usage: prompt mcp [connect [SERVER...] | list | call TOOL [JSON]] [--yes]
+        constexpr std::string_view help_mcp =
+          R"HELP(Usage: prompt mcp [connect [SERVER...] | list | call TOOL [JSON]] [--yes]
 
 Connect to the MCP servers configured in `<git-root>/.prompt/mcp.json` (or
 `$XDG_CONFIG_HOME/prompt/mcp.json`), discover their tools, and register them as
@@ -178,8 +175,7 @@ Config format:
 
 A discovered tool obeys the same policy as a native one; a rule names the
 namespaced tool, e.g. `deny dana__run`.
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
@@ -187,7 +183,7 @@ namespaced tool, e.g. `deny dana__run`.
     DANA_TOOL({
       .name           = "mcp",
       .summary        = "Connect to MCP servers, discover their tools, and call them through the executor.",
-      .render_help_fn = &render_help_mcp,
+      .render_help_fn = help_mcp | dana::as_prompt,
       .step_fn        = &execute_mcp,
       .category       = dana::tool_category::catalog,
     });

@@ -1,20 +1,10 @@
-#include "../runtime/args.hpp"
-#include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <filesystem>
-#include <string>
-
-namespace dana {
-
-    static node_task execute_compile_time(basic_context& v) {
-        auto opts = file_options_or_throw(v);
-
-        std::string output;
-        output +=
-          "Review this C++ code and identify easy fixes to reduce compile time.\nLook for:\n- Unnecessary `#include` "
-          "directives that can be removed.\n- Opportunities to replace `#include` with forward declarations.\n";
-        output += R"PROMPT(- Inline functions or templates in headers that can be moved to source (.cpp) files.
+constexpr std::string_view prompt = R"PROMPT(Review this C++ code and identify easy fixes to reduce compile time.
+Look for:
+- Unnecessary `#include` directives that can be removed.
+- Opportunities to replace `#include` with forward declarations.
+- Inline functions or templates in headers that can be moved to source (.cpp) files.
 - Template bloat or opportunities for explicit template instantiation.
 - Expensive headers (e.g., `<iostream>`, `<regex>`, `<windows.h>`) included in header files instead of source files.
 - Moving compile time constants inside a dependent templated out of that dependency.
@@ -23,38 +13,15 @@ namespace dana {
 
 Call out which issues matter most in practice, and provide a git diff for the high-impact, easy-to-implement improvements.
 Do not sacrifice correctness or introduce severe runtime performance regressions for minor compile-time wins.
+
 )PROMPT";
-        output += '\n';
 
-        std::string error;
-        auto        sources = collect_file_args(v);
-        for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode());
-        }
-        for (auto arg : sources.missing) {
-            error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
-        }
+constexpr std::string_view summary = R"PROMPT(Review C++ code for opportunities to reduce compile time.)PROMPT";
 
-        co_yield output;
-        v.diagnostic_buffer() = std::move(error);
-    }
-
-    static void render_help_compile_time(std::ostream& os) {
-        os << file_usage_help("compile-time") << R"EOF(
-Review C++ code for opportunities to reduce compile time.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
-
-    // This file is the prompt: it implements it and registers it at static-init time
-    // (no central list — see sdk/tool_registry.hpp).
-    DANA_TOOL({
-      .name           = "compile-time",
-      .summary        = "Review C++ code for opportunities to reduce compile time.",
-      .render_help_fn = &render_help_compile_time,
-      .step_fn        = &execute_compile_time,
-      .category       = dana::tool_category::code,
-    });
-
-} // namespace dana
+DANA_TOOL({
+  .name           = "compile-time",
+  .summary        = summary,
+  .render_help_fn = summary | dana::as_prompt,
+  .step_fn        = prompt | dana::as_prompt,
+  .category       = dana::tool_category::code,
+});

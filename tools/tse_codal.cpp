@@ -15,7 +15,28 @@
 
 namespace dana {
 
-    static void render_help_tse_codal(std::ostream& os);
+    constexpr std::string_view help_tse_codal =
+      R"HELP(Usage: prompt tse.codal [<symbol|finglish|ISIN|insCode|URL>] [--top N] [--fund] [--refresh] [--head N]
+
+Fetch the raw Codal.ir dataset for an Iranian بورس instrument — recent announcements, extracted income-statement and balance-sheet rows, monthly portfolio reports for funds, and ratios derived from those statement rows — as Markdown, with no analysis instructions attached. Codal is opt-in: `prompt tse` fetches market data only, so chain `.tse.codal` when the filings matter (it borrows a neighbouring `.tse`/`.tse.intraday` symbol unless given its own) and then `.tse.analyze` for the institutional analysis. Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite `فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data prompts in the chain are searched, then the clipboard.
+
+An Iranian IP is required. Codal results are cached for six hours; `--refresh` forces a live fetch.
+
+Examples:
+  prompt tse.codal فولاد
+  prompt tse.codal foolad
+  prompt tse.codal IRT1DARA0001
+  prompt tse.codal فولاد --top 10
+  prompt .tse فولاد .tse.codal .tse.analyze
+  prompt .tse.codal فولاد --refresh
+
+Options:
+  --top N          Number of recent announcements (1-20; default: 5)
+  --fund           Force monthly portfolio reports (auto-detected for funds/ETFs)
+  --refresh        Ignore the Codal cache and fetch live data
+  --head N         Limit lines of collected context
+  -h, --help       Show this help
+)HELP";
 
     namespace {
 
@@ -103,7 +124,7 @@ namespace dana {
                 if (config.symbol.empty()) {
                     config.failed  = true;
                     config.error   = pfx + "no symbol given and no identifier found in the chain or clipboard\n";
-                    config.error  += help_text(render_help_tse_codal);
+                    config.error  += std::string(help_tse_codal);
                     return config;
                 }
             }
@@ -139,35 +160,7 @@ namespace dana {
 
         v.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
         tse_data::publish_identity(v, config.symbol);
-        {
-            std::string const dana_yield_chunk(trim_context(output, config.head_lines));
-            co_yield std::string_view(dana_yield_chunk);
-        }
-    }
-
-    static void render_help_tse_codal(std::ostream& os) {
-        os
-          << R"EOF(Usage: prompt tse.codal [<symbol|finglish|ISIN|insCode|URL>] [--top N] [--fund] [--refresh] [--head N]
-
-Fetch the raw Codal.ir dataset for an Iranian بورس instrument — recent announcements, extracted income-statement and balance-sheet rows, monthly portfolio reports for funds, and ratios derived from those statement rows — as Markdown, with no analysis instructions attached. Codal is opt-in: `prompt tse` fetches market data only, so chain `.tse.codal` when the filings matter (it borrows a neighbouring `.tse`/`.tse.intraday` symbol unless given its own) and then `.tse.analyze` for the institutional analysis. Accepts a Persian symbol, a finglish name (`foolad`, `khodro`), a fuzzy/company-name fragment, an ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite `فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data prompts in the chain are searched, then the clipboard.
-
-An Iranian IP is required. Codal results are cached for six hours; `--refresh` forces a live fetch.
-
-Examples:
-  prompt tse.codal فولاد
-  prompt tse.codal foolad
-  prompt tse.codal IRT1DARA0001
-  prompt tse.codal فولاد --top 10
-  prompt .tse فولاد .tse.codal .tse.analyze
-  prompt .tse.codal فولاد --refresh
-
-Options:
-  --top N          Number of recent announcements (1-20; default: 5)
-  --fund           Force monthly portfolio reports (auto-detected for funds/ETFs)
-  --refresh        Ignore the Codal cache and fetch live data
-  --head N         Limit lines of collected context
-  -h, --help       Show this help
-)EOF";
+        co_yield trim_context(output, config.head_lines);
     }
 
     // This file is the prompt: it implements it and registers it at static-init time
@@ -184,7 +177,7 @@ Options:
         "ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite "
         "`فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data "
         "prompts in the chain are searched, then the clipboard.",
-      .render_help_fn = &render_help_tse_codal,
+      .render_help_fn = help_tse_codal | dana::as_prompt,
       .step_fn        = &execute_tse_codal,
       .complete_fn    = &tse_data::complete_instrument,
       .declare        = &tse_data::declare_identifier,

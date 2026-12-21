@@ -68,14 +68,12 @@ Follow these principles when providing C++ code:
         co_yield output;
     }
 
-    static void render_help_cpp(std::ostream& os) {
-        os << R"EOF(Usage: prompt cpp
+    constexpr std::string_view help_cpp = R"HELP(Usage: prompt cpp
        some-command | prompt cpp
 
 Builds a prompt for generating or editing C++ code.
 If C++ compiler errors are detected on stdin, it automatically simplifies the prompt to focus on fixing the compilation issues.
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -83,7 +81,7 @@ If C++ compiler errors are detected on stdin, it automatically simplifies the pr
       .name           = "cpp",
       .summary        = "Builds a prompt for generating or editing C++ code. If C++ compiler errors are detected on "
                         "stdin, it automatically simplifies the prompt to focus on fixing the compilation issues.",
-      .render_help_fn = &render_help_cpp,
+      .render_help_fn = help_cpp | dana::as_prompt,
       .step_fn        = &execute_cpp,
       .category       = dana::tool_category::code,
     });

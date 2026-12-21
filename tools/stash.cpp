@@ -25,10 +25,55 @@
 
 namespace dana {
 
-    static void render_help_stash(std::ostream& os);
-    static void render_help_stash_list(std::ostream& os);
-    static void render_help_stash_show(std::ostream& os);
-    static void render_help_stash_drop(std::ostream& os);
+    static void                render_help_stash(std::ostream& os);
+    constexpr std::string_view help_stash_list =
+      R"HELP(Usage: prompt stash.list [--here|--global] [--long] [--json] [--head N]
+
+List the saved stashes, newest first. The effective copy of each name is marked
+with `*`: a terminal-scoped stash shadows a global one of the same name.
+
+Options:
+  --here        Show this terminal's stashes only
+  --global      Show the global stashes only
+  -l, --long    Add the path, cwd, git root, terminal and flags
+  --json        Print a JSON array of the full records
+  --head N      Show at most N lines
+  -h, --help    Show this help message
+
+)HELP";
+    constexpr std::string_view help_stash_show =
+      R"HELP(Usage: prompt stash.show [NAME] [--facts] [--json] [--here|--global] [--head N]
+
+Print one stash's context. With no NAME, `default` is shown. The output is a
+normal prompt result, so it is copied to the clipboard and can be piped or
+chained like any other source.
+
+Options:
+  --facts       Append the saved facts after the context
+  --json        Print the full record as JSON
+  --here        Read this terminal's scope only
+  --global      Read the global scope only
+  --head N      Show at most N lines
+  -h, --help    Show this help message
+
+)HELP";
+    constexpr std::string_view help_stash_drop =
+      R"HELP(Usage: prompt stash.drop [NAME] [--all] [--here|--global] [--dry-run] [--quiet]
+
+Remove a saved stash. With no NAME, `default` is removed. Without a scope flag
+the effective copy is removed (a terminal stash first, otherwise the global
+one).
+
+Options:
+  --all         With NAME, remove both scopes; without NAME, remove every stash
+                in the selected scope(s)
+  --here        Operate on this terminal's scope only
+  --global      Operate on the global scope only
+  --dry-run     Print what would be removed without deleting it
+  --quiet       Do not print the removed names
+  -h, --help    Show this help message
+
+)HELP";
 
     namespace {
 
@@ -126,9 +171,8 @@ namespace dana {
                     continue;
                 }
                 if (options && arg.starts_with('-')) {
-                    throw usage_error{std::format("prompt stash.list: unknown option: {}\n{}",
-                                                  arg,
-                                                  help_text(&render_help_stash_list))};
+                    throw usage_error{
+                      std::format("prompt stash.list: unknown option: {}\n{}", arg, std::string(help_stash_list))};
                 }
                 throw usage_error{std::format("prompt stash.list: unexpected argument: {}\n", arg)};
             }
@@ -163,9 +207,8 @@ namespace dana {
                     continue;
                 }
                 if (options && arg.starts_with('-')) {
-                    throw usage_error{std::format("prompt stash.show: unknown option: {}\n{}",
-                                                  arg,
-                                                  help_text(&render_help_stash_show))};
+                    throw usage_error{
+                      std::format("prompt stash.show: unknown option: {}\n{}", arg, std::string(help_stash_show))};
                 }
                 if (cfg.named) {
                     throw usage_error{"prompt stash.show: provide at most one name\n"};
@@ -212,9 +255,8 @@ namespace dana {
                     continue;
                 }
                 if (options && arg.starts_with('-')) {
-                    throw usage_error{std::format("prompt stash.drop: unknown option: {}\n{}",
-                                                  arg,
-                                                  help_text(&render_help_stash_drop))};
+                    throw usage_error{
+                      std::format("prompt stash.drop: unknown option: {}\n{}", arg, std::string(help_stash_drop))};
                 }
                 if (cfg.named) {
                     throw usage_error{"prompt stash.drop: provide at most one name\n"};
@@ -558,60 +600,6 @@ manage the store.
 )EOF";
     }
 
-    static void render_help_stash_list(std::ostream& os) {
-        os << R"EOF(Usage: prompt stash.list [--here|--global] [--long] [--json] [--head N]
-
-List the saved stashes, newest first. The effective copy of each name is marked
-with `*`: a terminal-scoped stash shadows a global one of the same name.
-
-Options:
-  --here        Show this terminal's stashes only
-  --global      Show the global stashes only
-  -l, --long    Add the path, cwd, git root, terminal and flags
-  --json        Print a JSON array of the full records
-  --head N      Show at most N lines
-  -h, --help    Show this help message
-
-)EOF";
-    }
-
-    static void render_help_stash_show(std::ostream& os) {
-        os << R"EOF(Usage: prompt stash.show [NAME] [--facts] [--json] [--here|--global] [--head N]
-
-Print one stash's context. With no NAME, `default` is shown. The output is a
-normal prompt result, so it is copied to the clipboard and can be piped or
-chained like any other source.
-
-Options:
-  --facts       Append the saved facts after the context
-  --json        Print the full record as JSON
-  --here        Read this terminal's scope only
-  --global      Read the global scope only
-  --head N      Show at most N lines
-  -h, --help    Show this help message
-
-)EOF";
-    }
-
-    static void render_help_stash_drop(std::ostream& os) {
-        os << R"EOF(Usage: prompt stash.drop [NAME] [--all] [--here|--global] [--dry-run] [--quiet]
-
-Remove a saved stash. With no NAME, `default` is removed. Without a scope flag
-the effective copy is removed (a terminal stash first, otherwise the global
-one).
-
-Options:
-  --all         With NAME, remove both scopes; without NAME, remove every stash
-                in the selected scope(s)
-  --here        Operate on this terminal's scope only
-  --global      Operate on the global scope only
-  --dry-run     Print what would be removed without deleting it
-  --quiet       Do not print the removed names
-  -h, --help    Show this help message
-
-)EOF";
-    }
-
     DANA_TOOL({
       .name = "stash",
       .summary =
@@ -628,7 +616,7 @@ Options:
     DANA_TOOL({
       .name           = "stash.list",
       .summary        = "List the saved chain snapshots, newest first.",
-      .render_help_fn = &render_help_stash_list,
+      .render_help_fn = help_stash_list | dana::as_prompt,
       .step_fn        = &execute_stash_list,
       .record         = false,
       .category       = dana::tool_category::core,
@@ -637,7 +625,7 @@ Options:
     DANA_TOOL({
       .name           = "stash.show",
       .summary        = "Print one saved chain snapshot's context.",
-      .render_help_fn = &render_help_stash_show,
+      .render_help_fn = help_stash_show | dana::as_prompt,
       .step_fn        = &execute_stash_show,
       .complete_fn    = &complete_stash_names,
       .record         = false,
@@ -647,7 +635,7 @@ Options:
     DANA_TOOL({
       .name           = "stash.drop",
       .summary        = "Remove a saved chain snapshot.",
-      .render_help_fn = &render_help_stash_drop,
+      .render_help_fn = help_stash_drop | dana::as_prompt,
       .step_fn        = &execute_stash_drop,
       .complete_fn    = &complete_stash_names,
       .record         = false,

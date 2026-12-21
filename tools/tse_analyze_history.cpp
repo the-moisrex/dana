@@ -4,7 +4,21 @@
 
 namespace dana {
 
-    static void render_help_tse_analyze_history(std::ostream& os);
+    constexpr std::string_view help_tse_analyze_history = R"HELP(Usage: prompt tse.analyze.history
+
+Print the historical base-rate instructions for the TSETMC dataset collected by `tse`: define established uptrends, mid-trend corrections and sideways consolidations, enumerate every qualifying episode structurally (no outcome-based cherry-picking), compute identical per-episode metrics from adjusted closes and daily حقیقی/حقوقی flow, compare the current episode against them, and end with an evidence-based accumulation verdict and raw price triggers. Carries no data and takes no arguments: chain it after the data prompt.
+
+The precomputed `## Historical corrections / اصلاحات تاریخی` section is used when `tse` provides it; otherwise the instructions say which window to analyse and require the limitation to be stated. Daily legal (حقوقی) flow starts at 2018-11-26.
+
+Examples:
+  prompt .tse فولاد .tse.analyze.history
+  prompt .tse foolad --days 365 .tse.analyze.history
+  prompt .tse stocks/14050717_فولاد_IRO1FOLD0009.stock .tse.analyze.history
+  prompt .tse فولاد .tse.analyze.history .tse.rigor
+
+Options:
+  -h, --help   Show this help
+)HELP";
 
     // The historical base-rate lens for the dataset collected by `tse`. Like
     // `tse.analyze` it is deliberately data-free: no arguments, no fetch, no
@@ -88,23 +102,7 @@ Answer directly:
 - Verify every number against the provided dataset; the dataset is the only primary source.
 )EOF";
 
-    static void render_help_tse_analyze_history(std::ostream& os) {
-        os << R"EOF(Usage: prompt tse.analyze.history
 
-Print the historical base-rate instructions for the TSETMC dataset collected by `tse`: define established uptrends, mid-trend corrections and sideways consolidations, enumerate every qualifying episode structurally (no outcome-based cherry-picking), compute identical per-episode metrics from adjusted closes and daily حقیقی/حقوقی flow, compare the current episode against them, and end with an evidence-based accumulation verdict and raw price triggers. Carries no data and takes no arguments: chain it after the data prompt.
-
-The precomputed `## Historical corrections / اصلاحات تاریخی` section is used when `tse` provides it; otherwise the instructions say which window to analyse and require the limitation to be stated. Daily legal (حقوقی) flow starts at 2018-11-26.
-
-Examples:
-  prompt .tse فولاد .tse.analyze.history
-  prompt .tse foolad --days 365 .tse.analyze.history
-  prompt .tse stocks/14050717_فولاد_IRO1FOLD0009.stock .tse.analyze.history
-  prompt .tse فولاد .tse.analyze.history .tse.rigor
-
-Options:
-  -h, --help   Show this help
-)EOF";
-    }
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -116,7 +114,7 @@ Options:
         "structurally, identical per-episode metrics from adjusted closes and daily حقیقی/حقوقی flow, the current "
         "episode compared against them, and an evidence-based accumulation verdict with raw price triggers. Carries "
         "no data and takes no arguments: chain it after the data prompt (`prompt .tse فولاد .tse.analyze.history`).",
-      .render_help_fn = &render_help_tse_analyze_history,
+      .render_help_fn = help_tse_analyze_history | dana::as_prompt,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });

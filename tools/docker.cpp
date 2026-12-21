@@ -1,62 +1,27 @@
-#include "../core/fs.hpp"
-#include "../runtime/args.hpp"
-#include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <filesystem>
-#include <string>
-#include <vector>
+constexpr std::string_view prompt = R"PROMPT(You are a Docker and container infrastructure expert.
+Review the provided Dockerfiles, docker-compose files, or container configurations.
 
-namespace dana {
+Focus on:
+- Security: non-root users, minimal base images, secrets exposure, COPY vs ADD
+- Layer optimization: ordering, caching, multi-stage builds, .dockerignore
+- Image size: unnecessary packages, build artifacts, dev dependencies in production
+- docker-compose: service dependencies, health checks, resource limits, networking
+- Runtime: signal handling, logging, volume mounts, environment variable management
+- Best practices: LABEL metadata, ENTRYPOINT vs CMD, ARG vs ENV
 
-    static node_task execute_docker(basic_context& v) {
-        auto const opts  = file_options_or_throw(v);
-        auto const files = positional_args(v);
+Provide specific fixes as a git diff. Prioritize security and size improvements.
 
-        std::string output =
-          "You are a Docker and container infrastructure expert.\nReview the provided Dockerfiles, docker-compose "
-          "files, "
-          "or container configurations.\n\nFocus on:\n- Security: non-root users, minimal base images, secrets "
-          "exposure, "
-          "COPY vs ADD\n- Layer optimization: ordering, caching, multi-stage builds, .dockerignore\n- Image size: "
-          "unnecessary packages, build artifacts, dev dependencies in production\n- docker-compose: service "
-          "dependencies, health checks, resource limits, networking\n- Runtime: signal handling, logging, volume "
-          "mounts, "
-          "environment variable management\n- Best practices: LABEL metadata, ENTRYPOINT vs CMD, ARG vs ENV\n\nProvide "
-          "specific fixes as a git diff. Prioritize security and size improvements.\n\n";
+)PROMPT";
 
-        std::string error;
-        for (auto const& file : files) {
-            std::filesystem::path const path(file);
-            if (is_regular_file(path)) {
-                output += embed_file_block(path, opts, v.api_mode());
-            } else [[unlikely]] {
-                error += std::format("Warning: File '{}' not found.\n", file);
-            }
-        }
+constexpr std::string_view summary =
+  R"PROMPT(Docker and container review prompt. Analyzes Dockerfiles, docker-compose files, and container configurations for best practices.)PROMPT";
 
-        co_yield output;
-        v.diagnostic_buffer() = std::move(error);
-    }
-
-    static void render_help_docker(std::ostream& os) {
-        os << file_usage_help("docker", "[FILE...]", "echo \"task description\"") << R"EOF(
-Docker and container review prompt.
-Analyzes Dockerfiles, docker-compose files, and container configurations for best practices.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
-
-    // This file is the prompt: it implements it and registers it at static-init time
-    // (no central list — see sdk/tool_registry.hpp).
-    DANA_TOOL({
-      .name           = "docker",
-      .summary        = "Docker and container review prompt. Analyzes Dockerfiles, docker-compose files, and "
-                        "container configurations for best practices.",
-      .render_help_fn = &render_help_docker,
-      .step_fn        = &execute_docker,
-      .category       = dana::tool_category::code,
-    });
-
-} // namespace dana
+DANA_TOOL({
+  .name           = "docker",
+  .summary        = summary,
+  .render_help_fn = summary | dana::as_prompt,
+  .step_fn        = prompt | dana::as_prompt,
+  .category       = dana::tool_category::code,
+});

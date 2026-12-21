@@ -749,9 +749,8 @@ namespace {
         }
     }
 
-    void render_help_history(std::ostream& os) {
-        os
-          << R"EOF(Usage: prompt .history [ID|RANK] [--segment NAME|INDEX] [--input] [--all] [--meta] [--head N] [--here]
+    constexpr std::string_view help_history =
+      R"HELP(Usage: prompt .history [ID|RANK] [--segment NAME|INDEX] [--input] [--all] [--meta] [--head N] [--here]
 
 Print a recorded run: the text the dispatcher produced, exactly as it went to
 stdout and the clipboard. With no argument the newest run is used. A bare
@@ -788,11 +787,10 @@ See also: `.last` (the newest run from this terminal), `.history.list` (what is
 stored), `.history.find` (search), and `.history.purge` (retention).
 Set PROMPT_HISTORY=0 to skip recording one run.
 
-)EOF";
-    }
+)HELP";
 
-    void render_help_history_last(std::ostream& os) {
-        os << R"EOF(Usage: prompt .last [N|ID] [--segment NAME|INDEX] [--input] [--all] [--meta] [--head N] [--any]
+    constexpr std::string_view help_history_last =
+      R"HELP(Usage: prompt .last [N|ID] [--segment NAME|INDEX] [--input] [--all] [--meta] [--head N] [--any]
 
 Print the newest run from THIS terminal — the answer a previous invocation
 produced here — so it can be chained further, e.g.
@@ -826,11 +824,10 @@ Examples:
 See also: `.history` (the same views, global by default; `--here` scopes it).
 Set PROMPT_HISTORY=0 to skip recording one run.
 
-)EOF";
-    }
+)HELP";
 
-    void render_help_history_list(std::ostream& os) {
-        os << R"EOF(Usage: prompt .history.list [--limit N] [--since DUR] [--all] [--paths] [--json] [--head N] [--here]
+    constexpr std::string_view help_history_list =
+      R"HELP(Usage: prompt .history.list [--limit N] [--since DUR] [--all] [--paths] [--json] [--head N] [--here]
 
 List recorded runs, newest first: id, start time, exit status, segment count,
 size and the last line of output (or the command when the run emitted nothing).
@@ -853,11 +850,10 @@ Examples:
   prompt .history.list --all --here
   prompt .history.list --paths | xargs rg -n TODO
 
-)EOF";
-    }
+)HELP";
 
-    void render_help_last_ai(std::ostream& os) {
-        os << R"EOF(Usage: prompt .last.ai [PROVIDER|N|ID] [--provider NAME] [--any] [--head N]
+    constexpr std::string_view help_last_ai =
+      R"HELP(Usage: prompt .last.ai [PROVIDER|N|ID] [--provider NAME] [--any] [--head N]
 
 Print the newest AI answer from THIS terminal — the last emitted `.ai.*` sink
 segment — so it can be chained, e.g. `prompt .last.ai .note "compare with the
@@ -886,11 +882,9 @@ Examples:
 See also: `.last` (the whole run), `.history` (`--segment ai.dseek`), and
 `.history.find` (search). Set PROMPT_HISTORY=0 to skip recording one run.
 
-)EOF";
-    }
+)HELP";
 
-    void render_help_history_dir(std::ostream& os) {
-        os << R"EOF(Usage: prompt .history.dir
+    constexpr std::string_view help_history_dir = R"HELP(Usage: prompt .history.dir
 
 Print the directory that holds the recorded runs (one Markdown file each), for
 `rg`, `ls`, `cd` and friends.
@@ -898,15 +892,14 @@ Print the directory that holds the recorded runs (one Markdown file each), for
 Options:
   -h, --help  Show this help message
 
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it registers its entry points at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name    = "history",
       .summary = "Print a recorded prompt run: the answer/text a previous invocation produced, by id, rank or segment.",
-      .render_help_fn = &render_help_history,
+      .render_help_fn = help_history | dana::as_prompt,
       .step_fn        = &execute_history,
       .complete_fn    = &complete_history,
       .record         = false,
@@ -916,7 +909,7 @@ Options:
     DANA_TOOL({
       .name           = "history.last",
       .summary        = "Print the newest recorded run from this terminal, to chain into a later invocation.",
-      .render_help_fn = &render_help_history_last,
+      .render_help_fn = help_history_last | dana::as_prompt,
       .step_fn        = &execute_history,
       .complete_fn    = &complete_history,
       .record         = false,
@@ -926,7 +919,7 @@ Options:
     DANA_TOOL({
       .name           = "last",
       .summary        = "Print the newest recorded run from this terminal, to chain into a later invocation.",
-      .render_help_fn = &render_help_history_last,
+      .render_help_fn = help_history_last | dana::as_prompt,
       .step_fn        = &execute_history,
       .complete_fn    = &complete_history,
       .record         = false,
@@ -936,7 +929,7 @@ Options:
     DANA_TOOL({
       .name           = "history.list",
       .summary        = "List recorded prompt runs, newest first: id, start time, exit status, segments, size.",
-      .render_help_fn = &render_help_history_list,
+      .render_help_fn = help_history_list | dana::as_prompt,
       .step_fn        = &execute_history_list,
       .complete_fn    = &complete_list,
       .record         = false,
@@ -946,7 +939,7 @@ Options:
     DANA_TOOL({
       .name           = "history.dir",
       .summary        = "Print the directory that holds the recorded prompt runs.",
-      .render_help_fn = &render_help_history_dir,
+      .render_help_fn = help_history_dir | dana::as_prompt,
       .step_fn        = &execute_history_dir,
       .record         = false,
       .category       = dana::tool_category::history,
@@ -955,7 +948,7 @@ Options:
     DANA_TOOL({
       .name           = "last.ai",
       .summary        = "Print the newest AI answer from this terminal, to chain into a later invocation.",
-      .render_help_fn = &render_help_last_ai,
+      .render_help_fn = help_last_ai | dana::as_prompt,
       .step_fn        = &execute_last_ai,
       .complete_fn    = &complete_last_ai,
       .record         = false,
@@ -965,7 +958,7 @@ Options:
     DANA_TOOL({
       .name           = "history.ai",
       .summary        = "Print the newest AI answer from this terminal, to chain into a later invocation.",
-      .render_help_fn = &render_help_last_ai,
+      .render_help_fn = help_last_ai | dana::as_prompt,
       .step_fn        = &execute_last_ai,
       .complete_fn    = &complete_last_ai,
       .record         = false,

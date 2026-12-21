@@ -133,14 +133,11 @@ namespace dana {
             if (!engine.reset_user_policy()) {
                 throw soft_error{"prompt policy.reset: could not write " + engine.user_policy().string() + "\n"};
             }
-            {
-                std::string const dana_yield_chunk("reset " + engine.user_policy().string() + "\n");
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield "reset " + engine.user_policy().string() + "\n";
         }
 
-        void render_help_policy_list(std::ostream& os) {
-            os << R"EOF(Usage: prompt policy.list [--json] [--user] [--verdict allow|ask|deny]
+        constexpr std::string_view help_policy_list =
+          R"HELP(Usage: prompt policy.list [--json] [--user] [--verdict allow|ask|deny]
 
 Print the effective command policy in evaluation order: the verdict, the
 matched program and argument prefix, and the source that contributed the rule.
@@ -151,18 +148,15 @@ Options:
   --user                Only show rules from $XDG_CONFIG_HOME/prompt/policy
   --verdict NAME        Only show rules with this verdict (allow, ask, deny)
   -h, --help            Show this help
-)EOF";
-        }
+)HELP";
 
-        void render_help_policy_reset(std::ostream& os) {
-            os << R"EOF(Usage: prompt policy.reset --yes
+        constexpr std::string_view help_policy_reset = R"HELP(Usage: prompt policy.reset --yes
 
 Clear the user policy file ($XDG_CONFIG_HOME/prompt/policy, or
 ~/.config/prompt/policy). The write is atomic, uses mode 0600, and replaces the
 directory entry rather than writing through a symlink, so a symlinked policy
 cannot redirect the reset. Project and environment rules are untouched.
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
@@ -170,7 +164,7 @@ cannot redirect the reset. Project and environment rules are untouched.
     DANA_TOOL({
       .name           = "policy.list",
       .summary        = "Print the effective command policy with each rule's source and verdict.",
-      .render_help_fn = &render_help_policy_list,
+      .render_help_fn = help_policy_list | dana::as_prompt,
       .step_fn        = &execute_policy_list,
       .category       = dana::tool_category::core,
     });
@@ -179,7 +173,7 @@ cannot redirect the reset. Project and environment rules are untouched.
     DANA_TOOL({
       .name           = "policy.reset",
       .summary        = "Clear the user command policy file (atomic, 0600, symlink-safe).",
-      .render_help_fn = &render_help_policy_reset,
+      .render_help_fn = help_policy_reset | dana::as_prompt,
       .step_fn        = &execute_policy_reset,
       .category       = dana::tool_category::core,
     });

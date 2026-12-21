@@ -16,12 +16,10 @@ Adhere to standard documentation conventions for the specific language if they e
 Return the updated code with the newly added docstrings or write a patch file.
 )PROMPT";
 
-    static void render_help_docstring(std::ostream& os) {
-        os << R"EOF(Usage: prompt docstring
+    constexpr std::string_view help_docstring = R"HELP(Usage: prompt docstring
 
 Asks the AI to add or improve docstrings for functions, classes, and methods in the code in the prompt. This prompt carries no data and takes no arguments: chain it after a file prompt, e.g. `prompt .files a.cpp .docstring`.
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -30,7 +28,7 @@ Asks the AI to add or improve docstrings for functions, classes, and methods in 
       .summary        = "Asks the AI to add or improve docstrings for functions, classes, and methods in "
                         "the code in the prompt. This prompt carries no data and takes no arguments: chain "
                         "it after a file prompt, e.g. `prompt .files a.cpp .docstring`.",
-      .render_help_fn = &render_help_docstring,
+      .render_help_fn = help_docstring | dana::as_prompt,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });

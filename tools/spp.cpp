@@ -645,8 +645,7 @@ namespace dana {
         v.diagnostic_buffer() = {};
     }
 
-    static void render_help_spp(std::ostream& os) {
-        os << R"EOF(Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]
+    constexpr std::string_view help_spp = R"HELP(Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]
 
 Builds a C++ debugging prompt and expands the given symbols through `spp`.
 The symbol's declaration file and line are printed before each expansion, and
@@ -674,15 +673,14 @@ files, or `+all` to ignore the selection entirely.
 
 Options:
   --head N   Keep only the first N lines of each uncompressed expansion
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name           = "spp",
       .summary        = "Builds a C++ debugging prompt and expands the given symbols through `spp`.",
-      .render_help_fn = &render_help_spp,
+      .render_help_fn = help_spp | dana::as_prompt,
       .step_fn        = &execute_spp,
       .complete_fn    = &complete_spp,
       // A modifier-only step reads the symbols the previous `.spp` published.

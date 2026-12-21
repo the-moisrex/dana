@@ -63,10 +63,7 @@ namespace dana {
                 for (auto const& loc : locations) {
                     out.push_back(lsp_prompt::location_to_json(v, loc));
                 }
-                {
-                    std::string const dana_yield_chunk(out.dump(2));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield out.dump(2);
                 co_yield std::string_view("\n");
                 co_return;
             }
@@ -76,16 +73,13 @@ namespace dana {
                 co_return;
             }
             for (auto const& loc : locations) {
-                {
-                    std::string const dana_yield_chunk(lsp_prompt::format_location(v, loc));
-                    co_yield std::string_view(dana_yield_chunk);
-                }
+                co_yield lsp_prompt::format_location(v, loc);
                 co_yield std::string_view("\n");
             }
         }
 
-        void render_help_lsp_references(std::ostream& os) {
-            os << R"EOF(Usage: prompt lsp.references FILE:LINE:COL [--include-declaration] [--json]
+        constexpr std::string_view help_lsp_references =
+          R"HELP(Usage: prompt lsp.references FILE:LINE:COL [--include-declaration] [--json]
        prompt lsp.references --symbol NAME [--include-declaration] [--json]
 
 Asks the language server for every reference to the symbol at the position (or
@@ -105,15 +99,14 @@ Options:
   --no-broker            Run a one-shot server instead of the reusable broker
   --verbose              Show server log messages on stderr
   -h, --help             Show this help
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
     DANA_TOOL({
       .name           = "lsp.references",
       .summary        = "Ask the language server for every reference to a symbol.",
-      .render_help_fn = &render_help_lsp_references,
+      .render_help_fn = help_lsp_references | dana::as_prompt,
       .step_fn        = &execute_lsp_references,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

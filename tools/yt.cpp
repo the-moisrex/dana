@@ -213,8 +213,7 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_yt(std::ostream& os) {
-        os << R"EOF(Usage: prompt yt [--fallback]
+    constexpr std::string_view help_yt = R"HELP(Usage: prompt yt [--fallback]
 
 Builds an article-writing prompt from stdin.
 A single URL or local media file (plain path or file:// URL) is used to fetch
@@ -226,8 +225,7 @@ and any other site yt-dlp supports) and its subtitles are downloaded.
 
 Options:
   --fallback   Emit the prompt with the raw URL or file instead of failing when the fetch fails
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -235,7 +233,7 @@ Options:
       .name = "yt",
       .summary =
         "Builds an article-writing prompt from stdin, fetching subtitles from a URL or a downloaded media file.",
-      .render_help_fn = &render_help_yt,
+      .render_help_fn = help_yt | dana::as_prompt,
       .step_fn        = &execute_yt,
       .category       = dana::tool_category::other,
     });

@@ -575,20 +575,13 @@ namespace dana {
 
         spec.mode = requested_mode.value_or(length_mode::rough);
         if (spec.amount.has_value()) {
-            {
-                std::string const dana_yield_chunk(render_amount(*spec.amount, spec.unit, spec.mode));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield render_amount(*spec.amount, spec.unit, spec.mode);
         } else {
-            {
-                std::string const dana_yield_chunk(std::string(preset_instruction(spec.preset)) + '\n');
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield std::string(preset_instruction(spec.preset)) + '\n';
         }
     }
 
-    static void render_help_length(std::ostream& os) {
-        os << R"EOF(Usage: prompt length [--exact|--rough] [--max|--min] <TARGET>
+    constexpr std::string_view help_length = R"HELP(Usage: prompt length [--exact|--rough] [--max|--min] <TARGET>
        prompt <name> ... .length <TARGET>
        some-command | prompt length <TARGET>
 
@@ -626,15 +619,14 @@ Examples:
   prompt .tse فولاد .tse.analyze .length long
   prompt .note "summarise this" .files report.md .length =5 sentences
   prompt .note "explain the design" .files a.cpp .length blog
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name           = "length",
       .summary        = "Set the answer length (or shape) the AI should target, roughly or exactly.",
-      .render_help_fn = &render_help_length,
+      .render_help_fn = help_length | dana::as_prompt,
       .step_fn        = &execute_length,
       .complete_fn    = &complete_length,
       .category       = dana::tool_category::core,

@@ -82,8 +82,7 @@ namespace dana {
             write_file_candidates(os, req.prefix, req.git_root, req.prior_args);
         }
 
-        void render_help_files_only(std::ostream& os) {
-            os << R"EOF(Usage: prompt .files.only [PATTERN...]
+        constexpr std::string_view help_files_only = R"HELP(Usage: prompt .files.only [PATTERN...]
        prompt .files.only --clear | --list
 
 Restrict every file prompt in the same batch to the given files, directories
@@ -114,15 +113,14 @@ Examples:
   prompt .files.only src tools/verify.cpp .files
   prompt .files.only '*.cpp' .files.only prompts .grep TODO
   prompt .files.only .files src            # pick a group with fzf
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
     DANA_TOOL({
       .name           = "files.only",
       .summary        = kSummary,
-      .render_help_fn = &render_help_files_only,
+      .render_help_fn = help_files_only | dana::as_prompt,
       .step_fn        = &execute_files_only,
       .complete_fn    = &complete_files_only,
       .files          = file_effect::filters,

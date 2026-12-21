@@ -38,20 +38,18 @@ Provide constructive feedback highlighting issues, suggesting improvements, and 
         co_yield output;
     }
 
-    static void render_help_cpp_reviewer(std::ostream& os) {
-        os << R"EOF(Usage: prompt cpp.review
+    constexpr std::string_view help_cpp_reviewer = R"HELP(Usage: prompt cpp.review
        some-command | prompt cpp.review
 
 Builds a prompt for reviewing C++ code from stdin.
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name           = "cpp.review",
       .summary        = "Builds a prompt for reviewing C++ code from stdin.",
-      .render_help_fn = &render_help_cpp_reviewer,
+      .render_help_fn = help_cpp_reviewer | dana::as_prompt,
       .step_fn        = &execute_cpp_reviewer,
       .category       = dana::tool_category::code,
     });

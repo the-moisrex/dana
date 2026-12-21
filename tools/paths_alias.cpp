@@ -33,10 +33,7 @@ namespace dana {
                 table.add_path(std::filesystem::path(arg));
             }
 
-            {
-                std::string const dana_yield_chunk(table.hide(v.text()));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield table.hide(v.text());
             v.set_silent(true);
             v.set_no_clipboard(true);
             v.published().set(fact_keys::path_alias, alias::encode(table));
@@ -59,16 +56,12 @@ namespace dana {
                 throw soft_error{"prompt paths.reveal: the path mapping is corrupt\n"};
             }
 
-            {
-                std::string const dana_yield_chunk(table->reveal(v.text()));
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield table->reveal(v.text());
             v.set_silent(true);
             v.set_no_clipboard(true);
         }
 
-        void render_help_paths_hide(std::ostream& os) {
-            os << R"EOF(Usage: prompt <other prompts...> .paths.hide [PATH...]
+        constexpr std::string_view help_paths_hide = R"HELP(Usage: prompt <other prompts...> .paths.hide [PATH...]
 
 Replace the workspace's real absolute paths in the chain context with a stable,
 non-existent placeholder directory (`/prompt-ws-<hash>`), and publish the mapping
@@ -83,11 +76,9 @@ in place, so `.paths.hide` can sit anywhere before an AI sink.
 Examples:
   prompt .note "fix app/prompt/main.cpp" .paths.hide .chat.dseek
   prompt .files src/a.cpp .paths.hide .chat.gap .paths.reveal
-)EOF";
-        }
+)HELP";
 
-        void render_help_paths_reveal(std::ostream& os) {
-            os << R"EOF(Usage: prompt <other prompts...> .paths.reveal
+        constexpr std::string_view help_paths_reveal = R"HELP(Usage: prompt <other prompts...> .paths.reveal
 
 Translate the placeholder workspace paths in the chain context back to the real
 ones, using the mapping a `.paths.hide` earlier in the chain published. Nothing
@@ -95,8 +86,7 @@ is printed or copied: the context is rewritten in place.
 
 Examples:
   prompt .note "review this" .paths.hide .chat.dseek .paths.reveal
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
@@ -104,7 +94,7 @@ Examples:
     DANA_TOOL({
       .name           = "paths.hide",
       .summary        = "Replace real workspace paths in the chain context with a stable placeholder directory.",
-      .render_help_fn = &render_help_paths_hide,
+      .render_help_fn = help_paths_hide | dana::as_prompt,
       .step_fn        = &execute_paths_hide,
       .role           = chain_role::sink,
       .stream_output  = false,
@@ -114,7 +104,7 @@ Examples:
     DANA_TOOL({
       .name           = "paths.reveal",
       .summary        = "Translate the placeholder workspace paths in the chain context back to real paths.",
-      .render_help_fn = &render_help_paths_reveal,
+      .render_help_fn = help_paths_reveal | dana::as_prompt,
       .step_fn        = &execute_paths_reveal,
       .role           = chain_role::sink,
       .stream_output  = false,

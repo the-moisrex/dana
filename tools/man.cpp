@@ -9,7 +9,15 @@
 
 namespace dana {
 
-    static void render_help_man(std::ostream& os);
+    constexpr std::string_view help_man = R"HELP(Usage: prompt man [--head N] <page>...
+       some-input | prompt man [--head N] <page>...
+
+Fetches the manual page for the given command(s) and appends it as a Markdown code block.
+This is essentially a shorthand for `prompt cli man -P cat <page>`.
+
+Options:
+  --head N   Keep only the first N lines of the man page output
+)HELP";
 
     static node_task execute_man(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
@@ -17,7 +25,7 @@ namespace dana {
         auto pages = positional_args(v);
 
         if (pages.empty()) {
-            std::string help_os = help_text(render_help_man);
+            std::string help_os = std::string(help_man);
             throw soft_error{"prompt man: no manual page provided\n" + help_os};
         }
 
@@ -56,25 +64,13 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_man(std::ostream& os) {
-        os << R"EOF(Usage: prompt man [--head N] <page>...
-       some-input | prompt man [--head N] <page>...
-
-Fetches the manual page for the given command(s) and appends it as a Markdown code block.
-This is essentially a shorthand for `prompt cli man -P cat <page>`.
-
-Options:
-  --head N   Keep only the first N lines of the man page output
-)EOF";
-    }
-
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name           = "man",
       .summary        = "Fetches the manual page for the given command(s) and appends it as a Markdown code "
                         "block. This is essentially a shorthand for `prompt cli man -P cat <page>`.",
-      .render_help_fn = &render_help_man,
+      .render_help_fn = help_man | dana::as_prompt,
       .step_fn        = &execute_man,
       .category       = dana::tool_category::code,
     });

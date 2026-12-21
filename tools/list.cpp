@@ -64,8 +64,7 @@ namespace dana {
         v.set_no_clipboard(true);
     }
 
-    static void render_help_list(std::ostream& os) {
-        os << R"EOF(Usage: prompt list [--names]
+    constexpr std::string_view help_list = R"HELP(Usage: prompt list [--names]
 
 List all available prompts with a short description.
 
@@ -75,15 +74,14 @@ joined into one line.
 Options:
   --names        Print only prompt names, one per line (fast: skips --help)
   -h, --help     Show this help
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name           = "list",
       .summary        = "List all available prompts with a short description.",
-      .render_help_fn = &render_help_list,
+      .render_help_fn = help_list | dana::as_prompt,
       .step_fn        = &execute_list,
       .category       = dana::tool_category::catalog,
     });

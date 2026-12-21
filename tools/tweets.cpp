@@ -25,15 +25,13 @@ Prefer 3–5 strong, ready-to-post ideas. Keep them concise.
         co_yield output;
     }
 
-    static void render_help_tweets(std::ostream& os) {
-        os << R"EOF(Usage: prompt tweets
+    constexpr std::string_view help_tweets = R"HELP(Usage: prompt tweets
        some-command | prompt tweets
 
 Generate tweet ideas from the provided content.
 Produce a table showing each tweet, why it works, and its expected impact.
 No hashtags or weird emojis.
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -41,7 +39,7 @@ No hashtags or weird emojis.
       .name           = "tweets",
       .summary        = "Generate tweet ideas from the provided content. Produce a table showing each tweet, why "
                         "it works, and its expected impact. No hashtags or weird emojis.",
-      .render_help_fn = &render_help_tweets,
+      .render_help_fn = help_tweets | dana::as_prompt,
       .step_fn        = &execute_tweets,
       .category       = dana::tool_category::other,
     });

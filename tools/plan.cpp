@@ -68,14 +68,12 @@ Produce a structured plan with these sections:
   execute without further questions.
 )HELP";
 
-    static void render_help_plan(std::ostream& os) {
-        os << R"EOF(Usage: prompt plan
+    constexpr std::string_view help_plan = R"HELP(Usage: prompt plan
 
 Generates a structured plan mode prompt for an AI assistant. The AI is instructed to ask clarifying questions, analyze the code in the prompt, and produce a detailed implementation plan before writing any code.
 
 This prompt carries no data and takes no arguments: chain it after a file prompt, e.g. `prompt .files a.cpp .plan`. Designed for chat mode where the AI cannot access files directly.
-)EOF";
-    }
+)HELP";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
@@ -84,7 +82,7 @@ This prompt carries no data and takes no arguments: chain it after a file prompt
       .summary        = "Generates a structured plan mode prompt for an AI assistant. The AI is instructed "
                         "to ask clarifying questions, analyze the code in the prompt, and produce a detailed "
                         "implementation plan before writing any code.",
-      .render_help_fn = &render_help_plan,
+      .render_help_fn = help_plan | dana::as_prompt,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });

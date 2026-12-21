@@ -7,23 +7,7 @@
 
 namespace dana {
 
-    static void render_help_clear(std::ostream& os);
-
-    static node_task clear_node(basic_context& ctx) {
-        if (!ctx.args().empty()) [[unlikely]] {
-            throw usage_error{"prompt clear: does not take arguments\n" + help_text(render_help_clear)};
-        }
-
-        // A silent passthrough-like sink: it emits nothing and clears the
-        // accumulated chain context immediately. Already-emitted output and the
-        // clipboard are untouched.
-        ctx.set_no_clipboard(true);
-        ctx.clear();
-        co_await ctx.next();
-    }
-
-    static void render_help_clear(std::ostream& os) {
-        os << R"EOF(Usage: prompt <other prompts...> .clear
+    constexpr std::string_view help_clear = R"HELP(Usage: prompt <other prompts...> .clear
 
 Reset the accumulated chain context so later prompts and sinks start a new,
 independent section. Output already printed and the clipboard are kept; what is
@@ -37,7 +21,19 @@ context to disk first and clears only if the write succeeds.
 Examples:
   prompt .tse khodro .chat.grok .save khodro.md .clear .tse foolad .chat.grok .save foolad.md
   prompt .note "first task" .chat.grok .clear .note "unrelated second task" .chat.grok
-)EOF";
+)HELP";
+
+    static node_task clear_node(basic_context& ctx) {
+        if (!ctx.args().empty()) [[unlikely]] {
+            throw usage_error{"prompt clear: does not take arguments\n" + std::string(help_clear)};
+        }
+
+        // A silent passthrough-like sink: it emits nothing and clears the
+        // accumulated chain context immediately. Already-emitted output and the
+        // clipboard are untouched.
+        ctx.set_no_clipboard(true);
+        ctx.clear();
+        co_await ctx.next();
     }
 
     // This file is the prompt: it implements it and registers it at static-init time
@@ -45,7 +41,7 @@ Examples:
     DANA_TOOL({
       .name    = "clear",
       .summary = "Reset the accumulated chain context so later prompts and sinks start a new, independent section.",
-      .render_help_fn = &render_help_clear,
+      .render_help_fn = help_clear | dana::as_prompt,
       .step_fn        = &clear_node,
       .role           = chain_role::sink,
       .stream_output  = false,

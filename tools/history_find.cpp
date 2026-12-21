@@ -312,8 +312,8 @@ namespace dana {
             co_yield out;
         }
 
-        void render_help_history_find(std::ostream& os) {
-            os << R"EOF(Usage: prompt .history.find QUERY [--regex] [--name SEGMENT] [--since DUR]
+        constexpr std::string_view help_history_find =
+          R"HELP(Usage: prompt .history.find QUERY [--regex] [--name SEGMENT] [--since DUR]
                             [--limit N] [--context N] [--paths] [--json] [--here] [--head N]
 
 Search the recorded runs: every segment body plus the recorded command line.
@@ -339,8 +339,7 @@ Examples:
   prompt .history.find --here "TODO"
   prompt .history.find --regex 'TODO|FIXME' --paths | xargs -r ls -l
 
-)EOF";
-        }
+)HELP";
 
     } // namespace
 
@@ -359,7 +358,7 @@ Examples:
     DANA_TOOL({
       .name    = "history.find",
       .summary = "Search recorded prompt runs — segment text and command lines — case-insensitively or by regex.",
-      .render_help_fn = &render_help_history_find,
+      .render_help_fn = help_history_find | dana::as_prompt,
       .step_fn        = &execute_history_find,
       .complete_fn    = &complete_find,
       .record         = false,

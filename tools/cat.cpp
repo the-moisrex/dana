@@ -31,10 +31,7 @@ namespace dana {
             throw soft_error{"prompt cat: failed to read file: " + file.string() + "\n"};
         }
 
-        {
-            std::string const dana_yield_chunk(number_lines(trim_context(content, opts.head_lines), opts.numbered));
-            co_yield std::string_view(dana_yield_chunk);
-        }
+        co_yield number_lines(trim_context(content, opts.head_lines), opts.numbered);
     }
 
     static void render_help_cat(std::ostream& os) {

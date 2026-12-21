@@ -143,17 +143,11 @@ namespace dana {
             for (auto const& m : matches) {
                 array.push_back(extract::block_record(m, false));
             }
-            {
-                std::string const dana_yield_chunk(array.dump(2) + "\n");
-                co_yield std::string_view(dana_yield_chunk);
-            }
+            co_yield array.dump(2) + "\n";
             co_return;
         }
 
-        {
-            std::string const dana_yield_chunk(extract::render_selection(matches, primary, false, {}));
-            co_yield std::string_view(dana_yield_chunk);
-        }
+        co_yield extract::render_selection(matches, primary, false, {});
     }
 
     static void render_help_extract(std::ostream& os) {
