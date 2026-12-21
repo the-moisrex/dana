@@ -40,7 +40,7 @@ clang-format -i $(git ls-files '*.cpp' '*.hpp')
 clang-format --dry-run -Werror $(git ls-files '*.cpp' '*.hpp')
 clang-tidy -p build $(git ls-files '*.cpp' ':!tests')                        # zero findings
 clang-tidy -p build-debug $(git ls-files 'tests/**/*.cpp')                   # zero findings
-cmake --install build --prefix "$HOME/cmd" --component prompt                # bin/prompt, bin/md.extract, bin/ai.cli + ai.* symlinks
+cmake --install build --prefix "$HOME/.local" --component prompt              # bin/prompt, bin/md.extract, bin/ai.cli + ai.* symlinks
 ```
 
 The build type is **not** defaulted (only the `Debug` branch adds the warning
