@@ -74,7 +74,7 @@ namespace dana {
     // One execute signature for every segment, sinks included: a sink is a role in
     // the descriptor, not a different function type. The dispatcher owns the
     // barrier, the shared flags and the scheduling.
-    using node_fn      = node_task (*)(basic_context&);
+    using node_fn      = std::copyable_function<node_task(basic_context&) const>;
     using preflight_fn = void (*)(basic_context const&);
     using declare_fn   = void (*)(declaration&);
     using finalize_fn  = void (*)(finalize_view const&);
@@ -124,6 +124,16 @@ namespace dana {
         none,
     };
 
+    constexpr struct [[nodiscard]] basic_noop {
+        [[nodiscard]] node_task operator()(basic_context&) const {
+            throw usage_error("You're calling noop node function");
+        }
+
+        void operator()(std::ostream&) const {
+            throw usage_error("You're calling noop help function");
+        }
+    } noop;
+
     struct [[nodiscard]] tool_descriptor {
         // Identity & documentation. `summary` is what `prompt list` and the help
         // header show; `tool_summary` is the model-facing description `.tools`
@@ -135,10 +145,10 @@ namespace dana {
 
         // Core callbacks. Every segment, sinks included, has the same signature: a
         // sink is a role in the descriptor, not a different function type.
-        void (*render_help_fn)(std::ostream&) = nullptr;
+        std::copyable_function<void(std::ostream&) const> render_help_fn = noop;
         // Middleware entry (D10): every tool is a node function over the merged
         // invocation context.
-        node_fn step_fn                       = nullptr;
+        node_fn step_fn                                       = noop;
 
         chain_role role = chain_role::normal;
 
@@ -286,5 +296,34 @@ namespace dana {
         render(oss);
         return oss.str();
     }
+
+    constexpr struct [[nodiscard]] prompt_text {
+      private:
+        std::string_view str;
+
+      public:
+        prompt_text() = default;
+
+        constexpr explicit(false) prompt_text(std::string_view const inp_str) : str(inp_str) {}
+
+        constexpr prompt_text(prompt_text const&)                = default;
+        constexpr prompt_text(prompt_text&&) noexcept            = default;
+        constexpr prompt_text& operator=(prompt_text const&)     = default;
+        constexpr prompt_text& operator=(prompt_text&&) noexcept = default;
+        ~prompt_text() noexcept                                  = default;
+
+        [[nodiscard]] node_task operator()(basic_context&) const noexcept {
+            co_yield str;
+        }
+
+        void operator()(std::ostream& out) const {
+            out << str;
+        }
+    } as_prompt;
+
+    consteval prompt_text operator|(std::string_view inp_str, prompt_text) noexcept {
+        return {inp_str};
+    }
+
 
 } // namespace dana

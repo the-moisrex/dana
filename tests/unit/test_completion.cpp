@@ -230,7 +230,7 @@ namespace {
           "tse.intraday.analysis takes no arguments, so it registers no complete_fn");
 
         auto const* metadata = find_tool("metadata");
-        if (metadata != nullptr && metadata->render_help_fn != nullptr) {
+        if (metadata != nullptr) {
             std::string help  = render([&](std::ostream& os) {
                 metadata->render_help_fn(os);
             });
@@ -242,7 +242,7 @@ namespace {
         }
 
         auto const* clang_tidy = find_tool("clang-tidy");
-        if (clang_tidy != nullptr && clang_tidy->render_help_fn != nullptr) {
+        if (clang_tidy != nullptr) {
             std::string help  = render([&](std::ostream& os) {
                 clang_tidy->render_help_fn(os);
             });

@@ -383,13 +383,11 @@ namespace dana {
         // Flags first (they are what an empty prefix mostly wants), then whatever
         // the prompt knows about its own operands.
         std::string help;
-        if (desc.render_help_fn != nullptr) {
-            std::ostringstream rendered;
-            desc.render_help_fn(rendered);
-            help = rendered.str();
-            if (!after_flag) {
-                completion::write_help_flags(out, prefix, help);
-            }
+        std::ostringstream rendered;
+        desc.render_help_fn(rendered);
+        help = rendered.str();
+        if (!after_flag) {
+            completion::write_help_flags(out, prefix, help);
         }
         if (desc.complete_fn != nullptr) {
             desc.complete_fn(completion_request{.prefix = prefix, .prior_args = prior_args, .git_root = git_root}, out);

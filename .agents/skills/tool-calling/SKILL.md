@@ -108,8 +108,8 @@ to batch every independent call into one answer — preferably as one
 to reuse the previous call's — so a chat turn does not cost a round trip per
 call. It also points at line-based `edit` (`line`/`end`/`new`, optional
 `expect`) so a model can change a few lines without repeating the old text.
-`--only`/`--exclude` narrow the catalog by tool name (the agent loop uses them
-to advertise a short, task-specific list). The catalog is sent **once per
+`--only`/`--exclude` narrow the catalog by tool name (the agent node's
+`toolset` uses them to advertise a short, task-specific list). The catalog is sent **once per
 session**; a resumed session gets only a compact `## Tools (updated)` block when
 the catalog fingerprint changes.
 
@@ -301,7 +301,7 @@ per turn, so `[a]lways`/`[d]eny` answers persist), and the turn's
 fold into compact blocks. `run_calls` takes an already-extracted batch so the
 native transport does not re-serialize a provider's calls into text and
 re-parse them. The text `options` also carry `abort_on_error`, `json`,
-`max_calls`, and the `guard` hook (the agent loop uses it for the
+`max_calls`, and the `guard` hook (the agent `tool_batch_state` uses it for the
 read-before-edit check). A policy deny or a cancelled approval always aborts,
 whatever `abort_on_error` says.
 
@@ -474,7 +474,8 @@ provider tools.
   `initialize`, `session/new`, `session/load`, `session/resume`,
   `session/close`, `session/prompt`, `session/cancel`, and
   `session/request_permission` for a policy `ask`. Turns run through the same
-  `agents::run_loop` / `ai::run_turn` / `tool_exec::execute` path as
+  ordinary agent nodes (`agents::agent_nodes()`), `agents::run_turn_driver`,
+  `agents::agent_session`, `ai::run_turn` and `tool_exec::execute` path as
   `.ai.<provider>.<agent>`; native providers get structured tools, chat providers the text
   catalog. One `policy::engine` per connection; an `allow_always` decision is
   recorded with `add_session_rule` scoped to the exact tool argv, `allow_once`
@@ -578,7 +579,7 @@ them as part of tool calling:
 | Transcript / sessions | `ai/transcript.{hpp,cpp}`, `ai/state.cpp`, `ai/sink_session.*` |
 | Compaction | `ai/compaction.{hpp,cpp}` |
 | Native transport | `ai/providers/provider.hpp`, `ai/providers/openai_compat.*`, `ai/cli.hpp` |
-| Agent loop | `agents/turn_loop.{hpp,cpp}`, `agents/standard.{hpp,cpp}`, `tools/ai.cpp` |
+| Agent nodes / turn driver | `agents/nodes.{hpp,cpp}`, `agents/agent_session.{hpp,cpp}`, `agents/turn_driver.{hpp,cpp}`, `agents/tool_batch.{hpp,cpp}`, `tools/ai.cpp` |
 | Catalog / sink | `tools/tools.cpp`, `tools/tools_run.cpp` |
 | MCP | `mcp/*`, `tools/mcp.cpp` |
 | ACP | `acp/*`, `tools/acp.cpp` |

@@ -367,9 +367,7 @@ namespace {
     dana::segment_outcome render_help_result(dana::tool_descriptor const& desc) {
         dana::segment_outcome outcome;
         std::ostringstream    help;
-        if (desc.render_help_fn != nullptr) {
-            desc.render_help_fn(help);
-        }
+        desc.render_help_fn(help);
         auto clean       = dana::sanitize::sanitize(help.str());
         outcome.out      = std::move(clean.text);
         outcome.redacted = clean.redacted;

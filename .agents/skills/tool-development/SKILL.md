@@ -10,7 +10,7 @@ tool is a `tools/<name>.cpp` that registers itself. There is no scripting
 runtime and no prompt-file scanning; the repo-wide guide is `../AGENTS.md`, and
 this skill is the working guide for this subtree.
 
-Companion skills: `chain-contract` (view/result/facts), `sinks`,
+Companion skills: `chain-contract` (basic_context/facts), `sinks`,
 `prompt-files-and-functions`, `agentic-chains`, `compression`, `history`,
 `runtime-helpers`, `completion`, `tool-calling`, `agents`, `file-filter`,
 `dogfooding` (use `prompt` itself to gather context and review changes).
@@ -19,7 +19,8 @@ Companion skills: `chain-contract` (view/result/facts), `sinks`,
 
 - `tools/<name>.cpp` — one self-registering tool per file.
 - `runtime/` — the dispatcher and shared helpers (the old "SDK"): chaining,
-  stage/view/result, facts, sinks, history, schema, extract, alias, and so on.
+  `basic_context`, facts, sinks, history, schema, extract, alias, coroutine
+  runtime (`co_task`, executor, cancellation), and so on.
 - `core/` — process, filesystem, git, glob, clipboard, strings, environment.
 - `extract/` — one self-registering Markdown extractor per file.
 - `compress/` — one self-registering compressor per file.
@@ -27,6 +28,80 @@ Companion skills: `chain-contract` (view/result/facts), `sinks`,
 - `app/prompt/main.cpp`, `app/md-extract/main.cpp`, `app/ai/main.cpp` — the
   three executables (`prompt`, `md.extract`, `ai.cli`).
 - `tests/unit/` and `tests/integration/` — unit tests and shell scripts.
+
+## Coroutine middleware architecture
+
+The execution model is a coroutine middleware pipeline:
+
+- **Node shape.** Every tool/agent is a lazy coroutine
+  `dana::node_task node(dana::basic_context& ctx)`, where
+  `using node_task = co_task<void>` (`runtime/co_task.hpp`). `co_task<T>` is
+  move-only, propagates exceptions, and is driven by `sync_wait` when a
+  synchronous caller needs a result.
+- **One context.** `dana::basic_context` (`runtime/basic_context.hpp`) merges
+  invocation input, captured output, result flags, published facts and the chain
+  cursor. `view` and `result` no longer exist. Fields are private; tools use
+  accessors/mutators and direct chain operations (`ctx.clear()`,
+  `ctx.replace_context()`, `ctx.append_context()`, `ctx.restore()`). Context
+  mutations are immediate and non-transactional: do fallible work before
+  mutating.
+- **Typed output.** Nodes emit `out_event`/`err_event` via `co_yield chunk`,
+  `co_yield out(chunk)`, `co_yield err(chunk)` or the callback bridge
+  `ctx.emit(...)`. `ctx.out()`/`ctx.err()`/`ctx.diagnostic_buffer()` are the
+  captured buckets; `ctx.write_stdout`/`write_stderr` route through the same
+  pipeline. Streaming is order-preserving; parallel outcomes are emitted in argv
+  order.
+- **Continuation.** `co_await ctx.next()` runs the next invocation through the
+  dispatcher step boundary, then resumes the caller; `co_await ctx.next_all()`
+  runs all remaining invocations. A node that never calls `next*` ends the chain
+  at the current step. The dispatcher owns the step boundary
+  (`runtime/step_boundary.*`): output flush/finish, facts merge, failure policy,
+  restore/clear/passthrough/stdin rules. Hooks never own continuations.
+- **Plan/cursor introspection.** `ctx.previous_tool()`, `ctx.next_tool()`,
+  `ctx.at_end()`, `ctx.at_body_end()` and `ctx.body_plan()` expose flattened
+  read-only chain/body navigation; no wrapper structs or barrier accessors.
+- **Hooks.** Tool-specific hooks stay on `tool_descriptor` (`preflight`,
+  `declare`, `finalize`, guards, after-call/batch). Cross-cutting hooks live in
+  `runtime/hook_registry.*`: `on_tool` pre/post, typed `on_input`/`on_output`
+  filters, and `on_exit`. There is no `on_sink`.
+- **Universal cosmetic flags.** `--head` is parsed once before invocation,
+  stripped from `ctx.args()`, exposed via `ctx.presentation()`/`ctx.head_lines()`,
+  and applied as an output-only `on_output` filter for every invocation. It never
+  limits stdin, embedded files or chain context; tools needing an input cap use
+  `--input-head`.
+- **Agents.** Agents are ordinary node functions (`agents/nodes.*`), not a class
+  or framework; shared mechanics are primitives (`agent_session`,
+  `run_turn_driver`, `tool_batch_state`, `agent_flags`, `agent_ui`). See the
+  `agents` skill.
+- **`.each`.** `.each` runs its structured body sub-plan in-process, not via
+  child `prompt` processes; nested loops are capped at depth 2. See the
+  `agentic-chains` skill.
+- **Async model.** The target is a single-threaded event-loop executor
+  (`runtime/executor.*`: epoll, timers, fd/pidfd watches) with no worker threads
+  by default; blocking calls remain blocking until migrated. Cooperative
+  cancellation uses `cancel_source`/`cancel_token` (`runtime/cancel.*`), async
+  child processes use `runtime/async_process.*`, and structured concurrency
+  (`runtime/async.hpp`: `scope`, `when_all`, `when_any`) keeps results
+  deterministic and cancels siblings on failure. Legacy fork-based parallel
+  batches remain behind the executor seam until the fork decision; the target
+  default is sequential execution. No workflow/graph layer is planned; agents
+  have no repo/project awareness in this scope.
+
+### Remaining middleware work
+
+- Wire cancellation into dispatcher SIGINT/timeouts, tool execution, process
+  waits, HTTP sends and agent turns; add pre-start/mid-process/mid-agent tests.
+- Add streaming/order regression tests for live vs captured output, diagnostic
+  buffering, step-boundary stream finishing, argv-order emission and redaction
+  placement.
+- Decide fork replacement after shared-state audit, cancellation and ordering
+  tests; wire structured concurrency and parallel `.each` items if kept.
+- Remove transitional adapters and sink-role marking: drop `chain_role::sink`/
+  barrier partitioning, legacy `run_sink_tool`/`sink.*` hacks, and any leftover
+  adapter paths; keep docs in sync.
+- Migrate `.cli`/`.exec` to async process primitives and provider
+  streaming/retry/agent turns to libcurl multi async HTTP.
+- `--head` behavior is user-owned; do not change it without direction.
 
 ## Chain parsing
 
@@ -100,9 +175,11 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
   context). It defaults to `.summary`.
 - The name is passed explicitly because dotted/dashed names (`git.diff`,
   `tse.find`, `clang-tidy`) cannot be derived from the identifier.
-- A **sink** sets `.role = chain_role::sink` (see the `sinks` skill). It needs
+- A **sink** currently sets `.role = chain_role::sink` (see the `sinks` skill),
+  but that role marking is transitional: the middleware target makes every node
+  an ordinary sequential step through the dispatcher step boundary. It needs
   only its executor, help renderer and stream flag; the dispatcher owns the
-  shared flags and the barrier ordering.
+  shared flags and the step ordering.
 - A tool that **embeds file content** sets `.files = file_effect::embeds`, and
   one that **changes the chain-wide file filter** (`.files.only`,
   `.files.exclude`, `.files.scope`) sets `.files = file_effect::filters`; both
@@ -118,7 +195,7 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
 - `.record` (default `true`) opts a tool out of the history store; the
   `.history*` family sets it to `false`, since browsing the store must not append
   to it.
-- `.preflight` runs before the batch forks (cheap validation only); `.declare`
+- `.preflight` runs before any batch executes (cheap validation only); `.declare`
   publishes argv-derived facts before the batch (see `chain-contract`).
 - `.finalize` is the **post-chain** hook, set on the same descriptor
   (`.finalize = &finalize_commit`). `runtime/finalize` runs it once per

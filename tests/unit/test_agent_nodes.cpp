@@ -194,7 +194,7 @@ namespace {
         fixture                       f;
         std::vector<std::string_view> args  = {"--provider", "mock", "--print-prompt"};
         auto const*                   plain = dana::find_tool("ai.plain");
-        check(plain != nullptr && plain->step_fn != nullptr, "ai.plain descriptor points at a node function");
+        check(plain != nullptr, "ai.plain descriptor points at a node function");
         if (plain == nullptr) {
             return;
         }
@@ -204,7 +204,7 @@ namespace {
 
         fixture     pf;
         auto const* plan = dana::find_tool("ai.plan");
-        check(plan != nullptr && plan->step_fn != nullptr, "ai.plan descriptor points at a node function");
+        check(plan != nullptr, "ai.plan descriptor points at a node function");
         if (plan == nullptr) {
             return;
         }

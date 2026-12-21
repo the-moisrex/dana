@@ -54,12 +54,12 @@ network. The registry, the fenced-region scanner and the planner live in
   publishes `keys::focus` from `signals::extract_focus(output)` (the compiler
   error sites and the `[  FAILED  ]` test names). `keys::focus` is
   newline-separated (`signals::parse_focus`/`join_focus`), and `.compress` reads
-  both facts from `prior_of(v)`; `--for MODE` overrides the intent.
+  both facts from `ctx.prior()`; `--for MODE` overrides the intent.
 - **`.compress [FILE…]`** (`tools/compress.cpp`) is an ordinary tool:
   with FILEs it compresses those files, and with no FILE it compresses the piped
   input (a fence-less source file is wrapped in a fence with a guessed language;
   a document already carrying fences is scanned for regions). A FILE argument is
-  resolved the way `.files` resolves one (`env_of(v).resolve_input_file`: exact path
+  resolved the way `.files` resolves one (`ctx.env().resolve_input_file`: exact path
   → git root → `git ls-files | fzf`), so a loose `history.hpp` finds the file
   anywhere in the tree. Flags: `--for`, `--level`, `--min-lines`, `--budget`,
   `--only`/`--skip`, `--project`, `--force`/`-f` and `--explain`. It

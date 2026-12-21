@@ -29,19 +29,22 @@ tools call it directly rather than shelling out.
   `… .extract .exec` work. A child `prompt` chain runs with the normal chain
   semantics.
 - **`.each [SELECTOR] [loop flags] BODY .end`** is a sink that loops `BODY` over
-  the engine's items (table rows, code blocks, sections, commands), one child
-  `prompt` per item, in parallel. A selector omitted here means the plan's
-  primary (`extract::primary`).
+  the engine's items (table rows, code blocks, sections, commands), running the
+  body's invocations in-process for each item. A selector omitted here means the
+  plan's primary (`extract::primary`). Items currently run sequentially; `--jobs`
+  is parsed for forward compatibility but does not yet parallelize.
 
 ## Bodies and the parser
 
 `.each` registers with `.takes_body = true`, so `parse_chain` keeps the raw body
-tokens as `prompt_invocation::body` (a `string_view` span in `view::body`) and
-the dispatcher's flag/help parser never sees them. The body starts at the first
-dot token; everything before it is `.each`'s own flags and selector. Bodies
-nest by counting `.each` openers, and a missing or unexpected `.end` is a parse
-error (exit 2). The body is a normal chain, never a quoted string; item data is
-substituted into its tokens before the child runs.
+tokens as `prompt_invocation::body` (a `string_view` span, exposed as
+`ctx.body()`) and parses the body as its own linear chain into
+`prompt_invocation::body_invocations` (exposed as `ctx.body_plan()`). The
+dispatcher's flag/help parser never sees body tokens. The body starts at the
+first dot token; everything before it is `.each`'s own flags and selector.
+Bodies nest by counting `.each` openers, and a missing or unexpected `.end` is a
+parse error (exit 2). The body is a normal chain, never a quoted string; item
+data is substituted into its tokens before the in-process invocation runs.
 
 `.exec -- COMMAND…` is the other parser-level rule: `--` gives the sink the
 rest of argv so a child `prompt` chain (`.exec -- prompt .tse …`) is not split
@@ -67,10 +70,14 @@ allowed (it is dynamic, so the child's policy approves the resolved command).
 
 ## Execution and permissions
 
-Each `.each` item is a child `prompt` process with `PROMPT_INNER=1`,
-`PROMPT_INNER_DEPTH` (parent + 1; loops are capped at depth 2) and
-`PROMPT_INNER_ALLOW` (the static-program grants). The parent owns the clipboard
-and prints one redaction legend, so an inner process does neither.
+Each `.each` item runs its body's invocations **in-process** through
+`run_invocation_list` (`chain_cursor`/`step_boundary`/`invoke_tool` over a fresh
+child `basic_context`), not by spawning a child `prompt` process. Nested loops
+are capped at depth 2 via `g_each_depth`. The parent owns the clipboard and
+prints one redaction legend, so the inner invocations do neither. While a body
+runs, `.each` sets `PROMPT_INNER_ALLOW` (the static-program grants) and
+`PROMPT_INNER_YES` (when `--yes`) in the environment for the policy engine, then
+restores the previous values.
 
 `policy::engine` (`runtime/policy.*`) decides commands. Built-ins allow `tse*`
 and `md.extract`, the read-only inspection commands an agent needs constantly
@@ -91,19 +98,20 @@ overrides a deny. An ask with no `/dev/tty` is a soft failure with the rule
 hint. Tools are trusted code, but a generated `prompt …` chain is displayed
 whole and approved through `require_chain`. `.each` pre-approves the static
 `.exec` programs in its body once and passes the program names as
-`PROMPT_INNER_ALLOW`; a dynamic command asks in the child.
+`PROMPT_INNER_ALLOW`; a dynamic command asks when it first exists.
 
-`.each` flags: `-j/--jobs N` (default min(items, 8), capped at 64), `--limit N`,
-`--stdin`, `--print`, `--list`, `--json`, `--no-header`, `--keep-files`,
-`--on-item-error stop|skip|keep`, `--timeout SEC` (600), `--yes`. `--print`
-prints the substituted body commands without running them.
+`.each` flags: `-j/--jobs N` (parsed; items currently run sequentially),
+`--limit N`, `--stdin`, `--print`, `--list`, `--json`, `--no-header`,
+`--keep-files`, `--on-item-error stop|skip|keep`, `--timeout SEC` (600),
+`--yes`. `--print` prints the substituted body commands without running them.
 
 Tests: `tests/unit/test_chaining.cpp` covers the `.expect` plan, the selector
 grammar and `split_command`/`parse_exec_args` (`test_agent_commands`), the
 `.each` body and `--` cases, and the `.exec` chain cases;
-`tests/integration/test_extract_bind.sh` exercises the binding/`save.stem`
-round-trip end to end; `tests/unit/test_agent_loop.cpp` covers the loop's tool
-feed-back and exhaustion.
+`tests/unit/test_each_inprocess.cpp` covers in-process body execution and nested
+loops; `tests/integration/test_extract_bind.sh` exercises the binding/`save.stem`
+round-trip end to end; `tests/unit/test_agent_loop.cpp` covers the turn driver's
+tool feed-back and exhaustion.
 
 # Markdown extractor engine (`runtime/extract.*`)
 

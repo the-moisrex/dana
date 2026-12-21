@@ -1,18 +1,9 @@
 #include "../runtime/args.hpp"
-#include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <filesystem>
-#include <string>
 
-namespace dana {
-
-    static void execute_branchless_impl(basic_context& v) {
-        auto opts = file_options_or_throw(v);
-
-        std::string output;
-        output +=
-          R"PROMPT(Rewrite this C++ code to be branchless. Eliminate all conditional branches (if, else, switch, early returns in hot loops) that harm branch prediction.
+constexpr std::string_view prompt =
+  R"PROMPT(Rewrite this C++ code to be branchless. Eliminate all conditional branches (if, else, switch, early returns in hot loops) that harm branch prediction.
 
 Use these techniques — each in the shortest sentence:
 
@@ -42,42 +33,13 @@ OUTPUT:
 - Briefly explain which branches you removed and why.
 - Provide a git diff for the changes.
 )PROMPT";
-        output += '\n';
 
-        std::string error;
-        auto        sources = collect_file_args(v);
-        for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode());
-        }
-        for (auto arg : sources.missing) {
-            error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
-        }
-
-        v.out()               = std::move(output);
-        v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_branchless(basic_context& ctx) {
-        execute_branchless_impl(ctx);
-        co_return;
-    }
-
-    static void render_help_branchless(std::ostream& os) {
-        os << file_usage_help("branchless") << R"EOF(
-Rewrite this C++ code to be branchless.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
-
-    // This file is the prompt: it implements it and registers it at static-init time
-    // (no central list — see sdk/tool_registry.hpp).
-    DANA_TOOL({
-      .name           = "branchless",
-      .summary        = "Rewrite this C++ code to be branchless.",
-      .render_help_fn = &render_help_branchless,
-      .step_fn        = &execute_branchless,
-      .category       = dana::tool_category::code,
-    });
-
-} // namespace dana
+// This file is the prompt: it implements it and registers it at static-init time
+// (no central list — see sdk/tool_registry.hpp).
+DANA_TOOL({
+  .name           = "branchless",
+  .summary        = "Rewrite this C++ code to be branchless.",
+  .render_help_fn = "Rewrite this C++ code to be branchless." | dana::as_prompt,
+  .step_fn        = prompt | dana::as_prompt,
+  .category       = dana::tool_category::code,
+});

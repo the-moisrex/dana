@@ -26,6 +26,13 @@ sink does not touch the AI code or the dispatcher: the descriptor role makes
 `main.cpp` batch everything before it, hand the sink the accumulated `ctx.text()`,
 and let its answer become the context later segments see.
 
+> **Transitional role:** `chain_role::sink` is still what the dispatcher and
+> `.each` inspect today, but the coroutine-middleware target removes sink/barrier
+> role marking entirely: every node becomes an ordinary sequential step and the
+> dispatcher's step boundary handles facts, failure policy, restore/clear and
+> output flushing. Shared context flags are parsed universally. The descriptor
+> role is therefore migration debt, not a required part of the target contract.
+
 - **Shared flags are dispatcher-owned** (`runtime/sink_types.hpp` + `sink.hpp`):
   `--on-error abort|continue|skip` (default abort), `--with-context`,
   `--show-context` and `--head N`. `parse_sink_args` removes them once in
@@ -35,11 +42,13 @@ and let its answer become the context later segments see.
   is the shared helper behind it, applied before the redaction legend is
   prepended). A barrier's stderr is printed by the dispatcher and is never part
   of the chain context.
-- **Streaming:** use `ctx.write_stdout(chunk)` and `ctx.write_stderr(chunk)`.
-  They append to `ctx.out()`/`ctx.err()` and, when the dispatcher enabled
-  streaming, call `ctx.stream().stdout_writer`/`ctx.stream().stderr_writer`
-  immediately. `run_sink_tool(ctx, argv, stdin, timeout)` wires both to
-  `process::command`'s `on_stdout`/`on_stderr` tee callbacks.
+- **Streaming:** use `ctx.write_stdout(chunk)` and `ctx.write_stderr(chunk)`
+  (or `co_yield chunk` / `co_yield err(chunk)` in coroutine nodes). They append
+  to `ctx.out()`/`ctx.err()` and, when the dispatcher enabled streaming, call
+  `ctx.stream().stdout_writer`/`ctx.stream().stderr_writer` immediately. The
+  legacy `run_sink_tool(ctx, argv, stdin, timeout)` helper still wires both to
+  `process::command`'s `on_stdout`/`on_stderr` tee callbacks, but is slated for
+  removal; new code uses the context helpers directly.
 - **Terminal rendering:** a tool-backed sink's stdout is a pipe, so a tool that
   checks `isatty()` would drop its color/Markdown. Pass its force-terminal flag
   when `isatty(STDOUT_FILENO)`, keep the styled bytes display-only, and take the
@@ -69,14 +78,14 @@ and let its answer become the context later segments see.
   failure taint unchanged. Register such a silent sink with `stream_output=false`
   so the dispatcher does not open an output separator for it; piped stdin is
   kept in the accumulated context instead of being spent by that sink. A sink
-  that must reset the context sets the output flag `r.clear` (like
-  `r.no_clipboard`): once that sink succeeds, the dispatcher drops the
-  accumulated text, the filename hint, the redaction flag, the barrier stderr
-  and the source-batch taint, while emitted output, the clipboard and the exit
-  status stay untouched. `.clear` (`tools/clear.cpp`) does only that;
+  that must reset the context calls `ctx.set_clear(true)` (or `ctx.clear()`
+  directly): once that sink succeeds, the dispatcher drops the accumulated text,
+  the filename hint, the redaction flag, the barrier stderr and the source-batch
+  taint, while emitted output, the clipboard and the exit status stay untouched.
+  `.clear` (`tools/clear.cpp`) does only that;
   `.flush` (`tools/save.cpp`) does it after a completed write, so a failed
   save keeps the context. A tool that knows a good filename publishes the
-  basename stem as the `keys::save_stem` fact (`r.published.set(keys::save_stem,
+  basename stem as the `keys::save_stem` fact (`ctx.published().set(keys::save_stem,
   stem)`), which the dispatcher carries through parallel children to later
   sinks; a tool with no preferred name simply publishes nothing. `.save`
   (`tools/save.cpp`) is the reference passthrough sink: it writes the same
@@ -94,17 +103,17 @@ and let its answer become the context later segments see.
   source tools — a source never receives the chain context, which is exactly
   why copying has to be a sink.
 - **Stash snapshots:** `.stash` (`tools/stash.cpp`) is a silent sink that
-  reads `view.chain` (the raw `chain_state`, not the legend-prefixed
-  `view.text`) and `view.prior`, and writes one JSON file per name through
+  reads `ctx.chain()` (the raw `chain_state`, not the legend-prefixed
+  `ctx.text()`) and `ctx.prior()`, and writes one JSON file per name through
   `runtime/stash.{hpp,cpp}`. `.stashed` (`tools/stashed.cpp`) is the restore
-  sink: it sets `result::restore` (a whole `chain_state`) and
-  `result::restore_append`; the dispatcher assigns it in `update_from_sink`
-  without deriving anything from the sink's output. It registers
-  `keeps_stdin=true` (`tool_descriptor::keeps_stdin`), so a pending pipe is
-  left for a later sink instead of being folded into the context it replaces;
-  `result::silent` keeps `--quiet` out of stdout/clipboard while the context is
-  still restored. `.stash.list`/`.stash.show`/`.stash.drop` are ordinary
-  `record=false` tools.
+  sink: it calls `ctx.set_restore(chain_state)` (and optionally
+  `ctx.set_restore_append(true)`); the dispatcher assigns it in
+  `update_from_sink` without deriving anything from the sink's output. It
+  registers `keeps_stdin=true` (`tool_descriptor::keeps_stdin`), so a pending
+  pipe is left for a later sink instead of being folded into the context it
+  replaces; `ctx.set_silent(true)` keeps `--quiet` out of stdout/clipboard while
+  the context is still restored. `.stash.list`/`.stash.show`/`.stash.drop` are
+  ordinary `record=false` tools.
 - **Path transforms:** `.paths.hide` and `.paths.reveal`
   (`tools/paths_alias.cpp`) are silent sinks that rewrite the context in
   place and emit nothing. `.paths.hide` maps the working directory, the git root
@@ -151,9 +160,11 @@ and let its answer become the context later segments see.
   `-c`/`--reply` state flags itself. `--any` continues the globally newest chat
   instead of this terminal's. Every AI sink publishes `keys::ai_provider` and
   `keys::ai_answer`, so a chained `.ai.reply` drops the answer it would
-  otherwise re-send and keeps only the newly appended text. `.ai.<provider>.<agent>` and its
-  `.chat.<provider>.loop` / `ai.<provider>.loop` aliases reuse the same session
-  setup and run many turns on one conversation (see the `agents` skill). The state layout
+  otherwise re-send and keeps only the newly appended text.
+  `.ai.<provider>.<agent>` and `.chat.<provider>.<agent>` reuse the same session
+  setup and run many turns on one conversation through the ordinary agent node
+  functions (see the `agents` skill); `.ai.<provider>` defaults to the `plain`
+  node. The state layout
   lives in `ai/state.cpp`: the plain `ai/<provider>.json` (for `-c`) is
   mirrored per terminal under `ai/terminals/<scope>/<provider>.json` with a
   `last` marker (and a global `ai/last`); `<scope>` is

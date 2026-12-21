@@ -70,9 +70,10 @@ yourself.
 - **It tests the product.** Every chain you run exercises the dispatcher,
   sinks, extractors and providers you are editing. A broken chain is a real
   finding, not a hypothetical.
-- **One invocation beats many.** A single chain runs its independent segments in
-  parallel and keeps the context in-process; separate shell calls re-read files,
-  re-pay startup and lose the accumulated context.
+- **One invocation beats many.** A single chain runs its segments together
+  (independent ones still use forked parallel batches today; the middleware
+  target is sequential-by-default) and keeps the context in-process; separate
+  shell calls re-read files, re-pay startup and lose the accumulated context.
 
 ## Gather information with deterministic tools
 
@@ -156,9 +157,9 @@ model call the repo's tools across turns (see the `agents` skill). Use
 ## Batch everything into one chain
 
 **Pack as many steps as the task needs into one `prompt` invocation.** The chain
-is the batch: segments before a sink are gathered together (independent ones run
-in parallel), the sink sees the combined context, and later segments see its
-answer.
+is the batch: segments before a sink are gathered together (independent ones
+still run in forked parallel batches today; sequential is the middleware target),
+the sink sees the combined context, and later segments see its answer.
 
 ```bash
 # One invocation: gather the registration code, the tests and the diff,
@@ -170,10 +171,11 @@ prompt .note "Review these changes for correctness and missing tests." \
        .chat.dseek --no-thinking
 ```
 
-- Put **deterministic gathering first**, the **AI call last** — the sink is a
-  barrier, so everything before it is one context.
-- Repeat work with `.each … .end` (one child run per item) instead of a shell
-  loop; run a command with `.exec -- …` instead of a separate shell call.
+- Put **deterministic gathering first**, the **AI call last** — the sink sees the
+  accumulated context as one batch.
+- Repeat work with `.each … .end` (the body runs in-process for each item)
+  instead of a shell loop; run a command with `.exec -- …` instead of a separate
+  shell call.
 - When you do need the shell, still make **one** call that runs the whole chain;
   do not launch ten separate `prompt` processes.
 - In the agent harness, issue independent tool calls together in a single batch

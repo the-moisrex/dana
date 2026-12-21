@@ -13,7 +13,7 @@ protocol types); the session itself still goes through the child process, so the
 UI never drives the engine in-process.
 
 Companion skills: `tool-development` (build/lint/tool registration),
-`chain-contract` (view/result/facts), `sinks`, `tool-calling`, `agents`.
+`chain-contract` (basic_context/facts), `sinks`, `tool-calling`, `agents`.
 
 ## Build, run, test
 
@@ -349,9 +349,10 @@ calls `state::remove_empty_sessions` to clear empty rows left by older builds.
 
 ### Agents
 
-The agent is the controller that owns the turn loop and tool set: `plain` is a
-single turn with no tools, `plan` is read-only, and `build` has the full catalog.
-`Shift+Tab` (a bare `backtab` key with `mods == 0`) cycles the active agent;
+Each built-in agent is an ordinary node function (`plain` is a single turn with
+no tools, `plan` and `explore` are read-only, `build` has the full catalog); the
+ACP agent drives the same `run_turn_driver`/`agent_session` primitives as
+`.ai.<provider>.<agent>`. `Shift+Tab` (a bare `backtab` key with `mods == 0`) cycles the active agent;
 `Ctrl+Shift+Tab` still means previous tab, so the two never collide. Each tab
 remembers its agent (`app::tab::agent`) and the header/status bar paint an agent
 badge in an agent-specific color. Presentation lives in the TUI, not the

@@ -12,14 +12,18 @@ Companion skills: `tool-development`, `file-filter`, `sinks`, `history`.
 One type owns the invocation: `dana::basic_context` (`runtime/basic_context.hpp`)
 is everything a segment may **read** and everything it may **produce**. Tools
 are middleware nodes (`dana::node_task node(dana::basic_context& ctx)`) that
-emit typed output events or write through the context directly. Forked parallel
-segments still operate on independent per-segment contexts and never share
-mutable chain state.
+emit typed output events (`co_yield chunk`, `co_yield out(chunk)`,
+`co_yield err(chunk)`) or write through the context directly. Today independent
+segments without piped stdin still run in forked parallel batches on independent
+per-segment contexts and never share mutable chain state; the middleware target
+is sequential execution by default, with any parallel batch opt-in behind the
+executor seam.
 
 - **Reading** (`ctx.`): `ctx.name()`, `ctx.args()` (a span — `.empty()`,
   `.size()`, indexed), `ctx.text()` (the accumulated chain context, which a
   sink reads), `ctx.body()` (the raw `.each` body tokens, empty for every tool
-  that is not registered with `takes_body`) and `ctx.stream()` (the
+  that is not registered with `takes_body`; `ctx.body_plan()` exposes the parsed
+  structured body invocations) and `ctx.stream()` (the
   live-terminal writers, set by the dispatcher for a streaming sink only).
   `ctx.prior()` holds facts earlier segments declared or published,
   `ctx.env()` (`git_root`/`exe_path`/…), `ctx.input()` is the shared stdin, and
@@ -43,11 +47,11 @@ mutable chain state.
   `embed_stdin(ctx.input().text(), …)` formatting it). `ctx.input().piped()`
   says a pipe was attached at all; `ctx.input().available()` says nobody has
   read it yet.
-- **Parallelism:** with no piped stdin the dispatcher runs independent segments
-  in parallel (forked children; tools must not assume they are the only
+- **Parallelism:** with no piped stdin the dispatcher currently runs independent
+  segments in parallel (forked children; tools must not assume they are the only
   segment running) and emits their results in argv order. Piped stdin keeps the
   chain sequential. A forked segment sees the **declarations** collected before
-  the batch (that is what they are for) but never a sibling's `r.published`
+  the batch (that is what they are for) but never a sibling's `ctx.published()`
   artifacts: those are folded back by the parent once the batch completes, and
   only later runs read them. A batch containing a file source (`file_effect::embeds`)
   or a file-filter step (`file_effect::filters`) is therefore run **sequentially**, in
@@ -80,7 +84,7 @@ order resolve the same instrument. `.delegate` and `.expect` publish
 `keys::save_wants_name` (a presence-only marker, with no target of its own) so
 `.delegate` can ask the AI to name the file. File tools share `keys::files`
 (`files.emitted`), the newline-separated canonical paths whose content the chain
-has already embedded: a tool builds a `file_scope` from `prior_of(v)`
+has already embedded: a tool builds a `file_scope` from `ctx.prior()`
 (`runtime/file_scope.hpp`), skips `seen()` files, `mark()`s what it embeds and
 publishes the ordered union as its artifact, so
 `prompt .read.grep X .files.grep X .files X .read X` embeds each file once. A
@@ -104,7 +108,9 @@ absolute directory, last writer wins). Every file tool builds a
 The fork wire (`runtime/wire.hpp`) carries a `segment_outcome` — stdout, stderr, the
 separate stderr buffer, the published facts, the output flags and the exit
 status — as one length-prefixed blob per child; `drain_all()` polls every child
-pipe at once instead of draining them in turn.
+pipe at once instead of draining them in turn. The same `segment_outcome` shape
+is what the extracted `step_boundary` consumes for every invocation, including
+in-process `.each` bodies.
 
 ## Output bytes
 

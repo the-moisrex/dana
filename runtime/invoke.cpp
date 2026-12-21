@@ -12,9 +12,6 @@ namespace dana {
         ctx.check_cancelled();
         run_tool_pre(ctx);
         try {
-            if (desc.step_fn == nullptr) {
-                throw tool_error{3, "prompt: tool '" + std::string(desc.name) + "' has no executor\n"};
-            }
             node_task task = desc.step_fn(ctx);
             while (!task.done()) {
                 task.resume();

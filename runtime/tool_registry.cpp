@@ -159,7 +159,7 @@ namespace dana {
     }
 
     bool register_tool(tool_descriptor desc) noexcept try {
-        if (desc.name.empty() || (desc.step_fn == nullptr)) [[unlikely]] {
+        if (desc.name.empty()) [[unlikely]] {
             std::println(stderr, "prompt: register_tool: a tool needs a name and an executor");
             std::abort();
         }

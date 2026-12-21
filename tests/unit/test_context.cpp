@@ -270,7 +270,7 @@ namespace {
 
     void test_note_and_clear() {
         auto const* note_desc = dana::find_tool("note");
-        check(note_desc != nullptr && note_desc->step_fn != nullptr, "note is a middleware node");
+        check(note_desc != nullptr, "note is a middleware node");
         if (note_desc != nullptr) {
             fixture                       f;
             std::vector<std::string_view> args = {"hello"};
@@ -294,7 +294,7 @@ namespace {
         }
 
         auto const* clear_desc = dana::find_tool("clear");
-        check(clear_desc != nullptr && clear_desc->step_fn != nullptr, "clear is a middleware node");
+        check(clear_desc != nullptr, "clear is a middleware node");
         if (clear_desc != nullptr) {
             fixture f;
             f.chain.text     = "to clear\n";

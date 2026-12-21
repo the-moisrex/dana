@@ -36,12 +36,10 @@ namespace dana {
         for (auto const* desc : sorted) {
             output += std::format("=== {} ===\n", std::string(desc->name));
 
-            std::string body;
-            if (desc->render_help_fn != nullptr) {
-                std::ostringstream oss;
-                desc->render_help_fn(oss);
-                body = oss.str();
-            }
+            std::string        body;
+            std::ostringstream oss;
+            desc->render_help_fn(oss);
+            body = oss.str();
             if (body.empty()) {
                 body = "(no help)";
             }

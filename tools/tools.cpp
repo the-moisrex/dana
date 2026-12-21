@@ -257,10 +257,7 @@ namespace dana {
             if (desc.input) {
                 return *desc.input;
             }
-            std::string help;
-            if (desc.render_help_fn != nullptr) {
-                help = help_text(desc.render_help_fn);
-            }
+            auto const help = help_text(desc.render_help_fn);
             return schema::from_help(help);
         }
 

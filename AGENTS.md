@@ -26,7 +26,7 @@ location for OpenCode and other agent tools, so no config file is needed.
 | `runtime-helpers` | Reference for every `runtime/` helper so tools reuse them instead of re-open-coding loops. |
 | `completion` | `--complete` / `--complete-line`, flag auto-completion, positional callbacks, function/prompt-file candidates. |
 | `tool-calling` | The tool-calling harness: typed schemas, `schema::parse`, `.tools`, `.tools.run`, extractors, canonical call/result, the shared executor, native vs text transports, sessions/transcript, the policy engine, compaction, MCP and ACP. |
-| `agents` | The `agents/` core: stateful controllers that own the agentic loop, the chat/API bridges, toolset/tool_runner/permission, auto-registered `.ai.*`/`.chat.*` names, per-turn agent persistence, path aliasing, and the `plain`/`plan`/`build` agents. **Start here for any AI-agent work.** |
+| `agents` | The `agents/` layer: ordinary agent node functions, `agent_session`, flags/UI/tool-batch/turn-driver/permission/prompt-builder helpers, auto-registered `.ai.*`/`.chat.*` names, path aliasing, and the `plain`/`plan`/`build`/`explore` nodes. **Start here for any AI-agent work.** |
 | `lsp` | The native LSP client behind `lsp.*` (symbols, definition, references, hover, rename, diagnostics, servers, request), the reusable broker and `.lsp.json` overrides. |
 | `tui` | `dana-tui` under `tui/`: the ACP client/agent split, chain mode (`.note`/`.reply`), the cell screen and element layout, the app model/view, input handling, autocomplete, and the snapshot/selftest/test workflow. |
 
