@@ -28,7 +28,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_gh_issue_impl(basic_context& v) {
+    static node_task execute_gh_issue(basic_context& v) {
         // init_prompt --no-files: everything is treated as the issue number.
         auto rest = positional_args(v);
 
@@ -109,13 +109,8 @@ Follow existing code conventions, patterns, and project structure.
             throw soft_error{std::move(error), std::move(output)};
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = error;
-    }
-
-    static node_task execute_gh_issue(basic_context& ctx) {
-        execute_gh_issue_impl(ctx);
-        co_return;
     }
 
     static void render_help_gh_issue(std::ostream& os) {

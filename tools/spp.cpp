@@ -391,7 +391,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_spp_impl(basic_context& v) {
+    static node_task execute_spp(basic_context& v) {
         auto const head_lines = head_lines_or_throw(v);
         auto       request    = parse_spp_args(v.args());
 
@@ -641,13 +641,8 @@ namespace dana {
         }
 
         // output += "Use the symbol context above when analyzing the issue.";
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = {};
-    }
-
-    static node_task execute_spp(basic_context& ctx) {
-        execute_spp_impl(ctx);
-        co_return;
     }
 
     static void render_help_spp(std::ostream& os) {

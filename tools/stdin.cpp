@@ -5,19 +5,15 @@
 
 namespace dana {
 
-    static void execute_stdin_impl(basic_context& v) {
+    static node_task execute_stdin(basic_context& v) {
         // bash's `if ! embed_stdin` branch: no piped stdin is a hard error.
         if (!v.input().piped()) {
             throw soft_error{"prompt stdin: No input. Pipe something to stdin.\n"};
         }
 
-        v.out() = embed_stdin(v.input().text(), std::nullopt);
+        std::string const dana_yield_chunk(embed_stdin(v.input().text(), std::nullopt));
         v.input().spend();
-    }
-
-    static node_task execute_stdin(basic_context& ctx) {
-        execute_stdin_impl(ctx);
-        co_return;
+        co_yield std::string_view(dana_yield_chunk);
     }
 
     static void render_help_stdin(std::ostream& os) {

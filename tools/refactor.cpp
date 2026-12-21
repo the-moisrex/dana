@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_refactor_impl(basic_context& v) {
+    static node_task execute_refactor(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Refactor this while preserving behavior.
@@ -29,13 +29,8 @@ Keep the diff as small and safe as possible.
                      "regular file.\n";
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_refactor(basic_context& ctx) {
-        execute_refactor_impl(ctx);
-        co_return;
     }
 
     static void render_help_refactor(std::ostream& os) {

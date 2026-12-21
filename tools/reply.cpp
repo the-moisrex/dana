@@ -18,7 +18,7 @@ namespace dana {
     // (`.ai.reply`/`.chat.reply`) so the existing conversation continues. Run
     // outside a session (or before any actor), it explains what is missing
     // instead of guessing.
-    static void execute_reply_impl(basic_context& v) {
+    static node_task execute_reply(basic_context& v) {
         char const* const raw   = std::getenv("DANA_REPLY_ACTOR");
         std::string const actor = (raw != nullptr) ? raw : "";
         if (actor.empty()) [[unlikely]] {
@@ -67,10 +67,7 @@ namespace dana {
         child.set_stream(v.stream());
         invoke_tool(*desc, child);
         v.adopt_output(std::move(child));
-    }
 
-    static node_task execute_reply(basic_context& ctx) {
-        execute_reply_impl(ctx);
         co_return;
     }
 

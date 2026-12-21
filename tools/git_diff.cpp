@@ -24,7 +24,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_diff_impl(basic_context& v) {
+    static node_task execute_git_diff(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         if (!git::is_inside_worktree()) [[unlikely]] {
@@ -61,9 +61,8 @@ namespace dana {
                 output += trim_context_nl(diff_output, opts.head_lines);
                 output += "```\n";
             } else {
-                v.out().clear();
                 v.diagnostic_buffer() = "No diffs found for the specified files.\n";
-                return;
+                co_return;
             }
         } else {
             std::vector<std::string> pathspec;
@@ -120,18 +119,12 @@ namespace dana {
             }
 
             if (unstaged_diff.empty() && untracked.empty()) {
-                v.out().clear();
                 v.diagnostic_buffer() = "No changes found in the working tree.\n";
-                return;
+                co_return;
             }
         }
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_git_diff(basic_context& ctx) {
-        execute_git_diff_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_git_diff(std::ostream& os) {

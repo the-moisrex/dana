@@ -101,8 +101,13 @@ namespace {
     // Incremental stdout/clipboard emitter for sink chains. Streamed sink output
     // has already reached the terminal; it only needs to enter the clipboard and
     // affect the separator state.
+    class live_block_writer;
+
     class output_emitter {
       public:
+        void begin_block(live_block_writer* writer);
+        void end_block(live_block_writer* writer);
+
         void emit(std::string_view output, bool no_clipboard, bool redacted) {
             output = dana::text::strip_newlines(output);
             if (output.empty()) {
@@ -209,13 +214,14 @@ namespace {
             }
         }
 
-        bool        first_stdout_        = true;
-        bool        stream_started_      = false;
-        bool        stream_has_bytes_    = false;
-        bool        stream_ends_newline_ = false;
-        bool        stdout_legend_       = false;
-        bool        clipboard_legend_    = false;
-        std::string clipboard_;
+        live_block_writer* active_writer_       = nullptr;
+        bool               first_stdout_        = true;
+        bool               stream_started_      = false;
+        bool               stream_has_bytes_    = false;
+        bool               stream_ends_newline_ = false;
+        bool               stdout_legend_       = false;
+        bool               clipboard_legend_    = false;
+        std::string        clipboard_;
     };
 
     // The live writer for an ordinary (non-sink) segment: sanitises complete
@@ -225,7 +231,9 @@ namespace {
     // normal sanitize + append_block path, so streamed and captured output agree.
     class live_block_writer {
       public:
-        explicit live_block_writer(output_emitter& emitter) : m_emitter(&emitter) {}
+        explicit live_block_writer(output_emitter& emitter) : m_emitter(&emitter) {
+            m_emitter->begin_block(this);
+        }
 
         void write(std::string_view chunk) {
             m_pending.append(chunk);
@@ -234,22 +242,37 @@ namespace {
 
         void finish() {
             process(true);
-            if (m_has_content) {
-                // append_block strips trailing '\n' only, so a trailing '\r' is
-                // content and survives before the final newline.
-                while (!m_pending_newlines.empty() && m_pending_newlines.back() == '\n') {
-                    m_pending_newlines.pop_back();
-                }
-                if (!m_pending_newlines.empty()) {
-                    m_emitter->stream_write(m_pending_newlines, false);
-                    m_pending_newlines.clear();
-                }
-                m_emitter->stream_write("\n", false);
-            }
+            flush_trailing_newline();
             m_emitter->end_stream_block();
+            m_emitter->end_block(this);
+        }
+
+        // A continuation node (`ctx.next()`) runs the next segment before this
+        // writer finishes. Flush our buffered trailing newline first so the
+        // nested segment's live output starts on its own line.
+        void flush_before_nested() {
+            process(true);
+            flush_trailing_newline();
         }
 
       private:
+        void flush_trailing_newline() {
+            if (!m_has_content) {
+                return;
+            }
+            // append_block strips trailing '\n' only, so a trailing '\r' is
+            // content and survives before the final newline.
+            while (!m_pending_newlines.empty() && m_pending_newlines.back() == '\n') {
+                m_pending_newlines.pop_back();
+            }
+            if (!m_pending_newlines.empty()) {
+                m_emitter->stream_write(m_pending_newlines, false);
+                m_pending_newlines.clear();
+            }
+            m_emitter->stream_write("\n", false);
+            m_has_content = false;
+        }
+
         void process(bool flush_all) {
             std::size_t start = 0;
             for (std::size_t i = 0; i < m_pending.size(); ++i) {
@@ -303,6 +326,19 @@ namespace {
         bool            m_has_content = false;
         bool            m_redacted    = false;
     };
+
+    inline void output_emitter::begin_block(live_block_writer* writer) {
+        if (active_writer_ != nullptr && active_writer_ != writer) {
+            active_writer_->flush_before_nested();
+        }
+        active_writer_ = writer;
+    }
+
+    inline void output_emitter::end_block(live_block_writer* writer) {
+        if (active_writer_ == writer) {
+            active_writer_ = nullptr;
+        }
+    }
 
     dana::segment_outcome run_prompt(dana::basic_context ctx, dana::tool_descriptor const& desc) {
         dana::segment_outcome outcome;

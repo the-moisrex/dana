@@ -476,7 +476,7 @@ than inventing missing source or hunk coordinates.
 
     } // namespace
 
-    static void execute_verify_impl(basic_context& v) {
+    static node_task execute_verify(basic_context& v) {
         auto const head_lines = head_lines_or_throw(v);
         auto       pos_args   = positional_args(v);
         // positional_args drops --no-dedup; verify forwards it to git-dirty so the
@@ -522,8 +522,8 @@ than inventing missing source or hunk coordinates.
         // Prompt-only: emit just the instructions, skip git/context entirely.
         if (opts.prompt_only) {
             std::string output{verify_instructions()};
-            v.out() = std::move(output);
-            return;
+            co_yield output;
+            co_return;
         }
 
         // `.spp` also publishes the source ranges it emitted. Unless `+all`/`+file`
@@ -557,7 +557,6 @@ than inventing missing source or hunk coordinates.
             if (v.index() == 0 && !piped) [[unlikely]] {
                 throw soft_error{std::string(message)};
             }
-            v.out().clear();
             v.diagnostic_buffer() = std::string(message);
             v.published().set(fact_keys::no_changes, "1");
         };
@@ -618,7 +617,7 @@ than inventing missing source or hunk coordinates.
 
             if (sub.out().empty()) [[unlikely]] {
                 no_changes("No changes found in the repository. Nothing to verify.\n");
-                return;
+                co_return;
             }
 
             context = std::move(sub.out());
@@ -629,7 +628,7 @@ than inventing missing source or hunk coordinates.
             context = filter.filter_diff(context);
             if (context.empty()) [[unlikely]] {
                 no_changes("No changes left after applying --exclude/--only filters.\n");
-                return;
+                co_return;
             }
         }
 
@@ -637,7 +636,7 @@ than inventing missing source or hunk coordinates.
             context = filter_symbol_context(context, ranges);
             if (context.empty()) [[unlikely]] {
                 no_changes("No changes left after narrowing to the selected symbols.\n");
-                return;
+                co_return;
             }
         }
 
@@ -647,12 +646,7 @@ than inventing missing source or hunk coordinates.
             output.push_back('\n');
         }
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_verify(basic_context& ctx) {
-        execute_verify_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_verify(std::ostream& os) {

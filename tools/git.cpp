@@ -34,7 +34,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_impl(basic_context& v) {
+    static node_task execute_git(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         // parse_arguments leaves the non-flag files in ARGS (with --head N removed).
@@ -93,12 +93,7 @@ Common scenarios you can help with:
         if (!error.empty()) {
             v.diagnostic_buffer() = std::move(error);
         }
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_git(basic_context& ctx) {
-        execute_git_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_git(std::ostream& os) {

@@ -56,7 +56,7 @@ namespace dana {
         out_files.insert(out_files.end(), dir_files.begin(), dir_files.end());
     }
 
-    static void execute_files_impl(basic_context& v) {
+    static node_task execute_files(basic_context& v) {
         auto              opts      = file_options_or_throw(v);
         auto const        file_args = positional_args(v);
         file_filter const filter    = file_filter::from(v.prior(), v.env());
@@ -136,16 +136,11 @@ namespace dana {
         if (!errors.empty()) {
             v.diagnostic_buffer() = std::move(errors);
         }
-        v.out() = std::move(output);
+        co_yield output;
         if (!embedded_paths.empty()) {
             v.published().set(fact_keys::save_stem, fs_std::path(embedded_paths.front()).stem().string());
         }
         v.published().set(fact_keys::files, scope.fact());
-    }
-
-    static node_task execute_files(basic_context& ctx) {
-        execute_files_impl(ctx);
-        co_return;
     }
 
     static void render_help_files(std::ostream& os) {

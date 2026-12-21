@@ -12,7 +12,7 @@ namespace dana {
     // can be piped or chained into any workflow (`prompt tse فولاد .note "compare
     // with فخوز"`). The analysis prompt is a separate, data-free lens:
     // `prompt .tse فولاد .tse.analyze`.
-    static void execute_tse_impl(basic_context& v) {
+    static node_task execute_tse(basic_context& v) {
         auto config = tse_data::parse_args(v, "tse", &render_help_tse);
         if (config.failed) {
             throw tool_error{config.exit_code, std::move(config.error), ""};
@@ -26,12 +26,7 @@ namespace dana {
         }
         v.published().set(fact_keys::save_stem, tse_data::save_stem(config));
         tse_data::publish_identity(v, config.symbol);
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_tse(basic_context& ctx) {
-        execute_tse_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_tse(std::ostream& os) {

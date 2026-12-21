@@ -82,7 +82,7 @@ namespace dana {
             return opts;
         }
 
-        void execute_purge(basic_context& v) {
+        node_task execute_history_purge(basic_context& v) {
             purge_options const opts = parse_purge(v);
 
             auto const runs = load_all(); // newest first
@@ -144,11 +144,12 @@ namespace dana {
             }
 
             if (victims.empty()) {
-                v.out() = std::format("prompt history.purge: nothing to remove ({} runs, {})\n",
-                                      runs.size(),
-                                      human_bytes(total));
+                std::string out = std::format("prompt history.purge: nothing to remove ({} runs, {})\n",
+                                              runs.size(),
+                                              human_bytes(total));
                 v.set_no_clipboard(true);
-                return;
+                co_yield out;
+                co_return;
             }
 
             std::uintmax_t victim_total = 0;
@@ -176,10 +177,10 @@ namespace dana {
             for (auto const rank : victims) {
                 out += std::format("  {}\n", runs[rank].id);
             }
-            out     += std::format("kept {} runs ({})\n", runs.size() - victims.size(), human_bytes(total));
-            out      = trim_context(out, opts.head);
-            v.out()  = std::move(out);
+            out += std::format("kept {} runs ({})\n", runs.size() - victims.size(), human_bytes(total));
+            out  = trim_context(out, opts.head);
             v.set_no_clipboard(true);
+            co_yield out;
         }
 
         void complete_purge(completion_request const& request, std::ostream& out) {
@@ -222,20 +223,11 @@ Examples:
 
     } // namespace
 
-    static void execute_history_purge_entry_impl(basic_context& v) {
-        execute_purge(v);
-    }
-
-    static node_task execute_history_purge_entry(basic_context& ctx) {
-        execute_history_purge_entry_impl(ctx);
-        co_return;
-    }
-
     DANA_TOOL({
       .name           = "history.purge",
       .summary        = "Delete recorded prompt runs by age, count or total size (with --dry-run).",
       .render_help_fn = &render_help_history_purge,
-      .step_fn        = &execute_history_purge_entry,
+      .step_fn        = &execute_history_purge,
       .complete_fn    = &complete_purge,
       .record         = false,
       .category       = dana::tool_category::history,

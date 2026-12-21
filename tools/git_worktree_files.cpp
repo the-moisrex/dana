@@ -37,7 +37,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_worktree_files_impl(basic_context& v) {
+    static node_task execute_git_worktree_files(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         if (!git::is_inside_worktree()) [[unlikely]] {
@@ -98,9 +98,8 @@ namespace dana {
         }
 
         if (changed_files.empty()) {
-            v.out().clear();
             v.diagnostic_buffer() = "No changed files found between current branch and " + base_branch + ".\n";
-            return;
+            co_return;
         }
 
         std::optional<std::filesystem::path> git_root;
@@ -152,13 +151,8 @@ namespace dana {
         if (!error.empty()) {
             v.diagnostic_buffer() = std::move(error);
         }
-        v.out() = std::move(output);
+        co_yield output;
         v.published().set(fact_keys::files, scope.fact());
-    }
-
-    static node_task execute_git_worktree_files(basic_context& ctx) {
-        execute_git_worktree_files_impl(ctx);
-        co_return;
     }
 
     static void render_help_git_worktree_files(std::ostream& os) {

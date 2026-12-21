@@ -493,7 +493,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_skill_impl(basic_context& v) {
+    static node_task execute_skill(basic_context& v) {
         using namespace std::string_literals;
         auto opts = file_options_or_throw(v);
         auto dirs = search_dirs(v.env());
@@ -527,9 +527,9 @@ namespace dana {
                 std::string out;
                 out += "Cached skills:\n\n";
                 list_cached_skills(out, dirs);
-                v.out() = std::move(out);
+                co_yield out;
                 v.set_folded(true);
-                return;
+                co_return;
             }
 
             if (subcommand == "uninstall") {
@@ -552,9 +552,9 @@ namespace dana {
                 if (!found) {
                     throw soft_error{"error: skill '" + name + "' not found in any cache directory\n"};
                 }
-                v.out() = std::move(out);
+                co_yield out;
                 v.set_folded(true);
-                return;
+                co_return;
             }
 
             if (subcommand == "install") {
@@ -576,10 +576,10 @@ namespace dana {
                 std::string out;
                 out                   += "\nInstalled skill content:\n\n";
                 out                   += read_file(std::filesystem::path(skills_dir()) / skill_name / "SKILL.md");
-                v.out()                = std::move(out);
                 v.diagnostic_buffer()  = std::move(err);
                 v.set_folded(true);
-                return;
+                co_yield out;
+                co_return;
             }
         }
 
@@ -661,14 +661,9 @@ namespace dana {
             }
         }
 
-        v.out()               = std::move(out);
         v.diagnostic_buffer() = std::move(err);
-        v.set_folded(!v.out().empty());
-    }
-
-    static node_task execute_skill(basic_context& ctx) {
-        execute_skill_impl(ctx);
-        co_return;
+        v.set_folded(!out.empty());
+        co_yield out;
     }
 
     static void render_help_skill(std::ostream& os) {

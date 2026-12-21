@@ -25,7 +25,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_cpp_impl(basic_context& v) {
+    static node_task execute_cpp(basic_context& v) {
         std::string content = v.input().piped() ? strip_trailing_newlines(v.input().text()) : std::string{};
 
         std::string output;
@@ -65,12 +65,7 @@ Follow these principles when providing C++ code:
         }
         output += '\n';
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_cpp(basic_context& ctx) {
-        execute_cpp_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_cpp(std::ostream& os) {

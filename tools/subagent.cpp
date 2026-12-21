@@ -172,14 +172,14 @@ namespace dana {
             }
         }
 
-        void execute_subagent_prompt_impl(basic_context& v) {
-            v.out() = "subagent is a tool: pass a JSON `agent` and `prompt` through the tool-call interface.\n";
+        node_task execute_subagent_prompt(basic_context&) {
+            {
+                std::string const dana_yield_chunk(
+                  "subagent is a tool: pass a JSON `agent` and `prompt` through the tool-call interface.\n");
+                co_yield std::string_view(dana_yield_chunk);
+            }
         }
 
-        static node_task execute_subagent_prompt(basic_context& ctx) {
-            execute_subagent_prompt_impl(ctx);
-            co_return;
-        }
 
     } // namespace
 

@@ -22,7 +22,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_files_impl(basic_context& v) {
+    static node_task execute_git_files(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         auto              file_args = positional_args(v);
@@ -93,13 +93,8 @@ namespace dana {
         if (!errors.empty()) {
             v.diagnostic_buffer() = std::move(errors);
         }
-        v.out() = std::move(output);
+        co_yield output;
         v.published().set(fact_keys::files, scope.fact());
-    }
-
-    static node_task execute_git_files(basic_context& ctx) {
-        execute_git_files_impl(ctx);
-        co_return;
     }
 
     static void render_help_git_files(std::ostream& os) {

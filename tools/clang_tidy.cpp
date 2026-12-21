@@ -249,7 +249,7 @@ namespace dana {
         }
     } // namespace
 
-    static void execute_clang_tidy_impl(basic_context& v) {
+    static node_task execute_clang_tidy(basic_context& v) {
         namespace fs    = std::filesystem;
         auto head_lines = head_lines_or_throw(v);
 
@@ -259,7 +259,7 @@ namespace dana {
 
         if (mode.fix && !mode.fix_dry && !covers(v.granted(), access::write)) {
             v.diagnostic_buffer() = "clang-tidy: +fix requires write capability\n";
-            return;
+            co_return;
         }
 
         std::string git_root = git_toplevel();
@@ -307,9 +307,8 @@ namespace dana {
             } else {
                 auto const selected = filter.empty() ? select_files(v.env()) : select_files(v.env(), filter);
                 if (selected.empty()) {
-                    v.out().clear();
                     v.diagnostic_buffer() = "No files specified or selected.\n";
-                    return;
+                    co_return;
                 }
                 for (auto const& selected_path : selected) {
                     run_args.push_back(selected_path.string());
@@ -327,9 +326,8 @@ namespace dana {
                 return !filter.selected(arg_item);
             });
             if (run_args.empty() && display_args.empty()) {
-                v.out().clear();
                 v.diagnostic_buffer() = "No files left after the chain's file filter.\n";
-                return;
+                co_return;
             }
         }
 
@@ -531,12 +529,7 @@ namespace dana {
         // clang-tidy session advertises the `clang-tidy`/`nolint` tools.
         v.published().set(fact_keys::tool_extra, "clang-tidy\nnolint");
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_clang_tidy(basic_context& ctx) {
-        execute_clang_tidy_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_clang_tidy(std::ostream& os) {

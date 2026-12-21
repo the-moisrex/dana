@@ -64,7 +64,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_summarize_impl(basic_context& v) {
+    static node_task execute_summarize(basic_context& v) {
         // bash checks `[ -t 0 ]`: a piped stdin wins over the clipboard.
         std::string input;
         if (v.input().piped()) {
@@ -84,20 +84,15 @@ namespace dana {
             bool       is_ok  = false;
             auto const result = transform_url(trimmed, is_ok);
             if (is_ok) {
-                output  += result;
-                v.out()  = std::move(output);
-                return;
+                output += result;
+                co_yield output;
+                co_return;
             }
             // transform_url failed: fall back to the raw input.
         }
 
-        output  += input;
-        v.out()  = std::move(output);
-    }
-
-    static node_task execute_summarize(basic_context& ctx) {
-        execute_summarize_impl(ctx);
-        co_return;
+        output += input;
+        co_yield output;
     }
 
     static void render_help_summarize(std::ostream& os) {

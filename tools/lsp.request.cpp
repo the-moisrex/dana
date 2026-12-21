@@ -12,7 +12,7 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_request_impl(basic_context& v) {
+        node_task execute_lsp_request(basic_context& v) {
             auto opt = lsp_prompt::parse_common(v.args());
 
             std::string                        method;
@@ -63,13 +63,11 @@ namespace dana {
 
             auto const results = lsp_prompt::run_sequence(v, opt, resolved, steps);
 
-            v.out()  = results.back().dump(2);
-            v.out() += '\n';
-        }
-
-        static node_task execute_lsp_request(basic_context& ctx) {
-            execute_lsp_request_impl(ctx);
-            co_return;
+            {
+                std::string const dana_yield_chunk(results.back().dump(2));
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_yield std::string_view("\n");
         }
 
         void render_help_lsp_request(std::ostream& os) {

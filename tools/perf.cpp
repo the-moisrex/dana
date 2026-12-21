@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_perf_impl(basic_context& v) {
+    static node_task execute_perf(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Review this for performance issues.
@@ -26,13 +26,8 @@ Do not sacrifice correctness or readability for tiny wins.
             error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_perf(basic_context& ctx) {
-        execute_perf_impl(ctx);
-        co_return;
     }
 
     static void render_help_perf(std::ostream& os) {

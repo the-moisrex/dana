@@ -193,7 +193,7 @@ namespace {
           });
     }
 
-    void execute_grep_impl(dana::basic_context& inp) {
+    dana::node_task execute_grep(dana::basic_context& inp) {
         file_filter const filter = file_filter::from(inp.prior(), inp.env());
         grep_options      opts   = parse_grep(inp);
         if (opts.path.empty()) {
@@ -218,12 +218,7 @@ namespace {
         if (out.empty()) {
             throw dana::soft_error{"grep: no matches\n"};
         }
-        inp.out() = std::move(out);
-    }
-
-    static dana::node_task execute_grep(dana::basic_context& ctx) {
-        execute_grep_impl(ctx);
-        co_return;
+        co_yield out;
     }
 
     void render_help_grep(std::ostream& os) {

@@ -11,7 +11,7 @@ namespace dana {
 
     static void render_help_man(std::ostream& os);
 
-    static void execute_man_impl(basic_context& v) {
+    static node_task execute_man(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
 
         auto pages = positional_args(v);
@@ -53,12 +53,7 @@ namespace dana {
         }
         output += "\n```\n\n";
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_man(basic_context& ctx) {
-        execute_man_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_man(std::ostream& os) {

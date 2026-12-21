@@ -47,7 +47,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_fix_impl(basic_context& v) {
+    static node_task execute_fix(basic_context& v) {
         auto const opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Find the root problem here and propose the smallest useful fix.
@@ -63,13 +63,8 @@ Prefer minimal, surgical changes over broad rewrites.
         }
         warn_missing_files(error, sources.missing);
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_fix(basic_context& ctx) {
-        execute_fix_impl(ctx);
-        co_return;
     }
 
     static void render_help_fix(std::ostream& os) {

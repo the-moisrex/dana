@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_symbols_impl(basic_context& v) {
+    static node_task execute_symbols(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Review the symbols in this code and find bad names that should be renamed.
@@ -40,13 +40,8 @@ Only suggest renames that materially improve readability or maintainability.
             error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_symbols(basic_context& ctx) {
-        execute_symbols_impl(ctx);
-        co_return;
     }
 
     static void render_help_symbols(std::ostream& os) {

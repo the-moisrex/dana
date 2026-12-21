@@ -203,21 +203,15 @@ namespace dana {
 
     } // namespace
 
-    static void execute_files_grep_impl(basic_context& v) {
+    static node_task execute_files_grep(basic_context& v) {
         execute_matching_files(v, "files");
-    }
 
-    static node_task execute_files_grep(basic_context& ctx) {
-        execute_files_grep_impl(ctx);
         co_return;
     }
 
-    static void execute_read_grep_impl(basic_context& v) {
+    static node_task execute_read_grep(basic_context& v) {
         execute_matching_files(v, "read");
-    }
 
-    static node_task execute_read_grep(basic_context& ctx) {
-        execute_read_grep_impl(ctx);
         co_return;
     }
 

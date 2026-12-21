@@ -32,7 +32,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_worktree_diff_impl(basic_context& v) {
+    static node_task execute_git_worktree_diff(basic_context& v) {
         auto const head_lines = head_lines_or_throw(v);
 
         if (!git::is_inside_worktree()) [[unlikely]] {
@@ -90,20 +90,14 @@ namespace dana {
         diff_output             = filter.filter_diff(diff_output);
         if (!diff_output.empty()) {
             std::string output;
-            output  += std::format("Diffs ({}..HEAD):\n", base_branch);
-            output  += "\n```diff\n";
-            output  += trim_context_nl(diff_output, head_lines);
-            output  += "```\n";
-            v.out()  = std::move(output);
-            return;
+            output += std::format("Diffs ({}..HEAD):\n", base_branch);
+            output += "\n```diff\n";
+            output += trim_context_nl(diff_output, head_lines);
+            output += "```\n";
+            co_yield output;
+            co_return;
         }
-        v.out().clear();
         v.diagnostic_buffer() = "No diffs found between current branch and " + base_branch + ".\n";
-    }
-
-    static node_task execute_git_worktree_diff(basic_context& ctx) {
-        execute_git_worktree_diff_impl(ctx);
-        co_return;
     }
 
     static void render_help_git_worktree_diff(std::ostream& os) {

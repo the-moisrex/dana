@@ -327,7 +327,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_cpp_core_impl(basic_context& v) {
+    static node_task execute_cpp_core(basic_context& v) {
         auto const flags = parse_flags(v.args());
 
         // Listing and completion are cheap paths that do not need a snippet.
@@ -342,12 +342,18 @@ namespace dana {
                 }
                 filter += value;
             }
-            v.out() = render_listing(idx, filter);
-            return;
+            {
+                std::string const dana_yield_chunk(render_listing(idx, filter));
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
         if (flags.sections) {
-            v.out() = render_sections(idx);
-            return;
+            {
+                std::string const dana_yield_chunk(render_sections(idx));
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
         if (flags.coverage) {
             auto const  specific = cpp_core::specific_rule_keys();
@@ -361,8 +367,8 @@ namespace dana {
                                                                    : "category";
                 out             += std::format("{}: {}\n", row.key, kind);
             }
-            v.out() = std::move(out);
-            return;
+            co_yield out;
+            co_return;
         }
         if (flags.info) {
             auto const rows = resolve(idx, *flags.info);
@@ -370,10 +376,13 @@ namespace dana {
                 if (flags.required) {
                     throw soft_error{std::format("cpp.core: no section matches '{}'\n", *flags.info)};
                 }
-                return;
+                co_return;
             }
-            v.out() = render_info(*rows.front());
-            return;
+            {
+                std::string const dana_yield_chunk(render_info(*rows.front()));
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
         if (flags.search) {
             auto const terms = words(*flags.search);
@@ -382,10 +391,13 @@ namespace dana {
                 if (flags.required) {
                     throw soft_error{std::format("cpp.core: no section matches '{}'\n", *flags.search)};
                 }
-                return;
+                co_return;
             }
-            v.out() = render_resolved(source.text, rows, flags.max_sections, flags.brief);
-            return;
+            {
+                std::string const dana_yield_chunk(render_resolved(source.text, rows, flags.max_sections, flags.brief));
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
         if (!flags.positional.empty()) {
             std::string query;
@@ -400,10 +412,13 @@ namespace dana {
                 if (flags.required) {
                     throw soft_error{std::format("cpp.core: no section matches '{}'\n", query)};
                 }
-                return;
+                co_return;
             }
-            v.out() = render_resolved(source.text, rows, flags.max_sections, flags.brief);
-            return;
+            {
+                std::string const dana_yield_chunk(render_resolved(source.text, rows, flags.max_sections, flags.brief));
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
 
         // Analysis mode: --suggest FILE, --snippet FILE, then the accumulated chain
@@ -424,7 +439,7 @@ namespace dana {
                 throw usage_error{
                   std::format("cpp.core: no C++ snippet to analyze\n{}", help_text(render_help_cpp_core))};
             }
-            return;
+            co_return;
         }
 
         auto const blocks = extract_cpp_blocks(snippet);
@@ -432,12 +447,10 @@ namespace dana {
         if (hits.empty() && flags.required) {
             throw soft_error{"cpp.core: no Core Guidelines rule matched the snippet\n"};
         }
-        v.out() = render_hits(source.text, hits, flags.brief, flags.max_sections);
-    }
-
-    static node_task execute_cpp_core(basic_context& ctx) {
-        execute_cpp_core_impl(ctx);
-        co_return;
+        {
+            std::string const dana_yield_chunk(render_hits(source.text, hits, flags.brief, flags.max_sections));
+            co_yield std::string_view(dana_yield_chunk);
+        }
     }
 
     static void render_help_cpp_core(std::ostream& os) {

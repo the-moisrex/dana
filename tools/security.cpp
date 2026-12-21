@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_security_impl(basic_context& v) {
+    static node_task execute_security(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output  = R"PROMPT(Review this for security and safety issues.
@@ -26,13 +26,8 @@ List findings by severity, explain the risk briefly, and suggest the smallest ef
             error += std::format("Warning: File '{}' not found or is not a regular file.\n", std::string(arg));
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_security(basic_context& ctx) {
-        execute_security_impl(ctx);
-        co_return;
     }
 
     static void render_help_security(std::ostream& os) {

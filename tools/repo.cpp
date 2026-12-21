@@ -268,7 +268,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_repo_impl(basic_context& v) {
+    static node_task execute_repo(basic_context& v) {
         // repo.sh scans every arg for --help/-h itself (before the git check);
         // the native dispatcher already intercepted those before we run.
 
@@ -292,8 +292,8 @@ namespace dana {
                     output += run_tree({dir}, tree_args);
                 }
             }
-            v.out() = std::move(output);
-            return;
+            co_yield output;
+            co_return;
         }
 
         std::vector<std::string> const files = list_tracked(opts.dirs);
@@ -307,8 +307,11 @@ namespace dana {
                 }
                 visible.push_back(f);
             }
-            v.out() = render_paths(visible);
-            return;
+            {
+                std::string const dana_yield_chunk(render_paths(visible));
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
 
         dir_map const     tree      = build_tree(files);
@@ -325,12 +328,7 @@ namespace dana {
             case repo_format::paths:
             case repo_format::tree: break; // handled above
         }
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_repo(basic_context& ctx) {
-        execute_repo_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_repo(std::ostream& os) {

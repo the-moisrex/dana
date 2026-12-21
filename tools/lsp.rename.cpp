@@ -13,7 +13,7 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_rename_impl(basic_context& v) {
+        node_task execute_lsp_rename(basic_context& v) {
             auto opt = lsp_prompt::parse_common(v.args());
 
             bool                          dry_run = false;
@@ -110,7 +110,7 @@ namespace dana {
 
             if (!edit.is_object() || edit.empty()) {
                 v.diagnostic_buffer() = "lsp.rename: the server returned no edits\n";
-                return;
+                co_return;
             }
 
             std::vector<lsp::workspace_operation> operations;
@@ -145,23 +145,27 @@ namespace dana {
             }
 
             if (opt.json) {
-                v.out()  = edit.dump(2);
-                v.out() += '\n';
-                return;
+                {
+                    std::string const dana_yield_chunk(edit.dump(2));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_yield std::string_view("\n");
+                co_return;
             }
             if (!applied) {
                 v.diagnostic_buffer() = "lsp.rename: no changes\n";
-                return;
+                co_return;
             }
             if (dry_run) {
-                v.out() = "[dry-run] the files were not modified\n\n";
+                {
+                    std::string const dana_yield_chunk("[dry-run] the files were not modified\n\n");
+                    co_yield std::string_view(dana_yield_chunk);
+                }
             }
-            v.out() += diff;
-        }
-
-        static node_task execute_lsp_rename(basic_context& ctx) {
-            execute_lsp_rename_impl(ctx);
-            co_return;
+            {
+                std::string const dana_yield_chunk(diff);
+                co_yield std::string_view(dana_yield_chunk);
+            }
         }
 
         void render_help_lsp_rename(std::ostream& os) {

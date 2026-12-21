@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_api_impl(basic_context& v) {
+    static node_task execute_api(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output  = R"PROMPT(Review this API design.
@@ -23,13 +23,8 @@ Suggest the smallest meaningful API improvements, explain the tradeoffs briefly,
         }
         warn_missing_files(error, sources.missing);
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_api(basic_context& ctx) {
-        execute_api_impl(ctx);
-        co_return;
     }
 
     static void render_help_api(std::ostream& os) {

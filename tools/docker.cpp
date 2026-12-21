@@ -9,7 +9,7 @@
 
 namespace dana {
 
-    static void execute_docker_impl(basic_context& v) {
+    static node_task execute_docker(basic_context& v) {
         auto const opts  = file_options_or_throw(v);
         auto const files = positional_args(v);
 
@@ -35,13 +35,8 @@ namespace dana {
             }
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_docker(basic_context& ctx) {
-        execute_docker_impl(ctx);
-        co_return;
     }
 
     static void render_help_docker(std::ostream& os) {

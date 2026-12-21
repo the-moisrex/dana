@@ -38,7 +38,7 @@ namespace dana {
             return out;
         }
 
-        void execute_lsp_diagnostics_impl(basic_context& v) {
+        node_task execute_lsp_diagnostics(basic_context& v) {
             auto opt = lsp_prompt::parse_common(v.args());
 
             std::vector<std::filesystem::path> explicit_files;
@@ -87,29 +87,33 @@ namespace dana {
             }
 
             if (opt.json) {
-                v.out()  = all.dump(2);
-                v.out() += '\n';
-                return;
+                {
+                    std::string const dana_yield_chunk(all.dump(2));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_yield std::string_view("\n");
+                co_return;
             }
 
             for (auto const& diagnostic : all) {
-                v.out() += std::format(
-                  "{}:{}:{}: {} {}",
-                  diagnostic.value("path", std::string{}),
-                  diagnostic.value("line", 0),
-                  diagnostic.value("column", 0),
-                  diagnostic.value("severity", std::string{"diagnostic"}),
-                  diagnostic.value("message", std::string{}));
-                if (diagnostic.contains("source") && diagnostic.at("source").is_string()) {
-                    v.out() += " [" + diagnostic.at("source").get<std::string>() + "]";
+                {
+                    std::string const dana_yield_chunk(std::format(
+                      "{}:{}:{}: {} {}",
+                      diagnostic.value("path", std::string{}),
+                      diagnostic.value("line", 0),
+                      diagnostic.value("column", 0),
+                      diagnostic.value("severity", std::string{"diagnostic"}),
+                      diagnostic.value("message", std::string{})));
+                    co_yield std::string_view(dana_yield_chunk);
                 }
-                v.out() += '\n';
+                if (diagnostic.contains("source") && diagnostic.at("source").is_string()) {
+                    {
+                        std::string const dana_yield_chunk(" [" + diagnostic.at("source").get<std::string>() + "]");
+                        co_yield std::string_view(dana_yield_chunk);
+                    }
+                }
+                co_yield std::string_view("\n");
             }
-        }
-
-        static node_task execute_lsp_diagnostics(basic_context& ctx) {
-            execute_lsp_diagnostics_impl(ctx);
-            co_return;
         }
 
         void render_help_lsp_diagnostics(std::ostream& os) {

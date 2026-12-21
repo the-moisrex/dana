@@ -156,7 +156,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_auto_impl(basic_context& v) {
+    static node_task execute_auto(basic_context& v) {
         std::string input_buffer;
         bool        has_stdin = v.input().piped();
 
@@ -359,13 +359,13 @@ namespace dana {
             // The echoed decision line comes first, then the dataset and, for a
             // stock identifier, the analysis instructions. The chain's stdin is
             // spent regardless of what the targets did.
-            v.out()               = std::move(combined);
+            co_yield combined;
             v.diagnostic_buffer() = std::move(errors);
             v.set_no_clipboard(no_clipboard);
             if (has_stdin) {
                 v.input().spend();
             }
-            return;
+            co_return;
         }
 
         // Every dispatch target is implemented natively, so the dispatch above
@@ -376,11 +376,6 @@ namespace dana {
                          {},
                          false,
                          has_stdin};
-    }
-
-    static node_task execute_auto(basic_context& ctx) {
-        execute_auto_impl(ctx);
-        co_return;
     }
 
     static void render_help_auto(std::ostream& os) {

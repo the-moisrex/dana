@@ -16,7 +16,7 @@ namespace dana {
         constexpr std::string_view kSummary =
           "Exclude files from every file prompt in the same batch (fuzzy-picked when no pattern is given).";
 
-        void execute_files_exclude_impl(basic_context& v) {
+        node_task execute_files_exclude(basic_context& v) {
             file_filter const filter = file_filter::from(v.prior(), v.env());
 
             bool                     clear = false;
@@ -44,7 +44,7 @@ namespace dana {
                 }
                 if (patterns.empty()) {
                     v.diagnostic_buffer() = "files.exclude: no files selected\n";
-                    return;
+                    co_return;
                 }
             }
 
@@ -67,11 +67,6 @@ namespace dana {
                 }
                 v.diagnostic_buffer() = std::move(report);
             }
-        }
-
-        static node_task execute_files_exclude(basic_context& ctx) {
-            execute_files_exclude_impl(ctx);
-            co_return;
         }
 
         void render_help_files_exclude(std::ostream& os) {

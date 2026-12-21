@@ -109,7 +109,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_compress_impl(basic_context& v) {
+    static node_task execute_compress(basic_context& v) {
         compress::options                  opt;
         std::string                        mode_override;
         bool                               want_project = false;
@@ -212,7 +212,7 @@ namespace dana {
         bool const have_stdin = v.input().available();
         if (files.empty() && !have_stdin) {
             if (had_files) {
-                return; // every requested file was already emitted
+                co_return; // every requested file was already emitted
             }
             throw soft_error{"compress: no FILE arguments and no piped input"};
         }
@@ -238,20 +238,21 @@ namespace dana {
 
         if (explain) {
             for (auto const& line : compress::explain(document, base, opt)) {
-                v.out() += line;
-                v.out().push_back('\n');
+                {
+                    std::string const dana_yield_chunk(line);
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_yield std::string_view("\n");
             }
-            return;
+            co_return;
         }
 
         compress::report const rep = files.empty() ? compress::compress_document(document, base, opt)
                                                    : compress::compress_files(files, base, opt, v.api_mode());
-        v.out()                    = rep.text;
-    }
-
-    static node_task execute_compress(basic_context& ctx) {
-        execute_compress_impl(ctx);
-        co_return;
+        {
+            std::string const dana_yield_chunk(rep.text);
+            co_yield std::string_view(dana_yield_chunk);
+        }
     }
 
     // `.compress.delegate`: teach an AI *how* to compress the context. It runs the
@@ -259,7 +260,7 @@ namespace dana {
     // per-region plan and the compressor catalog, then asks for one
     // `prompt .compress …` command. Because the command only tunes the
     // deterministic engine, the AI never sees or rewrites the content itself.
-    static void execute_compress_delegate_impl(basic_context& v) {
+    static node_task execute_compress_delegate(basic_context& v) {
         compress::options                  opt;
         std::string                        mode_override;
         std::vector<std::filesystem::path> files;
@@ -394,12 +395,7 @@ namespace dana {
           "- List the files exactly as they appear above, and always include the extension.\n";
 
         v.published().set(fact_keys::expect, "command:prompt");
-        v.out() = std::move(out);
-    }
-
-    static node_task execute_compress_delegate(basic_context& ctx) {
-        execute_compress_delegate_impl(ctx);
-        co_return;
+        co_yield out;
     }
 
     static void render_help_compress(std::ostream& os) {
@@ -455,7 +451,7 @@ Options:
         }
     }
 
-    static void execute_compress_list_impl(basic_context& v) {
+    static node_task execute_compress_list(basic_context& v) {
         for (auto const& arg : v.args()) {
             if (!arg.empty()) {
                 throw usage_error{"compress.list: takes no arguments"};
@@ -463,38 +459,63 @@ Options:
         }
 
         if (auto const lang = v.prior().get(fact_keys::project_language)) {
-            v.out() = "language: " + std::string(*lang);
+            {
+                std::string const dana_yield_chunk("language: " + std::string(*lang));
+                co_yield std::string_view(dana_yield_chunk);
+            }
             if (auto const b = v.prior().get(fact_keys::project_build)) {
-                v.out() += " · build: " + std::string(*b);
+                {
+                    std::string const dana_yield_chunk(" · build: " + std::string(*b));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
             }
             if (auto const d = v.prior().get(fact_keys::project_build_dir)) {
-                v.out() += " (" + std::string(*d) + ")";
+                {
+                    std::string const dana_yield_chunk(" (" + std::string(*d) + ")");
+                    co_yield std::string_view(dana_yield_chunk);
+                }
             }
             if (auto const p = v.prior().get(fact_keys::project_package)) {
-                v.out() += " · pkg: " + std::string(*p);
+                {
+                    std::string const dana_yield_chunk(" · pkg: " + std::string(*p));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
             }
             if (auto const t = v.prior().get(fact_keys::project_tests)) {
-                v.out() += " · tests: " + std::string(*t);
+                {
+                    std::string const dana_yield_chunk(" · tests: " + std::string(*t));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
             }
         } else {
-            v.out() = project::summary_line(project::detect(v.env().git_root, v.env()));
+            {
+                std::string const dana_yield_chunk(project::summary_line(project::detect(v.env().git_root, v.env())));
+                co_yield std::string_view(dana_yield_chunk);
+            }
         }
-        v.out() += "\n\n";
+        {
+            std::string const dana_yield_chunk("\n\n");
+            co_yield std::string_view(dana_yield_chunk);
+        }
 
         auto const units = compress::get_all_compressors();
         if (units.empty()) {
-            v.out() += "no compressors registered\n";
-            return;
+            {
+                std::string const dana_yield_chunk("no compressors registered\n");
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
-        v.out() += std::format("{} compressors:\n", units.size());
+        {
+            std::string const dana_yield_chunk(std::format("{} compressors:\n", units.size()));
+            co_yield std::string_view(dana_yield_chunk);
+        }
         for (auto const& unit : units) {
-            v.out() += std::format("  {:<14} {}\n", unit.name, unit.summary);
+            {
+                std::string const dana_yield_chunk(std::format("  {:<14} {}\n", unit.name, unit.summary));
+                co_yield std::string_view(dana_yield_chunk);
+            }
         }
-    }
-
-    static node_task execute_compress_list(basic_context& ctx) {
-        execute_compress_list_impl(ctx);
-        co_return;
     }
 
     static void render_help_compress_list(std::ostream& os) {

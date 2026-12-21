@@ -28,7 +28,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_project_impl(basic_context& v) {
+    static node_task execute_project(basic_context& v) {
         std::filesystem::path root = v.env().git_root;
         if (root.empty()) {
             root = std::filesystem::current_path();
@@ -36,8 +36,11 @@ namespace dana {
 
         for (auto const& arg : v.args()) {
             if (arg == "-h" || arg == "--help") {
-                v.out() = "Usage: prompt project [ROOT]";
-                return;
+                {
+                    std::string const dana_yield_chunk("Usage: prompt project [ROOT]");
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_return;
             }
             if (!arg.starts_with('-') && !arg.empty()) {
                 root = std::filesystem::path(std::string(arg));
@@ -48,33 +51,49 @@ namespace dana {
         project::info const info = project::detect(root, v.env());
         publish_project(info, v);
 
-        v.out() = project::summary_line(info);
-        v.out().push_back('\n');
+        {
+            std::string const dana_yield_chunk(project::summary_line(info));
+            co_yield std::string_view(dana_yield_chunk);
+        }
+        co_yield std::string_view("\n");
 
         if (!info.languages.empty()) {
-            v.out() += "languages: ";
+            {
+                std::string const dana_yield_chunk("languages: ");
+                co_yield std::string_view(dana_yield_chunk);
+            }
             for (std::size_t i = 0; i < info.languages.size(); ++i) {
                 if (i != 0) {
-                    v.out() += ", ";
+                    {
+                        std::string const dana_yield_chunk(", ");
+                        co_yield std::string_view(dana_yield_chunk);
+                    }
                 }
-                v.out() += project::to_string(info.languages[i]);
+                {
+                    std::string const dana_yield_chunk(project::to_string(info.languages[i]));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
             }
-            v.out().push_back('\n');
+            co_yield std::string_view("\n");
         }
         if (info.build_dir) {
-            v.out() += "build dir: " + info.build_dir->string() + "\n";
+            {
+                std::string const dana_yield_chunk("build dir: " + info.build_dir->string() + "\n");
+                co_yield std::string_view(dana_yield_chunk);
+            }
         }
         if (info.tools.universal_ctags) {
-            v.out() += "ctags: yes\n";
+            {
+                std::string const dana_yield_chunk("ctags: yes\n");
+                co_yield std::string_view(dana_yield_chunk);
+            }
         }
         if (info.tools.compile_commands) {
-            v.out() += "compile commands: yes\n";
+            {
+                std::string const dana_yield_chunk("compile commands: yes\n");
+                co_yield std::string_view(dana_yield_chunk);
+            }
         }
-    }
-
-    static node_task execute_project(basic_context& ctx) {
-        execute_project_impl(ctx);
-        co_return;
     }
 
     static void render_help_project(std::ostream& os) {

@@ -164,7 +164,7 @@ namespace dana {
             return out;
         }
 
-        void execute_find(basic_context& v) {
+        node_task execute_history_find(basic_context& v) {
             find_options const opts = parse_find(v);
 
             std::optional<std::regex> pattern;
@@ -309,7 +309,7 @@ namespace dana {
             if (!out.empty() && out.back() != '\n') {
                 out += '\n';
             }
-            v.out() = std::move(out);
+            co_yield out;
         }
 
         void render_help_history_find(std::ostream& os) {
@@ -344,15 +344,6 @@ Examples:
 
     } // namespace
 
-    static void execute_history_find_entry_impl(basic_context& v) {
-        execute_find(v);
-    }
-
-    static node_task execute_history_find_entry(basic_context& ctx) {
-        execute_history_find_entry_impl(ctx);
-        co_return;
-    }
-
     void complete_find(completion_request const& request, std::ostream& out) {
         static constexpr std::array<std::string_view, 4> kDurations{"1d", "7d", "30d", "90d"};
         if (completion::write_values_after_flag(out, request, "--since", kDurations)) {
@@ -369,7 +360,7 @@ Examples:
       .name    = "history.find",
       .summary = "Search recorded prompt runs — segment text and command lines — case-insensitively or by regex.",
       .render_help_fn = &render_help_history_find,
-      .step_fn        = &execute_history_find_entry,
+      .step_fn        = &execute_history_find,
       .complete_fn    = &complete_find,
       .record         = false,
       .category       = dana::tool_category::history,

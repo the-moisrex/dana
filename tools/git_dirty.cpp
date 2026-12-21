@@ -48,7 +48,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_dirty_impl(basic_context& v) {
+    static node_task execute_git_dirty(basic_context& v) {
         // This prompt parses its own flags (not the shared --head parser), and its
         // --head accepts any value verbatim. --help/-h are intercepted by the
         // dispatcher before we run.
@@ -262,10 +262,9 @@ namespace dana {
 
         bool has_content = !staged_files.empty() || !unstaged_files.empty() || !untracked_files.empty();
         if (!has_content) {
-            v.out().clear();
             v.diagnostic_buffer() = "No changes found in the repository.\n";
             v.published().set(fact_keys::no_changes, "1");
-            return;
+            co_return;
         }
 
         std::string output;
@@ -403,19 +402,13 @@ namespace dana {
         // is only the leading newline, treat it as no changes rather than handing
         // an empty template to a later sink.
         if (output.find_first_not_of("\n \t") == std::string::npos) {
-            v.out().clear();
             v.diagnostic_buffer() = "No changes found in the repository.\n";
             v.published().set(fact_keys::no_changes, "1");
-            return;
+            co_return;
         }
 
-        v.out() = std::move(output);
+        co_yield output;
         v.published().set(fact_keys::files, scope.fact());
-    }
-
-    static node_task execute_git_dirty(basic_context& ctx) {
-        execute_git_dirty_impl(ctx);
-        co_return;
     }
 
     static void render_help_git_dirty(std::ostream& os) {

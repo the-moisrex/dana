@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_benchmark_impl(basic_context& v) {
+    static node_task execute_benchmark(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(You are a performance engineering expert.
@@ -42,13 +42,8 @@ Guidelines:
         }
         warn_missing_files(error, sources.missing);
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_benchmark(basic_context& ctx) {
-        execute_benchmark_impl(ctx);
-        co_return;
     }
 
     static void render_help_benchmark(std::ostream& os) {

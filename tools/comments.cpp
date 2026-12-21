@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_comments_impl(basic_context& v) {
+    static node_task execute_comments(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Improve the comments and inline documentation here.
@@ -26,13 +26,8 @@ Provide the result as a git diff.
             error += std::format("Warning: File not found: {}\n", std::string(arg));
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_comments(basic_context& ctx) {
-        execute_comments_impl(ctx);
-        co_return;
     }
 
     static void render_help_comments(std::ostream& os) {

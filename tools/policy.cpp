@@ -72,12 +72,13 @@ namespace dana {
             return line;
         }
 
-        void execute_policy_list_impl(basic_context& v) {
+        node_task execute_policy_list(basic_context& v) {
             policy_list_options const opts = parse_list_args(v.args());
             policy::engine const      engine(v.env());
 
             std::vector<policy::engine::rule_info> const rules = engine.rules();
             nlohmann::json                               array = nlohmann::json::array();
+            std::string                                  out;
             for (auto const& rule : rules) {
                 if (opts.user && rule.source != policy::engine::source_user) {
                     continue;
@@ -99,24 +100,20 @@ namespace dana {
                     });
                     continue;
                 }
-                v.out() += rule_line(rule);
-                v.out() += '\n';
+                out += rule_line(rule);
+                out += '\n';
             }
             if (opts.json) {
-                v.out() += array.dump(2);
-                v.out() += '\n';
+                out += array.dump(2);
+                out += '\n';
             }
-            if (!opts.json && v.out().empty()) {
-                v.out() = "no matching policy rules\n";
+            if (!opts.json && out.empty()) {
+                out = "no matching policy rules\n";
             }
+            co_yield out;
         }
 
-        static node_task execute_policy_list(basic_context& ctx) {
-            execute_policy_list_impl(ctx);
-            co_return;
-        }
-
-        void execute_policy_reset_impl(basic_context& v) {
+        node_task execute_policy_reset(basic_context& v) {
             bool yes = false;
             for (auto const& arg : v.args()) {
                 if (arg == "--yes" || arg == "-y") {
@@ -136,12 +133,10 @@ namespace dana {
             if (!engine.reset_user_policy()) {
                 throw soft_error{"prompt policy.reset: could not write " + engine.user_policy().string() + "\n"};
             }
-            v.out() = "reset " + engine.user_policy().string() + "\n";
-        }
-
-        static node_task execute_policy_reset(basic_context& ctx) {
-            execute_policy_reset_impl(ctx);
-            co_return;
+            {
+                std::string const dana_yield_chunk("reset " + engine.user_policy().string() + "\n");
+                co_yield std::string_view(dana_yield_chunk);
+            }
         }
 
         void render_help_policy_list(std::ostream& os) {

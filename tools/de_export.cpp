@@ -53,7 +53,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_de_export_impl(basic_context& v) {
+    static node_task execute_de_export(basic_context& v) {
         auto const opts = file_options_or_throw(v);
 
         // de-export.sh reads $stdin_content, which the dispatcher never exports and
@@ -115,12 +115,7 @@ namespace dana {
             output += embed_file_block(file, opts, v.api_mode());
         }
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_de_export(basic_context& ctx) {
-        execute_de_export_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_de_export(std::ostream& os) {

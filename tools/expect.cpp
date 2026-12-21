@@ -15,7 +15,7 @@ namespace dana {
 
     static void render_help_expect(std::ostream& os);
 
-    static void execute_expect_impl(basic_context& v) {
+    static node_task execute_expect(basic_context& v) {
         std::vector<extract::selection> entries;
         for (auto arg : v.args()) {
             if (arg.starts_with('-')) {
@@ -48,13 +48,12 @@ namespace dana {
             return a.bind.empty() && !b.bind.empty();
         });
 
-        v.out() = entries.size() == 1 ? extract::contract_for(entries.front()) : extract::combined_contract(entries);
+        {
+            std::string const dana_yield_chunk(
+              entries.size() == 1 ? extract::contract_for(entries.front()) : extract::combined_contract(entries));
+            co_yield std::string_view(dana_yield_chunk);
+        }
         v.published().set(fact_keys::expect, extract::format_plan(entries));
-    }
-
-    static node_task execute_expect(basic_context& ctx) {
-        execute_expect_impl(ctx);
-        co_return;
     }
 
     static void render_help_expect(std::ostream& os) {

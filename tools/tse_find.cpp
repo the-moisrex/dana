@@ -3,15 +3,6 @@
 
 namespace dana {
 
-    static void execute_tse_find_entry_impl(basic_context& v) {
-        execute_tse_find_impl(v);
-    }
-
-    static node_task execute_tse_find(basic_context& ctx) {
-        execute_tse_find_entry_impl(ctx);
-        co_return;
-    }
-
     static void render_help_tse_find(std::ostream& os) {
         render_help_tse_find_impl(os);
     }

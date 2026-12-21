@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_hoist_if_impl(basic_context& v) {
+    static node_task execute_hoist_if(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output =
@@ -30,13 +30,8 @@ Do not hoist conditions that depend on the loop variable or mutate state inside 
             error += std::format("Warning: File '{}' not found or is not a regular file.\n", std::string(arg));
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_hoist_if(basic_context& ctx) {
-        execute_hoist_if_impl(ctx);
-        co_return;
     }
 
     static void render_help_hoist_if(std::ostream& os) {

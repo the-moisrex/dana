@@ -150,7 +150,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_yt_impl(basic_context& v) {
+    static node_task execute_yt(basic_context& v) {
         bool fallback = false;
         for (auto const arg : v.args()) {
             if (arg == "--fallback") {
@@ -177,10 +177,10 @@ namespace dana {
         if (file || is_url(trimmed)) {
             auto const fetched = file ? transform_file(*file) : transform_url(trimmed);
             if (fetched.ok) {
-                output  += article_request(fetched.link);
-                output  += fetched.text;
-                v.out()  = std::move(output);
-                return;
+                output += article_request(fetched.link);
+                output += fetched.text;
+                co_yield output;
+                co_return;
             }
             // A failed fetch is a failure, not a reason to hand the AI a bare URL:
             // --fallback is the explicit opt-in to the old behaviour.
@@ -208,14 +208,9 @@ namespace dana {
               file ? "file" : "URL");
         }
 
-        output  += article_request({});
-        output  += input;
-        v.out()  = std::move(output);
-    }
-
-    static node_task execute_yt(basic_context& ctx) {
-        execute_yt_impl(ctx);
-        co_return;
+        output += article_request({});
+        output += input;
+        co_yield output;
     }
 
     static void render_help_yt(std::ostream& os) {

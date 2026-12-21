@@ -113,7 +113,7 @@ namespace dana {
             }
         }
 
-        void execute_stashed_impl(basic_context& v) {
+        node_task execute_stashed(basic_context& v) {
             auto const cfg = parse_restore_config(v);
 
             stash::record combined;
@@ -164,21 +164,16 @@ namespace dana {
                 v.set_restore_append(false);
             }
 
-            v.out() = std::move(combined.text);
             v.set_silent(cfg.quiet);
             v.set_no_clipboard(cfg.quiet);
             if (!cfg.quiet) {
                 v.diagnostic_buffer() = std::format(
                   "prompt stashed: loaded {} ({} bytes, {} facts)\n",
                   join_names(cfg.names),
-                  v.out().size(),
+                  combined.text.size(),
                   combined.known.size());
             }
-        }
-
-        static node_task execute_stashed(basic_context& ctx) {
-            execute_stashed_impl(ctx);
-            co_return;
+            co_yield combined.text;
         }
 
     } // namespace

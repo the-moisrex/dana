@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_optimize_prompt_impl(basic_context& v) {
+    static node_task execute_optimize_prompt(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output =
@@ -31,13 +31,8 @@ Here is the input to optimize:
         }
         warn_missing_files(error, sources.missing);
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_optimize_prompt(basic_context& ctx) {
-        execute_optimize_prompt_impl(ctx);
-        co_return;
     }
 
     static void render_help_optimize_prompt(std::ostream& os) {

@@ -1039,7 +1039,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_edit_impl(basic_context& v) {
+    static node_task execute_edit(basic_context& v) {
         // Validates --head and accepts --num/--numbered for consistency with the
         // other file prompts; --input-head doubles as the scan limit below.
         auto const opts = file_options_or_throw(v);
@@ -1226,9 +1226,10 @@ namespace dana {
             if (old_text == new_text) {
                 // A no-op is not a failure: reporting it as one makes the loop treat
                 // any later "done" as premature. Say so and succeed.
-                v.out() = "No change: old and new text are identical (" + path + ")\n";
+                std::string const message = "No change: old and new text are identical (" + path + ")\n";
                 v.set_no_clipboard(true);
-                return;
+                co_yield message;
+                co_return;
             }
         }
 
@@ -1303,9 +1304,12 @@ namespace dana {
             }
 
             if (replacement == region) {
-                v.out() = "No change: the edit leaves " + path + " unchanged.\n";
+                {
+                    std::string const dana_yield_chunk("No change: the edit leaves " + path + " unchanged.\n");
+                    co_yield std::string_view(dana_yield_chunk);
+                }
                 v.set_no_clipboard(true);
-                return;
+                co_return;
             }
 
             replaced = std::string{source};
@@ -1387,10 +1391,14 @@ namespace dana {
             }
 
             if (replaced == source) {
-                v.out() = endings_only ? "No change: " + path + " already has those line endings.\n"
-                                       : "No change: the edit leaves " + path + " unchanged.\n";
+                {
+                    std::string const dana_yield_chunk(
+                      endings_only ? "No change: " + path + " already has those line endings.\n"
+                                   : "No change: the edit leaves " + path + " unchanged.\n");
+                    co_yield std::string_view(dana_yield_chunk);
+                }
                 v.set_no_clipboard(true);
-                return;
+                co_return;
             }
 
             replacements = matches.size();
@@ -1437,13 +1445,8 @@ namespace dana {
             }
         }
 
-        v.out() = std::move(status);
+        co_yield status;
         v.set_no_clipboard(true);
-    }
-
-    static node_task execute_edit(basic_context& ctx) {
-        execute_edit_impl(ctx);
-        co_return;
     }
 
     static void render_help_edit(std::ostream& os) {

@@ -58,7 +58,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_cmake_impl(basic_context& v) {
+    static node_task execute_cmake(basic_context& v) {
         // init_prompt -> parse_arguments runs first (validates --head); the script
         // then walks the remaining args for its own flags.
         auto const opts      = file_options_or_throw(v);
@@ -140,12 +140,7 @@ Please review the build setup, dependencies, and target structures.
             output += render_file_block(f, header, body, {}, v.api_mode());
         }
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_cmake(basic_context& ctx) {
-        execute_cmake_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_cmake(std::ostream& os) {

@@ -409,7 +409,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_length_impl(basic_context& v) {
+    static node_task execute_length(basic_context& v) {
         // Any argument may hold a whole phrase ("200 words", "a letter"), so every
         // argv token is split into words and lower-cased before matching.
         std::vector<std::string> tokens;
@@ -575,15 +575,16 @@ namespace dana {
 
         spec.mode = requested_mode.value_or(length_mode::rough);
         if (spec.amount.has_value()) {
-            v.out() = render_amount(*spec.amount, spec.unit, spec.mode);
+            {
+                std::string const dana_yield_chunk(render_amount(*spec.amount, spec.unit, spec.mode));
+                co_yield std::string_view(dana_yield_chunk);
+            }
         } else {
-            v.out() = std::string(preset_instruction(spec.preset)) + '\n';
+            {
+                std::string const dana_yield_chunk(std::string(preset_instruction(spec.preset)) + '\n');
+                co_yield std::string_view(dana_yield_chunk);
+            }
         }
-    }
-
-    static node_task execute_length(basic_context& ctx) {
-        execute_length_impl(ctx);
-        co_return;
     }
 
     static void render_help_length(std::ostream& os) {

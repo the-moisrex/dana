@@ -39,7 +39,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_extract_impl(basic_context& v) {
+    static node_task execute_extract(basic_context& v) {
         std::vector<extract::selection> entries;
         select_flags                    flags;
         bool                            options = true;
@@ -128,7 +128,7 @@ namespace dana {
             }
             v.diagnostic_buffer() = extract::render_list(matches, false);
             v.set_no_clipboard(true);
-            return;
+            co_return;
         }
 
         if (matches.empty()) {
@@ -143,16 +143,17 @@ namespace dana {
             for (auto const& m : matches) {
                 array.push_back(extract::block_record(m, false));
             }
-            v.out() = array.dump(2) + "\n";
-            return;
+            {
+                std::string const dana_yield_chunk(array.dump(2) + "\n");
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
 
-        v.out() = extract::render_selection(matches, primary, false, {});
-    }
-
-    static node_task execute_extract(basic_context& ctx) {
-        execute_extract_impl(ctx);
-        co_return;
+        {
+            std::string const dana_yield_chunk(extract::render_selection(matches, primary, false, {}));
+            co_yield std::string_view(dana_yield_chunk);
+        }
     }
 
     static void render_help_extract(std::ostream& os) {

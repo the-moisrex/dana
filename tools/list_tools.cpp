@@ -9,7 +9,7 @@
 
 namespace dana {
 
-    static void execute_list_tools_impl(basic_context& v) {
+    static node_task execute_list_tools(basic_context& v) {
         // list.tools.sh runs init_prompt --no-files, so parse_arguments validates
         // and strips --head before the script's "takes no arguments" check; the
         // value is never used.
@@ -50,13 +50,8 @@ namespace dana {
             output += '\n';
         }
 
-        v.out() = std::move(output);
+        co_yield output;
         v.set_no_clipboard(true);
-    }
-
-    static node_task execute_list_tools(basic_context& ctx) {
-        execute_list_tools_impl(ctx);
-        co_return;
     }
 
     static void render_help_list_tools(std::ostream& os) {

@@ -5,7 +5,7 @@
 
 namespace dana {
 
-    static void execute_tweets_impl(basic_context& v) {
+    static node_task execute_tweets(basic_context& v) {
         std::string output;
 
         // bash's `embed_stdin || true` prints a blank block for an empty (but
@@ -22,12 +22,7 @@ Prefer 3–5 strong, ready-to-post ideas. Keep them concise.
 )PROMPT";
         output += '\n';
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_tweets(basic_context& ctx) {
-        execute_tweets_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_tweets(std::ostream& os) {

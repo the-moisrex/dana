@@ -12,7 +12,7 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_references_impl(basic_context& v) {
+        node_task execute_lsp_references(basic_context& v) {
             auto opt = lsp_prompt::parse_common(v.args());
 
             std::string                   symbol;
@@ -63,24 +63,25 @@ namespace dana {
                 for (auto const& loc : locations) {
                     out.push_back(lsp_prompt::location_to_json(v, loc));
                 }
-                v.out()  = out.dump(2);
-                v.out() += '\n';
-                return;
+                {
+                    std::string const dana_yield_chunk(out.dump(2));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_yield std::string_view("\n");
+                co_return;
             }
 
             if (locations.empty()) {
                 v.diagnostic_buffer() = "lsp.references: no references found\n";
-                return;
+                co_return;
             }
             for (auto const& loc : locations) {
-                v.out() += lsp_prompt::format_location(v, loc);
-                v.out() += '\n';
+                {
+                    std::string const dana_yield_chunk(lsp_prompt::format_location(v, loc));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_yield std::string_view("\n");
             }
-        }
-
-        static node_task execute_lsp_references(basic_context& ctx) {
-            execute_lsp_references_impl(ctx);
-            co_return;
         }
 
         void render_help_lsp_references(std::ostream& os) {

@@ -67,7 +67,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_run_impl(basic_context& v) {
+    static node_task execute_run(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
 
         bool                     include_gtest = false;
@@ -158,12 +158,7 @@ namespace dana {
             }
         }
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_run(basic_context& ctx) {
-        execute_run_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_run(std::ostream& os) {

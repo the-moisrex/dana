@@ -14,7 +14,7 @@ namespace dana {
         inline constexpr std::string_view help_summary = "Find places where the code violates backward-compatibility.";
     } // namespace
 
-    static void execute_compat_impl(basic_context& v) {
+    static node_task execute_compat(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Review this code for backward-compatibility violations.
@@ -55,13 +55,8 @@ Report findings as a compact list, most severe first.
             }
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_compat(basic_context& ctx) {
-        execute_compat_impl(ctx);
-        co_return;
     }
 
     static void render_help_compat(std::ostream& os) {

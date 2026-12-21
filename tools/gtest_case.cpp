@@ -499,7 +499,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_gtest_case_impl(basic_context& v) {
+    static node_task execute_gtest_case(basic_context& v) {
         auto const head_lines = head_lines_or_throw(v, false);
 
         bool                     exact = false;
@@ -626,13 +626,8 @@ namespace dana {
         output += trim_context_nl(tests_output, head_lines);
         output += "\n```\n\nUse the test case context above when analyzing the issue.";
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(errors);
-    }
-
-    static node_task execute_gtest_case(basic_context& ctx) {
-        execute_gtest_case_impl(ctx);
-        co_return;
     }
 
     static void render_help_gtest_case(std::ostream& os) {

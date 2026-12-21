@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_explain_impl(basic_context& v) {
+    static node_task execute_explain(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output  = R"PROMPT(Explain this clearly and concretely.
@@ -25,13 +25,8 @@ If useful, finish with a small git diff that improves readability through naming
             error += std::format("Warning: File not found or is not a regular file - {}\n", std::string(arg));
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_explain(basic_context& ctx) {
-        execute_explain_impl(ctx);
-        co_return;
     }
 
     static void render_help_explain(std::ostream& os) {

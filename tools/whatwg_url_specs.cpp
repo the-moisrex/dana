@@ -10,7 +10,7 @@
 
 namespace dana {
 
-    static void execute_whatwg_url_specs_impl(basic_context& v) {
+    static node_task execute_whatwg_url_specs(basic_context& v) {
         auto head_lines = input_head_lines_or_throw(v);
 
         auto sections = positional_args(v);
@@ -23,13 +23,13 @@ Ensure that any code, fixes, or analysis strictly adhere to these standard algor
         if (sections.empty()) {
             // No queries: the help is streamed verbatim inside a code fence (no
             // --input-head applied here), preceded by the stderr warning.
-            output  += "```text\n";
-            output  += toolkit::whatwg_help();
-            output  += "```\n\n";
-            v.out()  = std::move(output);
+            output += "```text\n";
+            output += toolkit::whatwg_help();
+            output += "```\n\n";
+            co_yield output;
             v.diagnostic_buffer() =
               "Warning: No queries provided. Use 'list' to see sections or provide specific keywords.\n";
-            return;
+            co_return;
         }
 
         std::string joined;
@@ -55,12 +55,7 @@ Ensure that any code, fixes, or analysis strictly adhere to these standard algor
         }
         output += "```\n\n";
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_whatwg_url_specs(basic_context& ctx) {
-        execute_whatwg_url_specs_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_whatwg_url_specs(std::ostream& os) {

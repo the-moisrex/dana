@@ -252,7 +252,7 @@ namespace dana {
             }
         }
 
-        void execute_stash_impl(basic_context& v) {
+        node_task execute_stash(basic_context& v) {
             auto const cfg = parse_stash_config(v);
             if (v.chain() == nullptr) {
                 throw soft_error{"prompt stash: no chain state available\n"};
@@ -301,14 +301,11 @@ namespace dana {
                   rec.text.size(),
                   rec.known.size());
             }
-        }
 
-        static node_task execute_stash(basic_context& ctx) {
-            execute_stash_impl(ctx);
             co_return;
         }
 
-        void execute_stash_list_impl(basic_context& v) {
+        node_task execute_stash_list(basic_context& v) {
             auto const head = head_lines_or_throw(v);
             auto const cfg  = parse_list_config(v);
 
@@ -323,13 +320,13 @@ namespace dana {
                 for (auto const& rec : records) {
                     array.push_back(nlohmann::json::parse(stash::display_json(rec)));
                 }
-                v.out()     = array.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
-                v.out()    += '\n';
+                std::string out  = array.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
+                out             += '\n';
                 // JSON is machine-readable: redact in place so the dispatcher does not
                 // prepend the human redaction legend and corrupt the document.
-                auto clean  = sanitize::sanitize(v.out());
-                v.out()     = std::move(clean.text);
-                return;
+                auto clean       = sanitize::sanitize(out);
+                co_yield clean.text;
+                co_return;
             }
 
             std::map<std::string, bool> has_here;
@@ -386,15 +383,10 @@ namespace dana {
             if (head) {
                 out = std::string(trim_context_lines(out, *head));
             }
-            v.out() = std::move(out);
+            co_yield out;
         }
 
-        static node_task execute_stash_list(basic_context& ctx) {
-            execute_stash_list_impl(ctx);
-            co_return;
-        }
-
-        void execute_stash_show_impl(basic_context& v) {
+        node_task execute_stash_show(basic_context& v) {
             auto const head = head_lines_or_throw(v);
             auto const cfg  = parse_show_config(v);
 
@@ -404,13 +396,14 @@ namespace dana {
                 throw soft_error{std::format("prompt stash.show: {}\n", error)};
             }
 
+            std::string out;
             if (cfg.json) {
-                v.out()     = stash::display_json(*rec);
-                v.out()    += '\n';
-                auto clean  = sanitize::sanitize(v.out());
-                v.out()     = std::move(clean.text);
+                out         = stash::display_json(*rec);
+                out        += '\n';
+                auto clean  = sanitize::sanitize(out);
+                out         = std::move(clean.text);
             } else {
-                std::string out = rec->text;
+                out = rec->text;
                 if (cfg.facts) {
                     if (!out.empty() && out.back() != '\n') {
                         out += '\n';
@@ -427,7 +420,6 @@ namespace dana {
                 if (head) {
                     out = std::string(trim_context_lines(out, *head));
                 }
-                v.out() = std::move(out);
             }
             if (rec->redacted) {
                 v.diagnostic_buffer() += "prompt stash.show: note: the text contains redacted personal data\n";
@@ -435,14 +427,10 @@ namespace dana {
             if (rec->facts_redacted) {
                 v.diagnostic_buffer() += "prompt stash.show: note: some facts contain redacted personal data\n";
             }
+            co_yield out;
         }
 
-        static node_task execute_stash_show(basic_context& ctx) {
-            execute_stash_show_impl(ctx);
-            co_return;
-        }
-
-        void execute_stash_drop_impl(basic_context& v) {
+        node_task execute_stash_drop(basic_context& v) {
             auto const cfg = parse_drop_config(v);
 
             std::vector<std::string> removed;
@@ -514,12 +502,10 @@ namespace dana {
                 }
             }
             v.set_no_clipboard(true);
-        }
 
-        static node_task execute_stash_drop(basic_context& ctx) {
-            execute_stash_drop_impl(ctx);
             co_return;
         }
+
 
     } // namespace
 

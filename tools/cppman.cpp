@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace {
-    void execute_cppman_impl(dana::basic_context& v) {
+    dana::node_task execute_cppman(dana::basic_context& v) {
         auto const head_lines = head_lines_or_throw(v);
 
         auto const pages = positional_args(v);
@@ -47,12 +47,7 @@ namespace {
             output += "```\n\n";
         }
 
-        v.out() = std::move(output);
-    }
-
-    static dana::node_task execute_cppman(dana::basic_context& ctx) {
-        execute_cppman_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     void render_help_cppman(std::ostream& os) {

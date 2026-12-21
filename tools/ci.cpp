@@ -35,7 +35,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_ci_impl(basic_context& v) {
+    static node_task execute_ci(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output;
@@ -75,11 +75,11 @@ namespace dana {
         }
 
         if (ci_files.empty()) {
-            output  += R"PROMPT(No CI/CD configuration files found in this repository.
+            output += R"PROMPT(No CI/CD configuration files found in this repository.
 Searched for: GitHub Actions, GitLab CI, Jenkins, Docker, CircleCI, Travis CI.
 )PROMPT";
-            v.out()  = std::move(output);
-            return;
+            co_yield output;
+            co_return;
         }
 
         std::vector<std::string> seen;
@@ -115,13 +115,8 @@ Searched for: GitHub Actions, GitLab CI, Jenkins, Docker, CircleCI, Travis CI.
             }
         }
 
-        v.out() = std::move(output);
+        co_yield output;
         v.published().set(fact_keys::files, scope.fact());
-    }
-
-    static node_task execute_ci(basic_context& ctx) {
-        execute_ci_impl(ctx);
-        co_return;
     }
 
     static void render_help_ci(std::ostream& os) {

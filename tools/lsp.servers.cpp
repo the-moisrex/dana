@@ -12,7 +12,7 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_servers_impl(basic_context& v) {
+        node_task execute_lsp_servers(basic_context& v) {
             auto opt = lsp_prompt::parse_common(v.args());
 
             bool        stop     = false;
@@ -71,18 +71,24 @@ namespace dana {
                     }
                 }
                 if (opt.json) {
-                    v.out()  = json(stopped).dump(2);
-                    v.out() += '\n';
-                    return;
+                    {
+                        std::string const dana_yield_chunk(json(stopped).dump(2));
+                        co_yield std::string_view(dana_yield_chunk);
+                    }
+                    co_yield std::string_view("\n");
+                    co_return;
                 }
                 if (stopped.empty()) {
                     v.diagnostic_buffer() = "lsp.servers: no running broker matched\n";
-                    return;
+                    co_return;
                 }
                 for (auto const& key : stopped) {
-                    v.out() += "stopped " + key + "\n";
+                    {
+                        std::string const dana_yield_chunk("stopped " + key + "\n");
+                        co_yield std::string_view(dana_yield_chunk);
+                    }
                 }
-                return;
+                co_return;
             }
 
             if (opt.json) {
@@ -100,9 +106,12 @@ namespace dana {
                     entry["running"] = lsp::broker_running(root, server);
                     out.push_back(std::move(entry));
                 }
-                v.out()  = out.dump(2);
-                v.out() += '\n';
-                return;
+                {
+                    std::string const dana_yield_chunk(out.dump(2));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_yield std::string_view("\n");
+                co_return;
             }
 
             for (auto const& [key, server] : cfg.servers) {
@@ -113,7 +122,11 @@ namespace dana {
                     }
                     command += part;
                 }
-                v.out() += std::format("{:<16} {}\n", key, command.empty() ? "<endpoint>" : command);
+                {
+                    std::string const dana_yield_chunk(
+                      std::format("{:<16} {}\n", key, command.empty() ? "<endpoint>" : command));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
                 if (!server.extensions.empty()) {
                     std::string extensions;
                     for (auto const& extension : server.extensions) {
@@ -122,14 +135,12 @@ namespace dana {
                         }
                         extensions += extension;
                     }
-                    v.out() += std::format("{:<16} .{}\n", "", extensions);
+                    {
+                        std::string const dana_yield_chunk(std::format("{:<16} .{}\n", "", extensions));
+                        co_yield std::string_view(dana_yield_chunk);
+                    }
                 }
             }
-        }
-
-        static node_task execute_lsp_servers(basic_context& ctx) {
-            execute_lsp_servers_impl(ctx);
-            co_return;
         }
 
         void render_help_lsp_servers(std::ostream& os) {

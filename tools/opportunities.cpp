@@ -64,11 +64,14 @@ namespace dana {
 
     } // namespace
 
-    static void execute_opportunities_impl(basic_context& v) {
+    static node_task execute_opportunities(basic_context& v) {
         // CATEGORY="${1:-}"; shift; EXTRA="$*"
         if (v.args().empty() || v.args()[0].empty()) {
-            v.out() = opportunities_help();
-            return;
+            {
+                std::string const dana_yield_chunk(opportunities_help());
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
 
         std::string category(v.args()[0]);
@@ -394,12 +397,7 @@ namespace dana {
             throw soft_error{std::move(err)};
         }
 
-        v.out() = std::move(out);
-    }
-
-    static node_task execute_opportunities(basic_context& ctx) {
-        execute_opportunities_impl(ctx);
-        co_return;
+        co_yield out;
     }
 
     static void render_help_opportunities(std::ostream& os) {

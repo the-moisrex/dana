@@ -49,7 +49,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_fs8_test_impl(basic_context& v) {
+    static node_task execute_fs8_test(basic_context& v) {
         auto const head_lines = head_lines_or_throw(v);
 
         auto const root = find_foresight_root();
@@ -126,13 +126,8 @@ namespace dana {
         out += "\n## Mod source being tested (for reference)\n";
         embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, v.api_mode());
 
-        v.out()               = std::move(out);
+        co_yield out;
         v.diagnostic_buffer() = std::move(err);
-    }
-
-    static node_task execute_fs8_test(basic_context& ctx) {
-        execute_fs8_test_impl(ctx);
-        co_return;
     }
 
     static void render_help_fs8_test(std::ostream& os) {

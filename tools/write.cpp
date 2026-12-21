@@ -101,7 +101,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_write_impl(basic_context& v) {
+    static node_task execute_write(basic_context& v) {
         auto const parsed = parse_args(v);
         prepare_target(parsed.target);
 
@@ -129,10 +129,7 @@ namespace dana {
         // chain context for later segments. Status goes to stderr only.
         v.set_no_clipboard(true);
         v.diagnostic_buffer() = std::format("prompt write: wrote {}\n", parsed.target.string());
-    }
 
-    static node_task execute_write(basic_context& ctx) {
-        execute_write_impl(ctx);
         co_return;
     }
 

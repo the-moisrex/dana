@@ -45,7 +45,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_debug_impl(basic_context& v) {
+    static node_task execute_debug(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(You are an expert debugger across all programming languages and runtimes.
@@ -68,13 +68,8 @@ Analyze the provided code, error messages, stack traces, or logs and identify th
         }
         warn_missing_files(error, sources.missing);
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_debug(basic_context& ctx) {
-        execute_debug_impl(ctx);
-        co_return;
     }
 
     static void render_help_debug(std::ostream& os) {

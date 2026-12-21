@@ -56,7 +56,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_delegate_impl(basic_context& v) {
+    static node_task execute_delegate(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
         (void) head_lines; // the command-construction prompt embeds no head-capped files
 
@@ -160,12 +160,7 @@ namespace dana {
 
         // No clipboard opt-out: delegate's own output copies like every other
         // prompt's.
-        v.out() = std::move(out);
-    }
-
-    static node_task execute_delegate(basic_context& ctx) {
-        execute_delegate_impl(ctx);
-        co_return;
+        co_yield out;
     }
 
     static void render_help_delegate(std::ostream& os) {

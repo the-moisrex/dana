@@ -696,7 +696,7 @@ namespace {
     // `.ai.reply`: continue the chat this terminal talked to last (or the one the
     // previous AI sink in this chain started), sending only the newly appended
     // text. Provider options are forwarded unchanged; `-c` and `--reply` are ours.
-    void execute_ai_reply_impl(basic_context& v) {
+    node_task execute_ai_reply(basic_context& v) {
         std::string const             prefix = "ai.reply: ";
         std::string                   provider;
         bool                          global = false;
@@ -813,10 +813,7 @@ namespace {
         }
         args.insert(args.end(), forward.begin(), forward.end());
         execute_ai_argv(v, provider, args, context);
-    }
 
-    static node_task execute_ai_reply(basic_context& ctx) {
-        execute_ai_reply_impl(ctx);
         co_return;
     }
 
@@ -1178,12 +1175,9 @@ namespace {
     };
     constexpr ai_provider kDebate{.name = "debate", .label = "a panel of AIs"};
 
-    void execute_ai_debate_impl(basic_context& v) {
+    node_task execute_ai_debate(basic_context& v) {
         execute_ai(v, kDebate.name);
-    }
 
-    static node_task execute_ai_debate(basic_context& ctx) {
-        execute_ai_debate_impl(ctx);
         co_return;
     }
 

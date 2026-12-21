@@ -12,7 +12,7 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_hover_impl(basic_context& v) {
+        node_task execute_lsp_hover(basic_context& v) {
             auto opt = lsp_prompt::parse_common(v.args());
 
             std::string                   symbol;
@@ -52,25 +52,22 @@ namespace dana {
             });
 
             if (opt.json) {
-                v.out()  = result.dump(2);
-                v.out() += '\n';
-                return;
+                std::string out  = result.dump(2);
+                out             += '\n';
+                co_yield out;
+                co_return;
             }
 
             auto const text = lsp_prompt::hover_text(result);
             if (text.empty()) {
                 v.diagnostic_buffer() = "lsp.hover: no hover information\n";
-                return;
+                co_return;
             }
-            v.out() = text;
-            if (v.out().empty() || v.out().back() != '\n') {
-                v.out() += '\n';
+            std::string out = text;
+            if (out.empty() || out.back() != '\n') {
+                out += '\n';
             }
-        }
-
-        static node_task execute_lsp_hover(basic_context& ctx) {
-            execute_lsp_hover_impl(ctx);
-            co_return;
+            co_yield out;
         }
 
         void render_help_lsp_hover(std::ostream& os) {

@@ -15,7 +15,7 @@ namespace dana {
         constexpr std::string_view kSummary =
           "Restrict every file prompt in the same batch to one directory (fuzzy-picked when no directory is given).";
 
-        void execute_files_scope_impl(basic_context& v) {
+        node_task execute_files_scope(basic_context& v) {
             file_filter const filter = file_filter::from(v.prior(), v.env());
 
             bool        clear = false;
@@ -56,7 +56,7 @@ namespace dana {
                 auto const picked = select_directories(v.env(), filter);
                 if (picked.empty()) {
                     v.diagnostic_buffer() = "files.scope: no directory selected\n";
-                    return;
+                    co_return;
                 }
                 std::error_code ec;
                 root = std::filesystem::absolute(picked.front(), ec).lexically_normal();
@@ -71,11 +71,6 @@ namespace dana {
                 v.diagnostic_buffer() =
                   clear ? "files.scope: cleared\n" : "files.scope: " + root.generic_string() + "\n";
             }
-        }
-
-        static node_task execute_files_scope(basic_context& ctx) {
-            execute_files_scope_impl(ctx);
-            co_return;
         }
 
         void render_help_files_scope(std::ostream& os) {

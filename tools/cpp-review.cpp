@@ -5,7 +5,7 @@
 
 namespace dana {
 
-    static void execute_cpp_reviewer_impl(basic_context& v) {
+    static node_task execute_cpp_reviewer(basic_context& v) {
         std::string output;
         if (v.input().piped()) {
             output += embed_stdin(v.input().text(), std::nullopt);
@@ -35,12 +35,7 @@ Provide constructive feedback highlighting issues, suggesting improvements, and 
 
 )PROMPT";
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_cpp_reviewer(basic_context& ctx) {
-        execute_cpp_reviewer_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_cpp_reviewer(std::ostream& os) {

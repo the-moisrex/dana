@@ -41,7 +41,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_agents_impl(basic_context& v) {
+    static node_task execute_agents(basic_context& v) {
         auto       head_lines = head_lines_or_throw(v);
         bool const dedup      = std::ranges::none_of(v.args(), [](std::string_view arg) {
             return arg == kNoDedupFlag;
@@ -145,13 +145,8 @@ namespace dana {
             }
         }
 
-        v.out() = std::move(output);
+        co_yield output;
         v.published().set(fact_keys::files, scope.fact());
-    }
-
-    static node_task execute_agents(basic_context& ctx) {
-        execute_agents_impl(ctx);
-        co_return;
     }
 
     static void render_help_agents(std::ostream& os) {

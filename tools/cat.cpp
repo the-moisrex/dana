@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_cat_impl(basic_context& v) {
+    static node_task execute_cat(basic_context& v) {
         auto const opts    = file_options_or_throw(v);
         auto const sources = collect_file_args(v);
 
@@ -31,12 +31,10 @@ namespace dana {
             throw soft_error{"prompt cat: failed to read file: " + file.string() + "\n"};
         }
 
-        v.out() = number_lines(trim_context(content, opts.head_lines), opts.numbered);
-    }
-
-    static node_task execute_cat(basic_context& ctx) {
-        execute_cat_impl(ctx);
-        co_return;
+        {
+            std::string const dana_yield_chunk(number_lines(trim_context(content, opts.head_lines), opts.numbered));
+            co_yield std::string_view(dana_yield_chunk);
+        }
     }
 
     static void render_help_cat(std::ostream& os) {

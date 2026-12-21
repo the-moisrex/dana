@@ -116,7 +116,7 @@ namespace dana {
     // Raw Codal dataset, without analysis instructions — so it can be piped or
     // chained into any workflow. Codal is opt-in: `prompt tse` no longer fetches
     // it. The analysis lens is the data-free `tse.analyze`.
-    static void execute_tse_codal_impl(basic_context& v) {
+    static node_task execute_tse_codal(basic_context& v) {
         auto config = parse_tse_codal_args(v);
         if (config.failed) {
             throw tool_error{config.exit_code, std::move(config.error), ""};
@@ -139,12 +139,10 @@ namespace dana {
 
         v.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
         tse_data::publish_identity(v, config.symbol);
-        v.out() = trim_context(output, config.head_lines);
-    }
-
-    static node_task execute_tse_codal(basic_context& ctx) {
-        execute_tse_codal_impl(ctx);
-        co_return;
+        {
+            std::string const dana_yield_chunk(trim_context(output, config.head_lines));
+            co_yield std::string_view(dana_yield_chunk);
+        }
     }
 
     static void render_help_tse_codal(std::ostream& os) {

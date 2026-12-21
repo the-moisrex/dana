@@ -356,7 +356,7 @@ without a tool block.
 
     } // namespace
 
-    static void execute_tools_impl(basic_context& v) {
+    static node_task execute_tools(basic_context& v) {
         tools_options const opts = parse_args(v);
 
         // The catalog decision context: the session's facts are the only dynamic
@@ -444,12 +444,7 @@ without a tool block.
                 out += '\n';
             }
         }
-        v.out() = std::move(out);
-    }
-
-    static node_task execute_tools(basic_context& ctx) {
-        execute_tools_impl(ctx);
-        co_return;
+        co_yield out;
     }
 
     static void render_help_tools(std::ostream& os) {

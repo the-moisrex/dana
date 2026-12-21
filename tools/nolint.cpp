@@ -191,7 +191,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_nolint_impl(basic_context& v) {
+    static node_task execute_nolint(basic_context& v) {
         nolint_options const opts = parse_nolint_args(v);
         auto const           path = std::filesystem::path{opts.file};
 
@@ -212,25 +212,36 @@ namespace dana {
         if (!opts.end) {
             std::string const& old_line = lines[*opts.line - 1];
             if (already_suppressed(old_line)) {
-                v.out() = "nolint: " + opts.file + ":" + std::to_string(*opts.line) +
-                          " already carries a NOLINT comment; no change.\n";
-                return;
+                {
+                    std::string const dana_yield_chunk("nolint: " + opts.file + ":" + std::to_string(*opts.line) +
+                                                       " already carries a NOLINT comment; no change.\n");
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_return;
             }
             std::string const new_line = old_line + " " + comment("NOLINT", opts.checks);
             if (!opts.dry_run) {
                 run_edit(v, opts.file, *opts.line, old_line, new_line);
             }
-            v.out() = std::string{opts.dry_run ? "nolint (dry-run): would add " : "nolint: added "} + bare + " to " +
-                      opts.file + ":" + std::to_string(*opts.line) + "\n" + new_line + "\n";
-            return;
+            {
+                std::string const dana_yield_chunk(
+                  std::string{opts.dry_run ? "nolint (dry-run): would add " : "nolint: added "} + bare + " to " +
+                  opts.file + ":" + std::to_string(*opts.line) + "\n" + new_line + "\n");
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
 
         std::string const& first = lines[*opts.line - 1];
         std::string const& back  = lines[*opts.end - 1];
         if (already_suppressed(first) || already_suppressed(back)) {
-            v.out() = "nolint: " + opts.file + ":" + std::to_string(*opts.line) + "-" + std::to_string(*opts.end) +
-                      " already carries a NOLINT comment; no change.\n";
-            return;
+            {
+                std::string const dana_yield_chunk(
+                  "nolint: " + opts.file + ":" + std::to_string(*opts.line) + "-" + std::to_string(*opts.end) +
+                  " already carries a NOLINT comment; no change.\n");
+                co_yield std::string_view(dana_yield_chunk);
+            }
+            co_return;
         }
 
         std::string const begin_line =
@@ -252,13 +263,12 @@ namespace dana {
         }
         std::string const wrap = opts.checks.empty() ? std::string{"NOLINT" "BEGIN/NOLINT" "END"}
                                                      : "NOLINT" "BEGIN/NOLINT" "END(" + opts.checks + ")";
-        v.out() = std::string{opts.dry_run ? "nolint (dry-run): would wrap " : "nolint: wrapped "} + opts.file + ":" +
-                  std::to_string(*opts.line) + "-" + std::to_string(*opts.end) + " in " + wrap + "\n";
-    }
-
-    static node_task execute_nolint(basic_context& ctx) {
-        execute_nolint_impl(ctx);
-        co_return;
+        {
+            std::string const dana_yield_chunk(
+              std::string{opts.dry_run ? "nolint (dry-run): would wrap " : "nolint: wrapped "} + opts.file + ":" +
+              std::to_string(*opts.line) + "-" + std::to_string(*opts.end) + " in " + wrap + "\n");
+            co_yield std::string_view(dana_yield_chunk);
+        }
     }
 
     static void render_help_nolint(std::ostream& os) {

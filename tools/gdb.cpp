@@ -10,7 +10,7 @@
 
 namespace dana {
 
-    static void execute_gdb_impl(basic_context& v) {
+    static node_task execute_gdb(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         auto files = positional_args(v);
@@ -74,13 +74,8 @@ Running the command: `gdb -q --nh -batch -ex "help" -ex "help data" -ex "help br
             }
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_gdb(basic_context& ctx) {
-        execute_gdb_impl(ctx);
-        co_return;
     }
 
     static void render_help_gdb(std::ostream& os) {

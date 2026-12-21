@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_compile_time_impl(basic_context& v) {
+    static node_task execute_compile_time(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output;
@@ -35,13 +35,8 @@ Do not sacrifice correctness or introduce severe runtime performance regressions
             error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_compile_time(basic_context& ctx) {
-        execute_compile_time_impl(ctx);
-        co_return;
     }
 
     static void render_help_compile_time(std::ostream& os) {

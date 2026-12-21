@@ -390,7 +390,7 @@ namespace {
         return out;
     }
 
-    void execute_history_impl(dana::basic_context& v) {
+    dana::node_task execute_history(dana::basic_context& v) {
         get_options const opts      = parse_get(v);
         std::string const prefix    = std::format("prompt .{}", v.name());
         bool              fell_back = false;
@@ -449,13 +449,8 @@ namespace {
         if (out.empty() || out.back() != '\n') {
             out += '\n';
         }
-        v.out() = std::move(out);
         v.published().set(dana::fact_keys::save_stem, run_stem(*run));
-    }
-
-    static dana::node_task execute_history(dana::basic_context& ctx) {
-        execute_history_impl(ctx);
-        co_return;
+        co_yield out;
     }
 
     // The last emitted AI sink segment in `run` matching `provider` (empty = any).
@@ -479,7 +474,7 @@ namespace {
     // terminal, so a later invocation can chain it without naming the run. It skips
     // runs that carry no AI answer at all, so an intervening failed `.extract` does
     // not hide the answer.
-    void execute_last_ai_impl(dana::basic_context& v) {
+    dana::node_task execute_last_ai(dana::basic_context& v) {
         get_options       opts   = parse_get(v);
         std::string const prefix = std::format("prompt .{}", v.name());
 
@@ -564,13 +559,8 @@ namespace {
         if (out.empty() || out.back() != '\n') {
             out += '\n';
         }
-        v.out() = std::move(out);
         v.published().set(dana::fact_keys::save_stem, run_id + "-ai");
-    }
-
-    static dana::node_task execute_last_ai(dana::basic_context& ctx) {
-        execute_last_ai_impl(ctx);
-        co_return;
+        co_yield out;
     }
 
     struct list_options {
@@ -635,7 +625,7 @@ namespace {
         return opts;
     }
 
-    void execute_history_list_impl(dana::basic_context& v) {
+    dana::node_task execute_history_list(dana::basic_context& v) {
         list_options const opts = parse_list(v);
         auto               runs = dana::load_all();
         auto const         now  = std::chrono::system_clock::now();
@@ -711,15 +701,10 @@ namespace {
         if (!out.empty() && out.back() != '\n') {
             out += '\n';
         }
-        v.out() = std::move(out);
+        co_yield out;
     }
 
-    static dana::node_task execute_history_list(dana::basic_context& ctx) {
-        execute_history_list_impl(ctx);
-        co_return;
-    }
-
-    void execute_history_dir_impl(dana::basic_context& v) {
+    dana::node_task execute_history_dir(dana::basic_context& v) {
         if (!v.args().empty()) {
             throw usage_error{"prompt history.dir takes no arguments\n"};
         }
@@ -727,13 +712,9 @@ namespace {
         if (dir.empty()) {
             throw dana::soft_error{"prompt history.dir: no history directory (HOME and XDG_STATE_HOME are unset)\n"};
         }
-        v.out()  = dana::display_path(dir);
-        v.out() += '\n';
-    }
-
-    static dana::node_task execute_history_dir(dana::basic_context& ctx) {
-        execute_history_dir_impl(ctx);
-        co_return;
+        std::string out  = dana::display_path(dir);
+        out             += '\n';
+        co_yield out;
     }
 
     void complete_history(dana::completion_request const& request, std::ostream& out) {

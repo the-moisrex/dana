@@ -9,7 +9,7 @@
 
 namespace dana {
 
-    static void execute_readme_impl(basic_context& v) {
+    static node_task execute_readme(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(You are a technical documentation expert.
@@ -54,13 +54,8 @@ Guidelines:
         }
         warn_missing_files(error, sources.missing);
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_readme(basic_context& ctx) {
-        execute_readme_impl(ctx);
-        co_return;
     }
 
     static void render_help_readme(std::ostream& os) {

@@ -15,7 +15,7 @@ namespace dana {
           "Restrict every file prompt in the same batch to the given files or directories (fuzzy-picked when no "
           "pattern is given).";
 
-        void execute_files_only_impl(basic_context& v) {
+        node_task execute_files_only(basic_context& v) {
             file_filter const filter = file_filter::from(v.prior(), v.env());
 
             bool                     clear = false;
@@ -44,7 +44,7 @@ namespace dana {
                 }
                 if (patterns.empty()) {
                     v.diagnostic_buffer() = "files.only: no files selected\n";
-                    return;
+                    co_return;
                 }
             }
 
@@ -76,11 +76,6 @@ namespace dana {
                 }
                 v.diagnostic_buffer() = std::move(report);
             }
-        }
-
-        static node_task execute_files_only(basic_context& ctx) {
-            execute_files_only_impl(ctx);
-            co_return;
         }
 
         void complete_files_only(completion_request const& req, std::ostream& os) {

@@ -81,7 +81,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_paths_impl(basic_context& v) {
+    static node_task execute_paths(basic_context& v) {
         // paths.sh parses its own args (no init_prompt): --context/--head are NOT
         // integer-validated, and --head is only consumed so it is not a path.
         std::string                mode          = "context";
@@ -207,8 +207,8 @@ namespace dana {
             auto sub      = run_sub_tool(v, "files", sub_args);
             output       += sub.out();
             sed_warnings += sub.err();
-            v.out()       = std::move(output);
-            return;
+            co_yield output;
+            co_return;
         }
 
         for (auto const& resolved : resolved_files) {
@@ -265,12 +265,7 @@ namespace dana {
             }
         }
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_paths(basic_context& ctx) {
-        execute_paths_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_paths(std::ostream& os) {

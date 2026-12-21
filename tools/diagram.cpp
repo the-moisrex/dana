@@ -10,7 +10,7 @@
 
 namespace dana {
 
-    static void execute_diagram_impl(basic_context& v) {
+    static node_task execute_diagram(basic_context& v) {
         // diagram.sh runs init_prompt (which already validated --head) before its
         // own --type loop, so --head errors win.
         auto opts = file_options_or_throw(v);
@@ -54,13 +54,8 @@ If the code is complex, produce multiple focused diagrams rather than one overwh
         }
         warn_missing_files(error, sources.missing);
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_diagram(basic_context& ctx) {
-        execute_diagram_impl(ctx);
-        co_return;
     }
 
     static void render_help_diagram(std::ostream& os) {

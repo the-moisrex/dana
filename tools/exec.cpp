@@ -130,7 +130,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_exec_impl(basic_context& v) {
+    static node_task execute_exec(basic_context& v) {
         auto spec = agent::parse_exec_args(v.args());
 
         policy::engine policy_engine(v.env());
@@ -181,13 +181,16 @@ namespace dana {
         }
 
         if (spec.print_only) {
+            std::string output;
             for (auto const& argv : commands) {
-                v.out() += agent::join_argv(argv);
-                v.out() += '\n';
+                output += agent::join_argv(argv);
+                output += '\n';
             }
-            return;
+            co_yield output;
+            co_return;
         }
 
+        std::string output;
         for (auto argv : commands) {
             if (argv.empty()) {
                 continue;
@@ -222,19 +225,15 @@ namespace dana {
                 throw tool_error{
                   1,
                   std::format("prompt exec: timed out after {}s: {}\n", spec.timeout.count(), agent::join_argv(argv)),
-                  v.out()};
+                  output};
             }
             if (result.exit_code != 0) {
-                throw tool_error{result.exit_code, result.stderr_data, v.out()};
+                throw tool_error{result.exit_code, result.stderr_data, output};
             }
             v.diagnostic_buffer() += result.stderr_data;
-            append_command_output(v.out(), result.stdout_data);
+            append_command_output(output, result.stdout_data);
         }
-    }
-
-    static node_task execute_exec(basic_context& ctx) {
-        execute_exec_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_exec(std::ostream& os) {

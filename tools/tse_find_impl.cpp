@@ -570,11 +570,11 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
 
     } // namespace
 
-    void execute_tse_find_impl(basic_context& v) {
+    node_task execute_tse_find(basic_context& v) {
         auto parsed = parse_args(v);
         if (parsed.wants_help) {
-            v.out() = std::move(parsed.help_text);
-            return;
+            co_yield parsed.help_text;
+            co_return;
         }
         if (!parsed.error.empty()) {
             throw tool_error{parsed.exit_code, std::move(parsed.error)};
@@ -611,11 +611,11 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
                     throw usage_error{std::move(rendered.error), std::move(output)};
                 }
             }
-            v.out() = std::move(output);
             if (stdin_consumed) {
                 v.input().spend();
             }
-            return;
+            co_yield output;
+            co_return;
         }
 
         if (input.source_kind == "run") {
@@ -632,11 +632,11 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             if (rendered.exit_code != 0) {
                 throw usage_error{std::move(rendered.error), std::move(output)};
             }
-            v.out() = std::move(output);
             if (stdin_consumed) {
                 v.input().spend();
             }
-            return;
+            co_yield output;
+            co_return;
         }
 
         // Generator: embed the tool's own --help as the flag reference.
@@ -658,10 +658,10 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
         }
         output += kGroundRules;
 
-        v.out() = std::move(output);
         if (stdin_consumed) {
             v.input().spend();
         }
+        co_yield output;
     }
 
     void render_help_tse_find_impl(std::ostream& os) {

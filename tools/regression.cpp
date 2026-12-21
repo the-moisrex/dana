@@ -47,7 +47,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_regression_impl(basic_context& v) {
+    static node_task execute_regression(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Find regressions likely introduced by these changes.
@@ -69,13 +69,8 @@ Prefer high-signal findings over speculation; say plainly when no likely regress
         }
         warn_missing_files(error, sources.missing);
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_regression(basic_context& ctx) {
-        execute_regression_impl(ctx);
-        co_return;
     }
 
     static void render_help_regression(std::ostream& os) {

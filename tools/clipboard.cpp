@@ -24,7 +24,7 @@ namespace dana {
 
         // Paste is a source: read the clipboard and embed it as context. `clipboard`
         // and its `.c.p` alias share this path; only `v.name` and the help differ.
-        void run_paste(basic_context& v, void (*render_help)(std::ostream&)) {
+        node_task run_paste(basic_context& v, void (*render_help)(std::ostream&)) {
             auto head_lines = head_lines_or_throw(v);
 
             // An optional `paste` subcommand mirrors `.c.p`/`.c.c`. `copy` cannot run
@@ -59,33 +59,24 @@ namespace dana {
                 throw soft_error{std::format("prompt {}: Clipboard is empty or unavailable.\n", v.name())};
             }
 
-            v.out() = trim_context_nl(content, head_lines);
+            std::string out = trim_context_nl(content, head_lines);
+            co_yield out;
         }
 
     } // namespace
 
-    static void execute_clipboard_impl(basic_context& v) {
-        run_paste(v, &render_help_clipboard);
+    static node_task execute_clipboard(basic_context& v) {
+        return run_paste(v, &render_help_clipboard);
     }
 
-    static node_task execute_clipboard(basic_context& ctx) {
-        execute_clipboard_impl(ctx);
-        co_return;
-    }
-
-    static void execute_cp_impl(basic_context& v) {
-        run_paste(v, &render_help_cp);
-    }
-
-    static node_task execute_cp(basic_context& ctx) {
-        execute_cp_impl(ctx);
-        co_return;
+    static node_task execute_cp(basic_context& v) {
+        return run_paste(v, &render_help_cp);
     }
 
     // `.c.c` is a passthrough sink: it writes the accumulated chain context to the
     // system clipboard and leaves the context unchanged, so it can sit before
     // another sink such as `.chat.grok`.
-    static void execute_cc_impl(basic_context& v) {
+    static node_task execute_cc(basic_context& v) {
         if (!v.args().empty()) {
             throw usage_error{std::format("prompt c.c: does not take arguments\n{}", help_text(render_help_cc))};
         }
@@ -103,10 +94,7 @@ namespace dana {
         // No stdout, so the dispatcher treats it as a passthrough tap and keeps the
         // context (and any failure taint) for later segments.
         v.set_no_clipboard(true);
-    }
 
-    static node_task execute_cc(basic_context& ctx) {
-        execute_cc_impl(ctx);
         co_return;
     }
 

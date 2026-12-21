@@ -134,7 +134,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_glob_impl(basic_context& v) {
+    static node_task execute_glob(basic_context& v) {
         file_filter const filter = file_filter::from(v.prior(), v.env());
         glob_options      opts   = parse_glob(v);
         if (opts.path.empty()) {
@@ -156,12 +156,7 @@ namespace dana {
             }
             out.resize(cut);
         }
-        v.out() = std::move(out);
-    }
-
-    static node_task execute_glob(basic_context& ctx) {
-        execute_glob_impl(ctx);
-        co_return;
+        co_yield out;
     }
 
     static void render_help_glob(std::ostream& os) {

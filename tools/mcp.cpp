@@ -104,12 +104,12 @@ namespace dana {
             r.out() += " tool(s) registered\n";
         }
 
-        void execute_mcp_impl(basic_context& v) {
+        node_task execute_mcp(basic_context& v) {
             mcp_options const opts = parse_args(v.args());
 
             if (opts.mode == mcp_options::mode::list) {
                 print_config(v);
-                return;
+                co_return;
             }
 
             std::string         error;
@@ -120,7 +120,7 @@ namespace dana {
 
             if (opts.mode == mcp_options::mode::connect) {
                 print_connect(report, v);
-                return;
+                co_return;
             }
 
             // call: go through the same executor as a model tool call, so policy
@@ -146,15 +146,13 @@ namespace dana {
             tool_execute_options run_opts;
             run_opts.yes             = opts.yes;
             tool_result const result = execute_tool(v, call, ctx, run_opts);
-            v.out()                  = result.content;
+            {
+                std::string const dana_yield_chunk(result.content);
+                co_yield std::string_view(dana_yield_chunk);
+            }
             if (!ok(result)) [[unlikely]] {
                 throw tool_error{to_exit_code(result.status), result.content};
             }
-        }
-
-        static node_task execute_mcp(basic_context& ctx) {
-            execute_mcp_impl(ctx);
-            co_return;
         }
 
         void render_help_mcp(std::ostream& os) {

@@ -56,7 +56,7 @@ skill is saved under, so keep it short and kebab-case.
 
     } // namespace
 
-    static void execute_skill_gen_impl(basic_context& v) {
+    static node_task execute_skill_gen(basic_context& v) {
         (void) head_lines_or_throw(v); // no embedded files to cap here
 
         // `.save` with no explicit target wants a derived name, so ask the AI for
@@ -84,12 +84,7 @@ skill is saved under, so keep it short and kebab-case.
         }
         v.published().set(fact_keys::expect, plan);
         v.published().set(fact_keys::save_kind, "skill");
-        v.out() = std::move(out);
-    }
-
-    static node_task execute_skill_gen(basic_context& ctx) {
-        execute_skill_gen_impl(ctx);
-        co_return;
+        co_yield out;
     }
 
     static void render_help_skill_gen(std::ostream& os) {

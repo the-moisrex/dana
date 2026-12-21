@@ -61,20 +61,20 @@ namespace dana {
 
     } // namespace
 
-    static void execute_tools_run_impl(basic_context& v) {
+    static node_task execute_tools_run(basic_context& v) {
         run_options const opts = parse_run_args(v);
 
         auto const calls = tool_call::extract(v.text());
         if (calls.empty()) {
             v.diagnostic_buffer() = "prompt tools.run: no tool calls in the context\n";
-            return;
+            co_return;
         }
 
         if (opts.list_only) {
             for (auto const& call : calls) {
                 v.diagnostic_buffer() += "tool: " + call.name + " " + call.input.dump() + "\n";
             }
-            return;
+            co_return;
         }
 
         if (opts.print_only) {
@@ -82,10 +82,13 @@ namespace dana {
                 std::vector<std::string> argv = tool_call::to_argv(call);
                 std::vector<std::string> chain{"prompt", call.name};
                 chain.insert(chain.end(), argv.begin(), argv.end());
-                v.out() += agent::join_argv(chain);
-                v.out() += '\n';
+                {
+                    std::string const dana_yield_chunk(agent::join_argv(chain));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_yield std::string_view("\n");
             }
-            return;
+            co_return;
         }
 
         tool_batch_options exec_options;
@@ -93,12 +96,11 @@ namespace dana {
         exec_options.abort_on_error = opts.abort_on_error;
         exec_options.json           = opts.json;
         auto const outcome          = run_tools_in_text(v, v.text(), exec_options);
-        v.out() = opts.json ? outcome.json_report : tool_call::replace_calls(v.text(), outcome.blocks);
-    }
-
-    static node_task execute_tools_run(basic_context& ctx) {
-        execute_tools_run_impl(ctx);
-        co_return;
+        {
+            std::string const dana_yield_chunk(
+              opts.json ? outcome.json_report : tool_call::replace_calls(v.text(), outcome.blocks));
+            co_yield std::string_view(dana_yield_chunk);
+        }
     }
 
     static void render_help_tools_run(std::ostream& os) {

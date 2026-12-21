@@ -10,7 +10,7 @@
 
 namespace dana {
 
-    static void execute_list_impl(basic_context& v) {
+    static node_task execute_list(basic_context& v) {
         // This prompt embeds no files, so --head is validated (and stripped) but
         // its value is never used.
         head_lines_or_throw(v);
@@ -59,14 +59,9 @@ namespace dana {
             }
         }
 
-        output  += std::format("\n{} prompts\n", sorted.size());
-        v.out()  = std::move(output);
+        output += std::format("\n{} prompts\n", sorted.size());
+        co_yield output;
         v.set_no_clipboard(true);
-    }
-
-    static node_task execute_list(basic_context& ctx) {
-        execute_list_impl(ctx);
-        co_return;
     }
 
     static void render_help_list(std::ostream& os) {

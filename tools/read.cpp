@@ -228,7 +228,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_read_impl(basic_context& v) {
+    static node_task execute_read(basic_context& v) {
         file_options const opts   = file_options_or_throw(v);
         std::size_t const  offset = parse_offset(v.args());
 
@@ -284,10 +284,11 @@ namespace dana {
                 }
             }
 
-            v.out()               = render_file_block("stdin", header, body, attrs, v.api_mode());
+            std::string out       = render_file_block("stdin", header, body, attrs, v.api_mode());
             v.diagnostic_buffer() = std::move(error);
-            v.set_folded(!v.out().empty());
-            return;
+            v.set_folded(!out.empty());
+            co_yield out;
+            co_return;
         }
 
         if (paths.empty()) [[unlikely]] {
@@ -502,15 +503,10 @@ namespace dana {
             }
         }
 
-        v.out()               = std::move(output);
         v.diagnostic_buffer() = std::move(error);
-        v.set_folded(!v.out().empty());
+        v.set_folded(!output.empty());
         v.published().set(fact_keys::files, scope.fact());
-    }
-
-    static node_task execute_read(basic_context& ctx) {
-        execute_read_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     namespace {

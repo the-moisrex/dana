@@ -37,7 +37,7 @@ namespace {
           api_mode);
     }
 
-    void execute_new_impl(dana::basic_context& v) {
+    dana::node_task execute_new(dana::basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output;
@@ -111,13 +111,8 @@ Return:
             }
         }
 
-        v.out()               = std::move(output);
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static dana::node_task execute_new(dana::basic_context& ctx) {
-        execute_new_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     void render_help_new(std::ostream& os) {

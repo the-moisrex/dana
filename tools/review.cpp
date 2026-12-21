@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_review_impl(basic_context& v) {
+    static node_task execute_review(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output  = R"PROMPT(Review this code like a strong practical reviewer.
@@ -25,13 +25,8 @@ If there are no major issues, say that clearly and still suggest a small safe im
         }
         warn_missing_files(error, sources.missing);
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_review(basic_context& ctx) {
-        execute_review_impl(ctx);
-        co_return;
     }
 
     static void render_help_review(std::ostream& os) {

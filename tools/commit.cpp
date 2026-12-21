@@ -104,7 +104,7 @@ Do not wrap the message in a code fence or add any other formatting.
 
     } // namespace
 
-    static void execute_commit_impl(basic_context& v) {
+    static node_task execute_commit(basic_context& v) {
         auto       head_lines = head_lines_or_throw(v);
         auto const pos_args   = positional_args(v);
         auto       opts       = parse_commit_options(pos_args);
@@ -132,10 +132,10 @@ Do not wrap the message in a code fence or add any other formatting.
                 throw soft_error{"prompt commit: --prompt-only cannot be combined with +apply.\n"};
             }
             std::string output;
-            output  += "Write a clear, descriptive Git commit message for the current changes.\n";
-            output  += commit_instructions();
-            v.out()  = std::move(output);
-            return;
+            output += "Write a clear, descriptive Git commit message for the current changes.\n";
+            output += commit_instructions();
+            co_yield output;
+            co_return;
         }
 
         if (!git::is_inside_worktree()) [[unlikely]] {
@@ -217,12 +217,7 @@ Do not wrap the message in a code fence or add any other formatting.
         }
         output += "```\n ";
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_commit(basic_context& ctx) {
-        execute_commit_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     // The post-chain half of `+apply`: `execute_commit` only published what to

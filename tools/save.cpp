@@ -442,21 +442,15 @@ namespace dana {
 
     } // namespace
 
-    static void execute_save_impl(basic_context& v) {
+    static node_task execute_save(basic_context& v) {
         run_save(v, kSave);
-    }
 
-    static node_task execute_save(basic_context& ctx) {
-        execute_save_impl(ctx);
         co_return;
     }
 
-    static void execute_flush_impl(basic_context& v) {
+    static node_task execute_flush(basic_context& v) {
         run_save(v, kFlush);
-    }
 
-    static node_task execute_flush(basic_context& ctx) {
-        execute_flush_impl(ctx);
         co_return;
     }
 

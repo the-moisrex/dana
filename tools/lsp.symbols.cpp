@@ -13,7 +13,7 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_symbols_impl(basic_context& v) {
+        node_task execute_lsp_symbols(basic_context& v) {
             auto opt = lsp_prompt::parse_common(v.args());
 
             std::vector<std::filesystem::path> explicit_files;
@@ -84,20 +84,21 @@ namespace dana {
                 for (auto const& symbol : symbols) {
                     out.push_back(lsp_prompt::symbol_to_json(v, symbol));
                 }
-                v.out()  = out.dump(2);
-                v.out() += '\n';
-                return;
+                {
+                    std::string const dana_yield_chunk(out.dump(2));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_yield std::string_view("\n");
+                co_return;
             }
 
             for (auto const& symbol : symbols) {
-                v.out() += lsp_prompt::format_symbol(v, symbol);
-                v.out() += '\n';
+                {
+                    std::string const dana_yield_chunk(lsp_prompt::format_symbol(v, symbol));
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_yield std::string_view("\n");
             }
-        }
-
-        static node_task execute_lsp_symbols(basic_context& ctx) {
-            execute_lsp_symbols_impl(ctx);
-            co_return;
         }
 
         void render_help_lsp_symbols(std::ostream& os) {

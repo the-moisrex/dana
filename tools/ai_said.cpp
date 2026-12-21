@@ -170,7 +170,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_ai_said_impl(basic_context& v) {
+    static node_task execute_ai_said(basic_context& v) {
         std::string              interval       = "0.5";
         std::string              clip_timeout   = "3";
         bool                     clear_on_start = true;
@@ -181,8 +181,11 @@ namespace dana {
         for (std::size_t i = 0; i < v.args().size();) {
             std::string a(v.args()[i]);
             if (a == "--help" || a == "-h") {
-                v.out() = ai_said_help();
-                return;
+                {
+                    std::string const dana_yield_chunk(ai_said_help());
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_return;
             }
             if (a == "--head") {
                 if (i + 1 >= v.args().size()) {
@@ -349,11 +352,6 @@ namespace dana {
         sigaction(SIGTERM, &old_term, nullptr);
 
         throw tool_error{130, std::move(err), std::move(out)};
-    }
-
-    static node_task execute_ai_said(basic_context& ctx) {
-        execute_ai_said_impl(ctx);
-        co_return;
     }
 
     static void render_help_ai_said(std::ostream& os) {

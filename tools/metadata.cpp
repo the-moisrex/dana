@@ -6,7 +6,7 @@
 
 namespace dana {
 
-    static void execute_metadata_impl(basic_context& v) {
+    static node_task execute_metadata(basic_context& v) {
         // metadata.sh's loop walks the ORIGINAL arguments, ignoring everything
         // that is not --format/-f.
         std::string format = "json";
@@ -38,12 +38,7 @@ namespace dana {
                   "parsed.\n";
         output += '\n';
 
-        v.out() = std::move(output);
-    }
-
-    static node_task execute_metadata(basic_context& ctx) {
-        execute_metadata_impl(ctx);
-        co_return;
+        co_yield output;
     }
 
     static void render_help_metadata(std::ostream& os) {

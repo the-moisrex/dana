@@ -154,7 +154,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_overengineering_impl(basic_context& v) {
+    static node_task execute_overengineering(basic_context& v) {
         // overengineering.sh parses "$@" itself (never init_prompt), so its loop
         // sees the unprocessed arguments.
         std::vector<std::string_view> selected;
@@ -166,8 +166,11 @@ namespace dana {
             std::string_view arg = v.args()[i];
             if (arg == "--help" || arg == "-h") {
                 std::string help = help_text(render_help_overengineering);
-                v.out()          = help;
-                return;
+                {
+                    std::string const dana_yield_chunk(help);
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_return;
             }
             if (arg == "--head") {
                 if (i + 1 >= v.args().size()) {
@@ -182,8 +185,11 @@ namespace dana {
                 continue;
             }
             if (arg == "list") {
-                v.out() = render_pattern_list();
-                return;
+                {
+                    std::string const dana_yield_chunk(render_pattern_list());
+                    co_yield std::string_view(dana_yield_chunk);
+                }
+                co_return;
             }
             if (arg.starts_with('-')) {
                 std::string help = help_text(render_help_overengineering);
@@ -221,13 +227,8 @@ namespace dana {
             }
         }
 
-        v.out()               = std::move(output);
+        co_yield output;
         v.diagnostic_buffer() = std::move(error);
-    }
-
-    static node_task execute_overengineering(basic_context& ctx) {
-        execute_overengineering_impl(ctx);
-        co_return;
     }
 
     static void render_help_overengineering(std::ostream& os) {

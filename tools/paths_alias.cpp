@@ -16,7 +16,7 @@ namespace dana {
         // `.paths.hide [PATH…]`: a silent transform sink. It rewrites the accumulated
         // context in place (so nothing is printed or copied) and publishes the mapping
         // for every later `.ai.*` sink.
-        void execute_paths_hide_impl(basic_context& v) {
+        node_task execute_paths_hide(basic_context& v) {
             alias::table table = alias::for_environment(v.env());
             if (auto const prior = v.prior().get(fact_keys::path_alias)) {
                 if (auto const decoded = alias::decode(*prior)) {
@@ -33,20 +33,18 @@ namespace dana {
                 table.add_path(std::filesystem::path(arg));
             }
 
-            v.out() = table.hide(v.text());
+            {
+                std::string const dana_yield_chunk(table.hide(v.text()));
+                co_yield std::string_view(dana_yield_chunk);
+            }
             v.set_silent(true);
             v.set_no_clipboard(true);
             v.published().set(fact_keys::path_alias, alias::encode(table));
         }
 
-        static node_task execute_paths_hide(basic_context& ctx) {
-            execute_paths_hide_impl(ctx);
-            co_return;
-        }
-
         // `.paths.reveal`: the inverse transform, for the end of a chain or before a
         // prompt that needs the real paths.
-        void execute_paths_reveal_impl(basic_context& v) {
+        node_task execute_paths_reveal(basic_context& v) {
             if (!v.args().empty()) {
                 throw usage_error{"prompt paths.reveal: does not take arguments\n"};
             }
@@ -61,14 +59,12 @@ namespace dana {
                 throw soft_error{"prompt paths.reveal: the path mapping is corrupt\n"};
             }
 
-            v.out() = table->reveal(v.text());
+            {
+                std::string const dana_yield_chunk(table->reveal(v.text()));
+                co_yield std::string_view(dana_yield_chunk);
+            }
             v.set_silent(true);
             v.set_no_clipboard(true);
-        }
-
-        static node_task execute_paths_reveal(basic_context& ctx) {
-            execute_paths_reveal_impl(ctx);
-            co_return;
         }
 
         void render_help_paths_hide(std::ostream& os) {

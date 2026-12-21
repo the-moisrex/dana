@@ -180,18 +180,13 @@ namespace dana {
             }
         }
 
-        void execute_acp_impl(basic_context& v) {
+        node_task execute_acp(basic_context& v) {
             acp_options const opts = parse_args(v);
             if (opts.mode == acp_options::mode::list) {
                 print_agents(v);
-                return;
+                co_return;
             }
             run_agent(v, opts);
-        }
-
-        static node_task execute_acp(basic_context& ctx) {
-            execute_acp_impl(ctx);
-            co_return;
         }
 
         void render_help_acp(std::ostream& os) {
