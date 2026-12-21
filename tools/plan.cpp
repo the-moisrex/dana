@@ -1,25 +1,11 @@
 #include "../runtime/tool_registry.hpp"
 
 #include <ostream>
-#include <string>
 
 namespace dana {
 
-    static void render_help_plan(std::ostream& os);
-
-    // The plan-mode instructions. Deliberately data-free: it takes no arguments and
-    // embeds nothing, so `prompt .files a.cpp .plan` adds the code exactly once
-    // (from `.files`) and then these instructions.
-    static void execute_plan_impl(basic_context& v) {
-        if (!v.args().empty()) {
-            throw usage_error{
-              "prompt plan: takes no arguments — it only prints the plan-mode instructions.\n"
-              "Chain it after a file prompt, e.g. `prompt .files a.cpp .plan`.\n" +
-              help_text(render_help_plan)};
-        }
-
-        v.out() =
-          R"HELP(You are in PLAN MODE. Your goal is to produce a detailed, decision-complete
+    constexpr std::string_view prompt =
+      R"HELP(You are in PLAN MODE. Your goal is to produce a detailed, decision-complete
 implementation plan before writing any code.
 
 Work through these phases in order. Ask the user questions at any point when
@@ -81,12 +67,6 @@ Produce a structured plan with these sections:
 - Keep the plan concise enough to scan quickly but detailed enough to
   execute without further questions.
 )HELP";
-    }
-
-    static node_task execute_plan(basic_context& ctx) {
-        execute_plan_impl(ctx);
-        co_return;
-    }
 
     static void render_help_plan(std::ostream& os) {
         os << R"EOF(Usage: prompt plan
@@ -105,7 +85,7 @@ This prompt carries no data and takes no arguments: chain it after a file prompt
                         "to ask clarifying questions, analyze the code in the prompt, and produce a detailed "
                         "implementation plan before writing any code.",
       .render_help_fn = &render_help_plan,
-      .step_fn        = &execute_plan,
+      .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });
 

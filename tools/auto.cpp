@@ -217,7 +217,7 @@ namespace dana {
             } else if (input_buffer.contains("class ") || input_buffer.contains("struct ") ||
                        input_buffer.contains("#include <"))
             {
-                target_script = "cpp-reviewer";
+                target_script = "cpp.review";
             } else if (should_translate_to_english(input_buffer)) {
                 target_script = "english";
             } else {
@@ -248,7 +248,7 @@ namespace dana {
                 if (ext == ".cpp" || ext == ".hpp" || ext == ".cxx" || ext == ".hxx" || ext == ".cc" || ext == ".c" ||
                     ext == ".h")
                 {
-                    target_script = "cpp-reviewer";
+                    target_script = "cpp.review";
                 } else if (
                   ext == ".sh" || ext == ".bash" || ext == ".py" || ext == ".rb" || ext == ".go" || ext == ".rs" ||
                   ext == ".java" || ext == ".kt" || ext == ".swift" || ext == ".ts" || ext == ".js")
@@ -389,13 +389,12 @@ namespace dana {
 
 Automatically chooses and executes the most appropriate prompt script based on the input.
 For example, if it detects YouTube URLs, it delegates to the 'yt' prompt.
-If it detects C++ files, it delegates to 'cpp-reviewer'.
+If it detects C++ files, it delegates to 'cpp.review'.
 A bare stock identifier (ISIN, insCode, or easytrader/tsetmc/codal URL) delegates to 'tse' + 'tse.analyze'.
 Defaults to 'summarize' for English and Farsi text, or 'english' (translate) for other languages like Arabic.
 
 Options:
   --help, -h   Show this help message
-  (Any other options like --head are passed through to the selected script)
 )EOF";
     }
 
@@ -405,7 +404,7 @@ Options:
       .name           = "auto",
       .summary        = "Automatically chooses and executes the most appropriate prompt script based on the input. For "
                         "example, if it detects YouTube URLs, it delegates to the 'yt' prompt. If it detects C++ files, "
-                        "it delegates to 'cpp-reviewer'. A bare stock identifier (ISIN, insCode, or "
+                        "it delegates to 'cpp.review'. A bare stock identifier (ISIN, insCode, or "
                         "easytrader/tsetmc/codal URL) delegates to 'tse' + 'tse.analyze'. Defaults to 'summarize' for English "
                         "and Farsi "
                         "text, or 'english' (translate) for other languages like Arabic.",

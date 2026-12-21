@@ -219,17 +219,8 @@ fetches what is missing.
     // reads the clipboard or runs the tool, so
     // `prompt .tse.intraday <symbol> .tse.intraday.analysis` adds the dataset
     // exactly once (from `tse.intraday`) and then these instructions.
-    static void execute_tse_intraday_analysis_impl(basic_context& v) {
-        if (!v.args().empty()) {
-            throw usage_error{
-              "prompt tse.intraday.analysis: takes no arguments — it only prints the analysis "
-              "instructions.\nChain it after the data prompt, e.g. "
-              "`prompt .tse.intraday فولاد .tse.intraday.analysis`.\n" +
-              help_text(render_help_tse_intraday_analysis)};
-        }
-
-        v.out() =
-          R"EOF(You are an intraday trader on the Tehran Stock Exchange deciding whether to buy this instrument at tomorrow's open and close the position before tomorrow's close (a same-day round trip). Decide using only the intraday dataset in this prompt: per-minute OHLCV bars rebuilt from the per-trade tape, each bar's own VWAP, the official daily row, each session's structure (high/low times, opening ranges, value area, largest prints), the daily حقیقی/حقوقی breakdown, the run's context lines (instrument statistics, whole-market breadth and the live market overview), the order-book summaries (on by default), today's static price limits and, when the run enabled it, the estimated buy/sell-initiated flow. This dataset has no fundamentals, Codal filings, NAV or per-minute حقیقی/حقوقی — say so where one of them would change the verdict instead of assuming it.
+    constexpr std::string_view analysis_prompt =
+      R"EOF(You are an intraday trader on the Tehran Stock Exchange deciding whether to buy this instrument at tomorrow's open and close the position before tomorrow's close (a same-day round trip). Decide using only the intraday dataset in this prompt: per-minute OHLCV bars rebuilt from the per-trade tape, each bar's own VWAP, the official daily row, each session's structure (high/low times, opening ranges, value area, largest prints), the daily حقیقی/حقوقی breakdown, the run's context lines (instrument statistics, whole-market breadth and the live market overview), the order-book summaries (on by default), today's static price limits and, when the run enabled it, the estimated buy/sell-initiated flow. This dataset has no fundamentals, Codal filings, NAV or per-minute حقیقی/حقوقی — say so where one of them would change the verdict instead of assuming it.
 
 - Read the dataset shape first: each `## <symbol> — <date> (source: …)` section is one session; `source: live` is still trading and its bars can change, completed sessions are final. An `Official:` line carries the daily row — قیمت پایانی (`pClosing`, the day's VWAP capped by حجم مبنا, not an auction print), last trade, first/range, change vs the previous close, trade/volume/value totals. A `Live quote:` line shows the running tape and how many minutes it trails the quote.
 - Read each session's structure before its bars. `Session:` gives the high and low with their times, the close's location in the day's range (`CLV`: 0% at the low, 100% at the high), the share of volume traded at or above the tape VWAP, and the opening gap vs the previous close. `Structure:` gives the 5/15/30-minute opening ranges and the market-profile value area (POC and the 70% band, with its width in price levels) — read the value area as where the session's business was done and the opening range as the first acceptance/rejection test. `Largest prints:` lists the three biggest trades by rial value as a hint of size participation, not proof of intent.
@@ -248,12 +239,6 @@ fetches what is missing.
 
 ---
 )EOF";
-    }
-
-    static node_task execute_tse_intraday_analysis(basic_context& ctx) {
-        execute_tse_intraday_analysis_impl(ctx);
-        co_return;
-    }
 
     static void render_help_tse_intraday_analysis(std::ostream& os) {
         os << R"EOF(Usage: prompt tse.intraday.analysis
@@ -307,7 +292,7 @@ Options:
         "`VERDICT: NO-TRADE` with a numeric rial plan. Carries no data and takes no arguments: chain it after the data "
         "prompt (`prompt .tse.intraday فولاد .tse.intraday.analysis`).",
       .render_help_fn = &render_help_tse_intraday_analysis,
-      .step_fn        = &execute_tse_intraday_analysis,
+      .step_fn        = analysis_prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });
 

@@ -1,4 +1,3 @@
-#include "../runtime/args.hpp"
 #include "../runtime/tool_registry.hpp"
 
 #include <array>
@@ -8,10 +7,6 @@
 namespace dana {
 
     static void execute_metadata_impl(basic_context& v) {
-        // metadata.sh calls init_prompt (validating --head, whose value is never
-        // used) so --head errors are the only failure mode besides --format's.
-        head_lines_or_throw(v);
-
         // metadata.sh's loop walks the ORIGINAL arguments, ignoring everything
         // that is not --format/-f.
         std::string format = "json";
@@ -52,13 +47,11 @@ namespace dana {
     }
 
     static void render_help_metadata(std::ostream& os) {
-        os << R"EOF(Usage: prompt metadata [--head N] [--format FORMAT] [FILE...]
-       some-command | prompt metadata [--head N] [--format FORMAT] [FILE...]
+        os << R"EOF(Usage: prompt metadata [--format FORMAT]
 
 Analyze the provided inputs and generate structured metadata representing them.
 
 Options:
-  --head N         Keep only the first N lines of the embedded context
   --format, -f     Output format for the metadata (e.g., json, xml, yaml, toml, conf). Default: json
 )EOF";
     }

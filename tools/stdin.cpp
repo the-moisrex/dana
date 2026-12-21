@@ -1,4 +1,3 @@
-#include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
@@ -7,14 +6,12 @@
 namespace dana {
 
     static void execute_stdin_impl(basic_context& v) {
-        auto head_lines = head_lines_or_throw(v);
-
         // bash's `if ! embed_stdin` branch: no piped stdin is a hard error.
         if (!v.input().piped()) {
             throw soft_error{"prompt stdin: No input. Pipe something to stdin.\n"};
         }
 
-        v.out() = embed_stdin(v.input().text(), head_lines);
+        v.out() = embed_stdin(v.input().text(), std::nullopt);
         v.input().spend();
     }
 
@@ -24,13 +21,10 @@ namespace dana {
     }
 
     static void render_help_stdin(std::ostream& os) {
-        os << R"EOF(Usage: prompt stdin [--head N]
+        os << R"EOF(Usage: prompt stdin
 
 Read from stdin and embed the content as context for the AI.
 Pipe something into this prompt to include it in the AI context.
-
-Options:
-  --head N   Keep only the first N lines of the embedded content
 )EOF";
     }
 

@@ -1,7 +1,4 @@
-#include "../runtime/args.hpp"
 #include "../runtime/tool_registry.hpp"
-
-#include <ostream>
 
 namespace dana {
 
@@ -19,18 +16,12 @@ that can be applied directly; prefer minimal, surgical changes.
 
 )PROMPT";
 
-    static void render_help_cpp_minimal_allocations(std::ostream& os) {
-        os << file_usage_help("cpp.minimal-allocations") << R"EOF(
-Ask the AI to rewrite this code to use as few heap allocations as possible.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
+    constexpr std::string_view summary = "Ask the AI to rewrite this code to use as few heap allocations as possible.";
 
     DANA_TOOL({
       .name           = "cpp.minimal-allocations",
-      .summary        = "Ask the AI to rewrite this code to use as few heap allocations as possible.",
-      .render_help_fn = &render_help_cpp_minimal_allocations,
+      .summary        = summary,
+      .render_help_fn = summary | dana::as_prompt,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });

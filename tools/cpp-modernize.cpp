@@ -1,7 +1,4 @@
-#include "../runtime/args.hpp"
 #include "../runtime/tool_registry.hpp"
-
-#include <ostream>
 
 namespace dana {
 
@@ -15,20 +12,14 @@ Answer with the modernized code in full, one fenced block per file, followed by 
 
 )PROMPT";
 
-    static void render_help_cpp_modernize(std::ostream& os) {
-        os << file_usage_help("cpp.modernize") << R"EOF(
-Modernize this C++ code to the C++ Core Guidelines and C++26.
-
-Options:
-)EOF" << file_options_help("the embedded context");
-    }
+    constexpr std::string_view summary = "Modernize this C++ code to the C++ Core Guidelines and C++26.";
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
       .name           = "cpp.modernize",
-      .summary        = "Modernize this C++ code to the C++ Core Guidelines and C++26.",
-      .render_help_fn = &render_help_cpp_modernize,
+      .summary        = summary,
+      .render_help_fn = summary | dana::as_prompt,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });

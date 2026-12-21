@@ -1,7 +1,6 @@
 #include "../runtime/tool_registry.hpp"
 
 #include <ostream>
-#include <string>
 
 namespace dana {
 
@@ -11,17 +10,8 @@ namespace dana {
     // deliberately data-free: it takes no arguments and never fetches, reads the
     // clipboard or embeds a snapshot, so `prompt .tse <symbol> .tse.analyze` adds
     // the dataset exactly once (from `tse`) and then these instructions.
-    static void execute_tse_analyze_impl(basic_context& v) {
-        if (!v.args().empty()) [[unlikely]] {
-            throw usage_error{
-              "prompt tse.analyze: takes no arguments — it only prints the analysis "
-              "instructions.\nChain it after the data prompt, e.g. "
-              "`prompt .tse فولاد .tse.analyze`.\n" +
-              help_text(render_help_tse_analyze)};
-        }
-
-        v.out() =
-          R"EOF(You are an institutional analyst of the Tehran Stock Exchange (TSE). Analyze the instrument data in this prompt.
+    constexpr std::string_view prompt =
+      R"EOF(You are an institutional analyst of the Tehran Stock Exchange (TSE). Analyze the instrument data in this prompt.
 
 ### 0. Data provenance and absent sections
 The dataset was produced by `prompt tse` — either a live TSETMC fetch, or one or more cached `.stock` snapshots saved by an earlier run. When it came from snapshots, treat every value as-of its `fetched_at` timestamp and warn if that timestamp is stale (older than 24 hours).
@@ -100,12 +90,6 @@ Treat these as descriptive statistics and reconcile them with the table. A null 
 
 ---
 )EOF";
-    }
-
-    static node_task execute_tse_analyze(basic_context& ctx) {
-        execute_tse_analyze_impl(ctx);
-        co_return;
-    }
 
     static void render_help_tse_analyze(std::ostream& os) {
         os << R"EOF(Usage: prompt tse.analyze
@@ -138,7 +122,7 @@ Options:
         "bullish/bearish/neutral scenario plan. Carries no data and takes no arguments: chain it after the data "
         "prompt (`prompt .tse فولاد .tse.analyze`), adding `.tse.codal` when filings are needed.",
       .render_help_fn = &render_help_tse_analyze,
-      .step_fn        = &execute_tse_analyze,
+      .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });
 

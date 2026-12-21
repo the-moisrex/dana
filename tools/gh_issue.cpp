@@ -29,9 +29,7 @@ namespace dana {
     } // namespace
 
     static void execute_gh_issue_impl(basic_context& v) {
-        // init_prompt --no-files: --head is validated (but unused -- this prompt
-        // takes no files); everything else is treated as the issue number.
-        head_lines_or_throw(v);
+        // init_prompt --no-files: everything is treated as the issue number.
         auto rest = positional_args(v);
 
         std::string       issue_number = rest.empty() ? std::string{} : rest.front();
@@ -127,9 +125,6 @@ Follow existing code conventions, patterns, and project structure.
 Fetch a GitHub issue and generate a prompt asking the AI to implement it.
 Uses `gh issue view` to retrieve issue details. If `gh` is unavailable,
 reads issue context from stdin or produces a generic implementation prompt.
-
-Options:
-  --head N   Keep only the first N lines of the embedded context
 )EOF";
     }
 

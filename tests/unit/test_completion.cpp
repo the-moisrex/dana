@@ -238,7 +238,6 @@ namespace {
                 completion::write_help_flags(os, "--", help);
             });
             check(has_line(flags, "--format"), "metadata help advertises --format");
-            check(has_line(flags, "--head"), "metadata help advertises --head");
         }
 
         auto const* clang_tidy = find_tool("clang-tidy");
@@ -294,7 +293,6 @@ namespace {
                 write_prompt_candidates(*metadata, "--", none, os);
             });
             check(has_line(flags, "--format"), "shared: flags come from the prompt's own help");
-            check(has_line(flags, "--head"), "shared: the shared options block contributes too");
         }
         if (auto const* metadata = find_tool("metadata"); metadata != nullptr) {
             std::string flags = render([&](std::ostream& os) {

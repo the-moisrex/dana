@@ -1,7 +1,6 @@
 #include "../runtime/tool_registry.hpp"
 
 #include <ostream>
-#include <string>
 
 namespace dana {
 
@@ -11,17 +10,8 @@ namespace dana {
     // `tse.analyze` it is deliberately data-free: no arguments, no fetch, no
     // clipboard, so `prompt .tse <symbol> .tse.analyze.history` embeds the dataset
     // once and then these instructions.
-    static void execute_tse_analyze_history_impl(basic_context& v) {
-        if (!v.args().empty()) {
-            throw usage_error{
-              "prompt tse.analyze.history: takes no arguments — it only prints the analysis "
-              "instructions.\nChain it after the data prompt, e.g. "
-              "`prompt .tse فولاد .tse.analyze.history`.\n" +
-              help_text(render_help_tse_analyze_history)};
-        }
-
-        v.out() =
-          R"EOF(You are a technical analyst of the Tehran Stock Exchange (TSE) specializing in pure price action, volume and institutional (legal / حقوقی) investor behaviour.
+    constexpr std::string_view prompt =
+      R"EOF(You are a technical analyst of the Tehran Stock Exchange (TSE) specializing in pure price action, volume and institutional (legal / حقوقی) investor behaviour.
 
 ### Objective
 Determine whether institutional buying or selling during the **current** mid-trend correction or consolidation resembles the behaviour that preceded significant upward continuation moves in this same instrument's own history. Answer from the provided dataset only.
@@ -97,12 +87,6 @@ Answer directly:
 - If the data cannot answer a question, say so instead of estimating.
 - Verify every number against the provided dataset; the dataset is the only primary source.
 )EOF";
-    }
-
-    static node_task execute_tse_analyze_history(basic_context& ctx) {
-        execute_tse_analyze_history_impl(ctx);
-        co_return;
-    }
 
     static void render_help_tse_analyze_history(std::ostream& os) {
         os << R"EOF(Usage: prompt tse.analyze.history
@@ -133,7 +117,7 @@ Options:
         "episode compared against them, and an evidence-based accumulation verdict with raw price triggers. Carries "
         "no data and takes no arguments: chain it after the data prompt (`prompt .tse فولاد .tse.analyze.history`).",
       .render_help_fn = &render_help_tse_analyze_history,
-      .step_fn        = &execute_tse_analyze_history,
+      .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });
 

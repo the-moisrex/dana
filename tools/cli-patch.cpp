@@ -1,7 +1,4 @@
-#include "../runtime/args.hpp"
 #include "../runtime/tool_registry.hpp"
-
-#include <ostream>
 
 namespace dana {
 
@@ -16,22 +13,14 @@ If the supplied context is insufficient to specify a safe edit, say exactly what
 
 )PROMPT";
 
-    static void render_help_cli_patch(std::ostream& os) {
-        os << file_usage_help("cli.patch") << R"EOF(
-Generate a paste-ready CLI script that applies repository changes directly instead of applying a patch or git diff.
-
-Pipe in a change request or diff, and optionally supply files for the AI to
-inspect when constructing the script.
-
-Options:
-)EOF" << file_options_help("the embedded files", true);
-    }
+    constexpr std::string_view summary =
+      "Generate a paste-ready CLI script that applies repository changes directly instead of applying a patch or git "
+      "diff.";
 
     DANA_TOOL({
       .name           = "cli.patch",
-      .summary        = "Generate a paste-ready CLI script that applies repository changes "
-                        "directly instead of applying a patch or git diff.",
-      .render_help_fn = &render_help_cli_patch,
+      .summary        = summary,
+      .render_help_fn = summary | dana::as_prompt,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });

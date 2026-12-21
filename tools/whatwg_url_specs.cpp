@@ -11,7 +11,7 @@
 namespace dana {
 
     static void execute_whatwg_url_specs_impl(basic_context& v) {
-        auto head_lines = head_lines_or_throw(v);
+        auto head_lines = input_head_lines_or_throw(v);
 
         auto sections = positional_args(v);
 
@@ -22,7 +22,7 @@ Ensure that any code, fixes, or analysis strictly adhere to these standard algor
 
         if (sections.empty()) {
             // No queries: the help is streamed verbatim inside a code fence (no
-            // --head applied here), preceded by the stderr warning.
+            // --input-head applied here), preceded by the stderr warning.
             output  += "```text\n";
             output  += toolkit::whatwg_help();
             output  += "```\n\n";
@@ -64,8 +64,7 @@ Ensure that any code, fixes, or analysis strictly adhere to these standard algor
     }
 
     static void render_help_whatwg_url_specs(std::ostream& os) {
-        os << R"EOF(Usage: prompt whatwg-url-specs [--head N] [SECTIONS...]
-       some-command | prompt whatwg-url-specs [--head N] [SECTIONS...]
+        os << R"EOF(Usage: prompt whatwg-url-specs [--input-head N] [SECTIONS...]
 
 Fetches relevant sections of the WHATWG URL specification and adds them to the prompt context.
 
@@ -73,7 +72,7 @@ Several sections can be requested in a single call:
        prompt whatwg-url-specs path-state authority-state host-state path-start-state
 
 Options:
-  --head N   Keep only the first N lines of the embedded context
+  --input-head N   Keep only the first N lines of the embedded context
 )EOF";
     }
 

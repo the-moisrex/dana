@@ -1,16 +1,8 @@
-#include "../runtime/args.hpp"
 #include "../runtime/tool_registry.hpp"
-
-#include <ostream>
-#include <string_view>
 
 namespace dana {
 
-    namespace {
-
-        constexpr std::string_view kSummary = "Rewrite this C++ code to be truly noexcept where it reasonably can be.";
-
-    } // namespace
+    constexpr std::string_view summary = "Rewrite this C++ code to be truly noexcept where it reasonably can be.";
 
     constexpr std::string_view prompt =
       R"PROMPT(Make the following C++ code truly noexcept wherever it reasonably can be.
@@ -51,26 +43,10 @@ enum, assert, or a documented precondition).
 
 )PROMPT";
 
-    static void render_help_cpp_noexcept(std::ostream& os) {
-        os << file_usage_help("cpp.noexcept") << "\n"
-           << kSummary << R"EOF(
-
-For each function that could reasonably become noexcept, find a way to avoid
-throwing — eliminate allocations where you can, make the remaining ones
-non-throwing, and replace throw-capable library calls with their
-status-returning equivalents. Functions that genuinely must throw are left
-alone with a one-line note explaining why.
-
-Return the answer primarily as a git diff.
-
-Options:
-)EOF" << file_options_help("the embedded C++ code");
-    }
-
     DANA_TOOL({
       .name           = "cpp.noexcept",
-      .summary        = kSummary,
-      .render_help_fn = &render_help_cpp_noexcept,
+      .summary        = summary,
+      .render_help_fn = summary | dana::as_prompt,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });

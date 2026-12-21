@@ -1,4 +1,3 @@
-#include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
@@ -7,14 +6,12 @@
 namespace dana {
 
     static void execute_tweets_impl(basic_context& v) {
-        auto head_lines = head_lines_or_throw(v);
-
         std::string output;
 
         // bash's `embed_stdin || true` prints a blank block for an empty (but
         // still piped) stdin too — the separator tweets.sh relies on.
         if (v.input().piped()) {
-            output += embed_stdin(v.input().text(), head_lines);
+            output += embed_stdin(v.input().text(), std::nullopt);
         }
 
         output += R"PROMPT(Based on the input content, generate several high-quality tweet ideas.
@@ -34,15 +31,12 @@ Prefer 3–5 strong, ready-to-post ideas. Keep them concise.
     }
 
     static void render_help_tweets(std::ostream& os) {
-        os << R"EOF(Usage: prompt tweets [--head N] [FILE...]
-       some-command | prompt tweets [--head N] [FILE...]
+        os << R"EOF(Usage: prompt tweets
+       some-command | prompt tweets
 
 Generate tweet ideas from the provided content.
 Produce a table showing each tweet, why it works, and its expected impact.
 No hashtags or weird emojis.
-
-Options:
-  --head N   Keep only the first N lines of the embedded context
 )EOF";
     }
 

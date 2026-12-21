@@ -1,4 +1,3 @@
-#include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 #include "core/strings.hpp"
@@ -27,9 +26,6 @@ namespace dana {
     } // namespace
 
     static void execute_cpp_impl(basic_context& v) {
-        auto head_lines = head_lines_or_throw(v);
-        (void) head_lines; // cpp.sh never embeds files, so --head has no effect
-
         std::string content = v.input().piped() ? strip_trailing_newlines(v.input().text()) : std::string{};
 
         std::string output;
@@ -78,14 +74,11 @@ Follow these principles when providing C++ code:
     }
 
     static void render_help_cpp(std::ostream& os) {
-        os << R"EOF(Usage: prompt cpp [--head N] [FILE...]
-       make 2>&1 | prompt cpp [--head N] [FILE...]
+        os << R"EOF(Usage: prompt cpp
+       some-command | prompt cpp
 
 Builds a prompt for generating or editing C++ code.
 If C++ compiler errors are detected on stdin, it automatically simplifies the prompt to focus on fixing the compilation issues.
-
-Options:
-  --head N   Keep only the first N lines of the embedded context
 )EOF";
     }
 
