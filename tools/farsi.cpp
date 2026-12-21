@@ -1,17 +1,11 @@
 #include "../runtime/tool_registry.hpp"
 
-#include <string>
+#include <ostream>
 
 namespace dana {
 
-    static void execute_farsi_impl([[maybe_unused]] basic_context& v) {
-        v.out() = "Translate to Farsi; no explanations, no comments, no extra text, just the translation.\n\n";
-    }
-
-    static node_task execute_farsi(basic_context& ctx) {
-        execute_farsi_impl(ctx);
-        co_return;
-    }
+    constexpr std::string_view prompt =
+      "Translate to Farsi; no explanations, no comments, no extra text, just the translation.\n\n";
 
     static void render_help_farsi(std::ostream& os) {
         os << R"EOF(Usage: prompt farsi [--head N]
@@ -30,7 +24,7 @@ Options:
       .name           = "farsi",
       .summary        = "Translate to Farsi.",
       .render_help_fn = &render_help_farsi,
-      .step_fn        = &execute_farsi,
+      .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::other,
     });
 

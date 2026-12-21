@@ -1,12 +1,12 @@
 #include "../runtime/args.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <string>
+#include <ostream>
 
 namespace dana {
 
-    static void execute_cpp_no_allocations_impl([[maybe_unused]] basic_context& v) {
-        v.out() = R"PROMPT(Rewrite this code so it performs no heap allocations at all. Every container,
+    constexpr std::string_view prompt =
+      R"PROMPT(Rewrite this code so it performs no heap allocations at all. Every container,
 buffer, and string that currently allocates must become one of:
 - a fixed-capacity stack type (e.g. std::array or an inline/preallocated buffer);
 - an object-embedded, non-allocating container;
@@ -22,12 +22,6 @@ Keep observable behaviour identical. Return the answer primarily as a git diff
 that can be applied directly; prefer minimal, surgical changes.
 
 )PROMPT";
-    }
-
-    static node_task execute_cpp_no_allocations(basic_context& ctx) {
-        execute_cpp_no_allocations_impl(ctx);
-        co_return;
-    }
 
     static void render_help_cpp_no_allocations(std::ostream& os) {
         os << file_usage_help("cpp.no-allocations") << R"EOF(
@@ -41,7 +35,7 @@ Options:
       .name           = "cpp.no-allocations",
       .summary        = "Ask the AI to rewrite this code so it performs no heap allocations.",
       .render_help_fn = &render_help_cpp_no_allocations,
-      .step_fn        = &execute_cpp_no_allocations,
+      .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });
 

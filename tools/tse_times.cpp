@@ -1,15 +1,11 @@
 #include "../runtime/tool_registry.hpp"
 
 #include <ostream>
-#include <string>
 
 namespace dana {
 
-    // The TSE/IFB session schedule. Reference data with no instructions of its own,
-    // so it is useful standalone or chained onto a data prompt
-    // (`prompt tse فولاد .tse.times`).
-    static void execute_tse_times_impl([[maybe_unused]] basic_context& v) {
-        v.out() = R"EOF(**Tehran Stock Exchange (TSE) / Iran Fara Bourse (IFB) trading hours** (IRST, UTC+03:30):
+    constexpr std::string_view prompt =
+      R"EOF(**Tehran Stock Exchange (TSE) / Iran Fara Bourse (IFB) trading hours** (IRST, UTC+03:30):
 
 | category | pre_open | trading |
 |---|---|---|
@@ -31,12 +27,6 @@ namespace dana {
 
 *Trading days for all categories: Sat–Wed (IRST).*
 )EOF";
-    }
-
-    static node_task execute_tse_times(basic_context& ctx) {
-        execute_tse_times_impl(ctx);
-        co_return;
-    }
 
     static void render_help_tse_times(std::ostream& os) {
         os << R"EOF(Usage: prompt tse.times
@@ -58,7 +48,7 @@ Examples:
         "(IFB) instrument category, plus the Sat–Wed trading week. Reference data for reasoning about trading hours; "
         "works standalone or chained onto a data prompt.",
       .render_help_fn = &render_help_tse_times,
-      .step_fn        = &execute_tse_times,
+      .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });
 

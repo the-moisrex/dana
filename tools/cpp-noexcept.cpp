@@ -1,9 +1,7 @@
 #include "../runtime/args.hpp"
-#include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <format>
-#include <string>
+#include <ostream>
 #include <string_view>
 
 namespace dana {
@@ -14,8 +12,8 @@ namespace dana {
 
     } // namespace
 
-    static void execute_cpp_noexcept_impl([[maybe_unused]] basic_context& v) {
-        v.out() = R"PROMPT(Make the following C++ code truly noexcept wherever it reasonably can be.
+    constexpr std::string_view prompt =
+      R"PROMPT(Make the following C++ code truly noexcept wherever it reasonably can be.
 
 For each function, judge whether it can honestly promise not to throw. When it
 can, rewrite it so it no longer has any throw site:
@@ -52,12 +50,6 @@ reporting — a failure must still be visible to the caller (return value, statu
 enum, assert, or a documented precondition).
 
 )PROMPT";
-    }
-
-    static node_task execute_cpp_noexcept(basic_context& ctx) {
-        execute_cpp_noexcept_impl(ctx);
-        co_return;
-    }
 
     static void render_help_cpp_noexcept(std::ostream& os) {
         os << file_usage_help("cpp.noexcept") << "\n"
@@ -79,7 +71,7 @@ Options:
       .name           = "cpp.noexcept",
       .summary        = kSummary,
       .render_help_fn = &render_help_cpp_noexcept,
-      .step_fn        = &execute_cpp_noexcept,
+      .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });
 
