@@ -51,7 +51,7 @@ namespace dana {
                 std::coroutine_handle<> await_suspend(std::coroutine_handle<co_task_promise> handle) noexcept {
                     auto& promise = handle.promise();
                     if (promise.completion_hook) {
-                        auto const hook = std::move(promise.completion_hook);
+                        auto const hook         = std::move(promise.completion_hook);
                         promise.completion_hook = {};
                         return hook();
                     }
@@ -75,9 +75,9 @@ namespace dana {
             }
 
           private:
-            std::optional<T>        value{};
-            std::exception_ptr      error{};
-            std::coroutine_handle<> continuation{};
+            std::optional<T>                         value{};
+            std::exception_ptr                       error{};
+            std::coroutine_handle<>                  continuation{};
             std::function<std::coroutine_handle<>()> completion_hook;
 
             friend class co_task<T>;
@@ -99,7 +99,7 @@ namespace dana {
                 std::coroutine_handle<> await_suspend(std::coroutine_handle<co_task_promise> handle) noexcept {
                     auto& promise = handle.promise();
                     if (promise.completion_hook) {
-                        auto const hook = std::move(promise.completion_hook);
+                        auto const hook         = std::move(promise.completion_hook);
                         promise.completion_hook = {};
                         return hook();
                     }
@@ -147,9 +147,9 @@ namespace dana {
             }
 
           private:
-            std::exception_ptr          error{};
-            std::optional<output_event> yielded{};
-            std::coroutine_handle<>     continuation{};
+            std::exception_ptr                       error{};
+            std::optional<output_event>              yielded{};
+            std::coroutine_handle<>                  continuation{};
             std::function<std::coroutine_handle<>()> completion_hook;
 
             friend class co_task<void>;

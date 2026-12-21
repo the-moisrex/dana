@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -28,7 +29,6 @@
 #include <system_error>
 #include <unistd.h>
 #include <vector>
-#include <cstdint>
 
 namespace dana::tse_data {
 
@@ -150,8 +150,8 @@ namespace dana::tse_data {
     // The identifier a sibling `tse*` prompt declared or published. Declarations
     // run before any batch forks, so this is order-independent: `.tse foolad
     // .tse.codal` and `.tse.codal foolad` both resolve one instrument, once.
-    inline std::optional<std::string> prior_identifier(view const& v) {
-        if (auto id = prior_of(v).get(fact_keys::tse_symbol)) {
+    inline std::optional<std::string> prior_identifier(basic_context const& v) {
+        if (auto id = v.prior().get(fact_keys::tse_symbol)) {
             return std::string(*id);
         }
         return std::nullopt;
@@ -178,11 +178,11 @@ namespace dana::tse_data {
 
     // Publish the resolved instrument identity so later prompts read it instead of
     // re-deriving it from argv or the clipboard.
-    inline void publish_identity(result& r, std::string_view symbol) {
+    inline void publish_identity(basic_context& r, std::string_view symbol) {
         if (symbol.empty()) {
             return;
         }
-        r.published.set(fact_keys::tse_symbol, symbol);
+        r.published().set(fact_keys::tse_symbol, symbol);
     }
 
     using dana::text::rstrip_newlines;
@@ -220,32 +220,32 @@ namespace dana::tse_data {
     // Parses the arguments the `tse` prompt accepts. `help_fn` renders the
     // invoking prompt's usage, appended to the "no identifier" error.
     template <typename RenderFn>
-    config parse_args(view const& v, std::string_view name, RenderFn help_fn) {
+    config parse_args(basic_context const& v, std::string_view name, RenderFn help_fn) {
         config cfg;
         cfg.name              = std::string(name);
         std::string const pfx = "prompt " + std::string(name) + ": ";
 
-        if (auto msg = parse_head_option(v.args, cfg.head_lines); !msg.empty()) {
+        if (auto msg = parse_head_option(v.args(), cfg.head_lines); !msg.empty()) {
             cfg.failed    = true;
             cfg.exit_code = 2;
             cfg.error     = std::move(msg);
             return cfg;
         }
 
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            std::string_view arg = v.args[i];
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            std::string_view arg = v.args()[i];
             if (arg == "--head") {
                 ++i; // value parsed by parse_head_option above
                 continue;
             }
             if (arg == "--days") {
                 cfg.fetch_flags = true;
-                if (i + 1 >= v.args.size() || !is_positive_int(v.args[i + 1])) {
+                if (i + 1 >= v.args().size() || !is_positive_int(v.args()[i + 1])) {
                     cfg.failed = true;
                     cfg.error  = std::format("{}--days requires a positive integer\n", pfx);
                     return cfg;
                 }
-                cfg.days     = std::stoi(std::string(v.args[i + 1]));
+                cfg.days     = std::stoi(std::string(v.args()[i + 1]));
                 cfg.days_set = true;
                 ++i;
                 continue;
@@ -257,12 +257,12 @@ namespace dana::tse_data {
             }
             if (arg == "--without") {
                 cfg.fetch_flags = true;
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     cfg.failed = true;
                     cfg.error  = std::format("{}--without requires a section name\n", pfx);
                     return cfg;
                 }
-                std::string_view names = v.args[++i];
+                std::string_view names = v.args()[++i];
                 std::size_t      start = 0;
                 while (start <= names.size()) {
                     auto             end = names.find(',', start);
@@ -327,7 +327,7 @@ namespace dana::tse_data {
                 cfg.inputs.push_back(*id);
             }
             if (cfg.inputs.empty()) {
-                if (auto id = clipboard_identifier(env_of(v))) {
+                if (auto id = clipboard_identifier(v.env())) {
                     cfg.inputs.push_back(*id);
                 }
             }
@@ -488,7 +488,7 @@ namespace dana::tse_data {
         }
     }
 
-    inline std::string collect(view const& v, config const& cfg, std::string& errors) {
+    inline std::string collect(basic_context const& v, config const& cfg, std::string& errors) {
         (void) v;
         if (cfg.cache_mode) {
             std::string out;

@@ -12,7 +12,7 @@ namespace dana {
     // can be piped or chained into any workflow (`prompt tse فولاد .note "compare
     // with فخوز"`). The analysis prompt is a separate, data-free lens:
     // `prompt .tse فولاد .tse.analyze`.
-    static void execute_tse(view const& v, result& r) {
+    static void execute_tse_impl(basic_context& v) {
         auto config = tse_data::parse_args(v, "tse", &render_help_tse);
         if (config.failed) {
             throw tool_error{config.exit_code, std::move(config.error), ""};
@@ -22,11 +22,16 @@ namespace dana {
         std::string output = tse_data::collect(v, config, errors);
 
         if (!errors.empty()) {
-            r.err = std::move(errors);
+            v.diagnostic_buffer() = std::move(errors);
         }
-        r.published.set(fact_keys::save_stem, tse_data::save_stem(config));
-        tse_data::publish_identity(r, config.symbol);
-        r.out = std::move(output);
+        v.published().set(fact_keys::save_stem, tse_data::save_stem(config));
+        tse_data::publish_identity(v, config.symbol);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_tse(basic_context& ctx) {
+        execute_tse_impl(ctx);
+        co_return;
     }
 
     static void render_help_tse(std::ostream& os) {
@@ -93,8 +98,8 @@ already contain a Codal block still render it; new ones contain market data only
         "no argument the other `.tse*` data prompts in the chain are searched, then the clipboard. One or more "
         "`.stock` snapshot files "
         "are rendered from cache instead, warning when a snapshot is older than 24 hours.",
-      .execute_fn     = &execute_tse,
       .render_help_fn = &render_help_tse,
+      .step_fn        = &execute_tse,
       .complete_fn    = &tse_data::complete_instrument,
       .declare        = &tse_data::declare_identifier,
       .category       = dana::tool_category::tse,

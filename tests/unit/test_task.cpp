@@ -1,7 +1,6 @@
 // The runtime coroutine primitive: lazy start, move-only ownership, exception
 // propagation, nested `co_await`, typed yields on `node_task`, and `sync_wait`.
 
-#include "../../agents/task.hpp"
 #include "../../runtime/co_task.hpp"
 
 #include <iostream>
@@ -45,10 +44,6 @@ namespace {
         co_yield "first";
         co_yield dana::err("second");
         co_return;
-    }
-
-    dana::agents::task<int> compat_task(int value) {
-        co_return value * 2;
     }
 
     static_assert(!std::is_copy_constructible_v<dana::co_task<int>>, "co_task is move-only");
@@ -95,8 +90,6 @@ int main() {
         check(node.done(), "node_task completes after final resume");
         check(!node.take_yielded(), "no event after completion");
     }
-
-    check(dana::agents::sync_wait(compat_task(21)) == 42, "agents::task compatibility alias");
 
     if (failures != 0) {
         std::cerr << failures << " task test(s) failed\n";

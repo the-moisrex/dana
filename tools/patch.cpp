@@ -372,8 +372,13 @@ namespace dana {
             return out;
         }
 
-        void execute_patch_prompt(view const& /*v*/, result& r) {
-            r.out = "patch is a tool: pass a JSON `patchText` unified diff through the tool-call interface.\n";
+        void execute_patch_prompt_impl(basic_context& v) {
+            v.out() = "patch is a tool: pass a JSON `patchText` unified diff through the tool-call interface.\n";
+        }
+
+        static node_task execute_patch_prompt(basic_context& ctx) {
+            execute_patch_prompt_impl(ctx);
+            co_return;
         }
 
     } // namespace
@@ -383,7 +388,7 @@ namespace dana {
       .name              = "patch",
       .summary           = "Apply a multi-file unified diff in one call.",
       .tool_summary      = "Apply a multi-file unified diff in one call.",
-      .execute_fn        = &execute_patch_prompt,
+      .step_fn           = &execute_patch_prompt,
       .role              = chain_role::sink,
       .permission_action = "edit",
       .edits_files       = true,

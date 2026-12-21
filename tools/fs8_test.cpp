@@ -49,7 +49,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_fs8_test(view const& v, result& r) {
+    static void execute_fs8_test_impl(basic_context& v) {
         auto const head_lines = head_lines_or_throw(v);
 
         auto const root = find_foresight_root();
@@ -118,16 +118,21 @@ namespace dana {
           "   - col[i] provides indexed access\n";
 
         out += "\n## Example test file (scale_test.cxx)\n";
-        embed_file(out, err, root / "tests/scale_test.cxx", "tests/scale_test.cxx", head_lines, v.api_mode);
+        embed_file(out, err, root / "tests/scale_test.cxx", "tests/scale_test.cxx", head_lines, v.api_mode());
 
         out += "\n## Example: time-dependent test (debounce_test.cxx)\n";
-        embed_file(out, err, root / "tests/debounce_test.cxx", "tests/debounce_test.cxx", head_lines, v.api_mode);
+        embed_file(out, err, root / "tests/debounce_test.cxx", "tests/debounce_test.cxx", head_lines, v.api_mode());
 
         out += "\n## Mod source being tested (for reference)\n";
-        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, v.api_mode);
+        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, v.api_mode());
 
-        r.out = std::move(out);
-        r.err = std::move(err);
+        v.out()               = std::move(out);
+        v.diagnostic_buffer() = std::move(err);
+    }
+
+    static node_task execute_fs8_test(basic_context& ctx) {
+        execute_fs8_test_impl(ctx);
+        co_return;
     }
 
     static void render_help_fs8_test(std::ostream& os) {
@@ -151,8 +156,8 @@ Options:
       .name           = "fs8.test",
       .summary        = "Builds a prompt for writing GoogleTest tests for a foresight pipeline mod. Must be run from "
                         "inside the foresight git repo (or a subdirectory of it).",
-      .execute_fn     = &execute_fs8_test,
       .render_help_fn = &render_help_fs8_test,
+      .step_fn        = &execute_fs8_test,
       .category       = dana::tool_category::code,
     });
 

@@ -53,7 +53,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_de_export(view const& v, result& r) {
+    static void execute_de_export_impl(basic_context& v) {
         auto const opts = file_options_or_throw(v);
 
         // de-export.sh reads $stdin_content, which the dispatcher never exports and
@@ -112,10 +112,15 @@ namespace dana {
         output += '\n';
 
         for (auto const& file : cpp_files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_de_export(basic_context& ctx) {
+        execute_de_export_impl(ctx);
+        co_return;
     }
 
     static void render_help_de_export(std::ostream& os) {
@@ -134,8 +139,8 @@ Options:
       .name           = "de-export",
       .summary        = "Reduce unnecessary exports from C++20 modules and move implementations out "
                         "of headers.",
-      .execute_fn     = &execute_de_export,
       .render_help_fn = &render_help_de_export,
+      .step_fn        = &execute_de_export,
       .category       = dana::tool_category::code,
     });
 

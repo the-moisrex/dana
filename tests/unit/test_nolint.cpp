@@ -1,6 +1,7 @@
 // The `nolint` tool: it wraps the `edit` prompt to append the right clang-tidy
 // suppression comment, so the placement logic (and the stale-file guard) is
 // exercised through `run_sub_tool` the way a tool call runs it.
+#include "../../runtime/basic_context.hpp"
 #include "../../runtime/errors.hpp"
 #include "../../runtime/facts.hpp"
 #include "../../runtime/stage.hpp"
@@ -53,10 +54,6 @@ namespace {
         fixture() {
             env.resolve_input_file = &resolve_existing;
         }
-
-        [[nodiscard]] view make() {
-            return view{.name = "test", .args = {}, .text = {}, .prior_ = &prior, .env_ = &env, .in_ = &in};
-        }
     };
 
     struct outcome {
@@ -71,8 +68,9 @@ namespace {
             argv.emplace_back(arg);
         }
         text::string_views const args(argv);
+        basic_context const      v("test", {}, ctx.prior, ctx.env, ctx.in);
         try {
-            return {run_sub_tool(ctx.make(), "nolint", args, std::nullopt, nullptr, false).out, {}};
+            return {std::string(run_sub_tool(v, "nolint", args, std::nullopt, nullptr, false).out()), {}};
         } catch (tool_error const& err) {
             return {{}, err.what()};
         }

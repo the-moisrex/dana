@@ -12,6 +12,7 @@
 #include "executor.hpp"
 
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -21,18 +22,20 @@
 namespace dana::async {
 
     struct [[nodiscard]] process_options {
-        std::vector<std::string>             argv;
-        std::vector<std::string>             env;
-        std::string                          stdin_data;
-        std::chrono::milliseconds            timeout{0};
-        cancel_token                         cancel{};
+        std::vector<std::string>  argv;
+        std::vector<std::string>  env;
+        std::string               stdin_data;
+        std::chrono::milliseconds timeout{0};
+        cancel_token              cancel{};
         // Merge stderr into stdout when true (not used by default).
-        bool                                 merge_stderr = false;
+        bool merge_stderr = false;
     };
+
+    struct process_state;
 
     class [[nodiscard]] process_handle {
       public:
-        process_handle() = default;
+        process_handle();
         process_handle(process_handle const&)            = delete;
         process_handle& operator=(process_handle const&) = delete;
         process_handle(process_handle&& other) noexcept;
@@ -47,40 +50,16 @@ namespace dana::async {
         void kill(int sig = 9);
         void close_stdin();
 
-        [[nodiscard]] pid_t pid() const noexcept {
-            return m_pid;
-        }
-
-        [[nodiscard]] bool running() const noexcept {
-            return m_pid > 0 && !m_waited;
-        }
-
-        [[nodiscard]] int exit_code() const noexcept {
-            return m_exit_code;
-        }
-
-        [[nodiscard]] bool timed_out() const noexcept {
-            return m_timed_out;
-        }
+        [[nodiscard]] pid_t pid() const noexcept;
+        [[nodiscard]] bool  running() const noexcept;
+        [[nodiscard]] int   exit_code() const noexcept;
+        [[nodiscard]] bool  timed_out() const noexcept;
+        [[nodiscard]] bool  cancelled() const noexcept;
 
       private:
         friend co_task<process_handle> spawn_process(executor& exec, process_options options);
 
-        [[nodiscard]] co_task<std::optional<std::string>> read_fd(int& fd);
-        void finish_wait(int status);
-        void release();
-
-        executor*                     m_executor = nullptr;
-        pid_t                         m_pid      = -1;
-        int                           m_stdin_fd = -1;
-        int                           m_out_fd   = -1;
-        int                           m_err_fd   = -1;
-        int                           m_exit_code = 0;
-        bool                          m_waited    = false;
-        bool                          m_timed_out = false;
-        std::chrono::milliseconds     m_timeout{0};
-        std::uint64_t                 m_timeout_timer = 0;
-        cancel_subscription           m_cancel_sub;
+        std::shared_ptr<process_state> m_state;
     };
 
     [[nodiscard]] co_task<process_handle> spawn_process(executor& exec, process_options options);

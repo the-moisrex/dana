@@ -34,7 +34,7 @@ namespace {
         }
     }
 
-    // `view` holds references, so the fixture owns the storage the view points at.
+    // `basic_context` holds references, so the fixture owns the storage it points at.
     struct fixture {
         std::vector<std::string_view> args;
         facts                         prior;
@@ -43,8 +43,8 @@ namespace {
 
         fixture(std::initializer_list<std::string_view> arguments) : args(arguments) {}
 
-        [[nodiscard]] view make() {
-            return view{.name = "test", .args = args, .text = {}, .prior_ = &prior, .env_ = &env, .in_ = &in};
+        [[nodiscard]] basic_context make() {
+            return basic_context("test", args, prior, env, in);
         }
     };
 
@@ -107,8 +107,12 @@ namespace {
                   check_eq(e.what(), want, what);
               }
           };
-        expect_message({"--input-head", "abc"}, "--input-head requires a non-negative integer\n", "a bad --input-head is a usage error");
-        expect_message({"--input-head"}, "Missing value for --input-head\n", "a dangling --input-head is a usage error");
+        expect_message({"--input-head", "abc"},
+                       "--input-head requires a non-negative integer\n",
+                       "a bad --input-head is a usage error");
+        expect_message({"--input-head"},
+                       "Missing value for --input-head\n",
+                       "a dangling --input-head is a usage error");
     }
 
     void test_is_number_flag() {

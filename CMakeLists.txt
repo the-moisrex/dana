@@ -131,6 +131,7 @@ add_library(dana_lib SHARED
         runtime/background.cpp
         runtime/batch_executor.cpp
         runtime/async_process.cpp
+        runtime/cancel.cpp
         runtime/completion.cpp
         runtime/basic_context.cpp
         runtime/diagnostics.cpp

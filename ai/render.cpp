@@ -432,9 +432,9 @@ namespace dana::ai {
         }
         std::string const label  = event.name.empty() ? "tool" : event.name;
         std::string const note   = "⚙ " + label + " (" + (event.status.empty() ? "running" : event.status) + ")";
-        m_tool_notes             += note;
-        m_tool_notes             += '\n';
-        m_emitted_tool            = true;
+        m_tool_notes            += note;
+        m_tool_notes            += '\n';
+        m_emitted_tool           = true;
         if (m_thinking_dim_open) {
             write_err(kReset);
             m_thinking_dim_open = false;

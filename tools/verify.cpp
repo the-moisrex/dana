@@ -476,12 +476,12 @@ than inventing missing source or hunk coordinates.
 
     } // namespace
 
-    static void execute_verify(view const& v, result& r) {
+    static void execute_verify_impl(basic_context& v) {
         auto const head_lines = head_lines_or_throw(v);
         auto       pos_args   = positional_args(v);
         // positional_args drops --no-dedup; verify forwards it to git-dirty so the
         // escape hatch reaches the prompt that actually emits the files.
-        if (std::ranges::any_of(v.args,
+        if (std::ranges::any_of(v.args(),
                                 [](std::string_view const arg) {
                                     return arg == kNoDedupFlag;
                                 }))
@@ -495,10 +495,10 @@ than inventing missing source or hunk coordinates.
         // ones, and a scope becomes an extra AND group. git-dirty inherits the
         // chain facts itself, so the forwarded arguments only need the flags
         // given to `.verify`.
-        file_filter const chain = file_filter::from(prior_of(v), env_of(v));
+        file_filter const chain = file_filter::from(v.prior(), v.env());
         std::string       scope_spec;
-        if (chain.has_root() && !env_of(v).git_root.empty()) {
-            scope_spec = chain.root().lexically_relative(env_of(v).git_root).generic_string();
+        if (chain.has_root() && !v.env().git_root.empty()) {
+            scope_spec = chain.root().lexically_relative(v.env().git_root).generic_string();
             if (scope_spec == ".") {
                 scope_spec.clear();
             }
@@ -514,7 +514,7 @@ than inventing missing source or hunk coordinates.
         // This is another AND group, so explicit `--only`/FILE arguments intersect
         // with the earlier selection instead of replacing it.
         std::vector<std::string> const prior_files =
-          opts.all ? std::vector<std::string>{} : prior_scope_files(prior_of(v));
+          opts.all ? std::vector<std::string>{} : prior_scope_files(v.prior());
         if (!prior_files.empty()) {
             filter = filter.with(prior_files, {});
         }
@@ -522,7 +522,7 @@ than inventing missing source or hunk coordinates.
         // Prompt-only: emit just the instructions, skip git/context entirely.
         if (opts.prompt_only) {
             std::string output{verify_instructions()};
-            r.out = std::move(output);
+            v.out() = std::move(output);
             return;
         }
 
@@ -534,7 +534,7 @@ than inventing missing source or hunk coordinates.
             return arg == "--full" || arg == "-f" || arg == "--full-diff" || arg == "-F";
         });
         std::vector<symbol_range> const ranges =
-          (opts.all || opts.file || explicit_full) ? std::vector<symbol_range>{} : parse_symbol_ranges(prior_of(v));
+          (opts.all || opts.file || explicit_full) ? std::vector<symbol_range>{} : parse_symbol_ranges(v.prior());
 
         // Piped stdin wins; otherwise run git-dirty with the forwarded arguments.
         // Preserve context formatting: file rendering belongs to git-dirty, and
@@ -544,7 +544,7 @@ than inventing missing source or hunk coordinates.
         // `piped()` alone is not enough: only non-empty piped input replaces the
         // git-dirty context. Otherwise `.verify` would silently verify nothing.
         std::string context;
-        bool const  piped = in_of(v).piped() && !in_of(v).text().empty();
+        bool const  piped = v.input().piped() && !v.input().text().empty();
 
         // With nothing to verify, `.verify` contributes no block: the chain keeps
         // whatever earlier steps produced (a note, a file selection, a symbol) and
@@ -554,16 +554,16 @@ than inventing missing source or hunk coordinates.
         // `.files`/`.spp` step would otherwise leave behind, so `.spp X .verify
         // .ai.*` and `.files X .verify .chat.*` still fail.
         auto const no_changes = [&](std::string_view message) {
-            if (v.index == 0 && !piped) [[unlikely]] {
+            if (v.index() == 0 && !piped) [[unlikely]] {
                 throw soft_error{std::string(message)};
             }
-            r.out.clear();
-            r.err = std::string(message);
-            r.published.set(fact_keys::no_changes, "1");
+            v.out().clear();
+            v.diagnostic_buffer() = std::string(message);
+            v.published().set(fact_keys::no_changes, "1");
         };
 
         if (piped) {
-            context = in_of(v).text();
+            context = v.input().text();
         } else {
             std::vector<std::string_view> args;
             args.reserve(parsed.forward.size() + parsed.opts.only.size() + parsed.opts.exclude.size() + 4);
@@ -608,20 +608,20 @@ than inventing missing source or hunk coordinates.
                 scope_facts = std::move(scoped);
             }
 
-            auto sub    = run_sub_tool(v, "git-dirty", args, std::nullopt, scope_facts ? &*scope_facts : nullptr);
-            r.published = std::move(sub.published);
+            auto sub      = run_sub_tool(v, "git-dirty", args, std::nullopt, scope_facts ? &*scope_facts : nullptr);
+            v.published() = std::move(sub.published());
 
             // Remove trailing line endings without copying the entire context.
-            while (!sub.out.empty() && (sub.out.back() == '\n' || sub.out.back() == '\r')) {
-                sub.out.pop_back();
+            while (!sub.out().empty() && (sub.out().back() == '\n' || sub.out().back() == '\r')) {
+                sub.out().pop_back();
             }
 
-            if (sub.out.empty()) [[unlikely]] {
+            if (sub.out().empty()) [[unlikely]] {
                 no_changes("No changes found in the repository. Nothing to verify.\n");
                 return;
             }
 
-            context = std::move(sub.out);
+            context = std::move(sub.out());
         }
 
         // Piped input is filtered here; git-dirty already applied the same filter.
@@ -647,7 +647,12 @@ than inventing missing source or hunk coordinates.
             output.push_back('\n');
         }
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_verify(basic_context& ctx) {
+        execute_verify_impl(ctx);
+        co_return;
     }
 
     static void render_help_verify(std::ostream& os) {
@@ -707,8 +712,8 @@ as well, and shell completion offers only changed files.
     DANA_TOOL({
       .name             = "verify",
       .summary          = "Verify uncommitted changes in the current Git repository for correctness.",
-      .execute_fn       = &execute_verify,
       .render_help_fn   = &render_help_verify,
+      .step_fn          = &execute_verify,
       .complete_fn      = &completion::write_changed_file_values,
       .files            = file_effect::embeds,
       .files_completion = file_completion::changed,

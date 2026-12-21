@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_compile_time(view const& v, result& r) {
+    static void execute_compile_time_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output;
@@ -29,14 +29,19 @@ Do not sacrifice correctness or introduce severe runtime performance regressions
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         for (auto arg : sources.missing) {
             error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_compile_time(basic_context& ctx) {
+        execute_compile_time_impl(ctx);
+        co_return;
     }
 
     static void render_help_compile_time(std::ostream& os) {
@@ -52,8 +57,8 @@ Options:
     DANA_TOOL({
       .name           = "compile-time",
       .summary        = "Review C++ code for opportunities to reduce compile time.",
-      .execute_fn     = &execute_compile_time,
       .render_help_fn = &render_help_compile_time,
+      .step_fn        = &execute_compile_time,
       .category       = dana::tool_category::code,
     });
 

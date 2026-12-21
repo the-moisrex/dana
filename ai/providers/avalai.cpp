@@ -228,8 +228,8 @@ namespace dana::ai {
 
         std::string md5_hex(std::string_view data) {
             std::array<std::uint8_t, EVP_MAX_MD_SIZE> digest{};
-            unsigned int                               length = 0;
-            EVP_MD_CTX*                                ctx    = EVP_MD_CTX_new();
+            unsigned int                              length = 0;
+            EVP_MD_CTX*                               ctx    = EVP_MD_CTX_new();
             if (ctx == nullptr) {
                 throw std::runtime_error("could not initialise MD5");
             }

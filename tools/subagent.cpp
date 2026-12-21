@@ -7,11 +7,14 @@
 // field selects a registered agent; `general` and `explore` are the intended
 // targets, and both exclude this tool so a child cannot recurse without bound.
 
-#include "../agents/agent.hpp"
+#include "../agents/nodes.hpp"
 #include "../ai/providers/registry.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/catalog_context.hpp"
+#include "../runtime/co_task.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
+#include "../runtime/invoke.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_registry.hpp"
@@ -86,7 +89,7 @@ namespace dana {
             if (task.empty()) {
                 return fail(call, tool_status::invalid_arguments, "subagent: `prompt` must be a non-empty string\n");
             }
-            auto const child_agent = agents::create_agent(agent);
+            auto const* const child_agent = agents::find_agent_node(agent);
             if (child_agent == nullptr) {
                 return fail(call, tool_status::invalid_arguments, "subagent: unknown agent '" + agent + "'\n");
             }
@@ -113,19 +116,54 @@ namespace dana {
                 args.push_back(model);
             }
 
-            text::string_views const views(args);
-            depth_guard const        guard;
+            std::vector<std::string_view> views;
+            views.reserve(args.size());
+            for (auto const& arg : args) {
+                views.emplace_back(arg);
+            }
+            std::string const  name_storage = "ai." + agent;
+            facts              prior        = ctx.prior != nullptr ? *ctx.prior : facts{};
+            stdin_source       in;
+            chain_cursor       exhausted;
+            invocation_options options;
+            options.cursor = &exhausted;
+            basic_context child(
+              name_storage,
+              text::string_views(views),
+              prior,
+              ctx.chain->env(),
+              in,
+              task,
+              0,
+              {},
+              nullptr,
+              std::nullopt,
+              ctx.chain->granted(),
+              ctx.chain->api_mode(),
+              options);
+            depth_guard const guard;
             try {
-                auto const  child = run_sub_tool_text(*ctx.chain, "ai." + agent, views, task);
+                auto const* const desc = find_tool(name_storage);
+                if (desc == nullptr) {
+                    throw tool_error{3, "prompt: prompt '" + name_storage + "' not found\n"};
+                }
+                if (!covers(ctx.chain->granted(), desc->required)) {
+                    access const missing = desc->required & ~ctx.chain->granted();
+                    throw tool_error{
+                      to_exit_code(tool_status::permission_denied),
+                      "prompt: '" + name_storage + "' requires capability '" + to_string(desc->required) +
+                        "' (missing capability: " + to_string(missing) + ")\n"};
+                }
+                invoke_tool(*desc, child);
                 tool_result out;
                 out.call_id = call.id;
                 out.name    = call.name;
                 out.value   = {
                   { "agent",       agent},
                   {"status", "completed"},
-                  {"output",   child.out}
+                  {"output", child.out()}
                 };
-                out.content = child.out;
+                out.content = child.out();
                 return out;
             } catch (tool_error const& err) {
                 return fail(call, tool_status::internal_error, std::string{"subagent: "} + err.what());
@@ -134,8 +172,13 @@ namespace dana {
             }
         }
 
-        void execute_subagent_prompt(view const& /*v*/, result& r) {
-            r.out = "subagent is a tool: pass a JSON `agent` and `prompt` through the tool-call interface.\n";
+        void execute_subagent_prompt_impl(basic_context& v) {
+            v.out() = "subagent is a tool: pass a JSON `agent` and `prompt` through the tool-call interface.\n";
+        }
+
+        static node_task execute_subagent_prompt(basic_context& ctx) {
+            execute_subagent_prompt_impl(ctx);
+            co_return;
         }
 
     } // namespace
@@ -145,7 +188,7 @@ namespace dana {
       .name              = "subagent",
       .summary           = "Run another agent on a self-contained task and return its answer.",
       .tool_summary      = "Run another agent on a self-contained task and return its answer.",
-      .execute_fn        = &execute_subagent_prompt,
+      .step_fn           = &execute_subagent_prompt,
       .role              = chain_role::sink,
       .permission_action = "subagent",
       .tool_available_fn = &subagent_available,

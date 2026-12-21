@@ -6,15 +6,15 @@
 
 namespace dana {
 
-    static void execute_tweets(view const& v, result& r) {
+    static void execute_tweets_impl(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
 
         std::string output;
 
         // bash's `embed_stdin || true` prints a blank block for an empty (but
         // still piped) stdin too — the separator tweets.sh relies on.
-        if (in_of(v).piped()) {
-            output += embed_stdin(in_of(v).text(), head_lines);
+        if (v.input().piped()) {
+            output += embed_stdin(v.input().text(), head_lines);
         }
 
         output += R"PROMPT(Based on the input content, generate several high-quality tweet ideas.
@@ -25,7 +25,12 @@ Prefer 3–5 strong, ready-to-post ideas. Keep them concise.
 )PROMPT";
         output += '\n';
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_tweets(basic_context& ctx) {
+        execute_tweets_impl(ctx);
+        co_return;
     }
 
     static void render_help_tweets(std::ostream& os) {
@@ -47,8 +52,8 @@ Options:
       .name           = "tweets",
       .summary        = "Generate tweet ideas from the provided content. Produce a table showing each tweet, why "
                         "it works, and its expected impact. No hashtags or weird emojis.",
-      .execute_fn     = &execute_tweets,
       .render_help_fn = &render_help_tweets,
+      .step_fn        = &execute_tweets,
       .category       = dana::tool_category::other,
     });
 

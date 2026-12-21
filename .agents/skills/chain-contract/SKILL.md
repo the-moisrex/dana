@@ -1,6 +1,6 @@
 ---
 name: chain-contract
-description: The dana tool read/write contract (view, result, errors, stdin, parallelism), the facts channel and its merge rules, the output byte rules, and text rendering conventions.
+description: The dana tool contract (basic_context, errors, stdin, parallelism), the facts channel and its merge rules, the output byte rules, and text rendering conventions.
 ---
 
 # Chain Contract
@@ -9,34 +9,40 @@ Companion skills: `tool-development`, `file-filter`, `sinks`, `history`.
 
 ## Prompt contract
 
-Two types, one direction each: `dana::view` is everything a segment may
-**read**, `dana::result` is everything it may **produce**. Nothing in a tool
-mutates chain state, which is what makes forked parallel segments safe.
+One type owns the invocation: `dana::basic_context` (`runtime/basic_context.hpp`)
+is everything a segment may **read** and everything it may **produce**. Tools
+are middleware nodes (`dana::node_task node(dana::basic_context& ctx)`) that
+emit typed output events or write through the context directly. Forked parallel
+segments still operate on independent per-segment contexts and never share
+mutable chain state.
 
-- **Reading** (`runtime/stage.hpp`): `v.name`, `v.args` (a span — `.empty()`,
-  `.size()`, indexed), `v.text` (the accumulated chain context, which a sink
-  reads), `v.body` (the raw `.each` body tokens, empty for every tool that is
-  not registered with `takes_body`) and `v.stream` (the live-terminal writers,
-  set by the dispatcher for a streaming sink only). The borrowed fields are
-  plain pointers (`v.prior_`, `v.env_`, `v.in_`) so the struct stays an
-  assignable aggregate; read them through the free functions
-  `prior_of(v)` (facts earlier segments declared or published),
-  `env_of(v)` (`git_root`/`exe_path`/…) and `in_of(v)` (the shared stdin).
+- **Reading** (`ctx.`): `ctx.name()`, `ctx.args()` (a span — `.empty()`,
+  `.size()`, indexed), `ctx.text()` (the accumulated chain context, which a
+  sink reads), `ctx.body()` (the raw `.each` body tokens, empty for every tool
+  that is not registered with `takes_body`) and `ctx.stream()` (the
+  live-terminal writers, set by the dispatcher for a streaming sink only).
+  `ctx.prior()` holds facts earlier segments declared or published,
+  `ctx.env()` (`git_root`/`exe_path`/…), `ctx.input()` is the shared stdin, and
+  `ctx.chain()` is the chain state when the invocation runs inside a chain.
   `declaration`/`finalize_view` follow the same pattern with
   `prior_of`/`env_of`/`declared_of` and `env_of`/`known_of`.
-- **Writing** (`r.`): `r.out` (stdout — sanitised, piped onward, clipboarded),
-  `r.err` (stderr, exit stays 0), `r.stderr_buffer` (sink streaming only),
-  `r.published` (facts later segments read), `r.no_clipboard`, `r.clear`
-  (sinks: drop the accumulated context after this sink succeeds).
+- **Writing** (`ctx.`): `ctx.emit(...)`/`ctx.write_stdout(...)`/`ctx.out()`
+  (stdout — sanitised, piped onward, clipboarded), `ctx.write_stderr(...)`/
+  `ctx.err()` (stderr, exit stays 0), `ctx.diagnostic_buffer()` (old
+  `result.err` diagnostics), `ctx.published()` (facts later segments read),
+  `ctx.set_no_clipboard(...)`, `ctx.clear_requested()`, and the direct chain
+  operations `ctx.append_context(...)`, `ctx.replace_context(...)`,
+  `ctx.clear()`, `ctx.restore(...)`.
 - **Fail by throwing** (`runtime/errors.hpp`): `usage_error` (exit 2),
   `soft_error` (exit 1), or `tool_error` with `message`, `partial_output`,
   `no_clipboard`, `stdin_consumed`. `main.cpp` catches them once; a failed
   tool's partial stdout is still accumulated and the chain continues.
 - **Stdin:** chained tools share the **original** piped stdin, and it is
-  spend-once: a tool that reads it calls `in_of(v).spend()`
-  (`in_of(v).text()`, then `in_of(v).spend()`, with
-  `embed_stdin(in_of(v).text(), …)` formatting it). `in_of(v).piped()` says a
-  pipe was attached at all; `in_of(v).available()` says nobody has read it yet.
+  spend-once: a tool that reads it calls `ctx.input().spend()`
+  (`ctx.input().text()`, then `ctx.input().spend()`, with
+  `embed_stdin(ctx.input().text(), …)` formatting it). `ctx.input().piped()`
+  says a pipe was attached at all; `ctx.input().available()` says nobody has
+  read it yet.
 - **Parallelism:** with no piped stdin the dispatcher runs independent segments
   in parallel (forked children; tools must not assume they are the only
   segment running) and emits their results in argv order. Piped stdin keeps the
@@ -62,7 +68,7 @@ points, with two merge rules:
   identity derived purely from `d.args`/`d.env` (cheap: no I/O, no fzf, no
   network; a failing declaration is swallowed and the segment falls back to its
   own arguments).
-- **Artifacts** — `r.published.set(key, value)` after a successful segment, with
+- **Artifacts** — `ctx.published().set(key, value)` after a successful segment, with
   the **last** writer winning, i.e. the nearest successful preceding segment.
   That is exactly what `.save`'s filename wants.
 
@@ -91,7 +97,7 @@ newline-separated OR patterns), `.files.exclude` publishes
 `keys::excluded_files` (`files.excluded`, newline-separated patterns that
 accumulate) and `.files.scope` publishes `keys::file_root` (`files.root`, an
 absolute directory, last writer wins). Every file tool builds a
-`file_filter` from `prior_of(v)` (`runtime/file_filter.hpp`) and applies
+`file_filter` from `ctx.prior()` (`runtime/file_filter.hpp`) and applies
 `selected()` before `file_scope` dedup and emission; a filter step sets
 `.files = file_effect::filters` (also serializing a batch). See the `file-filter` skill.
 

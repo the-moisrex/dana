@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_api(view const& v, result& r) {
+    static void execute_api_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output  = R"PROMPT(Review this API design.
@@ -19,12 +19,17 @@ Suggest the smallest meaningful API improvements, explain the tradeoffs briefly,
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_api(basic_context& ctx) {
+        execute_api_impl(ctx);
+        co_return;
     }
 
     static void render_help_api(std::ostream& os) {
@@ -40,8 +45,8 @@ Options:
     DANA_TOOL({
       .name           = "api",
       .summary        = "Review this API design.",
-      .execute_fn     = &execute_api,
       .render_help_fn = &render_help_api,
+      .step_fn        = &execute_api,
       .category       = dana::tool_category::code,
     });
 

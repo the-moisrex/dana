@@ -1,8 +1,8 @@
 #include "fuzzy.hpp"
 
 #include <cctype>
-#include <string_view>
 #include <cstdint>
+#include <string_view>
 
 namespace dana::tui {
 

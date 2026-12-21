@@ -16,6 +16,18 @@
 
 namespace dana {
 
+    // Process-wide interrupt flag set by the SIGINT/SIGTERM handler. Any
+    // `cancel_token` observes it in addition to its own cancel source, so
+    // blocking boundaries that poll a token stop on Ctrl+C without needing a
+    // callback to run from signal context.
+    [[nodiscard]] bool interrupt_requested() noexcept;
+    void               reset_interrupt() noexcept;
+    // Installs SIGINT/SIGTERM handlers and returns the non-blocking self-pipe
+    // read end (or -1 when unavailable) so an event loop can wake promptly.
+    int               install_interrupt_handlers();
+    [[nodiscard]] int interrupt_pipe_fd() noexcept;
+    void              drain_interrupt_pipe() noexcept;
+
     struct [[nodiscard]] cancelled_error : std::runtime_error {
         cancelled_error() : std::runtime_error("cancelled") {}
     };
@@ -115,7 +127,7 @@ namespace dana {
         }
 
         [[nodiscard]] bool cancelled() const noexcept {
-            return m_state != nullptr && m_state->cancelled();
+            return (m_state != nullptr && m_state->cancelled()) || interrupt_requested();
         }
 
         void throw_if_cancelled() const {
@@ -126,11 +138,16 @@ namespace dana {
 
         [[nodiscard]] std::size_t on_cancel(std::function<void()> callback) const {
             if (m_state == nullptr) {
+                if (callback && interrupt_requested()) {
+                    callback();
+                }
                 return 0;
             }
-            auto const id = m_state->subscribe(std::move(callback));
+            auto const id = m_state->subscribe(callback);
             if (m_state->cancelled()) {
                 m_state->fire_pending();
+            } else if (callback && interrupt_requested()) {
+                callback();
             }
             return id;
         }

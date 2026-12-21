@@ -5,10 +5,11 @@
 //
 // These are the Phase 0 golden invariants; later phases extend the same file.
 
-#include "../../agents/agent.hpp"
 #include "../../agents/bridge.hpp"
+#include "../../agents/nodes.hpp"
 #include "../../agents/prompt_builder.hpp"
 #include "../../ai/transcript.hpp"
+#include "../../runtime/basic_context.hpp"
 #include "../../runtime/facts.hpp"
 #include "../../runtime/stage.hpp"
 
@@ -46,14 +47,8 @@ namespace {
         dana::environment  env;
         dana::stdin_source in;
 
-        [[nodiscard]] dana::view make() {
-            return dana::view{
-              .name   = "test",
-              .args   = {},
-              .text   = "do the thing",
-              .prior_ = &prior,
-              .env_   = &env,
-              .in_    = &in};
+        [[nodiscard]] dana::basic_context make() {
+            return dana::basic_context("test", dana::text::string_views{}, prior, env, in, "do the thing");
         }
     };
 
@@ -61,12 +56,11 @@ namespace {
         fixture ctx;
         auto    v = ctx.make();
 
-        dana::agents::agent_config config;
-        dana::agents::toolset      tools;
-        dana::alias::table const   aliases;
-        std::string_view const     instructions = "You are a test agent.";
+        dana::agents::toolset    tools;
+        dana::alias::table const aliases;
+        std::string_view const   instructions = "You are a test agent.";
 
-        auto const system = dana::agents::build_agent_system(v, tools, config, aliases, true, instructions);
+        auto const system = dana::agents::build_agent_system(v, tools, aliases, true, instructions, "", false);
         auto const user   = dana::agents::build_agent_user(v, tools, aliases, true, "", true, false);
 
         check_contains(system, "# Agent", "system: has the agent header");
@@ -85,14 +79,13 @@ namespace {
         fixture ctx;
         auto    v = ctx.make();
 
-        dana::agents::agent_config config;
-        dana::agents::toolset      tools;
-        dana::alias::table const   aliases;
-        std::string_view const     instructions = "You are a test agent.";
+        dana::agents::toolset    tools;
+        dana::alias::table const aliases;
+        std::string_view const   instructions = "You are a test agent.";
 
         auto const combined =
-          dana::agents::build_agent_message(v, tools, config, aliases, false, "", true, false, instructions);
-        auto const system = dana::agents::build_agent_system(v, tools, config, aliases, false, instructions);
+          dana::agents::build_agent_message(v, tools, aliases, false, "", true, false, instructions, "", false);
+        auto const system = dana::agents::build_agent_system(v, tools, aliases, false, instructions, "", false);
         auto const user   = dana::agents::build_agent_user(v, tools, aliases, false, "", true, false);
 
         check(combined == system + user, "combined: system + user concatenation is byte-identical");
@@ -165,26 +158,25 @@ namespace {
         fixture ctx;
         auto    v = ctx.make();
 
-        dana::agents::agent_config config;
-        dana::alias::table const   aliases;
-        std::string_view const     instructions = "You are a coding agent.";
+        dana::alias::table const aliases;
+        std::string_view const   instructions = "You are a coding agent.";
 
         dana::agents::toolset editing;
-        auto const writable = dana::agents::build_agent_system(v, editing, config, aliases, true, instructions);
+        auto const writable = dana::agents::build_agent_system(v, editing, aliases, true, instructions, "", false);
         check_contains(writable, "coding agent", "build: native instructions");
         check_contains(writable, "may modify files", "build: writable variant");
 
         dana::agents::toolset read_only;
         read_only.exclude(dana::agents::find_tool("edit"));
         read_only.exclude(dana::agents::find_tool("write"));
-        auto const readonly = dana::agents::build_agent_system(v, read_only, config, aliases, true, instructions);
+        auto const readonly = dana::agents::build_agent_system(v, read_only, aliases, true, instructions, "", false);
         check_absent(readonly, "may modify files", "build: no edit claim without edit tools");
     }
 
     void test_agents_are_registered() {
-        check(dana::agents::find_agent_info("build") != nullptr, "build: registered");
-        check(dana::agents::find_agent_info("explore") != nullptr, "explore: registered");
-        check(dana::agents::find_agent_info("plan") != nullptr, "plan: registered");
+        check(dana::agents::find_agent_node("build") != nullptr, "build: registered");
+        check(dana::agents::find_agent_node("explore") != nullptr, "explore: registered");
+        check(dana::agents::find_agent_node("plan") != nullptr, "plan: registered");
     }
 
 } // namespace

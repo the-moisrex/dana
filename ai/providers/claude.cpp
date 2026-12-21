@@ -9,6 +9,7 @@
 #include "registry.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
@@ -16,7 +17,6 @@
 #include <string_view>
 #include <unistd.h>
 #include <vector>
-#include <cstdint>
 
 namespace dana::ai {
 

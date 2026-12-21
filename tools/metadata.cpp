@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_metadata(view const& v, result& r) {
+    static void execute_metadata_impl(basic_context& v) {
         // metadata.sh calls init_prompt (validating --head, whose value is never
         // used) so --head errors are the only failure mode besides --format's.
         head_lines_or_throw(v);
@@ -15,12 +15,12 @@ namespace dana {
         // metadata.sh's loop walks the ORIGINAL arguments, ignoring everything
         // that is not --format/-f.
         std::string format = "json";
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            if (v.args[i] == "--format" || v.args[i] == "-f") {
-                if (i + 1 >= v.args.size()) {
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            if (v.args()[i] == "--format" || v.args()[i] == "-f") {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{"Missing value for --format\n"};
                 }
-                format = std::string(v.args[i + 1]);
+                format = std::string(v.args()[i + 1]);
                 ++i;
             }
         }
@@ -43,7 +43,12 @@ namespace dana {
                   "parsed.\n";
         output += '\n';
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_metadata(basic_context& ctx) {
+        execute_metadata_impl(ctx);
+        co_return;
     }
 
     static void render_help_metadata(std::ostream& os) {
@@ -73,8 +78,8 @@ Options:
       .name           = "metadata",
       .summary        = "Analyze the provided inputs and generate structured metadata representing "
                         "them.",
-      .execute_fn     = &execute_metadata,
       .render_help_fn = &render_help_metadata,
+      .step_fn        = &execute_metadata,
       .complete_fn    = &complete_metadata,
       .category       = dana::tool_category::other,
     });

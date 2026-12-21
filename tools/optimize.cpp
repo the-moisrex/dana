@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_optimize_prompt(view const& v, result& r) {
+    static void execute_optimize_prompt_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output =
@@ -27,12 +27,17 @@ Here is the input to optimize:
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_optimize_prompt(basic_context& ctx) {
+        execute_optimize_prompt_impl(ctx);
+        co_return;
     }
 
     static void render_help_optimize_prompt(std::ostream& os) {
@@ -48,8 +53,8 @@ Options:
     DANA_TOOL({
       .name           = "optimize-prompt",
       .summary        = "Ask the AI to analyze and improve an input prompt.",
-      .execute_fn     = &execute_optimize_prompt,
       .render_help_fn = &render_help_optimize_prompt,
+      .step_fn        = &execute_optimize_prompt,
       .category       = dana::tool_category::code,
     });
 

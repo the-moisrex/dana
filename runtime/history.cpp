@@ -8,6 +8,7 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -17,7 +18,6 @@
 #include <span>
 #include <string>
 #include <unistd.h>
-#include <cstdint>
 
 namespace dana {
 

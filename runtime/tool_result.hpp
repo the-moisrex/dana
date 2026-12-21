@@ -14,11 +14,11 @@
 //   optional{nullptr}  -> the structured value IS JSON null
 //   optional{json}     -> the structured value is `json`
 
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <cstdint>
 
 namespace dana {
 

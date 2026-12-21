@@ -56,13 +56,13 @@ namespace dana {
 
     } // namespace
 
-    static void execute_delegate(view const& v, result& r) {
+    static void execute_delegate_impl(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
         (void) head_lines; // the command-construction prompt embeds no head-capped files
 
         // `.save` without an explicit target declares that it needs a derived file
         // name, so this prompt asks the AI to supply one and publishes the binding.
-        bool const want_name = prior_of(v).get(fact_keys::save_wants_name).has_value();
+        bool const want_name = v.prior().get(fact_keys::save_wants_name).has_value();
 
         std::string out;
 
@@ -152,15 +152,20 @@ namespace dana {
               "Use the `.prompt` extension so the saved file can be run again with\n"
               "`prompt <name>.prompt`. Keep the name short and descriptive, and use the exact\n"
               "`filename:` label.\n";
-            r.published.set(fact_keys::expect,
-                            std::string("command:prompt\n") + to_string(fact_keys::save_stem) + "=field:filename");
+            v.published().set(fact_keys::expect,
+                              std::string("command:prompt\n") + to_string(fact_keys::save_stem) + "=field:filename");
         } else {
-            r.published.set(fact_keys::expect, "command:prompt");
+            v.published().set(fact_keys::expect, "command:prompt");
         }
 
         // No clipboard opt-out: delegate's own output copies like every other
         // prompt's.
-        r.out = std::move(out);
+        v.out() = std::move(out);
+    }
+
+    static node_task execute_delegate(basic_context& ctx) {
+        execute_delegate_impl(ctx);
+        co_return;
     }
 
     static void render_help_delegate(std::ostream& os) {
@@ -186,8 +191,8 @@ Options:
       .name           = "delegate",
       .summary        = "Generates a ready-to-run `prompt` command line that bundles all the context needed to ask "
                         "another AI for help with a coding problem.",
-      .execute_fn     = &execute_delegate,
       .render_help_fn = &render_help_delegate,
+      .step_fn        = &execute_delegate,
       .category       = dana::tool_category::core,
     });
 

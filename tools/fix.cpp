@@ -47,7 +47,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_fix(view const& v, result& r) {
+    static void execute_fix_impl(basic_context& v) {
         auto const opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Find the root problem here and propose the smallest useful fix.
@@ -59,12 +59,17 @@ Prefer minimal, surgical changes over broad rewrites.
         std::string error;
         auto const  sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_fix(basic_context& ctx) {
+        execute_fix_impl(ctx);
+        co_return;
     }
 
     static void render_help_fix(std::ostream& os) {
@@ -80,8 +85,8 @@ Options:
     DANA_TOOL({
       .name           = "fix",
       .summary        = "Find the root problem here and propose the smallest useful fix.",
-      .execute_fn     = &execute_fix,
       .render_help_fn = &render_help_fix,
+      .step_fn        = &execute_fix,
       .declare        = &declare_fix,
       .category       = dana::tool_category::code,
     });

@@ -12,8 +12,8 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_references(view const& v, result& r) {
-            auto opt = lsp_prompt::parse_common(v.args);
+        void execute_lsp_references_impl(basic_context& v) {
+            auto opt = lsp_prompt::parse_common(v.args());
 
             std::string                   symbol;
             bool                          include_declaration = false;
@@ -63,19 +63,24 @@ namespace dana {
                 for (auto const& loc : locations) {
                     out.push_back(lsp_prompt::location_to_json(v, loc));
                 }
-                r.out  = out.dump(2);
-                r.out += '\n';
+                v.out()  = out.dump(2);
+                v.out() += '\n';
                 return;
             }
 
             if (locations.empty()) {
-                r.err = "lsp.references: no references found\n";
+                v.diagnostic_buffer() = "lsp.references: no references found\n";
                 return;
             }
             for (auto const& loc : locations) {
-                r.out += lsp_prompt::format_location(v, loc);
-                r.out += '\n';
+                v.out() += lsp_prompt::format_location(v, loc);
+                v.out() += '\n';
             }
+        }
+
+        static node_task execute_lsp_references(basic_context& ctx) {
+            execute_lsp_references_impl(ctx);
+            co_return;
         }
 
         void render_help_lsp_references(std::ostream& os) {
@@ -107,8 +112,8 @@ Options:
     DANA_TOOL({
       .name           = "lsp.references",
       .summary        = "Ask the language server for every reference to a symbol.",
-      .execute_fn     = &execute_lsp_references,
       .render_help_fn = &render_help_lsp_references,
+      .step_fn        = &execute_lsp_references,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

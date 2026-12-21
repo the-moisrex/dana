@@ -499,12 +499,12 @@ namespace dana {
 
     } // namespace
 
-    static void execute_gtest_case(view const& v, result& r) {
+    static void execute_gtest_case_impl(basic_context& v) {
         auto const head_lines = head_lines_or_throw(v, false);
 
         bool                     exact = false;
         std::vector<std::string> raw_args;
-        for (auto arg_it = v.args.begin(); arg_it != v.args.end(); ++arg_it) {
+        for (auto arg_it = v.args().begin(); arg_it != v.args().end(); ++arg_it) {
             auto const argument = *arg_it;
             if (argument == "--head") {
                 ++arg_it;
@@ -518,8 +518,8 @@ namespace dana {
         // gtest-case.sh embeds stdin before it validates the test names, so a
         // usage error still ships the piped context on stdout.
         std::string output;
-        if (in_of(v).piped()) {
-            output += embed_stdin(in_of(v).text(), head_lines);
+        if (v.input().piped()) {
+            output += embed_stdin(v.input().text(), head_lines);
         }
 
         if (raw_args.empty()) {
@@ -569,7 +569,7 @@ namespace dana {
         std::string tests_output;
         std::string errors;
 
-        if (files.empty() && env_of(v).git_root.empty()) {
+        if (files.empty() && v.env().git_root.empty()) {
             errors += "Error: Not in a git repository; provide files explicitly\n";
         } else {
             try {
@@ -626,8 +626,13 @@ namespace dana {
         output += trim_context_nl(tests_output, head_lines);
         output += "\n```\n\nUse the test case context above when analyzing the issue.";
 
-        r.out = std::move(output);
-        r.err = std::move(errors);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(errors);
+    }
+
+    static node_task execute_gtest_case(basic_context& ctx) {
+        execute_gtest_case_impl(ctx);
+        co_return;
     }
 
     static void render_help_gtest_case(std::ostream& os) {
@@ -649,11 +654,11 @@ Options:
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
-      .name       = "gtest-case",
-      .summary    = "Builds a debugging prompt and embeds the original source for Google Test cases. By default, test "
-                    "names are prefix matches.",
-      .execute_fn = &execute_gtest_case,
+      .name    = "gtest-case",
+      .summary = "Builds a debugging prompt and embeds the original source for Google Test cases. By default, test "
+                 "names are prefix matches.",
       .render_help_fn = &render_help_gtest_case,
+      .step_fn        = &execute_gtest_case,
       .category       = dana::tool_category::code,
     });
 

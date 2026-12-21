@@ -304,51 +304,45 @@ namespace {
         bool            m_redacted    = false;
     };
 
-    dana::segment_outcome run_prompt(
-      dana::view const&            input,
-      dana::tool_descriptor const& desc,
-      dana::stream_config          stream  = {},
-      dana::invocation_options     options = {}) {
-        dana::result out;
-        out.stream = std::move(stream);
+    dana::segment_outcome run_prompt(dana::basic_context ctx, dana::tool_descriptor const& desc) {
         dana::segment_outcome outcome;
         try {
-            dana::invoke_tool(desc, input, out, options);
-            out.finish_streams();
-            auto clean              = dana::sanitize::sanitize(out.out);
+            dana::invoke_tool(desc, ctx);
+            ctx.finish_streams();
+            auto clean              = dana::sanitize::sanitize(ctx.out());
             outcome.out             = std::move(clean.text);
             outcome.redacted        = clean.redacted;
-            outcome.no_clipboard    = out.no_clipboard;
-            outcome.clear           = out.clear;
-            outcome.err             = std::move(out.err);
-            outcome.stderr_buffer   = std::move(out.stderr_buffer);
-            outcome.published       = std::move(out.published);
-            outcome.restore         = std::move(out.restore);
-            outcome.restore_append  = out.restore_append;
-            outcome.silent          = out.silent;
-            outcome.folded          = out.folded;
-            outcome.stdout_streamed = out.stdout_streamed;
-            outcome.stderr_streamed = out.stderr_streamed;
+            outcome.no_clipboard    = ctx.no_clipboard();
+            outcome.clear           = ctx.clear_requested();
+            outcome.err             = std::move(ctx.diagnostic_buffer());
+            outcome.stderr_buffer   = std::move(ctx.err());
+            outcome.published       = std::move(ctx.published());
+            outcome.restore         = ctx.restore_snapshot();
+            outcome.restore_append  = ctx.restore_append();
+            outcome.silent          = ctx.silent();
+            outcome.folded          = ctx.folded();
+            outcome.stdout_streamed = ctx.out_streamed();
+            outcome.stderr_streamed = ctx.err_streamed();
         } catch (dana::tool_error const& err) {
-            out.finish_streams();
+            ctx.finish_streams();
             auto clean              = dana::sanitize::sanitize(err.partial_output());
             outcome.out             = std::move(clean.text);
             outcome.redacted        = clean.redacted;
             outcome.no_clipboard    = err.no_clipboard();
-            outcome.clear           = out.clear;
-            outcome.published       = std::move(out.published);
+            outcome.clear           = ctx.clear_requested();
+            outcome.published       = std::move(ctx.published());
             outcome.err             = err.what();
-            outcome.stderr_buffer   = std::move(out.stderr_buffer);
-            outcome.folded          = out.folded;
-            outcome.stdout_streamed = out.stdout_streamed;
-            outcome.stderr_streamed = out.stderr_streamed;
+            outcome.stderr_buffer   = std::move(ctx.err());
+            outcome.folded          = ctx.folded();
+            outcome.stdout_streamed = ctx.out_streamed();
+            outcome.stderr_streamed = ctx.err_streamed();
             outcome.failed          = true;
             outcome.exit_code       = err.exit_code();
         }
         // Piped stdin is spent by the first executed segment, exactly as before:
         // the pipe is shared, and a segment that has already inherited it is the
         // only one that can read it.
-        outcome.stdin_consumed = in_of(input).piped();
+        outcome.stdin_consumed = ctx.input().piped();
         return outcome;
     }
 
@@ -448,8 +442,9 @@ namespace {
     // Run every segment of one batch concurrently through the batch executor
     // seam. Production uses the fork executor; tests can substitute the inline
     // executor without changing dispatcher ordering or merge rules.
-    std::vector<dana::segment_outcome> run_parallel(std::span<segment const>                         segs,
-                                                    std::function<dana::view(segment const&)> const& make_view) {
+    std::vector<dana::segment_outcome> run_parallel(
+      std::span<segment const>                                  segs,
+      std::function<dana::basic_context(segment const&)> const& make_context) {
         std::vector<dana::batch_job> jobs;
         jobs.reserve(segs.size());
         for (std::size_t i = 0; i < segs.size(); ++i) {
@@ -460,7 +455,7 @@ namespace {
                 job.precomputed     = render_help_result(*segs[i].desc);
             } else {
                 job.run = [&, i] {
-                    return run_prompt(make_view(segs[i]), *segs[i].desc);
+                    return run_prompt(make_context(segs[i]), *segs[i].desc);
                 };
             }
             jobs.push_back(std::move(job));
@@ -988,24 +983,24 @@ Notes:
         return delta.dump();
     };
 
-    // One helper builds the read-only view, so preflights, parallel children and
-    // sequential segments all see exactly the same shape.
-    auto make_view = [&](std::string_view const         name,
-                         dana::text::string_views const args,
-                         dana::text::string_views const body,
-                         dana::facts const&             prior,
-                         std::size_t                    index) {
-        return dana::view{
-          .name   = name,
-          .args   = args,
-          .text   = {},
-          .index  = index,
-          .body   = body,
-          .prior_ = &prior,
-          .env_   = &env,
-          .in_    = &stdin,
-        };
-    };
+    // One helper builds the per-invocation context, so preflights, parallel
+    // children and sequential segments all see exactly the same shape.
+    auto make_context =
+      [&](std::string_view           name,
+          dana::text::string_views   args,
+          dana::text::string_views   body,
+          dana::facts const&         prior,
+          std::size_t                index,
+          std::string_view           text        = {},
+          dana::chain_state*         chain_state = nullptr,
+          std::optional<std::size_t> head        = std::nullopt,
+          dana::stream_config        stream      = {},
+          dana::invocation_options   options     = {}) {
+          dana::basic_context
+            ctx(name, args, prior, env, stdin, text, index, body, chain_state, head, dana::access::all, false, options);
+          ctx.set_stream(std::move(stream));
+          return ctx;
+      };
 
     // The post-chain hooks (`.commit +apply` commits here). Build the target
     // list once; `runtime/finalize` runs each hook once, in argv order, on both
@@ -1031,7 +1026,7 @@ Notes:
         auto const prior = prior_for_batch();
         try {
             segments.at(i).desc->preflight(
-              make_view(chain.invocations.at(i).name, segments.at(i).args, segments.at(i).body, prior, i));
+              make_context(chain.invocations.at(i).name, segments.at(i).args, segments.at(i).body, prior, i));
         } catch (dana::tool_error const& err) {
             if (!err.partial_output().empty()) {
                 std::print(std::cout, "{}", err.partial_output());
@@ -1068,7 +1063,7 @@ Notes:
         if (parallel) {
             auto declarations = prior_for_batch();
             outcomes          = run_parallel(segments, [&](segment const& seg) {
-                return make_view(seg.name, seg.args, seg.body, declarations, 0);
+                return make_context(seg.name, seg.args, seg.body, declarations, 0);
             });
         } else {
             // Sequential: each segment sees the facts the finished ones
@@ -1076,12 +1071,12 @@ Notes:
             // steps run first so they apply to the whole batch. Each segment is
             // emitted as it finishes, so a streaming tool's live bytes stay in
             // chain order.
-            dana::facts artifacts;
+            dana::facts                               artifacts;
             std::vector<dana::tool_descriptor const*> plan_descs(count, nullptr);
             for (std::size_t i = 0; i < count; ++i) {
                 plan_descs[i] = segments.at(i).desc;
             }
-            std::vector<bool> executed(count, false);
+            std::vector<bool>  executed(count, false);
             dana::chain_cursor cursor;
             cursor.plan = plan_descs;
             cursor.end  = count;
@@ -1093,8 +1088,8 @@ Notes:
                 if (i >= count || executed[i]) {
                     return;
                 }
-                executed[i] = true;
-                cursor.index = std::max(cursor.index, i + 1);
+                executed[i]     = true;
+                cursor.index    = std::max(cursor.index, i + 1);
                 auto const& inv = chain.invocations.at(i);
                 if (invocation_wants_help(inv)) {
                     outcomes.at(i) = render_help_result(*segments.at(i).desc);
@@ -1109,7 +1104,7 @@ Notes:
                     stream.finish_stdout = [&writer] {
                         writer.finish();
                     };
-                    cursor.body_plan  = chain.invocations.at(i).body_invocations;
+                    cursor.body_plan = chain.invocations.at(i).body_invocations;
                     std::vector<dana::tool_descriptor const*> body_descs;
                     body_descs.reserve(cursor.body_plan.size());
                     for (auto const& body_inv : cursor.body_plan) {
@@ -1118,11 +1113,19 @@ Notes:
                     cursor.body_descs = body_descs;
                     cursor.body_index = 0;
                     cursor.body_end   = cursor.body_plan.size();
-                    outcomes.at(i) = run_prompt(
-                      make_view(inv.name, segments.at(i).args, segments.at(i).body, prior, i),
-                      *segments.at(i).desc,
-                      std::move(stream),
-                      dana::invocation_options{.cursor = &cursor});
+                    outcomes.at(i)    = run_prompt(
+                      make_context(
+                        inv.name,
+                        segments.at(i).args,
+                        segments.at(i).body,
+                        prior,
+                        i,
+                        {},
+                        nullptr,
+                        std::nullopt,
+                        std::move(stream),
+                        dana::invocation_options{.cursor = &cursor}),
+                      *segments.at(i).desc);
                     cursor.body_plan = {};
                 }
                 auto const& outcome = outcomes.at(i);
@@ -1219,22 +1222,9 @@ Notes:
 
     // Sink chain: ordinary prompts run in batches; a sink is a barrier whose
     // answer becomes the context later prompts and sinks see.
-    dana::chain_state state;
-    bool              stdin_pending = stdin.piped();
+    dana::chain_state   state;
+    bool                stdin_pending = stdin.piped();
     dana::step_boundary boundary(state, stdin_pending);
-
-    auto batch_view = [&](segment const& seg, std::string_view text, dana::facts const& prior, std::size_t index) {
-        return dana::view{
-          .name   = seg.name,
-          .args   = seg.args,
-          .text   = text,
-          .index  = index,
-          .body   = seg.body,
-          .prior_ = &prior,
-          .env_   = &env,
-          .in_    = &stdin,
-        };
-    };
 
     // An append-context sink (`.cpp.core`) adds to the context instead of
     // replacing it, so the normal prompts feeding it are part of the visible
@@ -1274,7 +1264,7 @@ Notes:
         bool const emitted_during_run = !parallel && emit_sources;
         if (parallel) {
             batch = run_parallel(run_segments, [&](segment const& seg) {
-                return batch_view(seg, batch_context, declarations, 0);
+                return make_context(seg.name, seg.args, seg.body, declarations, 0, batch_context);
             });
         } else {
             // Sequential segments see the facts the finished ones published (last
@@ -1283,8 +1273,8 @@ Notes:
             // first segment of this batch still sees them (the parallel path
             // passes `declarations`, which is the same base). Filter steps run
             // first so they apply to the whole batch.
-            dana::facts artifacts = state.known;
-            std::vector<bool> run_done(size, false);
+            dana::facts        artifacts = state.known;
+            std::vector<bool>  run_done(size, false);
             dana::chain_cursor normal_cursor;
             normal_cursor.plan = sink_plan_descs;
             normal_cursor.end  = count;
@@ -1298,16 +1288,15 @@ Notes:
                 if (k >= size || run_done[k]) {
                     return;
                 }
-                run_done[k]      = true;
-                std::size_t const i   = run.begin + k;
-                normal_cursor.index   = std::max(normal_cursor.index, i + 1);
-                auto const&       inv = chain.invocations.at(i);
+                run_done[k]         = true;
+                std::size_t const i = run.begin + k;
+                normal_cursor.index = std::max(normal_cursor.index, i + 1);
+                auto const& inv     = chain.invocations.at(i);
                 if (invocation_wants_help(inv)) {
                     batch.at(k) = render_help_result(*segments.at(i).desc);
                 } else {
                     dana::facts const effective = merge_prior(artifacts);
-                    auto const        in_view   = batch_view(segments.at(i), batch_context, effective, i);
-                    normal_cursor.body_plan  = chain.invocations.at(i).body_invocations;
+                    normal_cursor.body_plan     = chain.invocations.at(i).body_invocations;
                     std::vector<dana::tool_descriptor const*> body_descs;
                     body_descs.reserve(normal_cursor.body_plan.size());
                     for (auto const& body_inv : normal_cursor.body_plan) {
@@ -1326,15 +1315,33 @@ Notes:
                         stream.finish_stdout = [&writer] {
                             writer.finish();
                         };
-                        batch.at(k) = run_prompt(in_view,
-                                                 *segments.at(i).desc,
-                                                 std::move(stream),
-                                                 dana::invocation_options{.cursor = &normal_cursor});
+                        batch.at(k) = run_prompt(
+                          make_context(
+                            segments.at(i).name,
+                            segments.at(i).args,
+                            segments.at(i).body,
+                            effective,
+                            i,
+                            batch_context,
+                            nullptr,
+                            std::nullopt,
+                            std::move(stream),
+                            dana::invocation_options{.cursor = &normal_cursor}),
+                          *segments.at(i).desc);
                     } else {
-                        batch.at(k) = run_prompt(in_view,
-                                                 *segments.at(i).desc,
-                                                 {},
-                                                 dana::invocation_options{.cursor = &normal_cursor});
+                        batch.at(k) = run_prompt(
+                          make_context(
+                            segments.at(i).name,
+                            segments.at(i).args,
+                            segments.at(i).body,
+                            effective,
+                            i,
+                            batch_context,
+                            nullptr,
+                            std::nullopt,
+                            {},
+                            dana::invocation_options{.cursor = &normal_cursor}),
+                          *segments.at(i).desc);
                     }
                     normal_cursor.body_plan = {};
                 }
@@ -1410,10 +1417,7 @@ Notes:
     };
 
     auto const run_sink = [&](std::size_t i, std::string_view input, bool stream) {
-        auto const declarations = merge_prior(state.known);
-        auto       in_view      = batch_view(segments.at(i), input, declarations, i);
-        in_view.chain           = &state;
-        in_view.head            = sink_args.at(i)->options.head_lines;
+        auto const          declarations = merge_prior(state.known);
         dana::stream_config stream_config;
         stream_config.stdout_writer = [](std::string_view chunk) {
             std::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
@@ -1434,14 +1438,23 @@ Notes:
         sink_cursor.body_descs = body_descs;
         sink_cursor.body_index = 0;
         sink_cursor.body_end   = sink_cursor.body_plan.size();
-        auto outcome                = run_prompt(in_view,
-                          *segments.at(i).desc,
-                          std::move(stream_config),
-                          dana::invocation_options{
-                            .chain      = &state,
-                            .cursor     = &sink_cursor,
-                            .head_lines = sink_args.at(i)->options.head_lines,
-                          });
+        auto outcome           = run_prompt(
+          make_context(
+            segments.at(i).name,
+            segments.at(i).args,
+            segments.at(i).body,
+            declarations,
+            i,
+            input,
+            &state,
+            sink_args.at(i)->options.head_lines,
+            std::move(stream_config),
+            dana::invocation_options{
+              .chain      = &state,
+              .cursor     = &sink_cursor,
+              .head_lines = sink_args.at(i)->options.head_lines,
+            }),
+          *segments.at(i).desc);
         sink_cursor.body_plan = {};
         return outcome;
     };
@@ -1458,7 +1471,7 @@ Notes:
     };
 
     auto const update_from_sink = [&](std::size_t i, dana::segment_outcome const& outcome, std::string_view& merge) {
-        auto const& opts          = sink_args.at(i)->options;
+        auto const& opts           = sink_args.at(i)->options;
         bool const  append_context = opts.with_context || segments.at(i).desc->append_context;
         auto const  update         = boundary.apply(outcome, opts, append_context);
         merge                      = update.merge;
@@ -1482,8 +1495,8 @@ Notes:
     bool chain_aborted = false;
     // A sink the policy never ran still needs a record entry; this is the
     // outcome it would have had (empty, complete, no output).
-    dana::segment_outcome const skipped_outcome{};
-    std::vector<bool>          sink_done(count, false);
+    dana::segment_outcome const      skipped_outcome{};
+    std::vector<bool>                sink_done(count, false);
     std::function<bool(std::size_t)> run_sink_once;
     sink_cursor.run_step = [&](std::size_t const i) {
         run_sink_once(i);
@@ -1492,9 +1505,9 @@ Notes:
         if (i >= count || sink_done.at(i) || segments.at(i).desc->role != dana::chain_role::sink) {
             return false;
         }
-        sink_done.at(i)          = true;
-        sink_cursor.index        = std::max(sink_cursor.index, i + 1);
-        auto const& opts         = sink_args.at(i)->options;
+        sink_done.at(i)   = true;
+        sink_cursor.index = std::max(sink_cursor.index, i + 1);
+        auto const& opts  = sink_args.at(i)->options;
         if (state.incomplete) {
             if (opts.failure == dana::sink_failure::abort) {
                 note_skipped_sink(i, opts.failure);

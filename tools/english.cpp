@@ -1,16 +1,19 @@
 #include "../runtime/tool_registry.hpp"
 
 #include <string>
-using dana::result;
-using dana::view;
 
-static void execute_english([[maybe_unused]] view const &inp, result &res) {
-    res.out =
+static void execute_english_impl([[maybe_unused]] dana::basic_context& inp) {
+    inp.out() =
       "Translate to English; no explanations, no comments, no extra text, "
       "just the translation.\n\n";
 }
 
-static void render_help_english(std::ostream &os) {
+static dana::node_task execute_english(dana::basic_context& ctx) {
+    execute_english_impl(ctx);
+    co_return;
+}
+
+static void render_help_english(std::ostream& os) {
     os << R"EOF(Usage: prompt english [--head N]
        some-command | prompt english [--head N]
 
@@ -26,7 +29,7 @@ Options:
 DANA_TOOL({
   .name           = "english",
   .summary        = "Translate to English.",
-  .execute_fn     = &execute_english,
   .render_help_fn = &render_help_english,
+  .step_fn        = &execute_english,
   .category       = dana::tool_category::other,
 });

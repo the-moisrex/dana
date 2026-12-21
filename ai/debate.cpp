@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -23,7 +24,6 @@
 #include <unistd.h>
 #include <utility>
 #include <vector>
-#include <cstdint>
 
 namespace dana::ai {
 
@@ -65,8 +65,8 @@ namespace dana::ai {
                 return false;
             }
             for (std::size_t i = 0; i < left.size(); ++i) {
-                if (std::tolower(static_cast<std::uint8_t>(left[i])) !=
-                    std::tolower(static_cast<std::uint8_t>(right[i])))
+                if (
+                  std::tolower(static_cast<std::uint8_t>(left[i])) != std::tolower(static_cast<std::uint8_t>(right[i])))
                 {
                     return false;
                 }

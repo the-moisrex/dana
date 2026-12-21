@@ -22,21 +22,21 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_files(view const& v, result& r) {
+    static void execute_git_files_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         auto              file_args = positional_args(v);
-        file_filter const filter    = file_filter::from(prior_of(v), env_of(v));
+        file_filter const filter    = file_filter::from(v.prior(), v.env());
 
         // Resolve inputs. With no args the script falls back to `select_files`
         // (fzf -m); the native dispatcher wires select_files(env_of(v)) to that.
         std::vector<std::filesystem::path> selected;
         std::string                        errors;
         if (file_args.empty()) {
-            selected = filter.empty() ? select_files(env_of(v)) : select_files(env_of(v), filter);
+            selected = filter.empty() ? select_files(v.env()) : select_files(v.env(), filter);
         } else {
             for (auto const& arg : file_args) {
-                auto resolved = filter.resolve(env_of(v), arg);
+                auto resolved = filter.resolve(v.env(), arg);
                 if (!resolved) {
                     errors += std::format("prompt git.files: file not found: {}\n", arg);
                     continue;
@@ -51,12 +51,12 @@ namespace dana {
         }
 
         std::optional<std::filesystem::path> git_root;
-        if (!env_of(v).git_root.empty()) {
-            git_root = env_of(v).git_root;
+        if (!v.env().git_root.empty()) {
+            git_root = v.env().git_root;
         }
 
         std::string output;
-        file_scope  scope(prior_of(v));
+        file_scope  scope(v.prior());
         for (auto const& file : selected) {
             if (!std::filesystem::exists(file) || !std::filesystem::is_regular_file(file)) {
                 continue;
@@ -87,14 +87,19 @@ namespace dana {
             header += "\n\n";
             std::string const body =
               fenced_file_body(lang, number_lines(trim_context_nl(raw, opts.head_lines), opts.numbered), true);
-            output += render_file_block(rel.string(), header, body, attrs, v.api_mode);
+            output += render_file_block(rel.string(), header, body, attrs, v.api_mode());
         }
 
         if (!errors.empty()) {
-            r.err = std::move(errors);
+            v.diagnostic_buffer() = std::move(errors);
         }
-        r.out = std::move(output);
-        r.published.set(fact_keys::files, scope.fact());
+        v.out() = std::move(output);
+        v.published().set(fact_keys::files, scope.fact());
+    }
+
+    static node_task execute_git_files(basic_context& ctx) {
+        execute_git_files_impl(ctx);
+        co_return;
     }
 
     static void render_help_git_files(std::ostream& os) {
@@ -113,8 +118,8 @@ Options:
       .name           = "git.files",
       .summary        = "Embeds the given files as Markdown code blocks. File headings are printed relative to the Git "
                         "repository root. If no files are provided, `fzf -m` is used to choose from tracked files.",
-      .execute_fn     = &execute_git_files,
       .render_help_fn = &render_help_git_files,
+      .step_fn        = &execute_git_files,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::git,
     });

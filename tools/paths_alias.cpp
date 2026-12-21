@@ -16,9 +16,9 @@ namespace dana {
         // `.paths.hide [PATH…]`: a silent transform sink. It rewrites the accumulated
         // context in place (so nothing is printed or copied) and publishes the mapping
         // for every later `.ai.*` sink.
-        void execute_paths_hide(view const& v, result& r) {
-            alias::table table = alias::for_environment(env_of(v));
-            if (auto const prior = prior_of(v).get(fact_keys::path_alias)) {
+        void execute_paths_hide_impl(basic_context& v) {
+            alias::table table = alias::for_environment(v.env());
+            if (auto const prior = v.prior().get(fact_keys::path_alias)) {
                 if (auto const decoded = alias::decode(*prior)) {
                     for (auto const& item : decoded->entries()) {
                         table.add(item.real, item.shown);
@@ -26,27 +26,32 @@ namespace dana {
                 }
             }
 
-            for (std::string_view const arg : v.args) {
+            for (std::string_view const arg : v.args()) {
                 if (!arg.empty() && arg.front() == '-') {
                     throw usage_error{"prompt paths.hide: unknown option " + std::string(arg) + "\n"};
                 }
                 table.add_path(std::filesystem::path(arg));
             }
 
-            r.out          = table.hide(v.text);
-            r.silent       = true;
-            r.no_clipboard = true;
-            r.published.set(fact_keys::path_alias, alias::encode(table));
+            v.out() = table.hide(v.text());
+            v.set_silent(true);
+            v.set_no_clipboard(true);
+            v.published().set(fact_keys::path_alias, alias::encode(table));
+        }
+
+        static node_task execute_paths_hide(basic_context& ctx) {
+            execute_paths_hide_impl(ctx);
+            co_return;
         }
 
         // `.paths.reveal`: the inverse transform, for the end of a chain or before a
         // prompt that needs the real paths.
-        void execute_paths_reveal(view const& v, result& r) {
-            if (!v.args.empty()) {
+        void execute_paths_reveal_impl(basic_context& v) {
+            if (!v.args().empty()) {
                 throw usage_error{"prompt paths.reveal: does not take arguments\n"};
             }
 
-            auto const fact = prior_of(v).get(fact_keys::path_alias);
+            auto const fact = v.prior().get(fact_keys::path_alias);
             if (!fact) {
                 throw soft_error{"prompt paths.reveal: no .paths.hide earlier in the chain\n"};
             }
@@ -56,9 +61,14 @@ namespace dana {
                 throw soft_error{"prompt paths.reveal: the path mapping is corrupt\n"};
             }
 
-            r.out          = table->reveal(v.text);
-            r.silent       = true;
-            r.no_clipboard = true;
+            v.out() = table->reveal(v.text());
+            v.set_silent(true);
+            v.set_no_clipboard(true);
+        }
+
+        static node_task execute_paths_reveal(basic_context& ctx) {
+            execute_paths_reveal_impl(ctx);
+            co_return;
         }
 
         void render_help_paths_hide(std::ostream& os) {
@@ -98,8 +108,8 @@ Examples:
     DANA_TOOL({
       .name           = "paths.hide",
       .summary        = "Replace real workspace paths in the chain context with a stable placeholder directory.",
-      .execute_fn     = &execute_paths_hide,
       .render_help_fn = &render_help_paths_hide,
+      .step_fn        = &execute_paths_hide,
       .role           = chain_role::sink,
       .stream_output  = false,
       .category       = dana::tool_category::core,
@@ -108,8 +118,8 @@ Examples:
     DANA_TOOL({
       .name           = "paths.reveal",
       .summary        = "Translate the placeholder workspace paths in the chain context back to real paths.",
-      .execute_fn     = &execute_paths_reveal,
       .render_help_fn = &render_help_paths_reveal,
+      .step_fn        = &execute_paths_reveal,
       .role           = chain_role::sink,
       .stream_output  = false,
       .category       = dana::tool_category::core,

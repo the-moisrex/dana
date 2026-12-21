@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <ranges>
 #include <string>
@@ -14,7 +15,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include <cstdint>
 
 namespace dana::cpp_core {
 
@@ -240,8 +240,7 @@ namespace dana::cpp_core {
                 ++begin;
             }
             std::size_t end = begin;
-            while (end < span.size() && (std::isalnum(static_cast<std::uint8_t>(span[end])) != 0 || span[end] == '_'))
-            {
+            while (end < span.size() && (std::isalnum(static_cast<std::uint8_t>(span[end])) != 0 || span[end] == '_')) {
                 ++end;
             }
             return !is_common_keyword(span.substr(begin, end - begin));

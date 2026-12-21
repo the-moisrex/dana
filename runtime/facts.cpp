@@ -4,9 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <stdexcept>
 #include <utility>
-#include <cstdint>
 
 namespace dana {
     namespace {

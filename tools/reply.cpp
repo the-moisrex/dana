@@ -18,7 +18,7 @@ namespace dana {
     // (`.ai.reply`/`.chat.reply`) so the existing conversation continues. Run
     // outside a session (or before any actor), it explains what is missing
     // instead of guessing.
-    static void execute_reply(view const& v, result& r) {
+    static void execute_reply_impl(basic_context& v) {
         char const* const raw   = std::getenv("DANA_REPLY_ACTOR");
         std::string const actor = (raw != nullptr) ? raw : "";
         if (actor.empty()) [[unlikely]] {
@@ -42,7 +42,7 @@ namespace dana {
         // The continued chat already holds the previous answer; tell the actor
         // so it drops that prefix and sends only the newly appended text. An
         // in-chain actor (e.g. `.chat.gap … .reply`) already published the fact.
-        facts prior = prior_of(v);
+        facts prior = v.prior();
         if (!prior.get(fact_keys::ai_answer)) {
             std::string answer;
             if (char const* const path = std::getenv("DANA_REPLY_ANSWER_FILE"); path != nullptr && *path != '\0') {
@@ -63,16 +63,15 @@ namespace dana {
             }
         }
 
-        view child{
-          .name   = desc->name,
-          .args   = v.args,
-          .text   = v.text,
-          .index  = v.index,
-          .prior_ = &prior,
-          .env_   = &env_of(v),
-          .in_    = &in_of(v),
-        };
-        invoke_tool(*desc, child, r);
+        basic_context child(desc->name, v.args(), prior, v.env(), v.input(), v.text(), v.index());
+        child.set_stream(v.stream());
+        invoke_tool(*desc, child);
+        v.adopt_output(std::move(child));
+    }
+
+    static node_task execute_reply(basic_context& ctx) {
+        execute_reply_impl(ctx);
+        co_return;
     }
 
     static void render_help_reply(std::ostream& os) {
@@ -90,8 +89,8 @@ reports that there is nothing to reply to.
     DANA_TOOL({
       .name           = "reply",
       .summary        = "Reply with the last .ai.*/.chat.* used in this session.",
-      .execute_fn     = &execute_reply,
       .render_help_fn = &render_help_reply,
+      .step_fn        = &execute_reply,
       .role           = chain_role::sink,
       .category       = dana::tool_category::ai,
     });

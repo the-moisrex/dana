@@ -104,17 +104,17 @@ Do not wrap the message in a code fence or add any other formatting.
 
     } // namespace
 
-    static void execute_commit(view const& v, result& r) {
+    static void execute_commit_impl(basic_context& v) {
         auto       head_lines = head_lines_or_throw(v);
         auto const pos_args   = positional_args(v);
         auto       opts       = parse_commit_options(pos_args);
 
         // The chain-wide filter: its exclusions and includes join the explicit
         // ones, and a scope becomes an extra AND group.
-        file_filter const chain = file_filter::from(prior_of(v), env_of(v));
+        file_filter const chain = file_filter::from(v.prior(), v.env());
         std::string       scope_spec;
-        if (chain.has_root() && !env_of(v).git_root.empty()) {
-            scope_spec = chain.root().lexically_relative(env_of(v).git_root).generic_string();
+        if (chain.has_root() && !v.env().git_root.empty()) {
+            scope_spec = chain.root().lexically_relative(v.env().git_root).generic_string();
             if (scope_spec == ".") {
                 scope_spec.clear();
             }
@@ -132,9 +132,9 @@ Do not wrap the message in a code fence or add any other formatting.
                 throw soft_error{"prompt commit: --prompt-only cannot be combined with +apply.\n"};
             }
             std::string output;
-            output += "Write a clear, descriptive Git commit message for the current changes.\n";
-            output += commit_instructions();
-            r.out   = std::move(output);
+            output  += "Write a clear, descriptive Git commit message for the current changes.\n";
+            output  += commit_instructions();
+            v.out()  = std::move(output);
             return;
         }
 
@@ -192,15 +192,15 @@ Do not wrap the message in a code fence or add any other formatting.
         if (applying) {
             if (staged) {
                 // Explicit staging wins: commit the index exactly as it is.
-                r.published.set(fact_keys::commit_apply, "index");
+                v.published().set(fact_keys::commit_apply, "index");
             } else {
-                r.published.set(fact_keys::commit_apply, opts.apply_all ? "all" : "tracked");
+                v.published().set(fact_keys::commit_apply, opts.apply_all ? "all" : "tracked");
                 std::string paths;
                 for (auto const& path : git::diff_paths(diff)) {
                     paths += path;
                     paths.push_back('\n');
                 }
-                r.published.set(fact_keys::commit_paths, paths);
+                v.published().set(fact_keys::commit_paths, paths);
             }
         }
 
@@ -217,7 +217,12 @@ Do not wrap the message in a code fence or add any other formatting.
         }
         output += "```\n ";
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_commit(basic_context& ctx) {
+        execute_commit_impl(ctx);
+        co_return;
     }
 
     // The post-chain half of `+apply`: `execute_commit` only published what to
@@ -285,8 +290,8 @@ as well, and shell completion offers only changed files.
       .summary          = "Asks the AI to write a Git commit message based on current changes. It prioritizes staged "
                           "changes (git diff --cached). If no changes are staged, it evaluates all unstaged and untracked "
                           "changes. With +apply it also commits the changes after the AI writes the message.",
-      .execute_fn       = &execute_commit,
       .render_help_fn   = &render_help_commit,
+      .step_fn          = &execute_commit,
       .complete_fn      = &completion::write_changed_file_values,
       .finalize         = &finalize_commit,
       .files            = file_effect::none,

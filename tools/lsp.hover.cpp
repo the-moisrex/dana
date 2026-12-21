@@ -12,8 +12,8 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_hover(view const& v, result& r) {
-            auto opt = lsp_prompt::parse_common(v.args);
+        void execute_lsp_hover_impl(basic_context& v) {
+            auto opt = lsp_prompt::parse_common(v.args());
 
             std::string                   symbol;
             std::vector<std::string_view> rest;
@@ -52,20 +52,25 @@ namespace dana {
             });
 
             if (opt.json) {
-                r.out  = result.dump(2);
-                r.out += '\n';
+                v.out()  = result.dump(2);
+                v.out() += '\n';
                 return;
             }
 
             auto const text = lsp_prompt::hover_text(result);
             if (text.empty()) {
-                r.err = "lsp.hover: no hover information\n";
+                v.diagnostic_buffer() = "lsp.hover: no hover information\n";
                 return;
             }
-            r.out = text;
-            if (r.out.empty() || r.out.back() != '\n') {
-                r.out += '\n';
+            v.out() = text;
+            if (v.out().empty() || v.out().back() != '\n') {
+                v.out() += '\n';
             }
+        }
+
+        static node_task execute_lsp_hover(basic_context& ctx) {
+            execute_lsp_hover_impl(ctx);
+            co_return;
         }
 
         void render_help_lsp_hover(std::ostream& os) {
@@ -97,8 +102,8 @@ Options:
     DANA_TOOL({
       .name           = "lsp.hover",
       .summary        = "Ask the language server for the hover text of a symbol.",
-      .execute_fn     = &execute_lsp_hover,
       .render_help_fn = &render_help_lsp_hover,
+      .step_fn        = &execute_lsp_hover,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

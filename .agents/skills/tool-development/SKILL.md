@@ -67,15 +67,15 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
 ## Adding or changing a tool
 
 - **One file = one tool.** A tool is `tools/<name>.cpp` implementing
-  `static void execute_<name>(dana::view const& v, dana::result& r)` and
+  `static dana::node_task execute_<name>(dana::basic_context& ctx)` and
   `static void render_help_<name>(std::ostream&)`, ending with one registration:
 
   ```cpp
   DANA_TOOL({
       .name           = "<name>",
       .summary        = "<summary>",
-      .execute_fn     = &execute_<name>,
       .render_help_fn = &render_help_<name>,
+      .step_fn        = &execute_<name>,
   });
   ```
 
@@ -108,7 +108,7 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
   `.files.exclude`, `.files.scope`) sets `.files = file_effect::filters`; both
   serialize a batch so a later segment sees their facts. The enum makes the old
   illegal `emits_files`+`filters_files` pair unrepresentable.
-- Every field beyond `.name`/`.summary`/`.execute_fn`/`.render_help_fn` has a
+- Every field beyond `.name`/`.summary`/`.render_help_fn`/`.step_fn` has a
   default, so only the non-defaults are written: `.complete_fn`, `.preflight`,
   `.declare`, `.finalize`, `.stream_output = false`, `.keeps_stdin = true`,
   `.takes_body = true`, `.record = false`, `.files`, and `.input`.

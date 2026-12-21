@@ -10,6 +10,7 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <format>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -18,11 +19,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
-using dana::result;
 using dana::usage_error;
-using dana::view;
 using nlohmann::json;
 
 namespace {
@@ -46,13 +44,14 @@ namespace {
         bool any  = false;
     };
 
-    get_options parse_get(view const& v) {
+    get_options parse_get(dana::basic_context const& v) {
         get_options       opts;
-        std::string const prefix = std::format("prompt .{}", v.name);
-        opts.here = v.name == "last" || v.name == "history.last" || v.name == "last.ai" || v.name == "history.ai";
+        std::string const prefix = std::format("prompt .{}", v.name());
+        opts.here =
+          v.name() == "last" || v.name() == "history.last" || v.name() == "last.ai" || v.name() == "history.ai";
         opts.head = head_lines_or_throw(v);
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            std::string_view const arg = v.args[i];
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            std::string_view const arg = v.args()[i];
             if (arg == "--head") {
                 ++i;
                 continue;
@@ -70,10 +69,10 @@ namespace {
                 continue;
             }
             if (arg == "--provider") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{std::format("{}: --provider needs a name\n", prefix)};
                 }
-                opts.provider = std::string(v.args[++i]);
+                opts.provider = std::string(v.args()[++i]);
                 continue;
             }
             if (arg == "--meta") {
@@ -85,10 +84,10 @@ namespace {
                 continue;
             }
             if (arg == "--segment") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{std::format("{}: --segment needs a name or index\n", prefix)};
                 }
-                std::string value(v.args[++i]);
+                std::string value(v.args()[++i]);
                 bool const  digits = !value.empty() && value.find_first_not_of("0123456789") == std::string::npos;
                 if (digits) {
                     try {
@@ -391,9 +390,9 @@ namespace {
         return out;
     }
 
-    void execute_history(view const& v, result& r) {
+    void execute_history_impl(dana::basic_context& v) {
         get_options const opts      = parse_get(v);
-        std::string const prefix    = std::format("prompt .{}", v.name);
+        std::string const prefix    = std::format("prompt .{}", v.name());
         bool              fell_back = false;
         auto              run       = resolve_run(opts, fell_back);
         if (!run) {
@@ -405,8 +404,9 @@ namespace {
             throw dana::soft_error{std::format("{}: no run matches '{}'\n", prefix, opts.key)};
         }
         if (fell_back) {
-            r.err = std::format("{}: no run from this terminal; using the newest overall (add --here to require one)\n",
-                                prefix);
+            v.diagnostic_buffer() =
+              std::format("{}: no run from this terminal; using the newest overall (add --here to require one)\n",
+                          prefix);
         }
 
         std::string out;
@@ -449,8 +449,13 @@ namespace {
         if (out.empty() || out.back() != '\n') {
             out += '\n';
         }
-        r.out = std::move(out);
-        r.published.set(dana::fact_keys::save_stem, run_stem(*run));
+        v.out() = std::move(out);
+        v.published().set(dana::fact_keys::save_stem, run_stem(*run));
+    }
+
+    static dana::node_task execute_history(dana::basic_context& ctx) {
+        execute_history_impl(ctx);
+        co_return;
     }
 
     // The last emitted AI sink segment in `run` matching `provider` (empty = any).
@@ -474,9 +479,9 @@ namespace {
     // terminal, so a later invocation can chain it without naming the run. It skips
     // runs that carry no AI answer at all, so an intervening failed `.extract` does
     // not hide the answer.
-    void execute_last_ai(view const& v, result& r) {
+    void execute_last_ai_impl(dana::basic_context& v) {
         get_options       opts   = parse_get(v);
-        std::string const prefix = std::format("prompt .{}", v.name);
+        std::string const prefix = std::format("prompt .{}", v.name());
 
         // A bare provider name (`prompt .last.ai dseek`) is friendlier than
         // `--provider`; only treat the key as a provider when it is a known one, so
@@ -540,7 +545,7 @@ namespace {
                   opts.provider.empty() ? "" : std::format(" for '{}'", opts.provider))};
             }
             if (fell_back) {
-                r.err = std::format(
+                v.diagnostic_buffer() = std::format(
                   "{}: no AI answer from this terminal; using the newest overall (add --here to require one)\n",
                   prefix);
             }
@@ -559,8 +564,13 @@ namespace {
         if (out.empty() || out.back() != '\n') {
             out += '\n';
         }
-        r.out = std::move(out);
-        r.published.set(dana::fact_keys::save_stem, run_id + "-ai");
+        v.out() = std::move(out);
+        v.published().set(dana::fact_keys::save_stem, run_id + "-ai");
+    }
+
+    static dana::node_task execute_last_ai(dana::basic_context& ctx) {
+        execute_last_ai_impl(ctx);
+        co_return;
     }
 
     struct list_options {
@@ -575,11 +585,11 @@ namespace {
         bool all                                  = false;
     };
 
-    list_options parse_list(view const& v) {
+    list_options parse_list(dana::basic_context const& v) {
         list_options opts;
         opts.head = head_lines_or_throw(v);
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            std::string_view const arg = v.args[i];
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            std::string_view const arg = v.args()[i];
             if (arg == "--head") {
                 ++i;
                 continue;
@@ -601,10 +611,10 @@ namespace {
                 continue;
             }
             if (arg == "--limit" || arg == "--since") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{std::format("prompt history.list: {} needs a value\n", arg)};
                 }
-                std::string_view const value = v.args[++i];
+                std::string_view const value = v.args()[++i];
                 if (arg == "--limit") {
                     try {
                         opts.limit = static_cast<std::size_t>(std::stoull(std::string(value)));
@@ -625,7 +635,7 @@ namespace {
         return opts;
     }
 
-    void execute_history_list(view const& v, result& r) {
+    void execute_history_list_impl(dana::basic_context& v) {
         list_options const opts = parse_list(v);
         auto               runs = dana::load_all();
         auto const         now  = std::chrono::system_clock::now();
@@ -701,19 +711,29 @@ namespace {
         if (!out.empty() && out.back() != '\n') {
             out += '\n';
         }
-        r.out = std::move(out);
+        v.out() = std::move(out);
     }
 
-    void execute_history_dir(view const& v, result& r) {
-        if (!v.args.empty()) {
+    static dana::node_task execute_history_list(dana::basic_context& ctx) {
+        execute_history_list_impl(ctx);
+        co_return;
+    }
+
+    void execute_history_dir_impl(dana::basic_context& v) {
+        if (!v.args().empty()) {
             throw usage_error{"prompt history.dir takes no arguments\n"};
         }
         auto const dir = dana::runs_dir();
         if (dir.empty()) {
             throw dana::soft_error{"prompt history.dir: no history directory (HOME and XDG_STATE_HOME are unset)\n"};
         }
-        r.out  = dana::display_path(dir);
-        r.out += '\n';
+        v.out()  = dana::display_path(dir);
+        v.out() += '\n';
+    }
+
+    static dana::node_task execute_history_dir(dana::basic_context& ctx) {
+        execute_history_dir_impl(ctx);
+        co_return;
     }
 
     void complete_history(dana::completion_request const& request, std::ostream& out) {
@@ -905,8 +925,8 @@ Options:
     DANA_TOOL({
       .name    = "history",
       .summary = "Print a recorded prompt run: the answer/text a previous invocation produced, by id, rank or segment.",
-      .execute_fn     = &execute_history,
       .render_help_fn = &render_help_history,
+      .step_fn        = &execute_history,
       .complete_fn    = &complete_history,
       .record         = false,
       .category       = dana::tool_category::history,
@@ -915,8 +935,8 @@ Options:
     DANA_TOOL({
       .name           = "history.last",
       .summary        = "Print the newest recorded run from this terminal, to chain into a later invocation.",
-      .execute_fn     = &execute_history,
       .render_help_fn = &render_help_history_last,
+      .step_fn        = &execute_history,
       .complete_fn    = &complete_history,
       .record         = false,
       .category       = dana::tool_category::history,
@@ -925,8 +945,8 @@ Options:
     DANA_TOOL({
       .name           = "last",
       .summary        = "Print the newest recorded run from this terminal, to chain into a later invocation.",
-      .execute_fn     = &execute_history,
       .render_help_fn = &render_help_history_last,
+      .step_fn        = &execute_history,
       .complete_fn    = &complete_history,
       .record         = false,
       .category       = dana::tool_category::history,
@@ -935,8 +955,8 @@ Options:
     DANA_TOOL({
       .name           = "history.list",
       .summary        = "List recorded prompt runs, newest first: id, start time, exit status, segments, size.",
-      .execute_fn     = &execute_history_list,
       .render_help_fn = &render_help_history_list,
+      .step_fn        = &execute_history_list,
       .complete_fn    = &complete_list,
       .record         = false,
       .category       = dana::tool_category::history,
@@ -945,8 +965,8 @@ Options:
     DANA_TOOL({
       .name           = "history.dir",
       .summary        = "Print the directory that holds the recorded prompt runs.",
-      .execute_fn     = &execute_history_dir,
       .render_help_fn = &render_help_history_dir,
+      .step_fn        = &execute_history_dir,
       .record         = false,
       .category       = dana::tool_category::history,
     });
@@ -954,8 +974,8 @@ Options:
     DANA_TOOL({
       .name           = "last.ai",
       .summary        = "Print the newest AI answer from this terminal, to chain into a later invocation.",
-      .execute_fn     = &execute_last_ai,
       .render_help_fn = &render_help_last_ai,
+      .step_fn        = &execute_last_ai,
       .complete_fn    = &complete_last_ai,
       .record         = false,
       .category       = dana::tool_category::history,
@@ -964,8 +984,8 @@ Options:
     DANA_TOOL({
       .name           = "history.ai",
       .summary        = "Print the newest AI answer from this terminal, to chain into a later invocation.",
-      .execute_fn     = &execute_last_ai,
       .render_help_fn = &render_help_last_ai,
+      .step_fn        = &execute_last_ai,
       .complete_fn    = &complete_last_ai,
       .record         = false,
       .category       = dana::tool_category::history,

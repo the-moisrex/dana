@@ -64,20 +64,20 @@ namespace dana {
 
     } // namespace
 
-    static void execute_opportunities(view const& v, result& r) {
+    static void execute_opportunities_impl(basic_context& v) {
         // CATEGORY="${1:-}"; shift; EXTRA="$*"
-        if (v.args.empty() || v.args[0].empty()) {
-            r.out = opportunities_help();
+        if (v.args().empty() || v.args()[0].empty()) {
+            v.out() = opportunities_help();
             return;
         }
 
-        std::string category(v.args[0]);
+        std::string category(v.args()[0]);
         std::string extra;
-        for (std::size_t i = 1; i < v.args.size(); ++i) {
+        for (std::size_t i = 1; i < v.args().size(); ++i) {
             if (!extra.empty()) {
                 extra += ' ';
             }
-            extra += std::string(v.args[i]);
+            extra += std::string(v.args()[i]);
         }
 
         std::string out;
@@ -394,7 +394,12 @@ namespace dana {
             throw soft_error{std::move(err)};
         }
 
-        r.out = std::move(out);
+        v.out() = std::move(out);
+    }
+
+    static node_task execute_opportunities(basic_context& ctx) {
+        execute_opportunities_impl(ctx);
+        co_return;
     }
 
     static void render_help_opportunities(std::ostream& os) {
@@ -421,8 +426,8 @@ namespace dana {
       .name           = "opportunities",
       .summary        = "Find opportunities in a specific category such as money, tech, cpp, career, or business. Use "
                         "the category `all` for a brief overview of every category.",
-      .execute_fn     = &execute_opportunities,
       .render_help_fn = &render_help_opportunities,
+      .step_fn        = &execute_opportunities,
       .complete_fn    = &complete_opportunities,
       .category       = dana::tool_category::other,
     });

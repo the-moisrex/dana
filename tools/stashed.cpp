@@ -52,10 +52,10 @@ namespace dana {
             std::optional<bool>      here;
         };
 
-        restore_config parse_restore_config(view const& v) {
+        restore_config parse_restore_config(basic_context const& v) {
             restore_config cfg;
             bool           options = true;
-            for (std::string_view const arg : v.args) {
+            for (std::string_view const arg : v.args()) {
                 if (options && arg == "--") {
                     options = false;
                     continue;
@@ -113,7 +113,7 @@ namespace dana {
             }
         }
 
-        void execute_stashed(view const& v, result& r) {
+        void execute_stashed_impl(basic_context& v) {
             auto const cfg = parse_restore_config(v);
 
             stash::record combined;
@@ -133,8 +133,8 @@ namespace dana {
             if (cfg.clean) {
                 combined.incomplete = false;
             }
-            if (v.head) {
-                combined.text = std::string(trim_context_lines(combined.text, *v.head));
+            if (v.head()) {
+                combined.text = std::string(trim_context_lines(combined.text, *v.head()));
             }
 
             chain_state restored;
@@ -142,37 +142,43 @@ namespace dana {
             restored.redacted   = combined.redacted;
             restored.incomplete = combined.incomplete;
             if (cfg.text_only) {
-                if (v.chain != nullptr) {
-                    restored.known = v.chain->known;
+                if (v.chain() != nullptr) {
+                    restored.known = v.chain()->known;
                 }
             } else {
                 restored.known = combined.known;
             }
 
-            if (cfg.merge && v.chain != nullptr) {
-                chain_state merged = *v.chain;
+            if (cfg.merge && v.chain() != nullptr) {
+                chain_state merged = *v.chain();
                 text::append_block(merged.text, combined.text);
                 if (!cfg.text_only) {
                     merged.known.merge(combined.known, true);
                 }
                 merged.redacted   = merged.redacted || combined.redacted;
                 merged.incomplete = cfg.clean ? false : (merged.incomplete || combined.incomplete);
-                r.restore         = std::move(merged);
-                r.restore_append  = true;
+                v.set_restore(std::move(merged));
+                v.set_restore_append(true);
             } else {
-                r.restore        = std::move(restored);
-                r.restore_append = false;
+                v.set_restore(std::move(restored));
+                v.set_restore_append(false);
             }
 
-            r.out          = std::move(combined.text);
-            r.silent       = cfg.quiet;
-            r.no_clipboard = cfg.quiet;
+            v.out() = std::move(combined.text);
+            v.set_silent(cfg.quiet);
+            v.set_no_clipboard(cfg.quiet);
             if (!cfg.quiet) {
-                r.err = std::format("prompt stashed: loaded {} ({} bytes, {} facts)\n",
-                                    join_names(cfg.names),
-                                    r.out.size(),
-                                    combined.known.size());
+                v.diagnostic_buffer() = std::format(
+                  "prompt stashed: loaded {} ({} bytes, {} facts)\n",
+                  join_names(cfg.names),
+                  v.out().size(),
+                  combined.known.size());
             }
+        }
+
+        static node_task execute_stashed(basic_context& ctx) {
+            execute_stashed_impl(ctx);
+            co_return;
         }
 
     } // namespace
@@ -226,8 +232,8 @@ store.
     DANA_TOOL({
       .name           = "stashed",
       .summary        = "Restore a saved chain snapshot (context, facts and flags) so this invocation continues it.",
-      .execute_fn     = &execute_stashed,
       .render_help_fn = &render_help_stashed,
+      .step_fn        = &execute_stashed,
       .role           = chain_role::sink,
       .complete_fn    = &complete_stash_names,
       .stream_output  = false,

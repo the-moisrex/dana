@@ -5,7 +5,7 @@ description: Audit-only migration plan for moving dana's synchronous tool/chain/
 
 # Coroutine Middleware Migration Plan — Audit Only
 
-**Status:** planning document only. No production code has been changed.
+**Status:** implementation in progress (P1–P2 complete; Phase 3 primitives implemented, wiring pending). See "Implementation status and deviations" at the end.
 **Scope:** repository-wide audit of `dana` as of the current tree; evidence is cited as
 `path:line-line`. Statements marked **Confirmed** are directly visible in the cited
 code. Statements marked **Hypothesis / Open** are design inferences that must be
@@ -2425,3 +2425,58 @@ batches in the first phases.
     (P3.6), libcurl multi HTTP and agent streaming/retry (P3.7), structured
     concurrency/cancellation, parallel `.each` items, and fork-replacement
     decision (P3.8, D17).
+
+---
+
+## Implementation status and deviations
+
+**Naming deviations (accepted during implementation):**
+
+- `context` was renamed to `dana::basic_context` (user decision); all plan
+  references to `context&` mean `basic_context&`.
+- `ai::session` collides with the existing `dana::ai::session` namespace in
+  `ai/session.hpp` (browser-session helpers). The opened provider session
+  primitive is therefore `dana::ai::agent_session` (`agents/agent_session.hpp`).
+- `standard_turn_policy` was renamed to `standard_policy`
+  (`agents/turn_driver.hpp`) and kept as a low-level policy primitive; there is
+  no `standard_loop` or agent controller.
+- `--head` is universal output-only per D14 (user-owned follow-up); legacy
+  input-limiting tools use `--input-head`.
+
+**Completed phases:**
+
+- P1.1–P1.5: `runtime/events.hpp`, `runtime/co_task.hpp`, merged
+  `basic_context`, `invoke_tool` adapter, `note`/`clear` vertical slice.
+- P2.1–P2.12: single invocation adapter, ordered `execute_tool` pipeline,
+  awaitable `run_tool_calls`, `step_boundary` extraction, executor seam,
+  plan/cursor introspection, hook registry/input-output pipelines, universal
+  cosmetic flags, `.cli` coroutine streaming, agent collapse into ordinary node
+  functions (`agents/nodes.*`, `agents/agent_session.*`, `agents/tool_batch.*`,
+  `agents/agent_flags.*`, `agents/agent_ui.*`), and in-process `.each` bodies.
+- `dana::view` and `dana::result` removed entirely: every tool, helper,
+  dispatcher, agent, ACP/MCP path, and test now uses `dana::basic_context`
+  directly. Descriptors expose `.step_fn` only; `run_sub_tool*` returns
+  `basic_context`; `basic_context::adopt_output` moves a delegated child's
+  write state into its parent. Active skills/docs (`AGENTS.md`,
+  `chain-contract`, `tool-development`, `sinks`, `tool-calling`) were updated.
+- P3.5–P3.8 primitives: `runtime/cancel.hpp/.cpp`,
+  `runtime/executor.hpp/.cpp` (`inline_executor`, `event_loop_executor` with
+  epoll/timers/fd/child waits), `runtime/async_process.hpp/.cpp`,
+  `runtime/async.hpp` (`scope`, `when_all`, `when_any`), and
+  `ai/http_async.cpp` (libcurl multi async requests/streams).
+
+**Remaining Phase 3 wiring:**
+
+- P3.1 cancellation into dispatcher SIGINT/timeouts, tool execution, process
+  waits, HTTP sends, and agent turns.
+- P3.2 streaming/order regression tests.
+- P3.3/P3.8 fork decision and structured-concurrency wiring, including parallel
+  `.each` items.
+- P3.4 legacy adapter removal, sink-role cleanup, and docs/skills updates.
+- P3.6 migrate `.cli`/`.exec` to async process primitives.
+- P3.7 migrate provider streaming/retry and agent turns to async HTTP.
+
+**Parity audit (P2.4/P2.11):** fixed active-agent notification timing,
+double-newline provider-bridge error, and subagent capability/fact/not-found
+parity; `test_agent_nodes.cpp` added. `--head` final-output truncation on agent
+sinks is intentionally left to the user (they asked not to touch `--head`).

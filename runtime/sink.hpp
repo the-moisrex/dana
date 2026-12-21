@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/process.hpp"
+#include "basic_context.hpp"
 #include "sink_types.hpp"
 #include "stage.hpp"
 
@@ -35,11 +36,11 @@ namespace dana {
     // yields an empty view. It is applied before the redaction legend is prepended.
     [[nodiscard]] std::string_view trim_context_lines(std::string_view text, std::size_t limit);
 
-    // Run a tool-backed sink: stdout goes through result::write_stdout, stderr
-    // through result::write_stderr. The command still returns its captured result
+    // Run a tool-backed sink: stdout goes through context::write_stdout, stderr
+    // through context::write_stderr. The command still returns its captured result
     // as usual.
     process::command_result run_sink_tool(
-      result&                   out,
+      basic_context&            out,
       std::vector<std::string>  argv,
       std::string               stdin_data,
       std::chrono::milliseconds timeout = std::chrono::milliseconds{0});

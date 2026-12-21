@@ -13,6 +13,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <random>
@@ -22,7 +23,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include <cstdint>
 
 namespace dana::ai {
 

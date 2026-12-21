@@ -1,10 +1,6 @@
-#include "../agents/agent.hpp"
-#include "../agents/agent_prompt.hpp"
-#include "../agents/bridge.hpp"
+#include "../agents/agent_flags.hpp"
 #include "../agents/naming.hpp"
-#include "../agents/request.hpp"
-#include "../agents/session.hpp"
-#include "../agents/toolset.hpp"
+#include "../agents/nodes.hpp"
 #include "../ai/cli.hpp"
 #include "../ai/models.hpp"
 #include "../ai/providers/registry.hpp"
@@ -17,6 +13,7 @@
 #include "../mcp/mcp_client.hpp"
 #include "../runtime/alias.hpp"
 #include "../runtime/ask_bridge.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/catalog_snapshot.hpp"
 #include "../runtime/completion.hpp"
 #include "../runtime/diagnostics.hpp"
@@ -60,10 +57,6 @@
 namespace {
 
     using namespace dana;
-
-    // The web/chat loop keeps a conservative turn cap because the site owns its
-    // history and Dana cannot compact it. Native API loops are unlimited.
-    constexpr int kChatMaxTurns = 25;
 
     struct ai_provider {
         std::string_view name;
@@ -177,9 +170,9 @@ namespace {
     // A change prompt (`.verify`, `.git-dirty`) that found nothing publishes
     // `no_changes`. An AI sink must not spend a turn on the context a selector
     // step leaves behind (`.spp X .verify .ai.*`, `.files X .verify .chat.*`).
-    void refuse_if_no_changes(view const& v) {
-        if (auto const flag = prior_of(v).get(fact_keys::no_changes); flag && !flag->empty()) {
-            throw soft_error{std::string(v.name) + ": no changes to verify; nothing to send\n"};
+    void refuse_if_no_changes(basic_context const& v) {
+        if (auto const flag = v.prior().get(fact_keys::no_changes); flag && !flag->empty()) {
+            throw soft_error{std::string(v.name()) + ": no changes to verify; nothing to send\n"};
         }
     }
 
@@ -461,19 +454,6 @@ namespace {
         dana::completion::write_items(out, request.prefix, kProviders);
     }
 
-    // The provider that talked most recently (this terminal, or globally). The
-    // state store keeps it under the same keys as the provider session layer.
-    std::optional<std::string> last_ai_provider(bool global) {
-        std::string const key = global ? std::string{"ai/last/global"}
-                                       : std::string{"ai/last/terminal/"} + terminal::scope(terminal::current());
-        std::string       error;
-        auto              value = dana::state::kv_get(key, error);
-        if (!value || value->empty()) {
-            return std::nullopt;
-        }
-        return value;
-    }
-
     constexpr std::array<std::string_view, 21> kReplyProviders{
       "chatgpt",    "claude",   "dseek",          "gap",        "gemini",    "grok",    "kimi",
       "perplexity", "avalai",   "chatgpt-api",    "claude-api", "dseek-api", "gap-api", "gemini-api",
@@ -524,15 +504,8 @@ namespace {
         return answer;
     }
 
-    bool legacy_external_tool_forced() {
-        // `PROMPT_AI_TOOL=1` keeps the legacy external `bin/ai.<provider>` path
-        // available (the offline sink/reply tests use it to inject stubs).
-        char const* const forced = std::getenv("PROMPT_AI_TOOL");
-        return forced != nullptr && *forced != '\0' && std::string_view(forced) != "0";
-    }
-
     bool native_ai_provider(std::string_view name) {
-        if (legacy_external_tool_forced()) {
+        if (agents::legacy_external_tool_forced()) {
             return false;
         }
         return ai::canonical_provider(name).has_value();
@@ -540,25 +513,21 @@ namespace {
 
     // The API providers run in-process: no child process, no context-file side
     // channel. The styled/JSON stream still goes to the terminal through
-    // r.write_stdout/r.write_stderr, and the plain answer replaces r.out afterwards, so
+    // write_stdout/write_stderr, and the plain answer replaces out() afterwards, so
     // the chain and clipboard never see frames.
-    void execute_ai_native(
-      view const&        v,
-      result&            r,
-      std::string_view   provider,
-      text::string_views args,
-      std::string_view   context) {
+    void
+    execute_ai_native(basic_context& v, std::string_view provider, text::string_views args, std::string_view context) {
         auto setup = ai::prepare_sink(provider, args);
         if (setup.options.print_prompt) {
-            r.out = std::string(context);
+            v.out() = std::string(context);
             return;
         }
         if (setup.options.list) {
-            r.out = ai::list_models_text(*setup.instance, setup.options);
+            v.out() = ai::list_models_text(*setup.instance, setup.options);
             return;
         }
         if (setup.options.print_session) {
-            r.out = ai::session_report_text(*setup.instance, setup.options);
+            v.out() = ai::session_report_text(*setup.instance, setup.options);
             return;
         }
 
@@ -573,245 +542,34 @@ namespace {
             }
         };
 
-        auto out = [&v, &r](std::string_view chunk) {
-            r.write_stdout(chunk);
+        auto out = [&v](std::string_view chunk) {
+            v.write_stdout(chunk);
         };
-        auto err = [&v, &r](std::string_view chunk) {
-            r.write_stderr(chunk);
+        auto err = [&v](std::string_view chunk) {
+            v.write_stderr(chunk);
         };
         auto const outcome = ai::run_turn(*session.chat, *session.instance, std::string(context), turn, out, err);
-        r.out              = outcome.answer;
+        v.out()            = outcome.answer;
 
         if (outcome.status == 0) {
             ai::save_sink_state(session);
-            r.published.set(fact_keys::ai_provider, provider);
-            if (!r.out.empty()) {
-                r.published.set(fact_keys::ai_answer, r.out);
+            v.published().set(fact_keys::ai_provider, provider);
+            if (!v.out().empty()) {
+                v.published().set(fact_keys::ai_answer, v.out());
             }
             return;
         }
         throw tool_error{1,
                          "ai." + std::string(provider) + ": the turn failed\n",
-                         r.out,
-                         r.no_clipboard,
-                         in_of(v).piped()};
-    }
-
-    // ---- the agentic loop: `.ai.<provider>.<agent>` --------------------------
-
-    // The size:mtime stamp that says whether a file changed since it was read.
-    // Empty for a path that is not a readable regular file.
-
-    // ---- loop display ---------------------------------------------------------
-
-    constexpr std::string_view kDim   = "\x1b[2m";
-    constexpr std::string_view kReset = "\x1b[0m";
-
-    bool stderr_wants_color(bool no_color) {
-        // NOLINTNEXTLINE(concurrency-mt-unsafe): read once per run, no threads.
-        return !no_color && std::getenv("NO_COLOR") == nullptr && ::isatty(STDERR_FILENO) != 0;
-    }
-
-    std::string dimmed(std::string_view text, bool color) {
-        if (!color) {
-            return std::string(text);
-        }
-        std::string out(kDim);
-        out += text;
-        out += kReset;
-        return out;
-    }
-
-    using dana::text::lstrip_view;
-
-    // A Markdown code fence (``` or ~~~), possibly indented.
-    bool is_fence(std::string_view line) {
-        std::string_view const trimmed = lstrip_view(line);
-        if (trimmed.size() < 3) {
-            return false;
-        }
-        char const marker = trimmed.front();
-        if (marker != '`' && marker != '~') {
-            return false;
-        }
-        return trimmed.substr(0, 3) == std::string(3, marker);
-    }
-
-    // The model's prose, with the blocks that carry tool calls removed. A bare
-    // JSON document (the whole answer is one call) has no prose.
-    std::string prose_of(std::string_view answer) {
-        auto const calls = tool_call::extract(answer);
-        if (calls.empty()) {
-            return std::string(answer);
-        }
-        std::string out;
-        std::size_t pos = 0;
-        while (pos < answer.size()) {
-            auto const             newline  = answer.find('\n', pos);
-            auto const             line_end = newline == std::string_view::npos ? answer.size() : newline;
-            std::string_view const line     = answer.substr(pos, line_end - pos);
-            if (!is_fence(line)) {
-                out.append(line);
-                out += '\n';
-                pos  = newline == std::string_view::npos ? answer.size() : newline + 1;
-                continue;
-            }
-            char const        marker      = lstrip_view(line).front();
-            std::size_t       cursor      = newline == std::string_view::npos ? answer.size() : newline + 1;
-            std::size_t const body_start  = cursor;
-            std::size_t       close_start = answer.size();
-            std::size_t       close_end   = answer.size();
-            while (cursor < answer.size()) {
-                auto const             inner_end  = answer.find('\n', cursor);
-                auto const             inner_stop = inner_end == std::string_view::npos ? answer.size() : inner_end;
-                std::string_view const inner      = answer.substr(cursor, inner_stop - cursor);
-                if (is_fence(inner) && lstrip_view(inner).front() == marker) {
-                    close_start = cursor;
-                    close_end   = inner_end == std::string_view::npos ? answer.size() : inner_end + 1;
-                    break;
-                }
-                cursor = inner_end == std::string_view::npos ? answer.size() : inner_end + 1;
-            }
-            std::string_view const body = answer.substr(body_start, close_start - body_start);
-            if (tool_call::extract(body).empty()) {
-                out.append(answer.substr(pos, close_end - pos));
-            }
-            pos = close_end;
-        }
-        std::string_view const trimmed = lstrip_view(answer);
-        if (!trimmed.empty() && (trimmed.front() == '{' || trimmed.front() == '[' || trimmed.front() == '<')) {
-            return {};
-        }
-        for (auto const& call : calls) {
-            if (call.block.empty()) {
-                continue;
-            }
-            for (std::size_t at = out.find(call.block); at != std::string::npos; at = out.find(call.block, at)) {
-                out.erase(at, call.block.size());
-            }
-        }
-        return out;
-    }
-
-    void write_prose(view const& v, result& r, std::string_view prose, bool no_color, bool raw) {
-        if (text::strip_newlines(prose).empty()) {
-            return;
-        }
-        ai::render_options options;
-        options.color         = !no_color;
-        options.raw           = raw;
-        options.show_thinking = false;
-        ai::renderer view(
-          options,
-          [&v, &r](std::string_view chunk) {
-              r.write_stdout(chunk);
-          },
-          [&v, &r](std::string_view chunk) {
-              r.write_stderr(chunk);
-          });
-        view.handle(ai::text(prose));
-        view.finish();
-    }
-
-    std::size_t line_count(std::string_view text) {
-        std::size_t count = 1;
-        for (char const byte : text) {
-            if (byte == '\n') {
-                ++count;
-            }
-        }
-        return count;
-    }
-
-    void write_tool_results(
-      result&                  res,
-      tool_batch_result const& outcome,
-      std::size_t              preview_lines,
-      bool                     full,
-      bool                     color) {
-        for (auto const& call : outcome.results) {
-            // The call's header was already printed when it started (see the
-            // `tool_start` display hook), so only the outcome body is printed
-            // here. A failure still needs its exit code.
-            if (!call.ok) {
-                res.write_stderr(dimmed("    (failed, exit " + std::to_string(call.exit_code) + ")\n", color));
-            }
-
-            std::string_view body = call.output;
-            while (!body.empty() && (body.back() == '\n' || body.back() == '\r')) {
-                body.remove_suffix(1);
-            }
-            if (body.empty()) {
-                continue;
-            }
-            std::size_t const total    = line_count(body);
-            std::size_t const shown    = full ? total : std::min(total, preview_lines);
-            std::size_t       position = 0;
-            for (std::size_t index = 0; index < shown && position < body.size(); ++index) {
-                auto const        newline = body.find('\n', position);
-                auto const        end     = newline == std::string_view::npos ? body.size() : newline;
-                std::string const line    = "    " + std::string(body.substr(position, end - position)) + "\n";
-                res.write_stderr(dimmed(line, color));
-                position = newline == std::string_view::npos ? body.size() : newline + 1;
-            }
-            if (shown < total) {
-                std::string const note =
-                  "    … " + std::to_string(total - shown) + " more lines (--show-tools for the full result)\n";
-                res.write_stderr(dimmed(note, color));
-            }
-        }
-    }
-
-    // A loop flag is either `--flag value` or `--flag=value`. `value` is empty for
-    // the first form, which means "read the next argument".
-    struct flag_match {
-        bool             hit = false;
-        std::string_view value;
-    };
-
-    flag_match match_flag(std::string_view arg, std::string_view flag) {
-        if (arg == flag) {
-            return {.hit = true, .value = {}};
-        }
-        if (arg.size() > flag.size() && arg.starts_with(flag) && arg[flag.size()] == '=') {
-            return {.hit = true, .value = arg.substr(flag.size() + 1)};
-        }
-        return {};
-    }
-
-    struct loop_cli {
-        agents::agent_config config;
-        std::string          provider;
-        // Empty until resolved from the prompt name, `--agent`, the active
-        // session agent, or the `plain` fallback.
-        std::string agent;
-    };
-
-    std::size_t parse_positive(std::string_view flag, std::string_view text) {
-        std::size_t value    = 0;
-        auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (ec != std::errc{} || ptr != text.data() + text.size() || value == 0) {
-            throw usage_error{"ai.agent: " + std::string(flag) + " needs a positive number\n"};
-        }
-        return value;
-    }
-
-    // Like `parse_positive`, but 0 is allowed (`--max-turns 0` = unlimited).
-    std::size_t parse_non_negative(std::string_view flag, std::string_view text) {
-        std::size_t value    = 0;
-        auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (ec != std::errc{} || ptr != text.data() + text.size()) {
-            throw usage_error{"ai.agent: " + std::string(flag) + " needs a non-negative number\n"};
-        }
-        return value;
+                         v.out(),
+                         v.no_clipboard(),
+                         v.input().piped()};
     }
 
     // Resolve a provider token in the mode the prompt name selected: `ai.gap`
     // means the API variant (`gap-api`) when one exists, while `chat.gap`
     // always means the browser-session provider.
     std::string canonical_for_mode(agents::agent_mode mode, std::string_view name) {
-        // A name that already carries a mode prefix keeps it; a bare name takes
-        // the prompt name's mode (`ai.gap` -> `gap-api`, `chat.gap` -> `gap`).
         if (name.starts_with("ai.") || name.starts_with("chat.")) {
             if (auto const canonical = canonical_provider(name); canonical) {
                 return *canonical;
@@ -824,420 +582,13 @@ namespace {
         return std::string(name);
     }
 
-    loop_cli parse_loop_args(view const& v, agents::agent_prompt_name const& parsed) {
-        loop_cli cli;
-        cli.provider = parsed.provider.empty() ? std::string{} : canonical_for_mode(parsed.mode, parsed.provider);
-
-        std::size_t i = 0;
-        if (cli.provider.empty() && !v.args.empty()) {
-            std::string_view const first = v.args[0];
-            if (!first.empty() && first.front() != '-' && canonical_provider(first)) {
-                cli.provider = canonical_for_mode(parsed.mode, first);
-                i            = 1;
-            }
-        }
-
-        auto take_value = [&](std::string_view flag) -> std::string_view {
-            if (i + 1 >= v.args.size()) {
-                throw usage_error{"ai.agent: " + std::string(flag) + " needs a value\n"};
-            }
-            return v.args[++i];
-        };
-
-        for (; i < v.args.size(); ++i) {
-            std::string_view const arg         = v.args[i];
-            auto                   match_value = [&](std::string_view flag) -> std::optional<std::string_view> {
-                auto const m = match_flag(arg, flag);
-                if (!m.hit) {
-                    return std::nullopt;
-                }
-                return m.value.empty() ? take_value(flag) : m.value;
-            };
-
-            if (auto value = match_value("--max-turns")) {
-                cli.config.loop.max_turns = static_cast<int>(parse_non_negative("--max-turns", *value));
-                cli.config.max_turns_set  = true;
-                continue;
-            }
-            if (auto value = match_value("--max-calls")) {
-                cli.config.loop.max_calls_per_turn = parse_positive("--max-calls", *value);
-                continue;
-            }
-            if (auto value = match_value("--tool-head")) {
-                cli.config.loop.tool_head_lines = parse_positive("--tool-head", *value);
-                continue;
-            }
-            if (auto value = match_value("--tool-bytes")) {
-                cli.config.loop.tool_max_bytes = parse_positive("--tool-bytes", *value);
-                continue;
-            }
-            if (auto value = match_value("--context-tokens")) {
-                cli.config.loop.context_tokens = parse_positive("--context-tokens", *value);
-                continue;
-            }
-            if (auto value = match_value("--reserve-tokens")) {
-                cli.config.loop.reserved_completion = parse_positive("--reserve-tokens", *value);
-                continue;
-            }
-            if (auto value = match_value("--tool-preview")) {
-                cli.config.tool_preview = parse_positive("--tool-preview", *value);
-                continue;
-            }
-            if (auto value = match_value("--verify")) {
-                cli.config.verify_command = std::string(*value);
-                continue;
-            }
-            if (auto value = match_value("--tools")) {
-                cli.config.tools = std::string(*value);
-                continue;
-            }
-            if (auto value = match_value("--agent")) {
-                cli.agent = std::string(*value);
-                continue;
-            }
-            if (auto value = match_value("--provider")) {
-                cli.provider = std::string(*value);
-                continue;
-            }
-            if (auto value = match_value("--fallback-model")) {
-                cli.config.fallback_model = std::string(*value);
-                continue;
-            }
-            if (auto value = match_value("--mcp-server")) {
-                cli.config.mcp = true;
-                cli.config.mcp_servers.emplace_back(*value);
-                continue;
-            }
-            if (arg == "--mcp") {
-                cli.config.mcp = true;
-                continue;
-            }
-            if (arg == "--read-only") {
-                cli.config.read_only = true;
-            } else if (arg == "--agents") {
-                cli.config.agents = true;
-            } else if (arg == "--real-paths") {
-                cli.config.real_paths = true;
-            } else if (arg == "--show-tools") {
-                cli.config.show_tools = true;
-            } else if (arg == "--no-tools") {
-                cli.config.no_tools = true;
-            } else if (arg == "--transcript") {
-                cli.config.loop.transcript = true;
-            } else if (arg == "--yes") {
-                cli.config.yes = true;
-            } else if (arg == "--print-prompt") {
-                cli.config.print_prompt = true;
-            } else if (arg == "--any" || arg == "--global") {
-                cli.config.any = true;
-            } else if (arg != "--here") { // --here is the default
-                cli.config.forward.push_back(arg);
-            }
-        }
-        if (auto const prior = prior_of(v).get(fact_keys::focus)) {
-            cli.config.loop.focus = signals::parse_focus(*prior);
-        }
-        cli.config.explicit_model = std::ranges::any_of(cli.config.forward, [](std::string_view arg) {
-            return arg == "-m" || arg == "--model" || arg.starts_with("--model=");
-        });
-        if (cli.agent.empty()) {
-            if (parsed.agent_explicit) {
-                cli.agent = std::string(parsed.agent);
-            } else if (char const* active = std::getenv(agents::kActiveAgentEnv); active != nullptr && *active != '\0')
-            {
-                cli.agent = active;
-            } else {
-                cli.agent = "plain";
-            }
-        }
-        return cli;
-    }
-
-    void execute_ai_loop(view const& v, result& r, agents::agent_prompt_name const& parsed) {
-        loop_cli cli = parse_loop_args(v, parsed);
-
-        auto agent = agents::create_agent(cli.agent);
-        if (agent == nullptr) {
-            throw usage_error{"ai.agent: unknown agent '" + cli.agent + "'\n"};
-        }
-        // An explicit selection becomes the active agent for the rest of this
-        // chain process (so `.ai.gap.plan .ai.gap` uses plan for both steps),
-        // and the editor is told so the TUI can switch its badge.
-        std::string previous_active;
-        if (char const* active = std::getenv(agents::kActiveAgentEnv); active != nullptr) {
-            previous_active = active;
-        }
-        ::setenv(agents::kActiveAgentEnv, cli.agent.c_str(), 1);
-        bool const agent_changed = cli.agent != previous_active;
-
-        std::string provider = cli.provider;
-        // A providerless `.chat.<agent>` / `.ai.<agent>` should reuse a provider
-        // of the same kind: the name's mode is a hint for the implicit lookup.
-        auto const mode_ok   = [&](std::string_view name) {
-            auto* const found = ai::find_provider(name);
-            return found == nullptr || found->info().api == (parsed.mode == agents::agent_mode::ai);
-        };
-        if (provider.empty()) {
-            if (auto const prior = prior_of(v).get(fact_keys::ai_provider); prior && *prior != "debate") {
-                if (auto const canonical = canonical_provider(*prior); canonical && mode_ok(*canonical)) {
-                    provider = *canonical;
-                }
-            }
-        }
-        if (provider.empty()) {
-            if (auto const last = last_ai_provider(cli.config.any); last && *last != "debate") {
-                if (auto const canonical = canonical_provider(*last); canonical && mode_ok(*canonical)) {
-                    provider = *canonical;
-                }
-            }
-        }
-        if (provider.empty()) {
-            throw usage_error{"ai.agent: no provider given and no chat found; name one, e.g. `.ai.gap.build`\n"};
-        }
-
-        alias::table const aliases = cli.config.real_paths ? alias::table{} : alias::for_environment(env_of(v));
-
-        std::vector<std::string> forward;
-        forward.reserve(cli.config.forward.size());
-        for (std::string_view const arg : cli.config.forward) {
-            forward.emplace_back(arg);
-        }
-        text::string_views const forward_views(forward);
-
-        auto setup       = ai::prepare_sink(provider, forward_views);
-        cli.config.model = setup.options.model.empty() ? setup.instance->info().default_model : setup.options.model;
-        if (setup.options.list) {
-            r.out = ai::list_models_text(*setup.instance, setup.options);
-            return;
-        }
-        if (setup.options.print_session) {
-            r.out = ai::session_report_text(*setup.instance, setup.options);
-            return;
-        }
-        if (agent_changed) {
-            ask_bridge::agent_selected(cli.agent);
-        }
-        if (cli.config.mcp) {
-            mcp::connect_report report;
-            std::string         error;
-            if (!mcp::connect_servers(env_of(v).git_root, cli.config.mcp_servers, report, error)) {
-                throw soft_error{"ai.agent: " + error + "\n"};
-            }
-        }
-
-        // `--print-prompt` answers without touching the chain context or opening
-        // a provider session.
-        if (!cli.config.print_prompt) {
-            refuse_if_no_changes(v);
-            if (text::strip_newlines(v.text).empty()) {
-                throw soft_error{"ai.agent: no chain context to send\n"};
-            }
-        }
-
-        bool const color    = stderr_wants_color(setup.options.no_color);
-        bool const json     = setup.options.json;
-        bool const no_color = setup.options.no_color;
-        bool const raw      = setup.options.raw;
-
-        std::string pending_usage;
-
-        agents::agent_display display;
-        display.status = [&v, &r, color](std::string_view text) {
-            r.write_stderr(dimmed(text, color));
-        };
-        display.usage = [&v, &r, &pending_usage](std::string_view) {
-            if (!pending_usage.empty()) {
-                r.write_stderr(pending_usage);
-                pending_usage.clear();
-            }
-        };
-        display.prose = [&v, &r, no_color, raw, json](std::string_view text) {
-            if (!json) {
-                write_prose(v, r, prose_of(text), no_color, raw);
-            }
-        };
-        display.results = [&v, &r, &pending_usage, color, no_tools = cli.config.no_tools](
-                            tool_batch_result const& outcome,
-                            std::size_t              preview,
-                            bool                     full) {
-            if (!pending_usage.empty()) {
-                r.write_stderr(pending_usage);
-                pending_usage.clear();
-            }
-            if (!no_tools) {
-                write_tool_results(r, outcome, preview, full, color);
-            }
-        };
-        display.tool_start = [&v, &r, color, no_tools = cli.config.no_tools](tool_call::call const& call) {
-            if (no_tools) {
-                return;
-            }
-            // A normal CLI run prints the line; a chain child also forwards it to
-            // the editor, which renders a structured tool entry instead of raw
-            // stderr (the parent does not stream the child's stderr).
-            r.write_stderr(dimmed("  ⚙ " + tool_call::describe(call) + "\n", color));
-            ask_bridge::tool_started(call);
-        };
-        display.turn_start = [&v, &r, color](int number, int max_turns) {
-            std::string label = "· turn " + std::to_string(number);
-            if (max_turns != 0) {
-                label += "/" + std::to_string(max_turns);
-            }
-            r.write_stderr(dimmed(label + "\n", color));
-        };
-
-        agents::transport_policy transport;
-        transport.ask          = &permission::tty_ask;
-        transport.ask_question = &question::tty_ask;
-        auto const project     = env_of(v).working_dir.string();
-        transport.on_always    = [project](permission::request const& request) {
-            std::string error;
-            for (auto const& resource : request.save) {
-                (void) state::permission_save(project, request.action, resource, error);
-            }
-        };
-
-        agents::chain_session_ops session_ops(v);
-        std::string               rendered_prompt;
-
-        auto open_transport = [&v, &r, &pending_usage, &cli, provider, json](
-                                std::string_view              model_override,
-                                agents::transport_spec const& spec,
-                                bool                          fresh_chat) -> std::unique_ptr<agents::opened_transport> {
-            try {
-                std::vector<std::string> args;
-                if (model_override.empty()) {
-                    args.reserve(cli.config.forward.size());
-                    for (std::string_view const arg : cli.config.forward) {
-                        args.emplace_back(arg);
-                    }
-                } else {
-                    for (std::size_t index = 0; index < cli.config.forward.size(); ++index) {
-                        std::string_view const arg = cli.config.forward[index];
-                        if (arg == "-m" || arg == "--model") {
-                            ++index;
-                            continue;
-                        }
-                        if (arg.starts_with("--model=")) {
-                            continue;
-                        }
-                        args.emplace_back(arg);
-                    }
-                    args.emplace_back("-m");
-                    args.emplace_back(model_override);
-                }
-                text::string_views const views(args);
-                auto                     prepared = ai::prepare_sink(provider, views);
-                if (fresh_chat) {
-                    // A fresh chat must not resume the saved conversation even
-                    // when the forwarded arguments asked to continue/reply.
-                    prepared.options.new_      = true;
-                    prepared.options.continue_ = false;
-                    prepared.options.reply     = false;
-                }
-                if (!spec.tools.empty()) {
-                    prepared.tools = spec.tools;
-                }
-                if (!spec.system_prompt.empty()) {
-                    if (!prepared.options.system.empty()) {
-                        prepared.options.system_parts.push_back(prepared.options.system);
-                        prepared.options.system.clear();
-                    }
-                    prepared.options.system_parts.push_back(spec.system_prompt);
-                }
-                prepared.options.context_tokens      = cli.config.loop.context_tokens;
-                prepared.options.reserved_completion = cli.config.loop.reserved_completion;
-                prepared.options.focus               = cli.config.loop.focus;
-                auto session                         = ai::open_sink_session(std::move(prepared));
-                ask_bridge::model(provider, session.chat->model());
-                agents::bridge_io wiring;
-                wiring.out = [&v, &r, json](std::string_view chunk) {
-                    if (json) {
-                        r.write_stdout(chunk);
-                    }
-                };
-                wiring.err = [&v, &r, &pending_usage](std::string_view chunk) {
-                    if (chunk.contains("[usage]")) {
-                        pending_usage.append(chunk);
-                        return;
-                    }
-                    r.write_stderr(chunk);
-                };
-                wiring.on_event = [](ai::stream_event const& event) {
-                    if (event.kind == ai::event_kind::thinking) {
-                        ask_bridge::thinking(event.text);
-                    } else if (event.kind == ai::event_kind::usage) {
-                        ask_bridge::usage(event.data);
-                    }
-                };
-                return agents::make_transport(std::move(session), std::move(wiring));
-            } catch (std::exception const&) {
-                if (!model_override.empty()) {
-                    return nullptr;
-                }
-                throw;
-            }
-        };
-
-        agents::agent_request request{
-          .chain           = &v,
-          .input           = v.text,
-          .config          = cli.config,
-          .aliases         = &aliases,
-          .display         = std::move(display),
-          .session         = &session_ops,
-          .provider        = &setup.instance->info(),
-          .transport       = std::move(transport),
-          .open_transport  = open_transport,
-          .rendered_prompt = &rendered_prompt,
-        };
-
-        agents::agent_result result;
-        try {
-            result = agents::sync_wait(agent->run(request));
-        } catch (agents::agent_failure const& failure) {
-            throw tool_error{to_exit_code(failure.status()),
-                             "ai.agent: " + std::string(failure.what()) + "\n",
-                             r.out,
-                             r.no_clipboard,
-                             in_of(v).piped()};
-        }
-        if (cli.config.print_prompt) {
-            r.out = rendered_prompt;
-            r.err = aliases.describe();
-            return;
-        }
-        if (result.cancelled) {
-            throw tool_error{130, "ai.agent: cancelled\n", r.out, r.no_clipboard, in_of(v).piped()};
-        }
-        if (result.exhausted) {
-            r.write_stderr(dimmed(
-              "! stopped after " + std::to_string(result.turns) + " turns while the model was still calling tools\n",
-              color));
-        }
-
-        r.out = aliases.reveal(cli.config.loop.transcript ? result.transcript : result.answer);
-        r.published.set(fact_keys::ai_provider, provider);
-        r.published.set(fact_keys::agent, cli.agent);
-        if (!aliases.empty()) {
-            r.published.set(fact_keys::path_alias, alias::encode(aliases));
-        }
-        if (!r.out.empty()) {
-            r.published.set(fact_keys::ai_answer, r.out);
-        }
-    }
-
-    void execute_ai_argv(
-      view const&        v,
-      result&            r,
-      std::string_view   provider,
-      text::string_views args,
-      std::string_view   context) {
+    void
+    execute_ai_argv(basic_context& v, std::string_view provider, text::string_views args, std::string_view context) {
         // A `.paths.hide` earlier in the chain published the mapping: hide what the
         // model reads, reveal what the user gets back. `--print-prompt` must show
         // exactly what would be sent, so it keeps the hidden form.
         alias::table aliases;
-        if (auto const fact = prior_of(v).get(fact_keys::path_alias)) {
+        if (auto const fact = v.prior().get(fact_keys::path_alias)) {
             if (auto decoded = alias::decode(*fact)) {
                 aliases = std::move(*decoded);
             }
@@ -1248,22 +599,22 @@ namespace {
         if (!inspect) {
             refuse_if_no_changes(v);
             if (text::strip_newlines(hidden_context).empty()) {
-                throw soft_error{std::string(v.name) + ": no chain context to send\n"};
+                throw soft_error{std::string(v.name()) + ": no chain context to send\n"};
             }
         }
 
         if (native_ai_provider(provider)) {
-            execute_ai_native(v, r, provider, args, hidden_context);
+            execute_ai_native(v, provider, args, hidden_context);
             if (!inspect && !aliases.empty()) {
-                r.out = aliases.reveal(r.out);
-                if (!r.out.empty()) {
-                    r.published.set(fact_keys::ai_answer, r.out);
+                v.out() = aliases.reveal(v.out());
+                if (!v.out().empty()) {
+                    v.published().set(fact_keys::ai_answer, v.out());
                 }
             }
             return;
         }
         std::string const tool_name = "ai." + std::string(provider);
-        auto const        tool      = fs::bin_tool(tool_name, env_of(v).exe_path, env_of(v).git_root);
+        auto const        tool      = fs::bin_tool(tool_name, v.env().exe_path, v.env().git_root);
         if (tool.empty() || !std::filesystem::exists(tool)) {
             throw soft_error{"ai." + std::string(provider) + ": " + tool_name + " not found\n"};
         }
@@ -1298,14 +649,14 @@ namespace {
             argv.emplace_back(arg);
         }
 
-        auto const result = run_sink_tool(r, std::move(argv), hidden_context, std::chrono::milliseconds{0});
+        auto const result = run_sink_tool(v, std::move(argv), hidden_context, std::chrono::milliseconds{0});
 
         if (chainable) {
             // The styled stream already reached the terminal; the chain context and
             // the clipboard take the plain answer instead. An empty answer still
             // replaces the (styled) stream, so no frames leak onward.
             if (auto plain = answer.take()) {
-                r.out = std::move(*plain);
+                v.out() = std::move(*plain);
             }
         }
 
@@ -1320,7 +671,7 @@ namespace {
             } else {
                 message += "exited with status " + std::to_string(result.exit_code) + "\n";
             }
-            throw tool_error{code, std::move(message), r.out, r.no_clipboard, in_of(v).piped()};
+            throw tool_error{code, std::move(message), v.out(), v.no_clipboard(), v.input().piped()};
         }
 
         if (chainable) {
@@ -1328,36 +679,36 @@ namespace {
             // answered, and the answer it already holds. The answer is revealed so
             // it matches the (revealed) chain context `.ai.reply` compares against.
             if (!aliases.empty()) {
-                r.out = aliases.reveal(r.out);
+                v.out() = aliases.reveal(v.out());
             }
-            r.published.set(fact_keys::ai_provider, provider);
-            r.published.set(fact_keys::agent, "plain");
-            if (!r.out.empty()) {
-                r.published.set(fact_keys::ai_answer, r.out);
+            v.published().set(fact_keys::ai_provider, provider);
+            v.published().set(fact_keys::agent, "plain");
+            if (!v.out().empty()) {
+                v.published().set(fact_keys::ai_answer, v.out());
             }
         }
     }
 
-    void execute_ai(view const& v, result& r, std::string_view provider) {
-        execute_ai_argv(v, r, provider, v.args, v.text);
+    void execute_ai(basic_context& v, std::string_view provider) {
+        execute_ai_argv(v, provider, v.args(), v.text());
     }
 
     // `.ai.reply`: continue the chat this terminal talked to last (or the one the
     // previous AI sink in this chain started), sending only the newly appended
     // text. Provider options are forwarded unchanged; `-c` and `--reply` are ours.
-    void execute_ai_reply(view const& v, result& r) {
+    void execute_ai_reply_impl(basic_context& v) {
         std::string const             prefix = "ai.reply: ";
         std::string                   provider;
         bool                          global = false;
         std::vector<std::string_view> forward;
 
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            std::string_view const arg = v.args[i];
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            std::string_view const arg = v.args()[i];
             if (arg == "--provider") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{prefix + "--provider needs a name\n"};
                 }
-                provider = std::string(v.args[++i]);
+                provider = std::string(v.args()[++i]);
                 continue;
             }
             if (arg.starts_with("--provider=")) {
@@ -1383,7 +734,7 @@ namespace {
             }
         }
 
-        facts prior = prior_of(v);
+        facts prior = v.prior();
         // The TUI exports the previous answer when a direct reply token runs in
         // a fresh child process; use it to drop the duplicated context prefix.
         std::string env_answer;
@@ -1409,7 +760,7 @@ namespace {
             }
         }
         if (provider.empty()) {
-            if (auto const last = last_ai_provider(global)) {
+            if (auto const last = agents::last_ai_provider(global)) {
                 if (*last == "debate") {
                     throw usage_error{
                       prefix + "the last AI chat here was a debate; name a provider, e.g. .ai.reply grok\n"};
@@ -1429,7 +780,7 @@ namespace {
         // The chat already holds the previous answer, so sending it again would
         // duplicate it. Drop it when it is exactly the context prefix (the usual
         // `<answer> + blank line + new instruction` shape) and send only the rest.
-        std::string_view context = v.text;
+        std::string_view context = v.text();
         if (auto const previous = prior.get(fact_keys::ai_answer)) {
             std::string_view answer = *previous;
             while (!answer.empty() && (answer.back() == '\n' || answer.back() == '\r')) {
@@ -1461,9 +812,12 @@ namespace {
             args.emplace_back("--reply");
         }
         args.insert(args.end(), forward.begin(), forward.end());
-        view adjusted   = v;
-        adjusted.prior_ = &prior;
-        execute_ai_argv(adjusted, r, provider, args, context);
+        execute_ai_argv(v, provider, args, context);
+    }
+
+    static node_task execute_ai_reply(basic_context& ctx) {
+        execute_ai_reply_impl(ctx);
+        co_return;
     }
 
     // The API providers speak an OpenAI-compatible HTTP API, so they have no
@@ -1824,8 +1178,13 @@ namespace {
     };
     constexpr ai_provider kDebate{.name = "debate", .label = "a panel of AIs"};
 
-    void execute_ai_debate(view const& v, result& r) {
-        execute_ai(v, r, kDebate.name);
+    void execute_ai_debate_impl(basic_context& v) {
+        execute_ai(v, kDebate.name);
+    }
+
+    static node_task execute_ai_debate(basic_context& ctx) {
+        execute_ai_debate_impl(ctx);
+        co_return;
     }
 
     void render_help_ai_chatgpt(std::ostream& out) {
@@ -1916,18 +1275,16 @@ namespace {
 
 namespace dana {
 
-    // The single entry point behind every generated `.ai.*` / `.chat.*` name
-    // and the bare provider sinks. An omitted agent resolves to the active
-    // session agent, then `plain`.
-    void run_agent_prompt(view const& v, result& r) {
-        auto const parsed = agents::parse_agent_prompt(v.name);
-        // Keep the legacy external `bin/ai.<provider>` path available for the
-        // offline sink/reply tests. It is only for bare provider names.
-        if (legacy_external_tool_forced() && !parsed.agent_explicit && !parsed.provider.empty()) {
-            execute_ai(v, r, canonical_for_mode(parsed.mode, parsed.provider));
-            return;
+    // The entry point behind the bare provider sinks. It preserves the legacy
+    // external `bin/ai.<provider>` path for the offline sink/reply tests; every
+    // other invocation dispatches to the ordinary agent node.
+    node_task run_agent_prompt_node(basic_context& ctx) {
+        auto const parsed = agents::parse_agent_prompt(ctx.name());
+        if (agents::legacy_external_tool_forced() && !parsed.agent_explicit && !parsed.provider.empty()) {
+            execute_ai(ctx, canonical_for_mode(parsed.mode, parsed.provider));
+            co_return;
         }
-        execute_ai_loop(v, r, parsed);
+        co_await agents::dispatch_agent_node(ctx);
     }
 
 } // namespace dana
@@ -1937,8 +1294,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.chatgpt",
       .summary        = "Send the accumulated chain context to ChatGPT and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_chatgpt,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_chatgpt,
       .category       = dana::tool_category::ai,
@@ -1947,8 +1304,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.claude",
       .summary        = "Send the accumulated chain context to Claude and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_claude,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_claude,
       .category       = dana::tool_category::ai,
@@ -1957,8 +1314,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.dseek",
       .summary        = "Send the accumulated chain context to DeepSeek and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_dseek,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_dseek,
       .category       = dana::tool_category::ai,
@@ -1967,8 +1324,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.gap",
       .summary        = "Send the accumulated chain context to GapGPT and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_gap,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gap,
       .category       = dana::tool_category::ai,
@@ -1977,8 +1334,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.gemini",
       .summary        = "Send the accumulated chain context to Gemini and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_gemini,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gemini,
       .category       = dana::tool_category::ai,
@@ -1987,8 +1344,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.grok",
       .summary        = "Send the accumulated chain context to Grok and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_grok,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_grok,
       .category       = dana::tool_category::ai,
@@ -1997,8 +1354,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.kimi",
       .summary        = "Send the accumulated chain context to Kimi and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_kimi,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_kimi,
       .category       = dana::tool_category::ai,
@@ -2007,8 +1364,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.perplexity",
       .summary        = "Send the accumulated chain context to Perplexity and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_perplexity,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_perplexity,
       .category       = dana::tool_category::ai,
@@ -2017,8 +1374,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.avalai",
       .summary        = "Send the accumulated chain context to AvalAI Chat and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_avalai,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_avalai,
       .category       = dana::tool_category::ai,
@@ -2028,8 +1385,8 @@ namespace {
       .name = "ai.chatgpt",
       .summary =
         "Send the accumulated chain context to the OpenAI API (ChatGPT) and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_chatgpt_api,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_chatgpt_api,
       .category       = dana::tool_category::ai,
@@ -2038,18 +1395,18 @@ namespace {
     DANA_TOOL({
       .name           = "ai.claude",
       .summary        = "Send the accumulated chain context to the Claude API and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_claude_api,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_claude_api,
       .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
-      .name       = "ai.dseek",
-      .summary    = "Send the accumulated chain context to the DeepSeek API and use its answer as the next context.",
-      .execute_fn = &::dana::run_agent_prompt,
+      .name    = "ai.dseek",
+      .summary = "Send the accumulated chain context to the DeepSeek API and use its answer as the next context.",
       .render_help_fn = &render_help_ai_dseek_api,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_dseek_api,
       .category       = dana::tool_category::ai,
@@ -2058,8 +1415,8 @@ namespace {
     DANA_TOOL({
       .name           = "ai.gap",
       .summary        = "Send the accumulated chain context to the GapGPT API and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_gap_api,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gap_api,
       .category       = dana::tool_category::ai,
@@ -2068,18 +1425,18 @@ namespace {
     DANA_TOOL({
       .name           = "ai.gemini",
       .summary        = "Send the accumulated chain context to the Gemini API and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_gemini_api,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_gemini_api,
       .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
-      .name       = "ai.grok",
-      .summary    = "Send the accumulated chain context to the xAI API (Grok) and use its answer as the next context.",
-      .execute_fn = &::dana::run_agent_prompt,
+      .name    = "ai.grok",
+      .summary = "Send the accumulated chain context to the xAI API (Grok) and use its answer as the next context.",
       .render_help_fn = &render_help_ai_grok_api,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_grok_api,
       .category       = dana::tool_category::ai,
@@ -2089,18 +1446,18 @@ namespace {
       .name = "ai.kimi",
       .summary =
         "Send the accumulated chain context to the Moonshot API (Kimi) and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_kimi_api,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_kimi_api,
       .category       = dana::tool_category::ai,
     });
 
     DANA_TOOL({
-      .name       = "ai.perplexity",
-      .summary    = "Send the accumulated chain context to the Perplexity API and use its answer as the next context.",
-      .execute_fn = &::dana::run_agent_prompt,
+      .name    = "ai.perplexity",
+      .summary = "Send the accumulated chain context to the Perplexity API and use its answer as the next context.",
       .render_help_fn = &render_help_ai_perplexity_api,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_perplexity_api,
       .category       = dana::tool_category::ai,
@@ -2109,8 +1466,8 @@ namespace {
     DANA_TOOL({
       .name           = "ai.avalai",
       .summary        = "Send the accumulated chain context to the AvalAI API and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_avalai_api,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_avalai_api,
       .category       = dana::tool_category::ai,
@@ -2120,8 +1477,8 @@ namespace {
       .name = "ai.lms",
       .summary =
         "Send the accumulated chain context to a local LM Studio model and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_lms,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_lms,
       .category       = dana::tool_category::ai,
@@ -2132,8 +1489,8 @@ namespace {
       .summary = "Send the accumulated chain context to the OpenAI API (or any OpenAI-compatible endpoint) and use its "
                  "answer as "
                  "the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_openai,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_openai,
       .category       = dana::tool_category::ai,
@@ -2142,8 +1499,8 @@ namespace {
     DANA_TOOL({
       .name           = "ai.openrouter",
       .summary        = "Send the accumulated chain context to OpenRouter and use its answer as the next context.",
-      .execute_fn     = &::dana::run_agent_prompt,
       .render_help_fn = &render_help_ai_openrouter,
+      .step_fn        = &::dana::run_agent_prompt_node,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_openrouter,
       .category       = dana::tool_category::ai,
@@ -2152,8 +1509,8 @@ namespace {
     DANA_TOOL({
       .name    = "ai.debate",
       .summary = "Ask two or more AIs the same question and let them verify each other's answers, round after round.",
-      .execute_fn     = &execute_ai_debate,
       .render_help_fn = &render_help_ai_debate,
+      .step_fn        = &execute_ai_debate,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_debate,
       .category       = dana::tool_category::ai,
@@ -2162,8 +1519,8 @@ namespace {
     DANA_TOOL({
       .name           = "ai.reply",
       .summary        = "Reply in the last AI chat from this terminal and use its answer as the next context.",
-      .execute_fn     = &execute_ai_reply,
       .render_help_fn = &render_help_ai_reply,
+      .step_fn        = &execute_ai_reply,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_reply,
       .category       = dana::tool_category::ai,
@@ -2172,8 +1529,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.reply",
       .summary        = "Reply in the last browser-chat from this terminal and use its answer as the next context.",
-      .execute_fn     = &execute_ai_reply,
       .render_help_fn = &render_help_ai_reply,
+      .step_fn        = &execute_ai_reply,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_reply,
       .category       = dana::tool_category::ai,
@@ -2182,8 +1539,8 @@ namespace {
     DANA_TOOL({
       .name           = "chat.debate",
       .summary        = "Ask two or more browser-chat AIs the same question and let them verify each other's answers.",
-      .execute_fn     = &execute_ai_debate,
       .render_help_fn = &render_help_ai_debate,
+      .step_fn        = &execute_ai_debate,
       .role           = chain_role::sink,
       .complete_fn    = &complete_ai_debate,
       .category       = dana::tool_category::ai,

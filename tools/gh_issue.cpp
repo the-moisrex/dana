@@ -28,7 +28,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_gh_issue(view const& v, result& r) {
+    static void execute_gh_issue_impl(basic_context& v) {
         // init_prompt --no-files: --head is validated (but unused -- this prompt
         // takes no files); everything else is treated as the issue number.
         head_lines_or_throw(v);
@@ -40,7 +40,7 @@ namespace dana {
         std::string       issue_body;
         std::string       issue_labels;
         std::string       issue_comments;
-        std::string const stdin_content = strip_trailing_newlines(in_of(v).text());
+        std::string const stdin_content = strip_trailing_newlines(v.input().text());
         std::string       error;
 
         if (!issue_number.empty()) {
@@ -111,8 +111,13 @@ Follow existing code conventions, patterns, and project structure.
             throw soft_error{std::move(error), std::move(output)};
         }
 
-        r.out = std::move(output);
-        r.err = error;
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = error;
+    }
+
+    static node_task execute_gh_issue(basic_context& ctx) {
+        execute_gh_issue_impl(ctx);
+        co_return;
     }
 
     static void render_help_gh_issue(std::ostream& os) {
@@ -135,8 +140,8 @@ Options:
       .summary        = "Fetch a GitHub issue and generate a prompt asking the AI to implement it. Uses `gh issue "
                         "view` to retrieve issue details. If `gh` is unavailable, reads issue context from stdin "
                         "or produces a generic implementation prompt.",
-      .execute_fn     = &execute_gh_issue,
       .render_help_fn = &render_help_gh_issue,
+      .step_fn        = &execute_gh_issue,
       .category       = dana::tool_category::git,
     });
 

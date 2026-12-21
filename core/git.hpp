@@ -3,6 +3,7 @@
 #include "strings.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <git2.h>
 #include <memory>
@@ -10,7 +11,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana::git {
 

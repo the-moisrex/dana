@@ -6,13 +6,13 @@
 
 namespace dana {
 
-    static void execute_cpp_reviewer(view const& v, result& r) {
+    static void execute_cpp_reviewer_impl(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
         (void) head_lines; // cpp-reviewer.sh only embeds stdin, which --head never trims
 
         std::string output;
-        if (in_of(v).piped()) {
-            output += embed_stdin(in_of(v).text(), head_lines);
+        if (v.input().piped()) {
+            output += embed_stdin(v.input().text(), head_lines);
         }
 
         output +=
@@ -39,7 +39,12 @@ Provide constructive feedback highlighting issues, suggesting improvements, and 
 
 )PROMPT";
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_cpp_reviewer(basic_context& ctx) {
+        execute_cpp_reviewer_impl(ctx);
+        co_return;
     }
 
     static void render_help_cpp_reviewer(std::ostream& os) {
@@ -58,8 +63,8 @@ Options:
     DANA_TOOL({
       .name           = "cpp.review",
       .summary        = "Builds a prompt for reviewing C++ code from stdin or embedded files.",
-      .execute_fn     = &execute_cpp_reviewer,
       .render_help_fn = &render_help_cpp_reviewer,
+      .step_fn        = &execute_cpp_reviewer,
       .category       = dana::tool_category::code,
     });
 

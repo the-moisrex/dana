@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace {
-    void execute_cppman(dana::view const& v, dana::result& r) {
+    void execute_cppman_impl(dana::basic_context& v) {
         auto const head_lines = head_lines_or_throw(v);
 
         auto const pages = positional_args(v);
@@ -47,7 +47,12 @@ namespace {
             output += "```\n\n";
         }
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static dana::node_task execute_cppman(dana::basic_context& ctx) {
+        execute_cppman_impl(ctx);
+        co_return;
     }
 
     void render_help_cppman(std::ostream& os) {
@@ -68,8 +73,8 @@ Options:
       .name           = "cppman",
       .summary        = "Fetches C++ documentation for the specified standard library components using `cppman` "
                         "(which pulls from cppreference.com) and appends it to the prompt context.",
-      .execute_fn     = &execute_cppman,
       .render_help_fn = &render_help_cppman,
+      .step_fn        = &execute_cppman,
       .category       = dana::tool_category::code,
     });
 

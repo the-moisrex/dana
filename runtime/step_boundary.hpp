@@ -44,9 +44,8 @@ namespace dana {
             m_stdin_pending(&stdin_pending) {}
 
         [[nodiscard]] std::string materialize_input(step_input& input);
-        [[nodiscard]] step_update apply(segment_outcome const& outcome,
-                                        sink_options const&   options,
-                                        bool                  append_context);
+        [[nodiscard]] step_update
+        apply(segment_outcome const& outcome, sink_options const& options, bool append_context);
 
         [[nodiscard]] chain_state& state() noexcept {
             return *m_state;

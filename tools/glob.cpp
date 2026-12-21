@@ -23,21 +23,21 @@ namespace dana {
             std::size_t head = 0;
         };
 
-        glob_options parse_glob(view const& v) {
+        glob_options parse_glob(basic_context const& v) {
             glob_options opts;
-            for (std::size_t i = 0; i < v.args.size(); ++i) {
-                std::string_view const arg = v.args[i];
+            for (std::size_t i = 0; i < v.args().size(); ++i) {
+                std::string_view const arg = v.args()[i];
                 if (arg == "--path") {
-                    if (++i >= v.args.size()) {
+                    if (++i >= v.args().size()) {
                         throw usage_error{"glob: --path needs a directory"};
                     }
-                    opts.path = std::string(v.args[i]);
+                    opts.path = std::string(v.args()[i]);
                 } else if (arg == "--head") {
-                    if (++i >= v.args.size()) {
+                    if (++i >= v.args().size()) {
                         throw usage_error{"glob: --head needs a number"};
                     }
                     try {
-                        opts.head = static_cast<std::size_t>(std::stoull(std::string(v.args[i])));
+                        opts.head = static_cast<std::size_t>(std::stoull(std::string(v.args()[i])));
                     } catch (...) {
                         throw usage_error{"glob: --head needs a number"};
                     }
@@ -134,8 +134,8 @@ namespace dana {
 
     } // namespace
 
-    static void execute_glob(view const& v, result& r) {
-        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
+    static void execute_glob_impl(basic_context& v) {
+        file_filter const filter = file_filter::from(v.prior(), v.env());
         glob_options      opts   = parse_glob(v);
         if (opts.path.empty()) {
             opts.path = filter.has_root() ? filter.root().string() : ".";
@@ -156,7 +156,12 @@ namespace dana {
             }
             out.resize(cut);
         }
-        r.out = std::move(out);
+        v.out() = std::move(out);
+    }
+
+    static node_task execute_glob(basic_context& ctx) {
+        execute_glob_impl(ctx);
+        co_return;
     }
 
     static void render_help_glob(std::ostream& os) {
@@ -184,8 +189,8 @@ Examples:
     DANA_TOOL({
       .name              = "glob",
       .summary           = kGlobSummary,
-      .execute_fn        = &execute_glob,
       .render_help_fn    = &render_help_glob,
+      .step_fn           = &execute_glob,
       .complete_fn       = &complete_glob,
       .permission_action = "glob",
       .input             = glob_schema(),

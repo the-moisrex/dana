@@ -57,16 +57,8 @@ namespace {
             env.resolve_input_file = &resolve_existing;
         }
 
-        [[nodiscard]] view make(dana::access granted = dana::access::all) {
-            return view{
-              .name    = "test",
-              .args    = {},
-              .text    = {},
-              .prior_  = &prior,
-              .env_    = &env,
-              .in_     = &in,
-              .granted = granted,
-            };
+        [[nodiscard]] basic_context make(dana::access granted = dana::access::all) {
+            return basic_context("test", {}, prior, env, in, {}, 0, {}, nullptr, std::nullopt, granted);
         }
 
         [[nodiscard]] catalog_context context(dana::access granted = dana::access::all) {
@@ -317,10 +309,11 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
             check(body == "alpha\n", "capability: denied write did not touch the file");
         }
 
-        // The catalog context grant is intersected with the view grant.
+        // The catalog context grant is intersected with the invocation grant.
         auto const intersected =
           execute_tool(ctx.make(dana::access::all), write, ctx.context(dana::access::read), opts);
-        check(intersected.status == tool_status::permission_denied, "capability: context grant narrows the view grant");
+        check(intersected.status == tool_status::permission_denied,
+              "capability: context grant narrows the invocation grant");
 
         // Network access is a separate atom: reading a URL still needs it.
         auto const url_call = read_call("https://example.invalid/never-fetched");

@@ -67,18 +67,18 @@ namespace dana {
 
     } // namespace
 
-    static void execute_run(view const& v, result& r) {
+    static void execute_run_impl(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
 
         bool                     include_gtest = false;
         std::vector<std::string> run_args;
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            if (v.args[i] == "--head") {
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            if (v.args()[i] == "--head") {
                 ++i;
-            } else if (v.args[i] == "--gtest") {
+            } else if (v.args()[i] == "--gtest") {
                 include_gtest = true;
             } else {
-                run_args.emplace_back(v.args[i]);
+                run_args.emplace_back(v.args()[i]);
             }
         }
 
@@ -87,11 +87,11 @@ namespace dana {
         std::string description;
 
         if (!run_args.empty()) {
-            bool const had_stdin = in_of(v).available();
+            bool const had_stdin = v.input().available();
 
             auto result = toolkit::run_target(run_args);
             if (had_stdin) {
-                in_of(v).spend();
+                v.input().spend();
             }
             run_output = dana::sanitize::strip_osc(result.output);
             while (!run_output.empty() && run_output.back() == '\n') {
@@ -99,10 +99,10 @@ namespace dana {
             }
             status_text = std::to_string(result.exit_code);
             description = "the `run` command";
-        } else if (in_of(v).available()) {
+        } else if (v.input().available()) {
             // Piped input is the run output: `make test 2>&1 | prompt run`.
-            run_output = std::string(in_of(v).text());
-            in_of(v).spend();
+            run_output = std::string(v.input().text());
+            v.input().spend();
             while (!run_output.empty() && run_output.back() == '\n') {
                 run_output.pop_back();
             }
@@ -122,7 +122,7 @@ namespace dana {
         // those regions whole. Published as an artifact because it needs the output.
         auto const focus = dana::signals::extract_focus(search_output);
         if (!focus.empty()) {
-            r.published.set(fact_keys::focus, dana::signals::join_focus(focus));
+            v.published().set(fact_keys::focus, dana::signals::join_focus(focus));
         }
 
         std::string output;
@@ -151,14 +151,19 @@ namespace dana {
                     sub_args.push_back(a);
                 }
                 auto sub  = run_sub_tool(v, "gtest-case", sub_args);
-                output   += sub.out;
-                error    += sub.err;
+                output   += sub.out();
+                error    += sub.err();
             } else {
                 output += "\nNo failed Google Test cases were detected in the output.\n";
             }
         }
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_run(basic_context& ctx) {
+        execute_run_impl(ctx);
+        co_return;
     }
 
     static void render_help_run(std::ostream& os) {
@@ -209,8 +214,8 @@ Options:
       .summary        = "Runs `bin/run` with the provided arguments and builds a debugging prompt from its output. If "
                         "stdin is piped in, it debugs the piped run output instead.",
       .tool_summary   = "Runs `bin/run` with the provided arguments and builds a debugging prompt from its output.",
-      .execute_fn     = &execute_run,
       .render_help_fn = &render_help_run,
+      .step_fn        = &execute_run,
       .complete_fn    = &complete_run,
       .declare        = &declare_run,
       .permission_action = "shell",

@@ -13,8 +13,8 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_symbols(view const& v, result& r) {
-            auto opt = lsp_prompt::parse_common(v.args);
+        void execute_lsp_symbols_impl(basic_context& v) {
+            auto opt = lsp_prompt::parse_common(v.args());
 
             std::vector<std::filesystem::path> explicit_files;
             std::optional<std::size_t>         limit;
@@ -84,15 +84,20 @@ namespace dana {
                 for (auto const& symbol : symbols) {
                     out.push_back(lsp_prompt::symbol_to_json(v, symbol));
                 }
-                r.out  = out.dump(2);
-                r.out += '\n';
+                v.out()  = out.dump(2);
+                v.out() += '\n';
                 return;
             }
 
             for (auto const& symbol : symbols) {
-                r.out += lsp_prompt::format_symbol(v, symbol);
-                r.out += '\n';
+                v.out() += lsp_prompt::format_symbol(v, symbol);
+                v.out() += '\n';
             }
+        }
+
+        static node_task execute_lsp_symbols(basic_context& ctx) {
+            execute_lsp_symbols_impl(ctx);
+            co_return;
         }
 
         void render_help_lsp_symbols(std::ostream& os) {
@@ -125,8 +130,8 @@ Options:
       .name           = "lsp.symbols",
       .summary        = "Search the language server for symbols, either workspace-wide or inside the "
                         "given files.",
-      .execute_fn     = &execute_lsp_symbols,
       .render_help_fn = &render_help_lsp_symbols,
+      .step_fn        = &execute_lsp_symbols,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

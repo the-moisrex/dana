@@ -3,13 +3,13 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <fcntl.h>
 #include <format>
 #include <string>
 #include <string_view>
 #include <unistd.h>
-#include <cstdint>
 
 namespace dana::terminal {
 

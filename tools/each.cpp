@@ -20,6 +20,7 @@
 #include <charconv>
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -35,7 +36,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 
@@ -386,7 +386,7 @@ namespace dana {
         }
 
         void run_invocation_list(
-          view const&                             parent,
+          basic_context const&                    parent,
           std::vector<resolved_invocation> const& invocations,
           std::string_view                        stdin_text,
           bool                                    feed_stdin,
@@ -395,9 +395,9 @@ namespace dana {
             if (invocations.empty()) {
                 return;
             }
-            chain_state state;
+            chain_state  state;
             stdin_source in;
-            bool stdin_pending = feed_stdin;
+            bool         stdin_pending = feed_stdin;
             if (feed_stdin) {
                 in.load(std::string(stdin_text));
             }
@@ -410,7 +410,7 @@ namespace dana {
             }
 
             std::vector<bool> done(invocations.size(), false);
-            chain_cursor cursor;
+            chain_cursor      cursor;
             cursor.plan = descs;
             cursor.end  = invocations.size();
             std::function<void(std::size_t)> run_one;
@@ -422,7 +422,7 @@ namespace dana {
                 run_one(j);
             };
             bool stop_item = false;
-            run_one = [&](std::size_t const j) {
+            run_one        = [&](std::size_t const j) {
                 if (j >= invocations.size() || done.at(j) || stop_item) {
                     return;
                 }
@@ -454,7 +454,7 @@ namespace dana {
                     body.push_back(token);
                 }
 
-                facts prior = prior_of(parent);
+                facts prior = parent.prior();
                 prior.merge(state.known, true);
 
                 bool const  is_sink = desc->role == chain_role::sink;
@@ -472,20 +472,6 @@ namespace dana {
                     input_text = state.text;
                 }
 
-                view const child{
-                  .name     = desc->name,
-                  .args     = text::string_views(args),
-                  .text     = input_text,
-                  .index    = j,
-                  .body     = text::string_views(body),
-                  .prior_   = &prior,
-                  .env_     = &env_of(parent),
-                  .in_      = &in,
-                  .chain    = &state,
-                  .granted  = parent.granted,
-                  .api_mode = parent.api_mode,
-                };
-
                 std::vector<prompt_invocation> nested_plan;
                 nested_plan.reserve(inv.body_invocations.size());
                 for (auto const& nested : inv.body_invocations) {
@@ -501,12 +487,25 @@ namespace dana {
                 cursor.body_index = 0;
                 cursor.body_end   = nested_plan.size();
 
-                dana::basic_context ctx(child, invocation_options{.chain = &state, .cursor = &cursor});
-                bool         failed       = false;
-                int          failure_code = 0;
-                std::size_t  applied      = 0;
-                auto         previous_flush = std::move(flush_current);
-                flush_current = [&] {
+                dana::basic_context ctx(
+                  desc->name,
+                  text::string_views(args),
+                  prior,
+                  parent.env(),
+                  in,
+                  input_text,
+                  j,
+                  text::string_views(body),
+                  &state,
+                  std::nullopt,
+                  parent.granted(),
+                  parent.api_mode(),
+                  invocation_options{.chain = &state, .cursor = &cursor});
+                bool        failed         = false;
+                int         failure_code   = 0;
+                std::size_t applied        = 0;
+                auto        previous_flush = std::move(flush_current);
+                flush_current              = [&] {
                     if (!failed && !is_sink && ctx.out().size() > applied) {
                         append(state, ctx.out().substr(applied), false);
                         applied = ctx.out().size();
@@ -520,16 +519,15 @@ namespace dana {
                     result.out   += err.partial_output();
                     result.err   += err.what();
                 }
-                flush_current = std::move(previous_flush);
-                dana::result child_out = ctx.release_result();
+                flush_current     = std::move(previous_flush);
                 cursor.body_plan  = {};
                 cursor.body_descs = {};
 
                 if (!failed) {
-                    result.out += child_out.out;
-                    result.err += child_out.stderr_buffer;
-                    if (!child_out.err.empty()) {
-                        result.err += child_out.err;
+                    result.out += ctx.out();
+                    result.err += ctx.err();
+                    if (!ctx.diagnostic_buffer().empty()) {
+                        result.err += ctx.diagnostic_buffer();
                     }
                 }
                 if (failed && result.exit_code == 0) {
@@ -537,19 +535,19 @@ namespace dana {
                 }
 
                 segment_outcome outcome;
-                outcome.out             = std::move(child_out.out);
+                outcome.out             = std::move(ctx.out());
                 outcome.redacted        = false;
-                outcome.no_clipboard    = child_out.no_clipboard;
-                outcome.clear           = child_out.clear;
-                outcome.err             = std::move(child_out.err);
-                outcome.stderr_buffer   = std::move(child_out.stderr_buffer);
-                outcome.published       = std::move(child_out.published);
-                outcome.restore         = std::move(child_out.restore);
-                outcome.restore_append  = child_out.restore_append;
-                outcome.silent          = child_out.silent;
-                outcome.folded          = child_out.folded;
-                outcome.stdout_streamed = child_out.stdout_streamed;
-                outcome.stderr_streamed = child_out.stderr_streamed;
+                outcome.no_clipboard    = ctx.no_clipboard();
+                outcome.clear           = ctx.clear_requested();
+                outcome.err             = std::move(ctx.diagnostic_buffer());
+                outcome.stderr_buffer   = std::move(ctx.err());
+                outcome.published       = std::move(ctx.published());
+                outcome.restore         = ctx.restore_snapshot();
+                outcome.restore_append  = ctx.restore_append();
+                outcome.silent          = ctx.silent();
+                outcome.folded          = ctx.folded();
+                outcome.stdout_streamed = ctx.out_streamed();
+                outcome.stderr_streamed = ctx.err_streamed();
                 outcome.failed          = failed;
                 outcome.exit_code       = failure_code;
 
@@ -567,9 +565,7 @@ namespace dana {
                     if (!failed) {
                         state.known.merge(outcome.published, true);
                         if (applied < outcome.out.size()) {
-                            append(state,
-                                   std::string_view(outcome.out).substr(applied),
-                                   outcome.redacted);
+                            append(state, std::string_view(outcome.out).substr(applied), outcome.redacted);
                         }
                     } else {
                         state.incomplete = true;
@@ -727,9 +723,11 @@ namespace dana {
         if (opts.yes) {
             ::setenv("PROMPT_INNER_YES", "1", 1);
         }
+
         struct env_restore {
             std::optional<std::string> allow;
             std::optional<std::string> yes;
+
             ~env_restore() {
                 if (allow) {
                     ::setenv("PROMPT_INNER_ALLOW", allow->c_str(), 1);
@@ -744,20 +742,6 @@ namespace dana {
             }
         } restore{std::move(old_policy_allow), std::move(old_yes)};
 
-        view const parent_view{
-          .name     = ctx.name(),
-          .args     = ctx.args(),
-          .text     = ctx.text(),
-          .index    = ctx.index(),
-          .body     = ctx.body(),
-          .prior_   = &ctx.prior(),
-          .env_     = &ctx.env(),
-          .in_      = &ctx.input(),
-          .chain    = ctx.chain(),
-          .granted  = ctx.granted(),
-          .api_mode = ctx.api_mode(),
-        };
-
         std::vector<item_result> results(total);
         auto const               deadline = std::chrono::steady_clock::now() + opts.timeout;
         ++g_each_depth;
@@ -768,7 +752,7 @@ namespace dana {
                 for (auto const& inv : body_plan) {
                     body.push_back(resolve_invocation(inv, items[i], i + 1, total, files[i]));
                 }
-                run_invocation_list(parent_view, body, item_text(items[i]), opts.stdin_item, deadline, results[i]);
+                run_invocation_list(ctx, body, item_text(items[i]), opts.stdin_item, deadline, results[i]);
                 if (results[i].timed_out) {
                     results[i].exit_code = 124;
                 }
@@ -836,7 +820,7 @@ namespace dana {
             } else if (!out.empty()) {
                 out += "\n\n";
             }
-            out += results[i].out;
+            out      += results[i].out;
             err_text += results[i].err;
             if (bad) {
                 err_text += note;

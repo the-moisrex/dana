@@ -249,16 +249,16 @@ namespace dana {
         }
     } // namespace
 
-    static void execute_clang_tidy(view const& v, result& r) {
+    static void execute_clang_tidy_impl(basic_context& v) {
         namespace fs    = std::filesystem;
         auto head_lines = head_lines_or_throw(v);
 
         tidy_mode  mode;
-        auto const args      = without_mode_flags(v.args, mode);
+        auto const args      = without_mode_flags(v.args(), mode);
         auto const file_args = positional_args(args);
 
-        if (mode.fix && !mode.fix_dry && !covers(v.granted, access::write)) {
-            r.err = "clang-tidy: +fix requires write capability\n";
+        if (mode.fix && !mode.fix_dry && !covers(v.granted(), access::write)) {
+            v.diagnostic_buffer() = "clang-tidy: +fix requires write capability\n";
             return;
         }
 
@@ -268,7 +268,7 @@ namespace dana {
         // displays "$*" — the MAIN positional params, which parse_arguments never
         // touches (a bash function's `set --`/`shift` is local). So `$*` keeps
         // --head verbatim. The `if [ $# -eq 0 ]` guard tests the raw arg count.
-        file_filter const        filter = file_filter::from(prior_of(v), env_of(v));
+        file_filter const        filter = file_filter::from(v.prior(), v.env());
         std::vector<std::string> run_args;     // ARGS
         std::vector<std::string> display_args; // $*
         if (!file_args.empty()) {
@@ -286,7 +286,7 @@ namespace dana {
                     run_args.push_back(arg);
                     continue;
                 }
-                if (auto const resolved = filter.resolve(env_of(v), arg)) {
+                if (auto const resolved = filter.resolve(v.env(), arg)) {
                     std::error_code rel_ec;
                     auto const      relative = fs::relative(*resolved, fs::current_path(), rel_ec);
                     run_args.push_back(rel_ec ? resolved->string() : relative.string());
@@ -297,18 +297,18 @@ namespace dana {
         } else {
             // No FILE arguments: reuse the files the chain already mentioned
             // (`.read a.cpp b.hpp .clang-tidy`), so they need not be repeated.
-            file_scope const scope(prior_of(v));
+            file_scope const scope(v.prior());
             auto const&      chain_files = scope.files();
             if (!chain_files.empty()) {
                 for (auto const& path : chain_files) {
                     run_args.push_back(path);
-                    display_args.push_back(display_path(env_of(v), path));
+                    display_args.push_back(display_path(v.env(), path));
                 }
             } else {
-                auto const selected = filter.empty() ? select_files(env_of(v)) : select_files(env_of(v), filter);
+                auto const selected = filter.empty() ? select_files(v.env()) : select_files(v.env(), filter);
                 if (selected.empty()) {
-                    r.out.clear();
-                    r.err = "No files specified or selected.\n";
+                    v.out().clear();
+                    v.diagnostic_buffer() = "No files specified or selected.\n";
                     return;
                 }
                 for (auto const& selected_path : selected) {
@@ -327,8 +327,8 @@ namespace dana {
                 return !filter.selected(arg_item);
             });
             if (run_args.empty() && display_args.empty()) {
-                r.out.clear();
-                r.err = "No files left after the chain's file filter.\n";
+                v.out().clear();
+                v.diagnostic_buffer() = "No files left after the chain's file filter.\n";
                 return;
             }
         }
@@ -466,7 +466,7 @@ namespace dana {
                   git_root.empty() ? std::nullopt : std::optional<std::filesystem::path>(git_root);
                 for (auto const& config : configs) {
                     auto const label  = dana::fs::relative_path(config, root).generic_string();
-                    output           += embed_file(config, label, {}, v.api_mode);
+                    output           += embed_file(config, label, {}, v.api_mode());
                 }
             }
         }
@@ -525,13 +525,18 @@ namespace dana {
         // A clang-tidy session marker plus the baseline the `.ai.loop` agent loop
         // diffs against when it re-checks edited files. Published even with no
         // diagnostics, so the loop still knows this is a clang-tidy session.
-        r.published.set(fact_keys::clang_tidy, "1");
-        r.published.set(fact_keys::clang_tidy_baseline, diagnostics::to_text(kept));
+        v.published().set(fact_keys::clang_tidy, "1");
+        v.published().set(fact_keys::clang_tidy_baseline, diagnostics::to_text(kept));
         // The catalog reads this rather than a hard-coded session check: a
         // clang-tidy session advertises the `clang-tidy`/`nolint` tools.
-        r.published.set(fact_keys::tool_extra, "clang-tidy\nnolint");
+        v.published().set(fact_keys::tool_extra, "clang-tidy\nnolint");
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_clang_tidy(basic_context& ctx) {
+        execute_clang_tidy_impl(ctx);
+        co_return;
     }
 
     static void render_help_clang_tidy(std::ostream& os) {
@@ -577,13 +582,13 @@ Options:
             std::vector<diagnostics::diagnostic> baseline;
         };
 
-        std::string clang_tidy_recheck(view const&                           v,
+        std::string clang_tidy_recheck(basic_context const&                  v,
                                        std::vector<std::string> const&       files,
                                        std::vector<diagnostics::diagnostic>& baseline) {
             text::string_views const args(files);
             std::string              output;
             try {
-                output = run_sub_tool(v, "clang-tidy", args, std::nullopt, nullptr, false).out;
+                output = run_sub_tool(v, "clang-tidy", args, std::nullopt, nullptr, false).out();
             } catch (std::exception const& failure) {
                 return "### Tool: clang-tidy (recheck)\nclang-tidy could not run: " + std::string(failure.what()) +
                        "\n";
@@ -617,8 +622,8 @@ Options:
             auto& state = hook_state<tidy_state>(ctx, "clang-tidy");
             if (!state.initialized) {
                 state.initialized = true;
-                state.active      = prior_of(*ctx.chain).get(fact_keys::clang_tidy).has_value();
-                if (auto const blob = prior_of(*ctx.chain).get(fact_keys::clang_tidy_baseline)) {
+                state.active      = ctx.chain->prior().get(fact_keys::clang_tidy).has_value();
+                if (auto const blob = ctx.chain->prior().get(fact_keys::clang_tidy_baseline)) {
                     state.baseline = diagnostics::parse(*blob).diagnostics;
                 }
             }
@@ -666,8 +671,8 @@ Options:
       .tool_summary      = "Run clang-tidy on source files and report the diagnostics for those files (included-header "
                            "warnings are dropped unless `headers` is set). `fix` applies clang-tidy's auto-fixes and "
                            "reports what remains; `worklist` and `suppress` change the report shape.",
-      .execute_fn        = &execute_clang_tidy,
       .render_help_fn    = &render_help_clang_tidy,
+      .step_fn           = &execute_clang_tidy,
       .permission_action = "shell",
       .input             = schema::make_input(
         {

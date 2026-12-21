@@ -5,10 +5,12 @@
 #include "../runtime/tool_call.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <cstdint>
 
 namespace dana::agents {
 
@@ -16,8 +18,8 @@ namespace dana::agents {
 
         // UTF-8 continuation bytes are 10xxxxxx; the mask isolates the two high
         // bits so a byte cap can back off to a code-point boundary.
-        constexpr std::uint8_t kUtf8ContinuationMask = 0xC0U;
-        constexpr std::uint8_t kUtf8ContinuationBits = 0x80U;
+        constexpr std::uint8_t kUtf8ContinuationMask  = 0xC0U;
+        constexpr std::uint8_t kUtf8ContinuationBits  = 0x80U;
         // Snap to a newline only when it is within the last fifth of the prefix.
         constexpr std::size_t kNewlineSnapNumerator   = 4U;
         constexpr std::size_t kNewlineSnapDenominator = 5U;
@@ -95,8 +97,119 @@ namespace dana::agents {
         return out;
     }
 
-    loop_result
-    run_turn_driver(std::string initial, loop_options const& options, loop_io const& io, turn_policy const& policy) {
+    namespace {
+
+        // A web model sometimes falls back to its site's own agent and refuses
+        // ("I can't access the workspace", "the tools aren't connected"). Detect
+        // that so the policy can nudge it instead of ending on the refusal.
+        bool looks_like_refusal(std::string_view answer) {
+            std::string lower;
+            lower.reserve(answer.size());
+            for (std::size_t i = 0; i < answer.size();) {
+                if (answer.substr(i, 3) == "\xE2\x80\x99" || answer.substr(i, 3) == "\xE2\x80\x98" ||
+                    answer.substr(i, 3) == "\xE2\x80\xB2")
+                {
+                    lower.push_back('\'');
+                    i += 3;
+                    continue;
+                }
+                if (answer.substr(i, 2) == "\xC2\xB4") {
+                    lower.push_back('\'');
+                    i += 2;
+                    continue;
+                }
+                char const character = answer[i++];
+                lower.push_back(static_cast<char>(std::tolower(static_cast<std::uint8_t>(character))));
+            }
+            constexpr std::array<std::string_view, 14> negations{
+              "can't",
+              "cannot",
+              "couldn't",
+              "could not",
+              "unable",
+              "not able",
+              "don't have",
+              "do not have",
+              "not available",
+              "not connected",
+              "wasn't able",
+              "weren't able",
+              "isn't able",
+              "aren't able"};
+            constexpr std::array<std::string_view, 10> subjects{
+              "tool",
+              "terminal",
+              "workspace",
+              "access",
+              "connected",
+              "repository",
+              "file",
+              "change",
+              "edit",
+              "task"};
+            auto const has = [&lower](auto const& needles) {
+                return std::ranges::any_of(needles, [&lower](std::string_view needle) {
+                    return lower.contains(needle);
+                });
+            };
+            return has(negations) && has(subjects);
+        }
+
+        bool contains_fenced_block(std::string_view answer) {
+            return answer.contains("```");
+        }
+
+        constexpr std::string_view kRefusalNudge =
+          "STOP. Do not use any built-in or site-side Python sandbox, `code-run`,\n"
+          "`canvas`, file upload, or other built-in tool. They run on a different\n"
+          "machine and cannot see this workspace; using them is the bug. You are the\n"
+          "planner of an external coding harness. The file content in the previous\n"
+          "message is only a reference snapshot; the real file is on disk and the\n"
+          "harness will run your call against it. Emit exactly one fenced ```json\n"
+          "tool call now, using the tools from the first message, for example\n"
+          "```json\n"
+          "{\"tool\": \"edit\", \"input\": {\"path\": \"path/to/file\", \"old\": \"exact text\", \"new\": "
+          "\"replacement\"}}\n"
+          "```\n"
+          "Do not explain, do not paste a patch, and do not reply DONE until a tool has\n"
+          "actually run. If the task is already complete, reply with exactly: DONE\n";
+
+    } // namespace
+
+    turn_policy standard_policy(bool const nudge_on_no_action, int const refusal_retries) {
+        turn_policy policy;
+        policy.on_no_tool_call = [nudge_on_no_action, refusal_retries](no_tool_call_context const& ctx) {
+            bool const marker = text::trim(text::strip_newlines(ctx.answer)) == "DONE";
+            bool const failed = ctx.tools_failed;
+            if (marker && ctx.acted && !ctx.used_site_tools && ctx.refusals > 0 && !failed) {
+                return no_tool_call_decision{.action = no_tool_call_decision::kind::keep_previous, .prompt = {}};
+            }
+            bool const retryable =
+              failed || ctx.used_site_tools || looks_like_refusal(ctx.answer) ||
+              (nudge_on_no_action && contains_fenced_block(ctx.answer)) || (nudge_on_no_action && !ctx.acted) ||
+              (marker && !ctx.acted);
+            if (ctx.refusals < refusal_retries && retryable) {
+                std::string prompt{kRefusalNudge};
+                if (failed) {
+                    prompt +=
+                      "\nThe last tool call failed. Read its error, correct the input, and emit a new "
+                      "call; do not reply DONE. If an `edit` failed with \"Could not find oldString\", "
+                      "the file changed since your snapshot: call `read` on it again before editing.\n";
+                }
+                return no_tool_call_decision{
+                  .action = no_tool_call_decision::kind::nudge,
+                  .prompt = std::move(prompt),
+                };
+            }
+            if (marker && !ctx.acted && !ctx.last_answer.empty()) {
+                return no_tool_call_decision{.action = no_tool_call_decision::kind::keep_previous, .prompt = {}};
+            }
+            return no_tool_call_decision{.action = no_tool_call_decision::kind::finish, .prompt = {}};
+        };
+        return policy;
+    }
+
+    co_task<loop_result> run_turn_driver(std::string initial, loop_options options, loop_io io, turn_policy policy) {
         loop_result       result;
         std::size_t const initial_tokens = ai::compaction::estimate_tokens(initial);
         std::string       prompt         = std::move(initial);
@@ -154,7 +267,7 @@ namespace dana::agents {
                 result.error  = answered.failure == ai::turn_failure::context_limit
                                   ? "the turn failed: context limit reached"
                                   : "the turn failed";
-                return finish(std::move(result));
+                co_return finish(std::move(result));
             }
             // Persist the assistant message before any tool runs. If the process
             // dies during execution, the resumed transcript records the calls as
@@ -168,7 +281,7 @@ namespace dana::agents {
                 text::append_block(result.transcript, answered.answer);
                 result.answer    = std::move(answered.answer);
                 result.exhausted = true;
-                return finish(std::move(result));
+                co_return finish(std::move(result));
             }
 
             // Native provider calls take the same path as text calls, but the
@@ -179,7 +292,7 @@ namespace dana::agents {
                 if (!native_blocks) {
                     text::append_block(result.transcript, answered.answer);
                     result.answer = std::move(answered.answer);
-                    return finish(std::move(result));
+                    co_return finish(std::move(result));
                 }
                 acted         = true;
                 result.answer = answered.answer;
@@ -190,7 +303,7 @@ namespace dana::agents {
                 text::append_block(result.transcript, *native_blocks);
                 if (io.tools_cancelled && io.tools_cancelled()) {
                     result.cancelled = true;
-                    return finish(std::move(result));
+                    co_return finish(std::move(result));
                 }
                 prompt = {};
                 continue;
@@ -222,10 +335,10 @@ namespace dana::agents {
                 }
                 if (decision.action == no_tool_call_decision::kind::keep_previous) {
                     result.answer = std::move(last_answer);
-                    return finish(std::move(result));
+                    co_return finish(std::move(result));
                 }
                 result.answer = std::move(answered.answer);
-                return finish(std::move(result));
+                co_return finish(std::move(result));
             }
 
             acted         = true;
@@ -237,7 +350,7 @@ namespace dana::agents {
             text::append_block(result.transcript, tool_call::replace_calls(answered.answer, *blocks));
             if (io.tools_cancelled && io.tools_cancelled()) {
                 result.cancelled = true;
-                return finish(std::move(result));
+                co_return finish(std::move(result));
             }
             std::string const tool_text =
               truncate_tool_blocks(*blocks, options.tool_head_lines, options.tool_max_bytes);
@@ -246,7 +359,7 @@ namespace dana::agents {
         }
 
         result.exhausted = options.max_turns != 0;
-        return finish(std::move(result));
+        co_return finish(std::move(result));
     }
 
 } // namespace dana::agents

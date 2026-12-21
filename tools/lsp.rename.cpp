@@ -13,8 +13,8 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_rename(view const& v, result& r) {
-            auto opt = lsp_prompt::parse_common(v.args);
+        void execute_lsp_rename_impl(basic_context& v) {
+            auto opt = lsp_prompt::parse_common(v.args());
 
             bool                          dry_run = false;
             bool                          force   = false;
@@ -109,7 +109,7 @@ namespace dana {
             });
 
             if (!edit.is_object() || edit.empty()) {
-                r.err = "lsp.rename: the server returned no edits\n";
+                v.diagnostic_buffer() = "lsp.rename: the server returned no edits\n";
                 return;
             }
 
@@ -119,7 +119,7 @@ namespace dana {
                 throw soft_error(parse_error + "\n");
             }
             if (!force) {
-                auto const      base = env_of(v).git_root.empty() ? resolved.root : env_of(v).git_root;
+                auto const      base = v.env().git_root.empty() ? resolved.root : v.env().git_root;
                 std::error_code ec;
                 auto const      canonical_base = std::filesystem::weakly_canonical(base, ec);
                 auto const      base_path      = ec ? base : canonical_base;
@@ -145,18 +145,23 @@ namespace dana {
             }
 
             if (opt.json) {
-                r.out  = edit.dump(2);
-                r.out += '\n';
+                v.out()  = edit.dump(2);
+                v.out() += '\n';
                 return;
             }
             if (!applied) {
-                r.err = "lsp.rename: no changes\n";
+                v.diagnostic_buffer() = "lsp.rename: no changes\n";
                 return;
             }
             if (dry_run) {
-                r.out = "[dry-run] the files were not modified\n\n";
+                v.out() = "[dry-run] the files were not modified\n\n";
             }
-            r.out += diff;
+            v.out() += diff;
+        }
+
+        static node_task execute_lsp_rename(basic_context& ctx) {
+            execute_lsp_rename_impl(ctx);
+            co_return;
         }
 
         void render_help_lsp_rename(std::ostream& os) {
@@ -192,8 +197,8 @@ Options:
       .name           = "lsp.rename",
       .summary        = "Rename a symbol through the language server and apply the edits (or preview "
                         "them with --dry-run).",
-      .execute_fn     = &execute_lsp_rename,
       .render_help_fn = &render_help_lsp_rename,
+      .step_fn        = &execute_lsp_rename,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

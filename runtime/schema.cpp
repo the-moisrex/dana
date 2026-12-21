@@ -4,11 +4,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <format>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana::schema {
 

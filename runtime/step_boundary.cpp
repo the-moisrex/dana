@@ -55,10 +55,8 @@ namespace dana {
         return text;
     }
 
-    step_update step_boundary::apply(
-      segment_outcome const& outcome,
-      sink_options const&    options,
-      bool const             append_context) {
+    step_update
+    step_boundary::apply(segment_outcome const& outcome, sink_options const& options, bool const append_context) {
         step_update result;
         bool const  has_output = outcome_has_output(outcome);
         if (outcome.failed) {
@@ -76,7 +74,7 @@ namespace dana {
                     result.merge = "append";
                     append(*m_state, outcome.out, outcome.redacted);
                 } else {
-                    result.merge = "replace";
+                    result.merge  = "replace";
                     m_state->text = std::string(text::strip_newlines(outcome.out));
                     if (!m_state->text.empty()) {
                         m_state->text += '\n';
@@ -94,7 +92,7 @@ namespace dana {
         // when the prompt already built the merged snapshot) without deriving
         // anything from the sink's own output.
         if (outcome.restore) {
-            *m_state      = *outcome.restore;
+            *m_state     = *outcome.restore;
             result.merge = outcome.restore_append ? "append" : "replace";
             return result;
         }

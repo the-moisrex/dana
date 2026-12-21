@@ -96,7 +96,7 @@ namespace dana::ai {
     http_response stream_chunks(http_request const& request, chunk_callback const& on_chunk);
 
     // Non-streaming requests.
-    http_response  perform(http_request const& request);
+    http_response perform(http_request const& request);
 
     // Async variants driven by the single-threaded event loop (libcurl multi
     // integrated through CURLMOPT_SOCKETFUNCTION/CURLMOPT_TIMERFUNCTION).
@@ -104,15 +104,15 @@ namespace dana::ai {
     [[nodiscard]] co_task<http_response>
     perform_async(executor& exec, http_request const& request, cancel_token cancel = {});
     [[nodiscard]] co_task<http_response> stream_chunks_async(
+      executor&             exec,
+      http_request const&   request,
+      chunk_callback const& on_chunk,
+      cancel_token          cancel = {});
+    [[nodiscard]] co_task<http_response> stream_lines_async(
       executor&            exec,
       http_request const&  request,
-      chunk_callback const& on_chunk,
-      cancel_token         cancel = {});
-    [[nodiscard]] co_task<http_response> stream_lines_async(
-      executor&           exec,
-      http_request const& request,
       line_callback const& on_line,
-      cancel_token        cancel = {});
+      cancel_token         cancel = {});
     nlohmann::json request_json(http_request const& request);
     std::string    request_text(http_request const& request);
 

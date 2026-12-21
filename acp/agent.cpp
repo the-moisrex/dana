@@ -1,7 +1,8 @@
 #include "agent.hpp"
 
-#include "../agents/agent.hpp"
+#include "../agents/agent_flags.hpp"
 #include "../agents/naming.hpp"
+#include "../agents/nodes.hpp"
 #include "../agents/turn_driver.hpp"
 #include "../ai/cli.hpp"
 #include "../ai/session.hpp"
@@ -11,6 +12,7 @@
 #include "../core/fs.hpp"
 #include "../core/state.hpp"
 #include "../core/strings.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/catalog_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
@@ -221,7 +223,7 @@ namespace dana::acp {
             facts                             prior;
             stdin_source                      in;
             catalog_context                   ctx;
-            std::optional<view>               current;
+            std::optional<basic_context>      current;
             policy::engine                    engine;
             permission::policy                permission_policy;
             agent_options const*              options;
@@ -247,20 +249,12 @@ namespace dana::acp {
             std::string current_turn;
 
             void bind() {
-                current.emplace(view{
-                  .name   = {},
-                  .args   = {},
-                  .text   = {},
-                  .index  = 0,
-                  .prior_ = &prior,
-                  .env_   = &env,
-                  .in_    = &in,
-                });
+                current.emplace(std::string_view{}, text::string_views{}, prior, env, in);
                 ctx = catalog_context{
                   .session_id = record.id,
                   .workspace  = record.cwd.string(),
                   .prior      = &prior,
-                  .granted    = access_of(*current),
+                  .granted    = current->granted(),
                 };
             }
         };
@@ -936,7 +930,7 @@ namespace dana::acp {
 
         [[nodiscard]] std::string build_catalog(session_state& session, std::string_view mode) {
             std::vector<std::string> const args = catalog_args(mode);
-            return run_sub_tool(*session.current, "tools", text::string_views(args)).out;
+            return run_sub_tool(*session.current, "tools", text::string_views(args)).out();
         }
 
         // The tool names a read-only agent may use. The catalog itself is shared;
@@ -1004,7 +998,7 @@ namespace dana::acp {
                 session.instance = setup.instance;
                 session.cli      = setup.options;
                 if (session.current) {
-                    session.current->api_mode = session.instance->info().api;
+                    session.current->set_api_mode(session.instance->info().api);
                 }
                 if (session.cli.context_tokens != 0) {
                     session.record.context_limit = static_cast<std::int64_t>(session.cli.context_tokens);
@@ -1177,7 +1171,7 @@ namespace dana::acp {
                         version = params["protocolVersion"].get<int>();
                     }
                     json agents = json::array();
-                    for (auto const& info : agents::list_agents()) {
+                    for (auto const& info : agents::agent_nodes()) {
                         agents.push_back(json{
                           {       "name",        std::string(info.name)},
                           {      "title",        std::string(info.name)},
@@ -2353,7 +2347,7 @@ namespace dana::acp {
                     }
                 };
 
-                auto const  result = agents::run_turn_driver(initial, loop, io);
+                auto const  result = sync_wait(agents::run_turn_driver(initial, std::move(loop), std::move(io)));
                 std::string reason;
                 int         exit_code = 0;
                 if (session.cancelled) {

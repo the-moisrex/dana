@@ -16,10 +16,10 @@
 
 namespace dana {
 
-    struct view;
+    struct basic_context;
 
     struct [[nodiscard]] tool_hook_context {
-        view const*            chain   = nullptr;
+        basic_context const*   chain   = nullptr;
         catalog_context const* catalog = nullptr;
         // Per-run state. Mutable because hooks receive the context by const&.
         mutable std::unordered_map<std::string, std::any> state;

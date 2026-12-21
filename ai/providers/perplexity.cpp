@@ -10,6 +10,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
@@ -20,7 +21,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#include <cstdint>
 
 namespace dana::ai {
 

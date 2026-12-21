@@ -53,7 +53,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_fs8_mod(view const& v, result& r) {
+    static void execute_fs8_mod_impl(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
 
         auto root = find_foresight_root();
@@ -73,7 +73,7 @@ namespace dana {
           "correct, buildable mod that follows all project conventions.\n\n";
 
         out += "## Project overview\n";
-        embed_file(out, err, root / "AGENTS.md", "foresight/AGENTS.md", head_lines, v.api_mode);
+        embed_file(out, err, root / "AGENTS.md", "foresight/AGENTS.md", head_lines, v.api_mode());
 
         out += "\n## How to write a mod (guide)\n\n";
         out +=
@@ -117,22 +117,27 @@ namespace dana {
           "- `pimpl_idiom`-based mods allocate lazily at `start`; handlers must outlive the pipeline.\n";
 
         out += "\n## Example: header-only mod (stopper.ixx)\n";
-        embed_file(out, err, root / "mods/stopper.ixx", "mods/stopper.ixx", head_lines, v.api_mode);
+        embed_file(out, err, root / "mods/stopper.ixx", "mods/stopper.ixx", head_lines, v.api_mode());
 
         out += "\n## Example: mod with state + .cxx (scale.ixx)\n";
-        embed_file(out, err, root / "mods/scale.ixx", "mods/scale.ixx", head_lines, v.api_mode);
+        embed_file(out, err, root / "mods/scale.ixx", "mods/scale.ixx", head_lines, v.api_mode());
 
         out += "\n## Example: .cxx implementation (scale.cxx)\n";
-        embed_file(out, err, root / "mods/scale.cxx", "mods/scale.cxx", head_lines, v.api_mode);
+        embed_file(out, err, root / "mods/scale.cxx", "mods/scale.cxx", head_lines, v.api_mode());
 
         out += "\n## Example: mod with pimpl (io_manager.ixx header)\n";
-        embed_file(out, err, root / "mods/io_manager.ixx", "mods/io_manager.ixx", head_lines, v.api_mode);
+        embed_file(out, err, root / "mods/io_manager.ixx", "mods/io_manager.ixx", head_lines, v.api_mode());
 
         out += "\n## Registration: mods/mods.ixx (export imports)\n";
-        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, v.api_mode);
+        embed_file(out, err, root / "mods/mods.ixx", "mods/mods.ixx", head_lines, v.api_mode());
 
-        r.out = std::move(out);
-        r.err = std::move(err);
+        v.out()               = std::move(out);
+        v.diagnostic_buffer() = std::move(err);
+    }
+
+    static node_task execute_fs8_mod(basic_context& ctx) {
+        execute_fs8_mod_impl(ctx);
+        co_return;
     }
 
     static void render_help_fs8_mod(std::ostream& os) {
@@ -156,8 +161,8 @@ Options:
       .name           = "fs8.mod",
       .summary        = "Builds a prompt for writing a new pipeline mod for the foresight project. Must be run from "
                         "inside the foresight git repo (or a subdirectory of it).",
-      .execute_fn     = &execute_fs8_mod,
       .render_help_fn = &render_help_fs8_mod,
+      .step_fn        = &execute_fs8_mod,
       .category       = dana::tool_category::code,
     });
 

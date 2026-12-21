@@ -15,14 +15,14 @@ namespace dana {
           "Restrict every file prompt in the same batch to the given files or directories (fuzzy-picked when no "
           "pattern is given).";
 
-        void execute_files_only(view const& v, result& r) {
-            file_filter const filter = file_filter::from(prior_of(v), env_of(v));
+        void execute_files_only_impl(basic_context& v) {
+            file_filter const filter = file_filter::from(v.prior(), v.env());
 
             bool                     clear = false;
             bool                     list  = false;
             std::vector<std::string> patterns;
 
-            for (auto const arg : v.args) {
+            for (auto const arg : v.args()) {
                 if (arg == "--clear") {
                     clear = true;
                 } else if (arg == "--list") {
@@ -39,17 +39,17 @@ namespace dana {
             } else if (patterns.empty() && !list) {
                 // Add another AND group: the picker must show every non-excluded
                 // candidate, not only the files the earlier groups already allow.
-                for (auto const& picked : select_files(env_of(v), filter.without_includes())) {
-                    patterns.push_back(display_path(env_of(v), picked));
+                for (auto const& picked : select_files(v.env(), filter.without_includes())) {
+                    patterns.push_back(display_path(v.env(), picked));
                 }
                 if (patterns.empty()) {
-                    r.err = "files.only: no files selected\n";
+                    v.diagnostic_buffer() = "files.only: no files selected\n";
                     return;
                 }
             }
 
             auto const fact = clear ? std::string{} : filter.include_fact(patterns);
-            r.published.set(fact_keys::included_files, fact);
+            v.published().set(fact_keys::included_files, fact);
 
             if (list || clear) {
                 std::string report = clear ? "files.only: cleared\n" : "files.only:\n";
@@ -74,8 +74,13 @@ namespace dana {
                         }
                     }
                 }
-                r.err = std::move(report);
+                v.diagnostic_buffer() = std::move(report);
             }
+        }
+
+        static node_task execute_files_only(basic_context& ctx) {
+            execute_files_only_impl(ctx);
+            co_return;
         }
 
         void complete_files_only(completion_request const& req, std::ostream& os) {
@@ -122,8 +127,8 @@ Examples:
     DANA_TOOL({
       .name           = "files.only",
       .summary        = kSummary,
-      .execute_fn     = &execute_files_only,
       .render_help_fn = &render_help_files_only,
+      .step_fn        = &execute_files_only,
       .complete_fn    = &complete_files_only,
       .files          = file_effect::filters,
       .category       = dana::tool_category::core,

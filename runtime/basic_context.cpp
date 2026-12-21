@@ -1,4 +1,5 @@
 #include "basic_context.hpp"
+
 #include "tool_registry.hpp"
 
 #include <charconv>
@@ -71,23 +72,35 @@ namespace dana {
 
     } // namespace
 
-    basic_context::basic_context(view const& input, invocation_options const options)
-      : m_name(input.name),
-        m_text(input.text),
-        m_index(input.index),
-        m_body(input.body),
-        m_prior(input.prior_),
-        m_env(input.env_),
-        m_in(input.in_),
-        m_view_chain(input.chain),
-        m_head(input.head),
-        m_granted(input.granted),
-        m_api_mode(input.api_mode),
-        m_chain(options.chain),
+    basic_context::basic_context(
+      std::string_view const           name,
+      text::string_views const         args,
+      facts const&                     prior,
+      environment const&               env,
+      stdin_source&                    in,
+      std::string_view const           text,
+      std::size_t const                index,
+      text::string_views const         body,
+      chain_state* const               chain,
+      std::optional<std::size_t> const head,
+      access const                     granted,
+      bool const                       api_mode,
+      invocation_options const         options)
+      : m_name(name),
+        m_text(text),
+        m_index(index),
+        m_body(body),
+        m_prior(&prior),
+        m_env(&env),
+        m_in(&in),
+        m_head(head),
+        m_granted(granted),
+        m_api_mode(api_mode),
+        m_chain(chain),
         m_cursor(options.cursor),
         m_cancel(std::move(options.cancel)),
         m_executor(options.exec) {
-        auto parsed    = parse_presentation(input.args);
+        auto parsed    = parse_presentation(args);
         m_presentation = parsed.options;
         if (!m_presentation.head_lines && options.head_lines) {
             m_presentation.head_lines = options.head_lines;
@@ -96,38 +109,138 @@ namespace dana {
         m_hooks = std::make_unique<invocation_hooks>(*this);
     }
 
-    void basic_context::adopt_result(result&& legacy) {
-        m_out             = std::move(legacy.out);
-        m_err             = std::move(legacy.err);
-        m_stderr_buffer   = std::move(legacy.stderr_buffer);
-        m_published       = std::move(legacy.published);
-        m_no_clipboard    = legacy.no_clipboard;
-        m_clear           = legacy.clear;
-        m_restore         = std::move(legacy.restore);
-        m_restore_append  = legacy.restore_append;
-        m_silent          = legacy.silent;
-        m_folded          = legacy.folded;
-        m_stdout_streamed = legacy.stdout_streamed;
-        m_stderr_streamed = legacy.stderr_streamed;
-        m_stream          = std::move(legacy.stream);
+    basic_context::basic_context(
+      std::string_view const           name,
+      text::string_views const         args,
+      facts&&                          prior,
+      environment&&                    env,
+      stdin_source&&                   in,
+      std::string_view const           text,
+      std::size_t const                index,
+      text::string_views const         body,
+      chain_state* const               chain,
+      std::optional<std::size_t> const head,
+      access const                     granted,
+      bool const                       api_mode,
+      invocation_options const         options)
+      : m_name(name),
+        m_text(text),
+        m_index(index),
+        m_body(body),
+        m_owned_prior(std::move(prior)),
+        m_owned_env(std::move(env)),
+        m_owned_in(std::move(in)),
+        m_head(head),
+        m_granted(granted),
+        m_api_mode(api_mode),
+        m_chain(chain),
+        m_cursor(options.cursor),
+        m_cancel(std::move(options.cancel)),
+        m_executor(options.exec) {
+        m_prior        = &*m_owned_prior;
+        m_env          = &*m_owned_env;
+        m_in           = &*m_owned_in;
+        auto parsed    = parse_presentation(args);
+        m_presentation = parsed.options;
+        if (!m_presentation.head_lines && options.head_lines) {
+            m_presentation.head_lines = options.head_lines;
+        }
+        m_args  = std::move(parsed.rest);
+        m_hooks = std::make_unique<invocation_hooks>(*this);
     }
 
-    result basic_context::release_result() {
-        result legacy;
-        legacy.out             = std::move(m_out);
-        legacy.err             = std::move(m_err);
-        legacy.stderr_buffer   = std::move(m_stderr_buffer);
-        legacy.published       = std::move(m_published);
-        legacy.no_clipboard    = m_no_clipboard;
-        legacy.clear           = m_clear;
-        legacy.restore         = std::move(m_restore);
-        legacy.restore_append  = m_restore_append;
-        legacy.silent          = m_silent;
-        legacy.folded          = m_folded;
-        legacy.stdout_streamed = m_stdout_streamed;
-        legacy.stderr_streamed = m_stderr_streamed;
-        legacy.stream          = std::move(m_stream);
-        return legacy;
+    basic_context::basic_context(basic_context const& source, access const granted, bool const api_mode)
+      : m_name(source.m_name),
+        m_text(source.m_text),
+        m_index(source.m_index),
+        m_body(source.m_body),
+        m_prior(source.m_prior),
+        m_env(source.m_env),
+        m_in(source.m_in),
+        m_head(source.m_head),
+        m_granted(granted),
+        m_api_mode(api_mode),
+        m_chain(source.m_chain),
+        m_cursor(source.m_cursor),
+        m_cancel(source.m_cancel),
+        m_executor(source.m_executor),
+        m_presentation(source.m_presentation),
+        m_args(source.m_args) {
+        m_hooks = std::make_unique<invocation_hooks>(*this);
+    }
+
+    basic_context basic_context::derive(access const granted, bool const api_mode) const {
+        return basic_context(*this, granted, api_mode);
+    }
+
+    void basic_context::move_from(basic_context& other) noexcept {
+        auto const prior_owned = other.m_owned_prior.has_value() && other.m_prior == &*other.m_owned_prior;
+        auto const env_owned   = other.m_owned_env.has_value() && other.m_env == &*other.m_owned_env;
+        auto const in_owned    = other.m_owned_in.has_value() && other.m_in == &*other.m_owned_in;
+
+        m_name            = other.m_name;
+        m_text            = other.m_text;
+        m_index           = other.m_index;
+        m_body            = other.m_body;
+        m_owned_prior     = std::move(other.m_owned_prior);
+        m_owned_env       = std::move(other.m_owned_env);
+        m_owned_in        = std::move(other.m_owned_in);
+        m_prior           = prior_owned ? &*m_owned_prior : other.m_prior;
+        m_env             = env_owned ? &*m_owned_env : other.m_env;
+        m_in              = in_owned ? &*m_owned_in : other.m_in;
+        m_head            = other.m_head;
+        m_granted         = other.m_granted;
+        m_api_mode        = other.m_api_mode;
+        m_out             = std::move(other.m_out);
+        m_err             = std::move(other.m_err);
+        m_stderr_buffer   = std::move(other.m_stderr_buffer);
+        m_published       = std::move(other.m_published);
+        m_no_clipboard    = other.m_no_clipboard;
+        m_clear           = other.m_clear;
+        m_restore         = std::move(other.m_restore);
+        m_restore_append  = other.m_restore_append;
+        m_silent          = other.m_silent;
+        m_folded          = other.m_folded;
+        m_stdout_streamed = other.m_stdout_streamed;
+        m_stderr_streamed = other.m_stderr_streamed;
+        m_stream          = std::move(other.m_stream);
+        m_chain           = other.m_chain;
+        m_cursor          = other.m_cursor;
+        m_cancel          = std::move(other.m_cancel);
+        m_executor        = other.m_executor;
+        m_presentation    = other.m_presentation;
+        m_args            = std::move(other.m_args);
+        m_hooks           = std::move(other.m_hooks);
+        if (m_hooks) {
+            m_hooks->rebind(*this);
+        }
+    }
+
+    basic_context::basic_context(basic_context&& other) noexcept {
+        move_from(other);
+    }
+
+    basic_context& basic_context::operator=(basic_context&& other) noexcept {
+        if (this != &other) {
+            move_from(other);
+        }
+        return *this;
+    }
+
+    void basic_context::adopt_output(basic_context&& other) noexcept {
+        m_out             = std::move(other.m_out);
+        m_err             = std::move(other.m_err);
+        m_stderr_buffer   = std::move(other.m_stderr_buffer);
+        m_published       = std::move(other.m_published);
+        m_no_clipboard    = other.m_no_clipboard;
+        m_clear           = other.m_clear;
+        m_restore         = std::move(other.m_restore);
+        m_restore_append  = other.m_restore_append;
+        m_silent          = other.m_silent;
+        m_folded          = other.m_folded;
+        m_stdout_streamed = other.m_stdout_streamed;
+        m_stderr_streamed = other.m_stderr_streamed;
+        m_stream          = std::move(other.m_stream);
     }
 
     void basic_context::emit(output_event const event) {
@@ -170,6 +283,23 @@ namespace dana {
 
     void basic_context::emit(std::string_view const chunk) {
         emit(out_event{chunk});
+    }
+
+    void basic_context::write_stdout(std::string_view const chunk) {
+        emit(out_event{chunk});
+    }
+
+    void basic_context::write_stderr(std::string_view const chunk) {
+        emit(err_event{chunk});
+    }
+
+    void basic_context::finish_streams() const {
+        if (m_stream.finish_stdout) {
+            m_stream.finish_stdout();
+        }
+        if (m_stream.finish_stderr) {
+            m_stream.finish_stderr();
+        }
     }
 
     void basic_context::clear() {

@@ -5,9 +5,9 @@
 #include "../toolkit/browser.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
-#include <cstdint>
 
 namespace dana::ai::session {
 

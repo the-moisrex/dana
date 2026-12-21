@@ -23,7 +23,7 @@
 
 namespace dana {
 
-    class basic_context;
+    struct basic_context;
     struct environment;
     struct chain_state;
     struct facts;
@@ -70,8 +70,12 @@ namespace dana {
         void apply_input(std::string& text);
         void apply_output(output_stream stream, std::string& chunk);
 
+        void rebind(basic_context& ctx) noexcept {
+            m_context = &ctx;
+        }
+
       private:
-        basic_context*                   m_context = nullptr;
+        basic_context*             m_context = nullptr;
         std::vector<input_filter>  m_input;
         std::vector<output_filter> m_output;
     };

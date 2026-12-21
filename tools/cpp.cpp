@@ -26,11 +26,11 @@ namespace dana {
 
     } // namespace
 
-    static void execute_cpp(view const& v, result& r) {
+    static void execute_cpp_impl(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
         (void) head_lines; // cpp.sh never embeds files, so --head has no effect
 
-        std::string content = in_of(v).piped() ? strip_trailing_newlines(in_of(v).text()) : std::string{};
+        std::string content = v.input().piped() ? strip_trailing_newlines(v.input().text()) : std::string{};
 
         std::string output;
         if (!content.empty()) {
@@ -69,7 +69,12 @@ Follow these principles when providing C++ code:
         }
         output += '\n';
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_cpp(basic_context& ctx) {
+        execute_cpp_impl(ctx);
+        co_return;
     }
 
     static void render_help_cpp(std::ostream& os) {
@@ -90,8 +95,8 @@ Options:
       .name           = "cpp",
       .summary        = "Builds a prompt for generating or editing C++ code. If C++ compiler errors are detected on "
                         "stdin, it automatically simplifies the prompt to focus on fixing the compilation issues.",
-      .execute_fn     = &execute_cpp,
       .render_help_fn = &render_help_cpp,
+      .step_fn        = &execute_cpp,
       .category       = dana::tool_category::code,
     });
 

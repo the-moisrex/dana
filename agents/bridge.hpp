@@ -12,12 +12,12 @@
 #include "../ai/sink_session.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana::agents {
 

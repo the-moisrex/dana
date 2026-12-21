@@ -41,13 +41,13 @@ namespace dana {
 
     } // namespace
 
-    static void execute_agents(view const& v, result& r) {
+    static void execute_agents_impl(basic_context& v) {
         auto       head_lines = head_lines_or_throw(v);
-        bool const dedup      = std::ranges::none_of(v.args, [](std::string_view arg) {
+        bool const dedup      = std::ranges::none_of(v.args(), [](std::string_view arg) {
             return arg == kNoDedupFlag;
         });
 
-        if (env_of(v).git_root.empty()) {
+        if (v.env().git_root.empty()) {
             throw soft_error{"Error: not inside a git repository.\n"};
         }
 
@@ -63,7 +63,7 @@ namespace dana {
 
         std::string           output;
         std::set<std::string> seen;
-        file_scope            scope(prior_of(v));
+        file_scope            scope(v.prior());
 
         // maybe_embed: -f (regular after following symlinks), dedup by inode.
         auto maybe_embed = [&](std::filesystem::path const& path) -> bool {
@@ -82,20 +82,20 @@ namespace dana {
                 return false;
             }
             scope.mark(path);
-            output += embed_agent_file(path, head_lines, v.api_mode);
+            output += embed_agent_file(path, head_lines, v.api_mode());
             return true;
         };
 
         for (auto const* name : agent_files) {
-            maybe_embed(env_of(v).git_root / name);
+            maybe_embed(v.env().git_root / name);
         }
 
         // Walk upward from the working directory to the repository root, so a
         // nested package's own AGENTS.md is injected too. The root files above
         // are already embedded and deduplicated by inode.
         {
-            std::filesystem::path              dir  = env_of(v).working_dir;
-            std::filesystem::path              root = env_of(v).git_root;
+            std::filesystem::path              dir  = v.env().working_dir;
+            std::filesystem::path              root = v.env().git_root;
             std::vector<std::filesystem::path> chain;
             auto const                         root_text = root.string();
             while (!dir.empty() && dir.string().starts_with(root_text)) {
@@ -119,7 +119,7 @@ namespace dana {
 
         // .opencode/*.md, maxdepth 1, regular files only, sorted like `sort -z`.
         std::error_code ec;
-        auto            opencode = env_of(v).git_root / ".opencode";
+        auto            opencode = v.env().git_root / ".opencode";
         if (std::filesystem::is_directory(opencode, ec)) {
             std::vector<std::string> md_paths;
             std::error_code          it_ec;
@@ -145,8 +145,13 @@ namespace dana {
             }
         }
 
-        r.out = std::move(output);
-        r.published.set(fact_keys::files, scope.fact());
+        v.out() = std::move(output);
+        v.published().set(fact_keys::files, scope.fact());
+    }
+
+    static node_task execute_agents(basic_context& ctx) {
+        execute_agents_impl(ctx);
+        co_return;
     }
 
     static void render_help_agents(std::ostream& os) {
@@ -174,8 +179,8 @@ Options:
       .summary        = "Find and embed agent instruction files (AGENTS.md, CLAUDE.md, etc.) from the current Git "
                         "repository root. This gives the AI project conventions, coding standards, and architectural "
                         "context before it answers a question.",
-      .execute_fn     = &execute_agents,
       .render_help_fn = &render_help_agents,
+      .step_fn        = &execute_agents,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::core,
       .required       = access::read,

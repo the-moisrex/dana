@@ -98,8 +98,8 @@ namespace dana {
             return out;
         }
 
-        std::filesystem::path derived_name(view const& v) {
-            std::filesystem::path const hinted{std::string(prior_of(v).get(fact_keys::save_stem).value_or(""))};
+        std::filesystem::path derived_name(basic_context const& v) {
+            std::filesystem::path const hinted{std::string(v.prior().get(fact_keys::save_stem).value_or(""))};
             std::filesystem::path       name{safe_stem(hinted.filename().string())};
             if (name.extension().empty()) {
                 name += ".md";
@@ -120,8 +120,8 @@ namespace dana {
         // The directory a `.skill.gen` chain saves into: the same layout the `skill`
         // prompt loads (`<XDG_DATA_HOME>/agents/skills/<name>/SKILL.md`). Nullopt when
         // the chain is not saving a skill or the home directory is unknown.
-        std::optional<std::filesystem::path> skill_directory(view const& v) {
-            auto const kind = prior_of(v).get(fact_keys::save_kind);
+        std::optional<std::filesystem::path> skill_directory(basic_context const& v) {
+            auto const kind = v.prior().get(fact_keys::save_kind);
             if (!kind || *kind != "skill") {
                 return std::nullopt;
             }
@@ -129,7 +129,7 @@ namespace dana {
             if (base.empty()) {
                 return std::nullopt;
             }
-            std::string raw = std::string(prior_of(v).get(fact_keys::save_stem).value_or(""));
+            std::string raw = std::string(v.prior().get(fact_keys::save_stem).value_or(""));
             if (raw.empty()) {
                 raw = "skill-" + now_stamp();
             }
@@ -251,7 +251,7 @@ namespace dana {
             }
         }
 
-        save_config parse_args(view const& v, command_info const& cmd) {
+        save_config parse_args(basic_context const& v, command_info const& cmd) {
             save_config cfg;
             bool        options = true;
             auto        help    = [&] {
@@ -264,7 +264,7 @@ namespace dana {
                 cfg.kind = kind;
             };
 
-            for (std::string_view const arg : v.args) {
+            for (std::string_view const arg : v.args()) {
                 if (options && arg == "--") {
                     options = false;
                     continue;
@@ -304,7 +304,7 @@ namespace dana {
             return cfg;
         }
 
-        void preflight_impl(view const& v, command_info const& cmd) {
+        void preflight_impl(basic_context const& v, command_info const& cmd) {
             save_config const cfg  = parse_args(v, cmd);
             target_plan const plan = plan_target(cfg);
 
@@ -325,11 +325,11 @@ namespace dana {
             check_writable_directory(plan.directory, cmd);
         }
 
-        void preflight_save(view const& v) {
+        void preflight_save(basic_context const& v) {
             preflight_impl(v, kSave);
         }
 
-        void preflight_flush(view const& v) {
+        void preflight_flush(basic_context const& v) {
             preflight_impl(v, kFlush);
         }
 
@@ -365,9 +365,9 @@ namespace dana {
             }
         }
 
-        void run_save(view const& v, result& r, command_info const& cmd) {
+        void run_save(basic_context& v, command_info const& cmd) {
             save_config const cfg = parse_args(v, cmd);
-            std::string const content(v.text);
+            std::string const content(v.text());
             if (content.empty() && !cfg.allow_empty) {
                 throw soft_error{
                   std::format("{}no context to save (pass --allow-empty to write an empty file)\n", prefix(cmd))};
@@ -433,21 +433,31 @@ namespace dana {
                 throw soft_error{std::format("{}cannot write {}: {}\n", prefix(cmd), target.string(), ec.message())};
             }
 
-            r.no_clipboard = true;
-            r.err          = std::format("{}wrote {}\n", prefix(cmd), target.string());
+            v.set_no_clipboard(true);
+            v.diagnostic_buffer() = std::format("{}wrote {}\n", prefix(cmd), target.string());
             // `.flush` is `.save` + `.clear`: only a completed write discards the
             // context (a failed save throws above and leaves it intact).
-            r.clear        = cmd.clear_after;
+            v.set_clear(cmd.clear_after);
         }
 
     } // namespace
 
-    static void execute_save(view const& v, result& r) {
-        run_save(v, r, kSave);
+    static void execute_save_impl(basic_context& v) {
+        run_save(v, kSave);
     }
 
-    static void execute_flush(view const& v, result& r) {
-        run_save(v, r, kFlush);
+    static node_task execute_save(basic_context& ctx) {
+        execute_save_impl(ctx);
+        co_return;
+    }
+
+    static void execute_flush_impl(basic_context& v) {
+        run_save(v, kFlush);
+    }
+
+    static node_task execute_flush(basic_context& ctx) {
+        execute_flush_impl(ctx);
+        co_return;
     }
 
     static void render_save_options(std::ostream& os) {
@@ -527,8 +537,8 @@ Examples:
       .name = "save",
       .summary =
         "Save the accumulated chain context to a file, then pass the context through unchanged to later sinks.",
-      .execute_fn     = &execute_save,
       .render_help_fn = &render_help_save,
+      .step_fn        = &execute_save,
       .role           = chain_role::sink,
       .preflight      = &preflight_save,
       .declare        = &declare_save,
@@ -542,8 +552,8 @@ Examples:
       .name    = "flush",
       .summary = "Save the accumulated chain context to a file, then clear it so later prompts and sinks start a new, "
                  "independent section.",
-      .execute_fn     = &execute_flush,
       .render_help_fn = &render_help_flush,
+      .step_fn        = &execute_flush,
       .role           = chain_role::sink,
       .preflight      = &preflight_flush,
       .declare        = &declare_save,

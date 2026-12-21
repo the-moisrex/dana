@@ -362,10 +362,10 @@ namespace dana::process {
     }
 
     process_stream::process_stream(
-      std::vector<std::string>  argv,
-      std::string               stdin_data,
+      std::vector<std::string>        argv,
+      std::string                     stdin_data,
       std::chrono::milliseconds const timeout,
-      stderr_mode const         stderr)
+      stderr_mode const               stderr)
       : m_timeout(timeout) {
         if (timeout.count() > 0) {
             m_deadline = std::chrono::steady_clock::now() + timeout;
@@ -473,7 +473,7 @@ namespace dana::process {
                 }
                 wait_ms = remaining > 2'147'483'647LL ? 2'147'483'647 : static_cast<int>(remaining);
             }
-            pollfd fd{.fd = m_out_fd, .events = POLLIN, .revents = 0};
+            pollfd    fd{.fd = m_out_fd, .events = POLLIN, .revents = 0};
             int const ready = ::poll(&fd, 1, wait_ms);
             if (ready < 0) {
                 if (errno == EINTR) {
@@ -487,7 +487,7 @@ namespace dana::process {
                 return std::nullopt;
             }
             std::array<char, 8192> buffer{};
-            auto const n = ::read(m_out_fd, buffer.data(), buffer.size());
+            auto const             n = ::read(m_out_fd, buffer.data(), buffer.size());
             if (n > 0) {
                 return std::string(buffer.data(), static_cast<std::size_t>(n));
             }

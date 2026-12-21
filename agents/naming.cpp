@@ -2,8 +2,7 @@
 
 #include "../ai/providers/registry.hpp"
 #include "../runtime/tool_registry.hpp"
-#include "agent.hpp"
-#include "agent_prompt.hpp"
+#include "nodes.hpp"
 
 #include <cstdlib>
 #include <deque>
@@ -57,12 +56,12 @@ namespace dana::agents {
 
         bool registered = false;
 
-        void add(std::string name, std::string summary) {
+        void add(std::string name, std::string summary, node_fn fn) {
             register_tool(tool_descriptor{
               .name           = intern(std::move(name)),
               .summary        = intern(std::move(summary)),
-              .execute_fn     = &::dana::run_agent_prompt,
               .render_help_fn = &render_agent_help,
+              .step_fn        = fn,
               .role           = chain_role::sink,
               .category       = tool_category::ai,
             });
@@ -80,7 +79,7 @@ namespace dana::agents {
         // or an agent, so the two namespaces must not overlap. A collision is a
         // programming error: abort with a message a developer can act on.
         void validate_agent_names() {
-            for (auto const& value : list_agents()) {
+            for (auto const& value : agent_nodes()) {
                 for (auto const& provider : ai::all_providers()) {
                     auto const& info = provider->info();
                     if (value.name == info.name || value.name == strip_api(info.name)) {
@@ -110,7 +109,7 @@ namespace dana::agents {
         if (next == std::string_view::npos) {
             // A known agent name means a providerless prompt; anything else is a
             // provider token with the agent omitted (resolved by the session).
-            if (find_agent_info(rest) != nullptr) {
+            if (find_agent_node(rest) != nullptr) {
                 out.agent          = rest;
                 out.agent_explicit = true;
             } else {
@@ -142,7 +141,7 @@ namespace dana::agents {
         registered = true;
 
         validate_agent_names();
-        auto const agents = list_agents();
+        auto const agents = agent_nodes();
 
         // Build each name and summary in a reused buffer and move it into the
         // intern store, so the cross-product does not allocate a temporary per
@@ -172,7 +171,7 @@ namespace dana::agents {
                 summary.append(info.label);
                 summary.push_back('.');
 
-                add(std::move(name), std::move(summary));
+                add(std::move(name), std::move(summary), value.fn);
             }
         }
         for (auto const& value : agents) {
@@ -181,14 +180,14 @@ namespace dana::agents {
             name.append("ai.").append(value.name);
             summary.clear();
             summary.append(value.description).append(" (API provider).");
-            add(std::move(name), std::move(summary));
+            add(std::move(name), std::move(summary), value.fn);
 
             name.clear();
             name.reserve(value.name.size() + 5);
             name.append("chat.").append(value.name);
             summary.clear();
             summary.append(value.description).append(" (web provider).");
-            add(std::move(name), std::move(summary));
+            add(std::move(name), std::move(summary), value.fn);
         }
     }
 

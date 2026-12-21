@@ -56,18 +56,18 @@ skill is saved under, so keep it short and kebab-case.
 
     } // namespace
 
-    static void execute_skill_gen(view const& v, result& r) {
+    static void execute_skill_gen_impl(basic_context& v) {
         (void) head_lines_or_throw(v); // no embedded files to cap here
 
         // `.save` with no explicit target wants a derived name, so ask the AI for
         // one and publish the binding; `.save` itself is skill-aware because of the
         // `save.kind` fact below.
-        bool const want_name = prior_of(v).get(fact_keys::save_wants_name).has_value();
+        bool const want_name = v.prior().get(fact_keys::save_wants_name).has_value();
 
         std::string out;
-        if (in_of(v).available()) {
-            std::string_view const task = in_of(v).text();
-            in_of(v).spend();
+        if (v.input().available()) {
+            std::string_view const task = v.input().text();
+            v.input().spend();
             if (!task.empty()) {
                 out += "The skill should cover the following task:\n\n";
                 out += std::string(task);
@@ -82,9 +82,14 @@ skill is saved under, so keep it short and kebab-case.
             plan += to_string(fact_keys::save_stem);
             plan += "=field:filename";
         }
-        r.published.set(fact_keys::expect, plan);
-        r.published.set(fact_keys::save_kind, "skill");
-        r.out = std::move(out);
+        v.published().set(fact_keys::expect, plan);
+        v.published().set(fact_keys::save_kind, "skill");
+        v.out() = std::move(out);
+    }
+
+    static node_task execute_skill_gen(basic_context& ctx) {
+        execute_skill_gen_impl(ctx);
+        co_return;
     }
 
     static void render_help_skill_gen(std::ostream& os) {
@@ -117,8 +122,8 @@ See also: `.skill` (load and manage cached skills), `.delegate` (generate a
       .name           = "skill.gen",
       .summary        = "Generate a reusable skill with an AI and save it into the skills directory "
                         "($XDG_DATA_HOME/agents/skills/<name>/SKILL.md).",
-      .execute_fn     = &execute_skill_gen,
       .render_help_fn = &render_help_skill_gen,
+      .step_fn        = &execute_skill_gen,
       .category       = dana::tool_category::core,
     });
 

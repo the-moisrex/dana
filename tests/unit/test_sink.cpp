@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 using namespace dana;
 
@@ -91,19 +92,24 @@ namespace {
         streamed_stdout.clear();
         streamed_stderr.clear();
 
-        result out;
-        out.stream.stream_stdout = true;
-        out.stream.stream_stderr = true;
-        out.stream.stdout_writer = &collect_stdout;
-        out.stream.stderr_writer = &collect_stderr;
-        auto const result        = run_sink_tool(out, {"sh", "-c", "printf out; printf err >&2"}, "");
+        facts         prior;
+        environment   env;
+        stdin_source  in;
+        basic_context out{"test", {}, prior, env, in};
+        stream_config stream;
+        stream.stream_stdout = true;
+        stream.stream_stderr = true;
+        stream.stdout_writer = &collect_stdout;
+        stream.stderr_writer = &collect_stderr;
+        out.set_stream(std::move(stream));
+        auto const result = run_sink_tool(out, {"sh", "-c", "printf out; printf err >&2"}, "");
         check(result.exit_code == 0, "sink tool: exit code");
-        check(out.out == "out", "sink tool: stdout retained in the result");
-        check(out.stderr_buffer == "err", "sink tool: stderr retained separately");
+        check(out.out() == "out", "sink tool: stdout retained in the result");
+        check(out.err() == "err", "sink tool: stderr retained separately");
         check(streamed_stdout == "out", "sink tool: stdout streamed");
         check(streamed_stderr == "err", "sink tool: stderr streamed");
-        check(out.stdout_streamed, "sink tool: stdout streamed flag");
-        check(out.stderr_streamed, "sink tool: stderr streamed flag");
+        check(out.out_streamed(), "sink tool: stdout streamed flag");
+        check(out.err_streamed(), "sink tool: stderr streamed flag");
 
         constexpr auto kShortTimeout = std::chrono::milliseconds{50};
         auto const     timed         = run_sink_tool(out, {"sh", "-c", "exec sleep 5"}, "", kShortTimeout);

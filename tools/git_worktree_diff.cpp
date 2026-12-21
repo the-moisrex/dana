@@ -32,7 +32,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_worktree_diff(view const& v, result& r) {
+    static void execute_git_worktree_diff_impl(basic_context& v) {
         auto const head_lines = head_lines_or_throw(v);
 
         if (!git::is_inside_worktree()) [[unlikely]] {
@@ -66,9 +66,9 @@ namespace dana {
 
         base_branch = detect_base_branch(base_branch);
 
-        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
+        file_filter const filter = file_filter::from(v.prior(), v.env());
         std::string       spec;
-        if (filter.has_root() && !env_of(v).git_root.empty()) {
+        if (filter.has_root() && !v.env().git_root.empty()) {
             spec = filter.root().string();
         }
 
@@ -78,7 +78,7 @@ namespace dana {
         request.exclude_revision = not_commit;
         if (!files.empty()) {
             for (auto const& f : files) {
-                if (filter.selected(env_of(v).git_root / f)) {
+                if (filter.selected(v.env().git_root / f)) {
                     request.pathspec.push_back(f);
                 }
             }
@@ -90,15 +90,20 @@ namespace dana {
         diff_output             = filter.filter_diff(diff_output);
         if (!diff_output.empty()) {
             std::string output;
-            output += std::format("Diffs ({}..HEAD):\n", base_branch);
-            output += "\n```diff\n";
-            output += trim_context_nl(diff_output, head_lines);
-            output += "```\n";
-            r.out   = std::move(output);
+            output  += std::format("Diffs ({}..HEAD):\n", base_branch);
+            output  += "\n```diff\n";
+            output  += trim_context_nl(diff_output, head_lines);
+            output  += "```\n";
+            v.out()  = std::move(output);
             return;
         }
-        r.out.clear();
-        r.err = "No diffs found between current branch and " + base_branch + ".\n";
+        v.out().clear();
+        v.diagnostic_buffer() = "No diffs found between current branch and " + base_branch + ".\n";
+    }
+
+    static node_task execute_git_worktree_diff(basic_context& ctx) {
+        execute_git_worktree_diff_impl(ctx);
+        co_return;
     }
 
     static void render_help_git_worktree_diff(std::ostream& os) {
@@ -122,8 +127,8 @@ Options:
       .summary        = "Shows Git diffs for files changed since the upstream branch. By default, compares against the "
                         "upstream tracking branch (or origin/main). Explicit FILE arguments restrict the diff to only "
                         "those files.",
-      .execute_fn     = &execute_git_worktree_diff,
       .render_help_fn = &render_help_git_worktree_diff,
+      .step_fn        = &execute_git_worktree_diff,
       .category       = dana::tool_category::git,
     });
 

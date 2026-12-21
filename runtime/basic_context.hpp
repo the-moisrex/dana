@@ -79,10 +79,43 @@ namespace dana {
      * the boundary, but the context owns the invocation state.
      */
     struct [[nodiscard]] basic_context {
-        basic_context(view const& input, invocation_options options = {});
+        basic_context(
+          std::string_view           name,
+          text::string_views         args,
+          facts const&               prior,
+          environment const&         env,
+          stdin_source&              in,
+          std::string_view           text     = {},
+          std::size_t                index    = 0,
+          text::string_views         body     = {},
+          chain_state*               chain    = nullptr,
+          std::optional<std::size_t> head     = std::nullopt,
+          access                     granted  = access::all,
+          bool                       api_mode = false,
+          invocation_options         options  = {});
+
+        // Owned-storage constructor used by in-process sub-tool invocations:
+        // the returned context owns its prior facts, environment copy and stdin
+        // source, so it can be moved out of the child frame safely.
+        basic_context(
+          std::string_view           name,
+          text::string_views         args,
+          facts&&                    prior,
+          environment&&              env,
+          stdin_source&&             in,
+          std::string_view           text,
+          std::size_t                index,
+          text::string_views         body,
+          chain_state*               chain,
+          std::optional<std::size_t> head,
+          access                     granted,
+          bool                       api_mode,
+          invocation_options         options = {});
 
         basic_context(basic_context const&)            = delete;
         basic_context& operator=(basic_context const&) = delete;
+        basic_context(basic_context&& other) noexcept;
+        basic_context& operator=(basic_context&& other) noexcept;
 
         // Read accessors (borrowed/read-only).
         [[nodiscard]] std::string_view name() const noexcept {
@@ -118,7 +151,7 @@ namespace dana {
         }
 
         [[nodiscard]] chain_state const* chain() const noexcept {
-            return m_chain != nullptr ? m_chain : m_view_chain;
+            return m_chain;
         }
 
         [[nodiscard]] std::optional<std::size_t> head() const noexcept {
@@ -153,13 +186,39 @@ namespace dana {
             m_executor = value;
         }
 
-        // Captured output (read-only).
+        void set_granted(access const value) noexcept {
+            m_granted = value;
+        }
+
+        void set_api_mode(bool const value) noexcept {
+            m_api_mode = value;
+        }
+
+        // Build a shallow read-side context over the same borrowed invocation
+        // state with a narrowed capability mask and API mode. Used by an agent
+        // session to derive its own view of the caller's context.
+        [[nodiscard]] basic_context derive(access granted, bool api_mode) const;
+
+        // Captured output. The non-const overloads expose the owned buffers to
+        // nodes that assign or append directly; const callers see read-only views.
+        [[nodiscard]] std::string& out() noexcept {
+            return m_out;
+        }
+
         [[nodiscard]] std::string_view out() const noexcept {
             return m_out;
         }
 
+        [[nodiscard]] std::string& err() noexcept {
+            return m_stderr_buffer;
+        }
+
         [[nodiscard]] std::string_view err() const noexcept {
             return m_stderr_buffer;
+        }
+
+        [[nodiscard]] std::string& diagnostic_buffer() noexcept {
+            return m_err;
         }
 
         [[nodiscard]] std::string_view diagnostic_buffer() const noexcept {
@@ -183,7 +242,21 @@ namespace dana {
         }
 
         // Result mutators.
+        // Replace the captured stdout without streaming it again (a node that
+        // already streamed its prose and now publishes the final answer).
+        void set_output(std::string_view text) {
+            m_out.assign(text);
+        }
+
+        void set_diagnostic(std::string_view text) {
+            m_err.assign(text);
+        }
+
         [[nodiscard]] facts& published() noexcept {
+            return m_published;
+        }
+
+        [[nodiscard]] facts const& published() const noexcept {
             return m_published;
         }
 
@@ -211,6 +284,58 @@ namespace dana {
             m_folded = value;
         }
 
+        [[nodiscard]] bool clear_requested() const noexcept {
+            return m_clear;
+        }
+
+        void set_clear(bool const value) noexcept {
+            m_clear = value;
+        }
+
+        [[nodiscard]] std::optional<chain_state> const& restore_snapshot() const noexcept {
+            return m_restore;
+        }
+
+        void set_restore(chain_state snapshot, bool const append = false) {
+            m_restore        = std::move(snapshot);
+            m_restore_append = append;
+        }
+
+        void set_restore_append(bool const value) noexcept {
+            m_restore_append = value;
+        }
+
+        [[nodiscard]] bool restore_append() const noexcept {
+            return m_restore_append;
+        }
+
+        void set_stdout_streamed(bool const value) noexcept {
+            m_stdout_streamed = value;
+        }
+
+        void set_stderr_streamed(bool const value) noexcept {
+            m_stderr_streamed = value;
+        }
+
+        // Move the write side (captured output, flags, published facts and stream
+        // wiring) from another context while keeping this context's read side.
+        // Used when a node delegates its work to a child invocation.
+        void adopt_output(basic_context&& other) noexcept;
+
+        void set_head(std::optional<std::size_t> head) noexcept {
+            m_head = head;
+        }
+
+        void set_chain(chain_state* chain) noexcept {
+            m_chain = chain;
+        }
+
+        // Output streaming helpers; they route through the same typed pipeline as
+        // `emit`, so hooks, capture and the live writer stay consistent.
+        void write_stdout(std::string_view chunk);
+        void write_stderr(std::string_view chunk);
+        void finish_streams() const;
+
         // Typed output pipeline. `emit(out_event)` appends to the captured out
         // buffer and tees to the live writer; `err_event` goes to stderr.
         void emit(output_event event);
@@ -218,8 +343,8 @@ namespace dana {
         void emit(err_event event);
         void emit(std::string_view chunk);
 
-        // Apply the registered typed output pipeline to one chunk. Used by the
-        // legacy adapter so `execute_fn` tools share the same filters.
+        // Apply the registered typed output pipeline to one chunk. Shared by
+        // direct writes and emitted output events.
         void apply_output_filter(output_stream stream, std::string& chunk);
 
         // Direct chain-context operations: immediate and non-transactional.
@@ -229,11 +354,6 @@ namespace dana {
         void append_context(std::string_view text, bool redacted = false);
         void restore(chain_state const& snapshot);
         void suppress_output();
-
-        // Legacy adapter boundary: fold a legacy `result` into this context and
-        // release the context's owned output as a legacy `result`.
-        void adopt_result(result&& legacy);
-        [[nodiscard]] result release_result();
 
         // Continuation: run the next invocation or all remaining through the
         // dispatcher step loop. Past-end is a defined no-op.
@@ -289,42 +409,48 @@ namespace dana {
         }
 
       private:
+        basic_context(basic_context const& source, access granted, bool api_mode);
+
         // Read side (absorbed from `view`).
-        std::string_view      m_name;
-        std::string_view      m_text;
-        std::size_t           m_index  = 0;
-        text::string_views    m_body{};
-        facts const*          m_prior  = nullptr;
-        environment const*    m_env    = nullptr;
-        stdin_source*         m_in     = nullptr;
-        chain_state const*    m_view_chain = nullptr;
-        std::optional<std::size_t> m_head = std::nullopt;
-        access                m_granted = access::all;
-        bool                  m_api_mode = false;
+        std::string_view            m_name;
+        std::string_view            m_text;
+        std::size_t                 m_index = 0;
+        text::string_views          m_body{};
+        facts const*                m_prior = nullptr;
+        environment const*          m_env   = nullptr;
+        stdin_source*               m_in    = nullptr;
+        std::optional<facts>        m_owned_prior;
+        std::optional<environment>  m_owned_env;
+        std::optional<stdin_source> m_owned_in;
+        std::optional<std::size_t>  m_head     = std::nullopt;
+        access                      m_granted  = access::all;
+        bool                        m_api_mode = false;
 
         // Write side (absorbed from `result`).
-        std::string           m_out;
-        std::string           m_err;
-        std::string           m_stderr_buffer;
-        facts                 m_published;
-        bool                  m_no_clipboard    = false;
-        bool                  m_clear           = false;
+        std::string                m_out;
+        std::string                m_err;
+        std::string                m_stderr_buffer;
+        facts                      m_published;
+        bool                       m_no_clipboard = false;
+        bool                       m_clear        = false;
         std::optional<chain_state> m_restore;
-        bool                  m_restore_append  = false;
-        bool                  m_silent          = false;
-        bool                  m_folded          = false;
-        bool                  m_stdout_streamed = false;
-        bool                  m_stderr_streamed = false;
-        stream_config         m_stream{};
+        bool                       m_restore_append  = false;
+        bool                       m_silent          = false;
+        bool                       m_folded          = false;
+        bool                       m_stdout_streamed = false;
+        bool                       m_stderr_streamed = false;
+        stream_config              m_stream{};
 
         // Invocation wiring.
-        chain_state*                      m_chain    = nullptr;
-        chain_cursor*                     m_cursor   = nullptr;
+        chain_state*                      m_chain  = nullptr;
+        chain_cursor*                     m_cursor = nullptr;
         cancel_token                      m_cancel{};
         executor*                         m_executor = nullptr;
         presentation_options              m_presentation;
         std::vector<std::string_view>     m_args;
         std::unique_ptr<invocation_hooks> m_hooks;
+
+        void move_from(basic_context& other) noexcept;
     };
 
 } // namespace dana

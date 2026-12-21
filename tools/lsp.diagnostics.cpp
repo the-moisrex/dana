@@ -13,7 +13,7 @@ namespace dana {
 
     namespace {
 
-        json diagnostic_to_json(view const& v, std::filesystem::path const& path, json const& diagnostic) {
+        json diagnostic_to_json(basic_context const& v, std::filesystem::path const& path, json const& diagnostic) {
             json out{
               {"path", lsp_prompt::display_path(v, path)}
             };
@@ -38,8 +38,8 @@ namespace dana {
             return out;
         }
 
-        void execute_lsp_diagnostics(view const& v, result& r) {
-            auto opt = lsp_prompt::parse_common(v.args);
+        void execute_lsp_diagnostics_impl(basic_context& v) {
+            auto opt = lsp_prompt::parse_common(v.args());
 
             std::vector<std::filesystem::path> explicit_files;
             for (std::size_t i = 0; i < opt.rest.size(); ++i) {
@@ -87,13 +87,13 @@ namespace dana {
             }
 
             if (opt.json) {
-                r.out  = all.dump(2);
-                r.out += '\n';
+                v.out()  = all.dump(2);
+                v.out() += '\n';
                 return;
             }
 
             for (auto const& diagnostic : all) {
-                r.out += std::format(
+                v.out() += std::format(
                   "{}:{}:{}: {} {}",
                   diagnostic.value("path", std::string{}),
                   diagnostic.value("line", 0),
@@ -101,10 +101,15 @@ namespace dana {
                   diagnostic.value("severity", std::string{"diagnostic"}),
                   diagnostic.value("message", std::string{}));
                 if (diagnostic.contains("source") && diagnostic.at("source").is_string()) {
-                    r.out += " [" + diagnostic.at("source").get<std::string>() + "]";
+                    v.out() += " [" + diagnostic.at("source").get<std::string>() + "]";
                 }
-                r.out += '\n';
+                v.out() += '\n';
             }
+        }
+
+        static node_task execute_lsp_diagnostics(basic_context& ctx) {
+            execute_lsp_diagnostics_impl(ctx);
+            co_return;
         }
 
         void render_help_lsp_diagnostics(std::ostream& os) {
@@ -132,8 +137,8 @@ Options:
     DANA_TOOL({
       .name           = "lsp.diagnostics",
       .summary        = "Print the diagnostics the language server reports for the given files.",
-      .execute_fn     = &execute_lsp_diagnostics,
       .render_help_fn = &render_help_lsp_diagnostics,
+      .step_fn        = &execute_lsp_diagnostics,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

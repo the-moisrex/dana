@@ -12,8 +12,8 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_request(view const& v, result& r) {
-            auto opt = lsp_prompt::parse_common(v.args);
+        void execute_lsp_request_impl(basic_context& v) {
+            auto opt = lsp_prompt::parse_common(v.args());
 
             std::string                        method;
             std::optional<json>                params;
@@ -63,8 +63,13 @@ namespace dana {
 
             auto const results = lsp_prompt::run_sequence(v, opt, resolved, steps);
 
-            r.out  = results.back().dump(2);
-            r.out += '\n';
+            v.out()  = results.back().dump(2);
+            v.out() += '\n';
+        }
+
+        static node_task execute_lsp_request(basic_context& ctx) {
+            execute_lsp_request_impl(ctx);
+            co_return;
         }
 
         void render_help_lsp_request(std::ostream& os) {
@@ -94,8 +99,8 @@ Options:
     DANA_TOOL({
       .name           = "lsp.request",
       .summary        = "Send a raw LSP request to the language server and print the JSON result.",
-      .execute_fn     = &execute_lsp_request,
       .render_help_fn = &render_help_lsp_request,
+      .step_fn        = &execute_lsp_request,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

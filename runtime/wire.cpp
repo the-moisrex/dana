@@ -4,10 +4,10 @@
 
 #include <array>
 #include <cerrno>
+#include <cstdint>
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
-#include <cstdint>
 
 namespace dana {
 

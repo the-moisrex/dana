@@ -3,13 +3,13 @@
 #include "agent.hpp"
 #include "stage.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana::policy {
 

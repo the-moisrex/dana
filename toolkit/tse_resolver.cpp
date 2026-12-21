@@ -8,6 +8,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -22,7 +23,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include <cstdint>
 
 namespace dana::toolkit::tse {
 

@@ -3,12 +3,12 @@
 #include "strings.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <unistd.h>
-#include <cstdint>
 
 #if defined(_WIN32)
 #    include <filesystem>

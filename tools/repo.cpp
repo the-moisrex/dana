@@ -87,15 +87,15 @@ namespace dana {
             return value;
         }
 
-        repo_options parse_repo_args(view const& v) {
+        repo_options parse_repo_args(basic_context const& v) {
             repo_options opts;
-            for (std::size_t i = 0; i < v.args.size();) {
-                std::string_view const arg = v.args[i];
+            for (std::size_t i = 0; i < v.args().size();) {
+                std::string_view const arg = v.args()[i];
                 if (arg == "--format") {
-                    if (i + 1 >= v.args.size()) {
+                    if (i + 1 >= v.args().size()) {
                         throw usage_error{"repo: --format needs a value"};
                     }
-                    opts.format  = parse_format(v.args[i + 1]);
+                    opts.format  = parse_format(v.args()[i + 1]);
                     i           += 2;
                 } else if (arg.starts_with("--format=")) {
                     opts.format = parse_format(arg.substr(std::string_view{"--format="}.size()));
@@ -104,10 +104,10 @@ namespace dana {
                     opts.format = repo_format::tree;
                     ++i;
                 } else if (arg == "--depth") {
-                    if (i + 1 >= v.args.size()) {
+                    if (i + 1 >= v.args().size()) {
                         throw usage_error{"repo: --depth needs a value"};
                     }
-                    opts.depth_str  = v.args[i + 1];
+                    opts.depth_str  = v.args()[i + 1];
                     opts.depth      = parse_depth(opts.depth_str);
                     i              += 2;
                 } else if (arg.starts_with("--depth=")) {
@@ -268,7 +268,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_repo(view const& v, result& r) {
+    static void execute_repo_impl(basic_context& v) {
         // repo.sh scans every arg for --help/-h itself (before the git check);
         // the native dispatcher already intercepted those before we run.
 
@@ -292,7 +292,7 @@ namespace dana {
                     output += run_tree({dir}, tree_args);
                 }
             }
-            r.out = std::move(output);
+            v.out() = std::move(output);
             return;
         }
 
@@ -307,7 +307,7 @@ namespace dana {
                 }
                 visible.push_back(f);
             }
-            r.out = render_paths(visible);
+            v.out() = render_paths(visible);
             return;
         }
 
@@ -325,7 +325,12 @@ namespace dana {
             case repo_format::paths:
             case repo_format::tree: break; // handled above
         }
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_repo(basic_context& ctx) {
+        execute_repo_impl(ctx);
+        co_return;
     }
 
     static void render_help_repo(std::ostream& os) {
@@ -358,11 +363,11 @@ Arguments:
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
-      .name       = "repo",
-      .summary    = "Displays the repository's file structure using only git-tracked files. Useful for giving an AI "
-                    "a high-level view of the codebase.",
-      .execute_fn = &execute_repo,
+      .name    = "repo",
+      .summary = "Displays the repository's file structure using only git-tracked files. Useful for giving an AI "
+                 "a high-level view of the codebase.",
       .render_help_fn = &render_help_repo,
+      .step_fn        = &execute_repo,
       .category       = dana::tool_category::git,
     });
 

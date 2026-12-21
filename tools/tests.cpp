@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_tests(view const& v, result& r) {
+    static void execute_tests_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Review this code and identify the highest-value missing tests.
@@ -21,7 +21,7 @@ Prefer the smallest practical diff that materially improves confidence.
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         for (auto arg : sources.missing) {
             error += "Warning: File '" + std::string(arg) +
@@ -29,8 +29,13 @@ Prefer the smallest practical diff that materially improves confidence.
                      "regular file.\n";
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_tests(basic_context& ctx) {
+        execute_tests_impl(ctx);
+        co_return;
     }
 
     static void render_help_tests(std::ostream& os) {
@@ -46,8 +51,8 @@ Options:
     DANA_TOOL({
       .name           = "tests",
       .summary        = "Review this code and identify the highest-value missing tests.",
-      .execute_fn     = &execute_tests,
       .render_help_fn = &render_help_tests,
+      .step_fn        = &execute_tests,
       .category       = dana::tool_category::code,
     });
 

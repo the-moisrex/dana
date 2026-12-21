@@ -10,12 +10,12 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana::lsp {
 

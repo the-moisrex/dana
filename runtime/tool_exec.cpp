@@ -8,25 +8,25 @@
 #include "tool_registry.hpp"
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 
     namespace {
 
-        std::string body_of(result const& res) {
-            std::string body = res.out;
-            if (!res.err.empty()) {
+        std::string body_of(basic_context const& res) {
+            std::string body{res.out()};
+            if (!res.diagnostic_buffer().empty()) {
                 if (!body.empty() && !body.ends_with('\n')) {
                     body += '\n';
                 }
-                body += res.err;
+                body += res.diagnostic_buffer();
             }
             return body;
         }
@@ -199,7 +199,7 @@ namespace dana {
         // returns false when it has produced a final result (or short-circuited
         // on an error); the order below is the security/authorization contract.
         struct exec_pipeline {
-            view const*                 current = nullptr;
+            basic_context const*        current = nullptr;
             tool_call::call const*      call    = nullptr;
             catalog_context const*      ctx     = nullptr;
             tool_execute_options const* opts    = nullptr;
@@ -213,7 +213,7 @@ namespace dana {
 
         policy::engine& ensure_engine(exec_pipeline& state) {
             if (state.engine == nullptr) {
-                state.owned_engine = std::make_unique<policy::engine>(env_of(*state.current));
+                state.owned_engine = std::make_unique<policy::engine>(state.current->env());
                 state.engine       = state.owned_engine.get();
             }
             return *state.engine;
@@ -269,9 +269,9 @@ namespace dana {
         }
 
         bool step_capability(exec_pipeline& state) {
-            auto const& call = *state.call;
-            auto&       out  = *state.out;
-            access const granted  = state.current->granted & state.ctx->granted;
+            auto const&  call     = *state.call;
+            auto&        out      = *state.out;
+            access const granted  = state.current->granted() & state.ctx->granted;
             access const required = required_for_call(*state.desc, call);
             if (!covers(granted, required)) {
                 access const missing = required & ~granted;
@@ -308,10 +308,10 @@ namespace dana {
             if (state.desc->remote_exec_fn == nullptr) {
                 return true;
             }
-            auto& engine = ensure_engine(state);
+            auto&                          engine      = ensure_engine(state);
             std::vector<std::string> const policy_argv = remote_policy_argv(call.input);
             if (!opts.authorized) {
-                if (auto denied = authorize_call(call, *state.desc, opts, engine, policy_argv, env_of(*state.current))) {
+                if (auto denied = authorize_call(call, *state.desc, opts, engine, policy_argv, state.current->env())) {
                     out = std::move(*denied);
                     return false;
                 }
@@ -348,12 +348,12 @@ namespace dana {
         }
 
         bool step_policy(exec_pipeline& state) {
-            auto const& opts = *state.opts;
-            auto const& call = *state.call;
-            auto&       out  = *state.out;
+            auto const& opts   = *state.opts;
+            auto const& call   = *state.call;
+            auto&       out    = *state.out;
             auto&       engine = ensure_engine(state);
             if (!opts.authorized) {
-                if (auto denied = authorize_call(call, *state.desc, opts, engine, state.argv, env_of(*state.current))) {
+                if (auto denied = authorize_call(call, *state.desc, opts, engine, state.argv, state.current->env())) {
                     out = std::move(*denied);
                     return false;
                 }
@@ -388,7 +388,7 @@ namespace dana {
                 out.content       = out.error_message;
                 return false;
             }
-            std::string workdir = env_of(*state.current).working_dir.string();
+            std::string workdir = state.current->env().working_dir.string();
             if (auto const it = call.input.find("workdir"); it != call.input.end() && it->is_string()) {
                 workdir = it->get<std::string>();
             }
@@ -414,13 +414,14 @@ namespace dana {
             auto const& call = *state.call;
             auto&       out  = *state.out;
             try {
-                result const res = run_sub_tool(*state.current, call.name, state.argv, std::nullopt, nullptr, false);
-                out.content      = body_of(res);
-                out.folded       = res.folded;
+                basic_context const res =
+                  run_sub_tool(*state.current, call.name, state.argv, std::nullopt, nullptr, false);
+                out.content = body_of(res);
+                out.folded  = res.folded();
 
                 if (state.desc->output_schema != nullptr && opts.validate_output) {
                     try {
-                        nlohmann::json const parsed = nlohmann::json::parse(res.out);
+                        nlohmann::json const parsed = nlohmann::json::parse(res.out());
                         if (state.desc->compiled_output_schema != nullptr) {
                             state.desc->compiled_output_schema->validate(parsed);
                         } else {
@@ -472,7 +473,7 @@ namespace dana {
     } // namespace
 
     tool_result execute_tool(
-      view const&                 current,
+      basic_context const&        current,
       tool_call::call const&      call,
       catalog_context const&      ctx,
       tool_execute_options const& opts) {
@@ -494,24 +495,23 @@ namespace dana {
         return out;
     }
 
-    tool_batch_result run_tools_in_text(view const& current, std::string_view text, tool_batch_options const& opts) {
+    tool_batch_result
+    run_tools_in_text(basic_context const& current, std::string_view text, tool_batch_options const& opts) {
         return run_tool_calls(current, tool_call::extract(text), opts);
     }
 
     namespace {
 
         co_task<tool_result> execute_call_task(
-          view const&                 current,
+          basic_context const&        current,
           tool_call::call const&      call,
           catalog_context const&      ctx,
           tool_execute_options const& run_opts) {
             co_return execute_tool(current, call, ctx, run_opts);
         }
 
-        co_task<tool_batch_result> run_tool_calls_task(
-          view const&                 current,
-          std::vector<tool_call::call> calls,
-          tool_batch_options          opts) {
+        co_task<tool_batch_result>
+        run_tool_calls_task(basic_context const& current, std::vector<tool_call::call> calls, tool_batch_options opts) {
             tool_batch_result out;
             out.calls = std::move(calls);
             if (out.calls.empty()) {
@@ -534,14 +534,14 @@ namespace dana {
 
             catalog_context const ctx{
               .session_id   = {},
-              .workspace    = env_of(current).working_dir.string(),
-              .prior        = &prior_of(current),
+              .workspace    = current.env().working_dir.string(),
+              .prior        = &current.prior(),
               .chain        = &current,
               .ask_question = opts.ask_question ? &opts.ask_question : nullptr,
-              .granted      = current.granted,
+              .granted      = current.granted(),
             };
 
-            policy::engine engine(env_of(current));
+            policy::engine engine(current.env());
             engine.set_yes(opts.yes);
 
             nlohmann::ordered_json report = nlohmann::ordered_json::array();
@@ -575,16 +575,16 @@ namespace dana {
                 }
 
                 tool_execute_options run_opts;
-                run_opts.yes               = opts.yes;
-                run_opts.engine            = &engine;
-                run_opts.snapshot          = opts.snapshot;
-                run_opts.authorize         = opts.authorize;
-                run_opts.permission_policy = opts.permission_policy;
-                run_opts.ask               = opts.ask;
-                run_opts.on_always         = opts.on_always;
-                run_opts.ask_question      = opts.ask_question;
-                run_opts.background        = call.input.is_object() && call.input.value("background", false);
-                tool_result const res      = co_await execute_call_task(current, call, ctx, run_opts);
+                run_opts.yes                = opts.yes;
+                run_opts.engine             = &engine;
+                run_opts.snapshot           = opts.snapshot;
+                run_opts.authorize          = opts.authorize;
+                run_opts.permission_policy  = opts.permission_policy;
+                run_opts.ask                = opts.ask;
+                run_opts.on_always          = opts.on_always;
+                run_opts.ask_question       = opts.ask_question;
+                run_opts.background         = call.input.is_object() && call.input.value("background", false);
+                tool_result const res       = co_await execute_call_task(current, call, ctx, run_opts);
                 bool const        succeeded = ok(res);
                 if (opts.on_result) {
                     opts.on_result(call, res);
@@ -616,7 +616,7 @@ namespace dana {
     } // namespace
 
     tool_batch_result
-    run_tool_calls(view const& current, std::vector<tool_call::call> calls, tool_batch_options const& opts) {
+    run_tool_calls(basic_context const& current, std::vector<tool_call::call> calls, tool_batch_options const& opts) {
         return sync_wait(run_tool_calls_task(current, std::move(calls), opts));
     }
 

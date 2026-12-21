@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -21,7 +22,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 
@@ -327,12 +327,12 @@ namespace dana {
 
     } // namespace
 
-    static void execute_cpp_core(view const& v, result& r) {
-        auto const flags = parse_flags(v.args);
+    static void execute_cpp_core_impl(basic_context& v) {
+        auto const flags = parse_flags(v.args());
 
         // Listing and completion are cheap paths that do not need a snippet.
-        source_file source = load_guidelines(env_of(v), flags.refresh);
-        auto const  idx    = build_index(source, env_of(v), flags);
+        source_file source = load_guidelines(v.env(), flags.refresh);
+        auto const  idx    = build_index(source, v.env(), flags);
 
         if (flags.list) {
             std::string filter;
@@ -342,11 +342,11 @@ namespace dana {
                 }
                 filter += value;
             }
-            r.out = render_listing(idx, filter);
+            v.out() = render_listing(idx, filter);
             return;
         }
         if (flags.sections) {
-            r.out = render_sections(idx);
+            v.out() = render_sections(idx);
             return;
         }
         if (flags.coverage) {
@@ -361,7 +361,7 @@ namespace dana {
                                                                    : "category";
                 out             += std::format("{}: {}\n", row.key, kind);
             }
-            r.out = std::move(out);
+            v.out() = std::move(out);
             return;
         }
         if (flags.info) {
@@ -372,7 +372,7 @@ namespace dana {
                 }
                 return;
             }
-            r.out = render_info(*rows.front());
+            v.out() = render_info(*rows.front());
             return;
         }
         if (flags.search) {
@@ -384,7 +384,7 @@ namespace dana {
                 }
                 return;
             }
-            r.out = render_resolved(source.text, rows, flags.max_sections, flags.brief);
+            v.out() = render_resolved(source.text, rows, flags.max_sections, flags.brief);
             return;
         }
         if (!flags.positional.empty()) {
@@ -402,7 +402,7 @@ namespace dana {
                 }
                 return;
             }
-            r.out = render_resolved(source.text, rows, flags.max_sections, flags.brief);
+            v.out() = render_resolved(source.text, rows, flags.max_sections, flags.brief);
             return;
         }
 
@@ -413,10 +413,10 @@ namespace dana {
             snippet = read_snippet_file(*flags.suggest_file);
         } else if (flags.snippet_file) {
             snippet = read_snippet_file(*flags.snippet_file);
-        } else if (!v.text.empty()) {
-            snippet = std::string(v.text);
-        } else if (in_of(v).available()) {
-            snippet = std::string(in_of(v).text());
+        } else if (!v.text().empty()) {
+            snippet = std::string(v.text());
+        } else if (v.input().available()) {
+            snippet = std::string(v.input().text());
         }
 
         if (snippet.empty()) {
@@ -432,7 +432,12 @@ namespace dana {
         if (hits.empty() && flags.required) {
             throw soft_error{"cpp.core: no Core Guidelines rule matched the snippet\n"};
         }
-        r.out = render_hits(source.text, hits, flags.brief, flags.max_sections);
+        v.out() = render_hits(source.text, hits, flags.brief, flags.max_sections);
+    }
+
+    static node_task execute_cpp_core(basic_context& ctx) {
+        execute_cpp_core_impl(ctx);
+        co_return;
     }
 
     static void render_help_cpp_core(std::ostream& os) {
@@ -487,8 +492,8 @@ Examples:
     DANA_TOOL({
       .name             = "cpp.core",
       .summary          = "Look up C++ Core Guidelines sections or append the ones related to a snippet.",
-      .execute_fn       = &execute_cpp_core,
       .render_help_fn   = &render_help_cpp_core,
+      .step_fn          = &execute_cpp_core,
       .role             = chain_role::sink,
       .complete_fn      = &complete_cpp_core,
       .append_context   = true,

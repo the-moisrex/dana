@@ -3,8 +3,8 @@
 // per-result truncation. Every side effect is injected, so no provider or
 // network is involved.
 
-#include "../../agents/loop.hpp"
 #include "../../agents/turn_driver.hpp"
+#include "../../runtime/co_task.hpp"
 
 #include <cstddef>
 #include <iostream>
@@ -57,7 +57,7 @@ namespace {
             return std::optional<std::string>{};
         };
 
-        auto const result = dana::agents::run_turn_driver("task", options, io);
+        auto const result = dana::sync_wait(dana::agents::run_turn_driver("task", options, io));
         check_equal(result.turns, std::size_t{1}, "one turn");
         check_equal(result.answer, "done", "the answer is the context");
         check_equal(result.transcript, "done\n", "the transcript holds the answer");
@@ -84,7 +84,7 @@ namespace {
             return std::nullopt;
         };
 
-        auto const result = dana::agents::run_turn_driver("task", options, io);
+        auto const result = dana::sync_wait(dana::agents::run_turn_driver("task", options, io));
         check_equal(result.turns, std::size_t{2}, "two turns");
         check_equal(result.answer, "finished", "the last answer wins");
         check_equal(prompts.size(), std::size_t{2}, "two prompts");
@@ -118,7 +118,7 @@ namespace {
             return std::nullopt;
         };
 
-        auto const result = dana::agents::run_turn_driver("task", options, io);
+        auto const result = dana::sync_wait(dana::agents::run_turn_driver("task", options, io));
         check_equal(result.turns, std::size_t{2}, "native: two turns");
         check_equal(prompts.size(), std::size_t{2}, "native: two prompts");
         check_equal(prompts[1], "", "native: tool results are not sent as a user prompt");
@@ -145,7 +145,7 @@ namespace {
             return std::nullopt;
         };
 
-        auto const result = dana::agents::run_turn_driver("task", options, io);
+        auto const result = dana::sync_wait(dana::agents::run_turn_driver("task", options, io));
         check_equal(result.transcript,
                     "Let me check.\n\n### Tool: cli\nhi\n\nfinished\n",
                     "chat: the transcript replaces the call JSON with its result");
@@ -165,7 +165,7 @@ namespace {
             return std::optional<std::string>{"### Tool: cli\nok"};
         };
 
-        auto const result = dana::agents::run_turn_driver("task", options, io);
+        auto const result = dana::sync_wait(dana::agents::run_turn_driver("task", options, io));
         check_equal(turns, 3, "the turn budget is honoured");
         check(result.exhausted, "exhausted");
         check_equal(result.answer, "still calling", "the last answer is kept");
@@ -193,7 +193,7 @@ namespace {
             final_flags.push_back(final);
         };
 
-        auto const result = dana::agents::run_turn_driver("task", options, io);
+        auto const result = dana::sync_wait(dana::agents::run_turn_driver("task", options, io));
         check_equal(final_flags.size(), std::size_t{2}, "final flag set every turn");
         check(!final_flags.at(0), "first step is not final");
         check(final_flags.at(1), "last step is final");
@@ -218,7 +218,7 @@ namespace {
             return std::string{"<background-result kind=\"shell\" id=\"s1\">done</background-result>"};
         };
 
-        auto const result = dana::agents::run_turn_driver("task", options, io);
+        auto const result = dana::sync_wait(dana::agents::run_turn_driver("task", options, io));
         check_equal(prompts.size(), std::size_t{2}, "background: one turn per step");
         check(prompts.at(0).contains("<background-result"), "background: injected into the first step");
         check(prompts.at(1).contains("<background-result"), "background: injected into the next step");
@@ -241,7 +241,7 @@ namespace {
             return "### Tool: cli\nok";
         };
 
-        auto const result = dana::agents::run_turn_driver("task", options, io);
+        auto const result = dana::sync_wait(dana::agents::run_turn_driver("task", options, io));
         check_equal(turns, 100, "max_turns 0 does not cap the loop");
         check(!result.exhausted, "an unlimited loop is not exhausted");
         check_equal(result.answer, "done", "the final answer ends the loop");
@@ -260,7 +260,7 @@ namespace {
             return std::optional<std::string>{"unused"};
         };
 
-        auto const result = dana::agents::run_turn_driver("task", options, io);
+        auto const result = dana::sync_wait(dana::agents::run_turn_driver("task", options, io));
         check(result.status != 0, "the failure is reported");
         check_equal(result.answer, "partial", "the partial answer is kept");
         check_equal(result.turns, std::size_t{1}, "the loop stops at the failure");
@@ -285,7 +285,7 @@ namespace {
         // The non-final step calls run_tools once, so the status callback fires;
         // the final step is a wrap-up and never executes a call.
         options.max_turns = 2;
-        (void) dana::agents::run_turn_driver("task", options, io);
+        (void) dana::sync_wait(dana::agents::run_turn_driver("task", options, io));
         check_equal(streamed, "### Tool: cli\nok", "the tool block is streamed when asked");
     }
 
@@ -371,7 +371,7 @@ namespace {
             };
         };
 
-        auto const result = dana::agents::run_turn_driver("task", options, io, policy);
+        auto const result = dana::sync_wait(dana::agents::run_turn_driver("task", options, io, policy));
         check_equal(result.turns, std::size_t{2}, "policy: two turns");
         check_equal(prompts[1], "nudge", "policy: nudge prompt is sent");
         check_equal(result.answer, "first", "policy: keep_previous restores the earlier answer");
@@ -396,7 +396,7 @@ namespace {
         };
 
         auto const result =
-          dana::agents::run_turn_driver("task", options, io, dana::agents::standard_turn_policy(false));
+          dana::sync_wait(dana::agents::run_turn_driver("task", options, io, dana::agents::standard_policy(false)));
         check_equal(result.turns, std::size_t{3}, "refusal: retried once then recovers");
         check_equal(result.answer, "finished", "refusal: the retry can recover");
         check(prompts[1].starts_with("STOP."), "refusal: the retry sends the nudge");
@@ -415,7 +415,7 @@ namespace {
         };
 
         auto const result =
-          dana::agents::run_turn_driver("task", options, io, dana::agents::standard_turn_policy(false));
+          dana::sync_wait(dana::agents::run_turn_driver("task", options, io, dana::agents::standard_policy(false)));
         check_equal(turns, 4, "refusal: three retries then stop");
         check_equal(result.answer, "I cannot access the workspace.", "refusal: the refusal is the final answer");
     }
@@ -440,7 +440,7 @@ namespace {
         };
 
         auto const result =
-          dana::agents::run_turn_driver("task", options, io, dana::agents::standard_turn_policy(false));
+          dana::sync_wait(dana::agents::run_turn_driver("task", options, io, dana::agents::standard_policy(false)));
         check_equal(result.turns, std::size_t{3}, "typographic refusal: retried");
         check_equal(result.answer, "finished", "typographic refusal: the retry can recover");
     }
@@ -464,7 +464,7 @@ namespace {
         };
 
         auto const result =
-          dana::agents::run_turn_driver("task", options, io, dana::agents::standard_turn_policy(false));
+          dana::sync_wait(dana::agents::run_turn_driver("task", options, io, dana::agents::standard_policy(false)));
         check_equal(result.turns, std::size_t{3}, "wasn't able: retried");
         check_equal(result.answer, "finished", "wasn't able: the retry can recover");
     }
@@ -488,7 +488,7 @@ namespace {
         };
 
         auto const result =
-          dana::agents::run_turn_driver("task", options, io, dana::agents::standard_turn_policy(true));
+          dana::sync_wait(dana::agents::run_turn_driver("task", options, io, dana::agents::standard_policy(true)));
         check_equal(result.turns, std::size_t{3}, "patch answer: retried");
         check_equal(result.answer, "finished", "patch answer: the retry can recover");
     }
@@ -509,7 +509,7 @@ namespace {
         };
 
         auto const result =
-          dana::agents::run_turn_driver("task", options, io, dana::agents::standard_turn_policy(true, 1));
+          dana::sync_wait(dana::agents::run_turn_driver("task", options, io, dana::agents::standard_policy(true, 1)));
         check_equal(result.turns, std::size_t{2}, "marker: ends the loop");
         check_equal(result.answer, "```cpp\npatch\n```", "marker: the previous answer is kept");
     }
@@ -537,7 +537,7 @@ namespace {
         };
 
         auto const result =
-          dana::agents::run_turn_driver("task", options, io, dana::agents::standard_turn_policy(false));
+          dana::sync_wait(dana::agents::run_turn_driver("task", options, io, dana::agents::standard_policy(false)));
         check_equal(result.turns, std::size_t{3}, "site tools: trigger a retry");
         check_equal(result.answer, "finished", "site tools: the retry can recover");
     }
@@ -561,7 +561,7 @@ namespace {
         };
 
         auto const result =
-          dana::agents::run_turn_driver("task", options, io, dana::agents::standard_turn_policy(true));
+          dana::sync_wait(dana::agents::run_turn_driver("task", options, io, dana::agents::standard_policy(true)));
         check_equal(result.turns, std::size_t{3}, "no action: retried");
         check_equal(result.answer, "finished", "no action: the retry can recover");
     }
@@ -597,7 +597,7 @@ namespace {
         };
 
         auto const result =
-          dana::agents::run_turn_driver("task", options, io, dana::agents::standard_turn_policy(false));
+          dana::sync_wait(dana::agents::run_turn_driver("task", options, io, dana::agents::standard_policy(false)));
         check_equal(result.turns, std::size_t{4}, "failed edit: DONE is retried");
         check_equal(result.answer, "finished", "failed edit: the retry can recover");
         check(prompts[2].find("last tool call failed") != std::string::npos,
@@ -617,7 +617,7 @@ namespace {
         };
 
         auto const result =
-          dana::agents::run_turn_driver("task", options, io, dana::agents::standard_turn_policy(false));
+          dana::sync_wait(dana::agents::run_turn_driver("task", options, io, dana::agents::standard_policy(false)));
         check_equal(turns, 1, "plain answer: ends the loop");
         check_equal(result.answer, "done", "plain answer: the answer is kept");
     }

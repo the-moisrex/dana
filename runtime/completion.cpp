@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <clocale>
+#include <cstdint>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -16,7 +17,6 @@
 #include <sstream>
 #include <string>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 

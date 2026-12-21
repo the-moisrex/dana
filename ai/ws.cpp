@@ -232,8 +232,8 @@ namespace dana::ai {
             throw ws_error("websocket handshake failed: HTTP " + std::to_string(status));
         }
 
-        m_easy                = easy;
-        m_multi               = multi;
+        m_easy               = easy;
+        m_multi              = multi;
         curl_socket_t socket = CURL_SOCKET_BAD;
         curl_easy_getinfo(easy, CURLINFO_ACTIVESOCKET, &socket);
         m_socket = static_cast<int>(socket);

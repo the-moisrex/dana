@@ -15,14 +15,14 @@ namespace dana {
         constexpr std::string_view kSummary =
           "Restrict every file prompt in the same batch to one directory (fuzzy-picked when no directory is given).";
 
-        void execute_files_scope(view const& v, result& r) {
-            file_filter const filter = file_filter::from(prior_of(v), env_of(v));
+        void execute_files_scope_impl(basic_context& v) {
+            file_filter const filter = file_filter::from(v.prior(), v.env());
 
             bool        clear = false;
             bool        list  = false;
             std::string wanted;
 
-            for (auto const arg : v.args) {
+            for (auto const arg : v.args()) {
                 if (arg == "--clear") {
                     clear = true;
                 } else if (arg == "--list") {
@@ -40,7 +40,7 @@ namespace dana {
             if (clear) {
                 root.clear();
             } else if (!wanted.empty()) {
-                auto const resolved = filter.resolve(env_of(v), wanted);
+                auto const resolved = filter.resolve(v.env(), wanted);
                 if (!resolved) {
                     throw usage_error{"files.scope: directory not found: " + wanted};
                 }
@@ -53,9 +53,9 @@ namespace dana {
                     root = resolved->lexically_normal();
                 }
             } else {
-                auto const picked = select_directories(env_of(v), filter);
+                auto const picked = select_directories(v.env(), filter);
                 if (picked.empty()) {
-                    r.err = "files.scope: no directory selected\n";
+                    v.diagnostic_buffer() = "files.scope: no directory selected\n";
                     return;
                 }
                 std::error_code ec;
@@ -65,11 +65,17 @@ namespace dana {
                 }
             }
 
-            r.published.set(fact_keys::file_root, root.generic_string());
+            v.published().set(fact_keys::file_root, root.generic_string());
 
             if (list || clear) {
-                r.err = clear ? "files.scope: cleared\n" : "files.scope: " + root.generic_string() + "\n";
+                v.diagnostic_buffer() =
+                  clear ? "files.scope: cleared\n" : "files.scope: " + root.generic_string() + "\n";
             }
+        }
+
+        static node_task execute_files_scope(basic_context& ctx) {
+            execute_files_scope_impl(ctx);
+            co_return;
         }
 
         void render_help_files_scope(std::ostream& os) {
@@ -106,8 +112,8 @@ Examples:
     DANA_TOOL({
       .name           = "files.scope",
       .summary        = kSummary,
-      .execute_fn     = &execute_files_scope,
       .render_help_fn = &render_help_files_scope,
+      .step_fn        = &execute_files_scope,
       .files          = file_effect::filters,
       .category       = dana::tool_category::core,
     });

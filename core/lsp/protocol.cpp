@@ -5,11 +5,11 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdint>
 #include <format>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <cstdint>
 
 namespace dana::lsp {
 

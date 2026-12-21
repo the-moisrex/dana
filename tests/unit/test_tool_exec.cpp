@@ -61,8 +61,8 @@ namespace {
             env.resolve_input_file = &resolve_existing;
         }
 
-        [[nodiscard]] view make() {
-            return view{.name = "test", .args = {}, .text = {}, .prior_ = &prior, .env_ = &env, .in_ = &in};
+        [[nodiscard]] basic_context make() {
+            return basic_context("test", {}, prior, env, in);
         }
     };
 

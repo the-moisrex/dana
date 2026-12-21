@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -19,7 +20,6 @@
 #include <unistd.h>
 #include <unordered_set>
 #include <vector>
-#include <cstdint>
 
 namespace dana::toolkit {
 

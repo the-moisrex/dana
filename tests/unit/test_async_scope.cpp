@@ -48,9 +48,9 @@ int main() {
     using namespace std::chrono_literals;
 
     {
-        dana::inline_executor exec;
-        bool ran_a = false;
-        bool ran_b = false;
+        dana::inline_executor           exec;
+        bool                            ran_a = false;
+        bool                            ran_b = false;
         std::vector<dana::co_task<int>> tasks;
         tasks.push_back(delayed(exec, 1, 5ms, ran_a));
         tasks.push_back(delayed(exec, 2, 1ms, ran_b));
@@ -63,9 +63,9 @@ int main() {
     }
 
     {
-        dana::event_loop_executor exec;
-        bool ran_a = false;
-        bool ran_b = false;
+        dana::event_loop_executor       exec;
+        bool                            ran_a = false;
+        bool                            ran_b = false;
         std::vector<dana::co_task<int>> tasks;
         tasks.push_back(delayed(exec, 10, 20ms, ran_a));
         tasks.push_back(delayed(exec, 20, 1ms, ran_b));
@@ -87,9 +87,9 @@ int main() {
     }
 
     {
-        dana::event_loop_executor exec;
-        dana::cancel_source cancel;
-        bool ran_loser = false;
+        dana::event_loop_executor       exec;
+        dana::cancel_source             cancel;
+        bool                            ran_loser = false;
         std::vector<dana::co_task<int>> tasks;
         tasks.push_back(observe_cancel(exec, cancel.token()));
         tasks.push_back(delayed(exec, 99, 1ms, ran_loser));
@@ -110,8 +110,8 @@ int main() {
     }
 
     {
-        dana::inline_executor exec;
-        dana::cancel_source cancel;
+        dana::inline_executor           exec;
+        dana::cancel_source             cancel;
         std::vector<dana::co_task<int>> tasks;
         tasks.push_back(fail_after(exec, 1ms));
         tasks.push_back(observe_cancel(exec, cancel.token()));
@@ -119,7 +119,7 @@ int main() {
             auto values = co_await dana::async::when_all<int>(std::move(tasks), &cancel);
             co_return values[0].value_or(0);
         };
-        auto task = run();
+        auto task  = run();
         bool threw = false;
         try {
             dana::sync_wait(std::move(task));
@@ -132,8 +132,8 @@ int main() {
 
     {
         dana::inline_executor exec;
-        int counter = 0;
-        dana::async::scope scope;
+        int                   counter = 0;
+        dana::async::scope    scope;
         scope.spawn(scoped_work(exec, counter));
         scope.spawn(scoped_work(exec, counter));
         dana::sync_wait(scope.join());

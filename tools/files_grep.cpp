@@ -25,9 +25,9 @@ namespace dana {
             grep
         };
 
-        void execute_matching_files(view const& v, result& r, std::string_view target) {
+        void execute_matching_files(basic_context& v, std::string_view target) {
             auto fail = [&](std::string_view message) {
-                throw usage_error{std::string(v.name) + ": " + message + "\n"};
+                throw usage_error{std::string(v.name()) + ": " + message + "\n"};
             };
             auto                     backend     = search_backend::automatic;
             bool                     ignore_case = false;
@@ -35,13 +35,13 @@ namespace dana {
             std::vector<std::string> forwarded;
             std::vector<std::string> operands;
             bool                     literal = false;
-            for (std::size_t i = 0; i < v.args.size(); ++i) {
-                auto const arg   = v.args[i];
+            for (std::size_t i = 0; i < v.args().size(); ++i) {
+                auto const arg   = v.args()[i];
                 auto       value = [&]() -> std::string {
-                    if (i + 1 >= v.args.size()) {
+                    if (i + 1 >= v.args().size()) {
                         fail(std::string(arg) + " requires a value");
                     }
-                    return std::string(v.args[++i]);
+                    return std::string(v.args()[++i]);
                 };
                 if (literal) {
                     operands.emplace_back(arg);
@@ -73,7 +73,7 @@ namespace dana {
                 fail("expected PATTERN [PATH]");
             }
 
-            file_filter const filter = file_filter::from(prior_of(v), env_of(v));
+            file_filter const filter = file_filter::from(v.prior(), v.env());
 
             // Probe availability, not search success: invalid regexes and I/O errors
             // must not silently switch engines. Explicit choices never fall back.
@@ -128,11 +128,11 @@ namespace dana {
             }
             auto const found = process::command(std::move(search)).capture_stderr().run();
             if (found.timed_out || (found.exit_code != 0 && found.exit_code != 1)) {
-                throw soft_error{std::string(v.name) + ": " + engine + " failed (exit " +
+                throw soft_error{std::string(v.name()) + ": " + engine + " failed (exit " +
                                  std::to_string(found.exit_code) + ")\n" + found.stderr_data + "\n"};
             }
             if (found.exit_code == 1 || found.stdout_data.empty()) {
-                throw soft_error{std::string(v.name) + ": no matches\n"};
+                throw soft_error{std::string(v.name()) + ": no matches\n"};
             }
 
             // NUL-delimited records preserve spaces, colons and newlines in names.
@@ -140,7 +140,7 @@ namespace dana {
             for (std::size_t begin = 0; begin < found.stdout_data.size();) {
                 auto const end = found.stdout_data.find('\0', begin);
                 if (end == std::string::npos || end == begin) {
-                    throw soft_error{std::string(v.name) + ": malformed " + engine + " path output\n"};
+                    throw soft_error{std::string(v.name()) + ": malformed " + engine + " path output\n"};
                 }
                 paths.push_back(found.stdout_data.substr(begin, end - begin));
                 begin = end + 1;
@@ -153,7 +153,7 @@ namespace dana {
                 std::error_code ec;
                 auto            absolute = std::filesystem::absolute(path, ec);
                 if (ec) {
-                    throw soft_error{std::string(v.name) + ": " + ec.message() + "\n"};
+                    throw soft_error{std::string(v.name()) + ": " + ec.message() + "\n"};
                 }
                 // The engine's own globs cover most patterns; this catches a
                 // path-shaped one and enforces the AND include groups.
@@ -164,13 +164,13 @@ namespace dana {
                 ++matched;
             }
             if (matched == 0) {
-                throw soft_error{std::string(v.name) + ": no matches\n"};
+                throw soft_error{std::string(v.name()) + ": no matches\n"};
             }
             std::vector<std::string_view> args(forwarded.begin(), forwarded.end());
             // No stdin: read would otherwise prefer the pipe over the matched files.
             // The parent's shared stdin remains available to later chain segments.
-            r      = run_sub_tool(v, target, args);
-            r.err += found.stderr_data;
+            v.adopt_output(run_sub_tool(v, target, args));
+            v.diagnostic_buffer() += found.stderr_data;
         }
 
         void render_matching_help(std::ostream& os, std::string_view name, std::string_view summary, bool read) {
@@ -203,12 +203,22 @@ namespace dana {
 
     } // namespace
 
-    static void execute_files_grep(view const& v, result& r) {
-        execute_matching_files(v, r, "files");
+    static void execute_files_grep_impl(basic_context& v) {
+        execute_matching_files(v, "files");
     }
 
-    static void execute_read_grep(view const& v, result& r) {
-        execute_matching_files(v, r, "read");
+    static node_task execute_files_grep(basic_context& ctx) {
+        execute_files_grep_impl(ctx);
+        co_return;
+    }
+
+    static void execute_read_grep_impl(basic_context& v) {
+        execute_matching_files(v, "read");
+    }
+
+    static node_task execute_read_grep(basic_context& ctx) {
+        execute_read_grep_impl(ctx);
+        co_return;
     }
 
     static void render_help_files_grep(std::ostream& os) {
@@ -222,16 +232,16 @@ namespace dana {
     DANA_TOOL({
       .name           = "files.grep",
       .summary        = kFilesGrepSummary,
-      .execute_fn     = &execute_files_grep,
       .render_help_fn = &render_help_files_grep,
+      .step_fn        = &execute_files_grep,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::core,
     });
     DANA_TOOL({
       .name           = "read.grep",
       .summary        = kReadGrepSummary,
-      .execute_fn     = &execute_read_grep,
       .render_help_fn = &render_help_read_grep,
+      .step_fn        = &execute_read_grep,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::core,
     });

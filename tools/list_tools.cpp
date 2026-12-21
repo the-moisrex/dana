@@ -9,13 +9,13 @@
 
 namespace dana {
 
-    static void execute_list_tools(view const& v, result& r) {
+    static void execute_list_tools_impl(basic_context& v) {
         // list.tools.sh runs init_prompt --no-files, so parse_arguments validates
         // and strips --head before the script's "takes no arguments" check; the
         // value is never used.
         head_lines_or_throw(v);
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            if (v.args[i] == "--head") {
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            if (v.args()[i] == "--head") {
                 ++i;
             } else {
                 throw usage_error{"prompt list.tools: takes no arguments\n"};
@@ -52,8 +52,13 @@ namespace dana {
             output += '\n';
         }
 
-        r.out          = std::move(output);
-        r.no_clipboard = true;
+        v.out() = std::move(output);
+        v.set_no_clipboard(true);
+    }
+
+    static node_task execute_list_tools(basic_context& ctx) {
+        execute_list_tools_impl(ctx);
+        co_return;
     }
 
     static void render_help_list_tools(std::ostream& os) {
@@ -73,8 +78,8 @@ See also: prompt list (short descriptions, one line per prompt).
       .name           = "list.tools",
       .summary        = "Print the full help text of every available prompt, one after another. Bash prompts are shown "
                         "via their --help output; .txt/.md prompts are printed in full.",
-      .execute_fn     = &execute_list_tools,
       .render_help_fn = &render_help_list_tools,
+      .step_fn        = &execute_list_tools,
       .category       = dana::tool_category::catalog,
     });
 

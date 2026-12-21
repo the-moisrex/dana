@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_benchmark(view const& v, result& r) {
+    static void execute_benchmark_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(You are a performance engineering expert.
@@ -38,12 +38,17 @@ Guidelines:
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_benchmark(basic_context& ctx) {
+        execute_benchmark_impl(ctx);
+        co_return;
     }
 
     static void render_help_benchmark(std::ostream& os) {
@@ -61,8 +66,8 @@ Options:
       .name           = "benchmark",
       .summary        = "Performance benchmarking prompt. Analyzes code and suggests concrete "
                         "benchmarks to measure performance.",
-      .execute_fn     = &execute_benchmark,
       .render_help_fn = &render_help_benchmark,
+      .step_fn        = &execute_benchmark,
       .category       = dana::tool_category::code,
     });
 

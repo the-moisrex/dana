@@ -10,7 +10,7 @@
 
 namespace dana {
 
-    static void execute_gdb(view const& v, result& r) {
+    static void execute_gdb_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         auto files = positional_args(v);
@@ -68,14 +68,19 @@ Running the command: `gdb -q --nh -batch -ex "help" -ex "help data" -ex "help br
         for (auto const& file : files) {
             std::filesystem::path p(file);
             if (std::filesystem::is_regular_file(p)) {
-                output += embed_file_block(p, opts, v.api_mode);
+                output += embed_file_block(p, opts, v.api_mode());
             } else {
                 error += std::format("Warning: File '{}' not found.\n", file);
             }
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_gdb(basic_context& ctx) {
+        execute_gdb_impl(ctx);
+        co_return;
     }
 
     static void render_help_gdb(std::ostream& os) {
@@ -92,8 +97,8 @@ Options:
       .name           = "gdb",
       .summary        = "Generates a prompt asking the LLM to write a GDB script that helps debug the specified "
                         "code (e.g., tracking variables in loops, pretty-printing).",
-      .execute_fn     = &execute_gdb,
       .render_help_fn = &render_help_gdb,
+      .step_fn        = &execute_gdb,
       .category       = dana::tool_category::code,
     });
 

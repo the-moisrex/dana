@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <random>
@@ -19,7 +20,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <cstdint>
 
 namespace dana::ai {
 
@@ -222,8 +222,7 @@ namespace dana::ai {
                     if (!expected_) {
                         lstrip(buffer_);
                         std::size_t digits = 0;
-                        while (
-                          digits < buffer_.size() && std::isdigit(static_cast<std::uint8_t>(buffer_[digits])) != 0)
+                        while (digits < buffer_.size() && std::isdigit(static_cast<std::uint8_t>(buffer_[digits])) != 0)
                         {
                             ++digits;
                         }

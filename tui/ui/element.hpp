@@ -8,9 +8,9 @@
 #include "../text.hpp"
 #include "../types.hpp"
 
+#include <cstdint>
 #include <string>
 #include <vector>
-#include <cstdint>
 
 namespace dana::tui {
 

@@ -72,9 +72,9 @@ namespace dana {
             return line;
         }
 
-        void execute_policy_list(view const& v, result& r) {
-            policy_list_options const opts = parse_list_args(v.args);
-            policy::engine const      engine(env_of(v));
+        void execute_policy_list_impl(basic_context& v) {
+            policy_list_options const opts = parse_list_args(v.args());
+            policy::engine const      engine(v.env());
 
             std::vector<policy::engine::rule_info> const rules = engine.rules();
             nlohmann::json                               array = nlohmann::json::array();
@@ -99,21 +99,26 @@ namespace dana {
                     });
                     continue;
                 }
-                r.out += rule_line(rule);
-                r.out += '\n';
+                v.out() += rule_line(rule);
+                v.out() += '\n';
             }
             if (opts.json) {
-                r.out += array.dump(2);
-                r.out += '\n';
+                v.out() += array.dump(2);
+                v.out() += '\n';
             }
-            if (!opts.json && r.out.empty()) {
-                r.out = "no matching policy rules\n";
+            if (!opts.json && v.out().empty()) {
+                v.out() = "no matching policy rules\n";
             }
         }
 
-        void execute_policy_reset(view const& v, result& r) {
+        static node_task execute_policy_list(basic_context& ctx) {
+            execute_policy_list_impl(ctx);
+            co_return;
+        }
+
+        void execute_policy_reset_impl(basic_context& v) {
             bool yes = false;
-            for (auto const& arg : v.args) {
+            for (auto const& arg : v.args()) {
                 if (arg == "--yes" || arg == "-y") {
                     yes = true;
                 } else {
@@ -124,14 +129,19 @@ namespace dana {
                 throw soft_error{"prompt policy.reset: this clears your user policy; pass --yes to confirm\n"};
             }
 
-            policy::engine engine(env_of(v));
+            policy::engine engine(v.env());
             if (engine.user_policy().empty()) {
                 throw soft_error{"prompt policy.reset: no user policy location (set XDG_CONFIG_HOME or HOME)\n"};
             }
             if (!engine.reset_user_policy()) {
                 throw soft_error{"prompt policy.reset: could not write " + engine.user_policy().string() + "\n"};
             }
-            r.out = "reset " + engine.user_policy().string() + "\n";
+            v.out() = "reset " + engine.user_policy().string() + "\n";
+        }
+
+        static node_task execute_policy_reset(basic_context& ctx) {
+            execute_policy_reset_impl(ctx);
+            co_return;
         }
 
         void render_help_policy_list(std::ostream& os) {
@@ -165,8 +175,8 @@ cannot redirect the reset. Project and environment rules are untouched.
     DANA_TOOL({
       .name           = "policy.list",
       .summary        = "Print the effective command policy with each rule's source and verdict.",
-      .execute_fn     = &execute_policy_list,
       .render_help_fn = &render_help_policy_list,
+      .step_fn        = &execute_policy_list,
       .category       = dana::tool_category::core,
     });
 
@@ -174,8 +184,8 @@ cannot redirect the reset. Project and environment rules are untouched.
     DANA_TOOL({
       .name           = "policy.reset",
       .summary        = "Clear the user command policy file (atomic, 0600, symlink-safe).",
-      .execute_fn     = &execute_policy_reset,
       .render_help_fn = &render_help_policy_reset,
+      .step_fn        = &execute_policy_reset,
       .category       = dana::tool_category::core,
     });
 

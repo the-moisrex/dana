@@ -1,7 +1,7 @@
 #pragma once
 
+#include "../core/strings.hpp"
 #include "sink_types.hpp"
-#include "tool_registry.hpp"
 
 #include <span>
 #include <string>
@@ -9,6 +9,8 @@
 #include <vector>
 
 namespace dana {
+
+    struct tool_descriptor;
 
     struct [[nodiscard]] prompt_invocation {
         std::string_view name;

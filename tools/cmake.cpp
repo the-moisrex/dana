@@ -58,7 +58,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_cmake(view const& v, result& r) {
+    static void execute_cmake_impl(basic_context& v) {
         // init_prompt -> parse_arguments runs first (validates --head); the script
         // then walks the remaining args for its own flags.
         auto const opts      = file_options_or_throw(v);
@@ -87,13 +87,13 @@ Please review the build setup, dependencies, and target structures.
 
         std::vector<std::string> files;
         std::string              search_dir;
-        if (!env_of(v).git_root.empty()) {
+        if (!v.env().git_root.empty()) {
             try {
-                files = git::tracked_files(env_of(v).git_root.string(), {"*CMakeLists.txt", "*.cmake"});
+                files = git::tracked_files(v.env().git_root.string(), {"*CMakeLists.txt", "*.cmake"});
             } catch (...) {
                 files.clear();
             }
-            search_dir = env_of(v).git_root.string();
+            search_dir = v.env().git_root.string();
         } else {
             for (auto& f :
                  split_lines(dana::process::run_command(
@@ -137,10 +137,15 @@ Please review the build setup, dependencies, and target structures.
               number_lines(trim_context_nl(content, opts.head_lines), opts.numbered),
               true,
               "    ");
-            output += render_file_block(f, header, body, {}, v.api_mode);
+            output += render_file_block(f, header, body, {}, v.api_mode());
         }
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_cmake(basic_context& ctx) {
+        execute_cmake_impl(ctx);
+        co_return;
     }
 
     static void render_help_cmake(std::ostream& os) {
@@ -161,8 +166,8 @@ Options:
       .name           = "cmake",
       .summary        = "Gathers all CMakeLists.txt and *.cmake files in the current project to provide full "
                         "context on the CMake build setup.",
-      .execute_fn     = &execute_cmake,
       .render_help_fn = &render_help_cmake,
+      .step_fn        = &execute_cmake,
       .category       = dana::tool_category::code,
     });
 

@@ -43,31 +43,33 @@ namespace {
         dana::facts        prior;
         dana::environment  env;
         dana::stdin_source input;
-        dana::result       out;
 
-        dana::view make_view(std::vector<std::string_view> const& args = {}) {
-            return dana::view{
-              .name   = "probe",
-              .args   = dana::text::string_views(args),
-              .text   = {},
-              .index  = 0,
-              .body   = {},
-              .prior_ = &prior,
-              .env_   = &env,
-              .in_    = &input,
-            };
+        dana::basic_context make(std::vector<std::string_view> const& args = {}) {
+            return dana::basic_context("probe", dana::text::string_views(args), prior, env, input);
         }
     };
 
     void test_hook_order_and_pipelines() {
         order.clear();
         dana::register_tool_hook(dana::tool_hook{
-          .pre  = [](dana::basic_context&) { order.emplace_back("pre1"); },
-          .post = [](dana::basic_context&) { order.emplace_back("post1"); },
+          .pre =
+            [](dana::basic_context&) {
+                order.emplace_back("pre1");
+            },
+          .post =
+            [](dana::basic_context&) {
+                order.emplace_back("post1");
+            },
         });
         dana::register_tool_hook(dana::tool_hook{
-          .pre  = [](dana::basic_context&) { order.emplace_back("pre2"); },
-          .post = [](dana::basic_context&) { order.emplace_back("post2"); },
+          .pre =
+            [](dana::basic_context&) {
+                order.emplace_back("pre2");
+            },
+          .post =
+            [](dana::basic_context&) {
+                order.emplace_back("post2");
+            },
         });
         dana::register_output_filter([](dana::basic_context&) {
             struct state {
@@ -87,10 +89,10 @@ namespace {
             };
         });
 
-        fixture                       f;
-        auto                          view = f.make_view();
-        dana::tool_descriptor         desc{.name = "probe", .step_fn = &probe_node};
-        dana::invoke_tool(desc, view, f.out);
+        fixture               f;
+        auto                  ctx = f.make();
+        dana::tool_descriptor desc{.name = "probe", .step_fn = &probe_node};
+        dana::invoke_tool(desc, ctx);
 
         check(order.size() == 4, "hooks run");
         if (order.size() == 4) {
@@ -99,8 +101,8 @@ namespace {
             check_equal(order[2], "post2", "first post is reverse registration order");
             check_equal(order[3], "post1", "second post is reverse registration order");
         }
-        check_equal(f.out.out, "[1]one\n[2]two\n", "output filter transforms each out chunk");
-        check_equal(f.out.stderr_buffer, "err\n", "err chunk not touched by out filter");
+        check_equal(ctx.out(), "[1]one\n[2]two\n", "output filter transforms each out chunk");
+        check_equal(ctx.err(), "err\n", "err chunk not touched by out filter");
     }
 
     void test_exit_hooks() {

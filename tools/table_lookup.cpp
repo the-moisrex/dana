@@ -2,14 +2,14 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 
-    static void execute_table_lookup(view const& v, result& r) {
+    static void execute_table_lookup_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output;
@@ -46,14 +46,19 @@ OUTPUT:
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         for (auto arg : sources.missing) {
             error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_table_lookup(basic_context& ctx) {
+        execute_table_lookup_impl(ctx);
+        co_return;
     }
 
     static void render_help_table_lookup(std::ostream& os) {
@@ -69,8 +74,8 @@ Options:
     DANA_TOOL({
       .name           = "table-lookup",
       .summary        = "Replace conditional logic with precomputed table lookups.",
-      .execute_fn     = &execute_table_lookup,
       .render_help_fn = &render_help_table_lookup,
+      .step_fn        = &execute_table_lookup,
       .category       = dana::tool_category::code,
     });
 

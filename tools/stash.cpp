@@ -54,10 +54,10 @@ namespace dana {
             std::optional<bool> here;
         };
 
-        stash_config parse_stash_config(view const& v) {
+        stash_config parse_stash_config(basic_context const& v) {
             stash_config cfg;
             bool         options = true;
-            for (std::string_view const arg : v.args) {
+            for (std::string_view const arg : v.args()) {
                 if (options && arg == "--") {
                     options = false;
                     continue;
@@ -106,7 +106,7 @@ namespace dana {
             bool                long_form = false;
         };
 
-        list_config parse_list_config(view const& v) {
+        list_config parse_list_config(basic_context const& v) {
             list_config cfg;
             bool        options = true;
             for (std::string_view const arg : positional_args(v)) {
@@ -143,7 +143,7 @@ namespace dana {
             std::optional<bool> here;
         };
 
-        show_config parse_show_config(view const& v) {
+        show_config parse_show_config(basic_context const& v) {
             show_config cfg;
             bool        options = true;
             for (std::string_view const arg : positional_args(v)) {
@@ -188,10 +188,10 @@ namespace dana {
             std::optional<bool> here;
         };
 
-        drop_config parse_drop_config(view const& v) {
+        drop_config parse_drop_config(basic_context const& v) {
             drop_config cfg;
             bool        options = true;
-            for (std::string_view const arg : v.args) {
+            for (std::string_view const arg : v.args()) {
                 if (options && arg == "--") {
                     options = false;
                     continue;
@@ -244,7 +244,7 @@ namespace dana {
             }
         }
 
-        void preflight_stash(view const& v) {
+        void preflight_stash(basic_context const& v) {
             auto const  cfg = parse_stash_config(v);
             std::string error;
             if (!stash::ensure_directory(cfg.here.value_or(false), error)) {
@@ -252,9 +252,9 @@ namespace dana {
             }
         }
 
-        void execute_stash(view const& v, result& r) {
+        void execute_stash_impl(basic_context& v) {
             auto const cfg = parse_stash_config(v);
-            if (v.chain == nullptr) {
+            if (v.chain() == nullptr) {
                 throw soft_error{"prompt stash: no chain state available\n"};
             }
 
@@ -269,18 +269,18 @@ namespace dana {
             if (!ec) {
                 rec.cwd = cwd.string();
             }
-            rec.git_root = env_of(v).git_root.string();
+            rec.git_root = v.env().git_root.string();
             rec.terminal = terminal::current();
             if (char const* run = std::getenv("PROMPT_HISTORY_CURRENT"); run != nullptr) {
                 rec.source_run = run;
             }
-            rec.redacted   = v.chain->redacted;
-            rec.incomplete = v.chain->incomplete;
-            rec.text       = v.chain->text;
-            if (v.head) {
-                rec.text = std::string(trim_context_lines(rec.text, *v.head));
+            rec.redacted   = v.chain()->redacted;
+            rec.incomplete = v.chain()->incomplete;
+            rec.text       = v.chain()->text;
+            if (v.head()) {
+                rec.text = std::string(trim_context_lines(rec.text, *v.head()));
             }
-            rec.known = cfg.artifacts_only ? v.chain->known : prior_of(v);
+            rec.known = cfg.artifacts_only ? v.chain()->known : v.prior();
 
             bool const here    = cfg.here.value_or(false);
             auto const path    = stash::path_for(cfg.name, here);
@@ -292,9 +292,9 @@ namespace dana {
                 throw soft_error{std::format("prompt stash: {}\n", error)};
             }
 
-            r.no_clipboard = true;
+            v.set_no_clipboard(true);
             if (!cfg.quiet) {
-                r.err = std::format(
+                v.diagnostic_buffer() = std::format(
                   "prompt stash: {} {} ({} bytes, {} facts)\n",
                   append && existed ? "appended to" : "wrote",
                   path.string(),
@@ -303,14 +303,19 @@ namespace dana {
             }
         }
 
-        void execute_stash_list(view const& v, result& r) {
+        static node_task execute_stash(basic_context& ctx) {
+            execute_stash_impl(ctx);
+            co_return;
+        }
+
+        void execute_stash_list_impl(basic_context& v) {
             auto const head = head_lines_or_throw(v);
             auto const cfg  = parse_list_config(v);
 
             std::vector<std::string> errors;
             auto const               records = stash::list(cfg.here, errors);
             for (auto const& error : errors) {
-                r.err += std::format("prompt stash.list: {}\n", error);
+                v.diagnostic_buffer() += std::format("prompt stash.list: {}\n", error);
             }
 
             if (cfg.json) {
@@ -318,12 +323,12 @@ namespace dana {
                 for (auto const& rec : records) {
                     array.push_back(nlohmann::json::parse(stash::display_json(rec)));
                 }
-                r.out       = array.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
-                r.out      += '\n';
+                v.out()     = array.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
+                v.out()    += '\n';
                 // JSON is machine-readable: redact in place so the dispatcher does not
                 // prepend the human redaction legend and corrupt the document.
-                auto clean  = sanitize::sanitize(r.out);
-                r.out       = std::move(clean.text);
+                auto clean  = sanitize::sanitize(v.out());
+                v.out()     = std::move(clean.text);
                 return;
             }
 
@@ -381,10 +386,15 @@ namespace dana {
             if (head) {
                 out = std::string(trim_context_lines(out, *head));
             }
-            r.out = std::move(out);
+            v.out() = std::move(out);
         }
 
-        void execute_stash_show(view const& v, result& r) {
+        static node_task execute_stash_list(basic_context& ctx) {
+            execute_stash_list_impl(ctx);
+            co_return;
+        }
+
+        void execute_stash_show_impl(basic_context& v) {
             auto const head = head_lines_or_throw(v);
             auto const cfg  = parse_show_config(v);
 
@@ -395,10 +405,10 @@ namespace dana {
             }
 
             if (cfg.json) {
-                r.out       = stash::display_json(*rec);
-                r.out      += '\n';
-                auto clean  = sanitize::sanitize(r.out);
-                r.out       = std::move(clean.text);
+                v.out()     = stash::display_json(*rec);
+                v.out()    += '\n';
+                auto clean  = sanitize::sanitize(v.out());
+                v.out()     = std::move(clean.text);
             } else {
                 std::string out = rec->text;
                 if (cfg.facts) {
@@ -417,17 +427,22 @@ namespace dana {
                 if (head) {
                     out = std::string(trim_context_lines(out, *head));
                 }
-                r.out = std::move(out);
+                v.out() = std::move(out);
             }
             if (rec->redacted) {
-                r.err += "prompt stash.show: note: the text contains redacted personal data\n";
+                v.diagnostic_buffer() += "prompt stash.show: note: the text contains redacted personal data\n";
             }
             if (rec->facts_redacted) {
-                r.err += "prompt stash.show: note: some facts contain redacted personal data\n";
+                v.diagnostic_buffer() += "prompt stash.show: note: some facts contain redacted personal data\n";
             }
         }
 
-        void execute_stash_drop(view const& v, result& r) {
+        static node_task execute_stash_show(basic_context& ctx) {
+            execute_stash_show_impl(ctx);
+            co_return;
+        }
+
+        void execute_stash_drop_impl(basic_context& v) {
             auto const cfg = parse_drop_config(v);
 
             std::vector<std::string> removed;
@@ -490,14 +505,20 @@ namespace dana {
                 throw soft_error{std::move(message)};
             }
             for (auto const& error : errors) {
-                r.err += std::format("prompt stash.drop: {}\n", error);
+                v.diagnostic_buffer() += std::format("prompt stash.drop: {}\n", error);
             }
             if (!cfg.quiet) {
                 for (auto const& item : removed) {
-                    r.err += std::format("prompt stash.drop: {} {}\n", cfg.dry_run ? "would remove" : "removed", item);
+                    v.diagnostic_buffer() +=
+                      std::format("prompt stash.drop: {} {}\n", cfg.dry_run ? "would remove" : "removed", item);
                 }
             }
-            r.no_clipboard = true;
+            v.set_no_clipboard(true);
+        }
+
+        static node_task execute_stash_drop(basic_context& ctx) {
+            execute_stash_drop_impl(ctx);
+            co_return;
         }
 
     } // namespace
@@ -609,8 +630,8 @@ Options:
       .name = "stash",
       .summary =
         "Save the whole chain state (context, facts and flags) so a later invocation can continue it with `.stashed`.",
-      .execute_fn     = &execute_stash,
       .render_help_fn = &render_help_stash,
+      .step_fn        = &execute_stash,
       .role           = chain_role::sink,
       .complete_fn    = &complete_stash_names,
       .preflight      = &preflight_stash,
@@ -621,8 +642,8 @@ Options:
     DANA_TOOL({
       .name           = "stash.list",
       .summary        = "List the saved chain snapshots, newest first.",
-      .execute_fn     = &execute_stash_list,
       .render_help_fn = &render_help_stash_list,
+      .step_fn        = &execute_stash_list,
       .record         = false,
       .category       = dana::tool_category::core,
     });
@@ -630,8 +651,8 @@ Options:
     DANA_TOOL({
       .name           = "stash.show",
       .summary        = "Print one saved chain snapshot's context.",
-      .execute_fn     = &execute_stash_show,
       .render_help_fn = &render_help_stash_show,
+      .step_fn        = &execute_stash_show,
       .complete_fn    = &complete_stash_names,
       .record         = false,
       .category       = dana::tool_category::core,
@@ -640,8 +661,8 @@ Options:
     DANA_TOOL({
       .name           = "stash.drop",
       .summary        = "Remove a saved chain snapshot.",
-      .execute_fn     = &execute_stash_drop,
       .render_help_fn = &render_help_stash_drop,
+      .step_fn        = &execute_stash_drop,
       .complete_fn    = &complete_stash_names,
       .record         = false,
       .category       = dana::tool_category::core,

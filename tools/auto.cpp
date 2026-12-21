@@ -156,14 +156,14 @@ namespace dana {
 
     } // namespace
 
-    static void execute_auto(view const& v, result& r) {
+    static void execute_auto_impl(basic_context& v) {
         std::string input_buffer;
-        bool        has_stdin = in_of(v).piped();
+        bool        has_stdin = v.input().piped();
 
         if (has_stdin) {
             // Command substitution strips every trailing newline; drop a trailing
             // carriage return too.
-            input_buffer = in_of(v).text();
+            input_buffer = v.input().text();
             while (!input_buffer.empty() && input_buffer.back() == '\n') {
                 input_buffer.pop_back();
             }
@@ -173,7 +173,7 @@ namespace dana {
         }
 
         if (input_buffer.empty()) {
-            input_buffer = clipboard_content(env_of(v));
+            input_buffer = clipboard_content(v.env());
         }
 
         std::string target_script              = "summarize";
@@ -225,7 +225,7 @@ namespace dana {
             }
         }
 
-        for (auto const arg : v.args) {
+        for (auto const arg : v.args()) {
             std::string arg_stock;
             if (is_stock_identifier(arg, arg_stock)) {
                 // The identifier is passed along as this prompt's argument.
@@ -277,8 +277,8 @@ namespace dana {
             }
         }
 
-        if (!in_of(v).piped() && target_script != "tse") {
-            if (auto id = clipboard_identifier(env_of(v))) {
+        if (!v.input().piped() && target_script != "tse") {
+            if (auto id = clipboard_identifier(v.env())) {
                 target_script = "tse";
                 want_analysis = true;
                 extra_args.push_back(*id);
@@ -326,7 +326,7 @@ namespace dana {
                             sub_args.push_back(a);
                         }
                     }
-                    for (auto const& a : v.args) {
+                    for (auto const& a : v.args()) {
                         sub_args.push_back(a);
                     }
                 }
@@ -338,9 +338,9 @@ namespace dana {
                     stdin_text = input_buffer + "\n";
                 }
 
-                result sub;
+                std::optional<basic_context> sub;
                 try {
-                    sub = run_sub_tool(v, targets[t], sub_args, stdin_text);
+                    sub.emplace(run_sub_tool(v, targets[t], sub_args, stdin_text));
                 } catch (tool_error const& err) {
                     combined += err.partial_output();
                     throw tool_error{err.exit_code(), err.what(), std::move(combined), err.no_clipboard(), has_stdin};
@@ -350,20 +350,20 @@ namespace dana {
                 if (!first_segment) {
                     combined += '\n';
                 }
-                combined      += sub.out;
+                combined      += sub->out();
                 first_segment  = false;
-                errors        += sub.err;
-                no_clipboard   = no_clipboard || sub.no_clipboard;
-                r.published.merge(sub.published, true);
+                errors        += sub->diagnostic_buffer();
+                no_clipboard   = no_clipboard || sub->no_clipboard();
+                v.published().merge(sub->published(), true);
             }
             // The echoed decision line comes first, then the dataset and, for a
             // stock identifier, the analysis instructions. The chain's stdin is
             // spent regardless of what the targets did.
-            r.out          = std::move(combined);
-            r.err          = std::move(errors);
-            r.no_clipboard = no_clipboard;
+            v.out()               = std::move(combined);
+            v.diagnostic_buffer() = std::move(errors);
+            v.set_no_clipboard(no_clipboard);
             if (has_stdin) {
-                in_of(v).spend();
+                v.input().spend();
             }
             return;
         }
@@ -376,6 +376,11 @@ namespace dana {
                          {},
                          false,
                          has_stdin};
+    }
+
+    static node_task execute_auto(basic_context& ctx) {
+        execute_auto_impl(ctx);
+        co_return;
     }
 
     static void render_help_auto(std::ostream& os) {
@@ -404,8 +409,8 @@ Options:
                         "easytrader/tsetmc/codal URL) delegates to 'tse' + 'tse.analyze'. Defaults to 'summarize' for English "
                         "and Farsi "
                         "text, or 'english' (translate) for other languages like Arabic.",
-      .execute_fn     = &execute_auto,
       .render_help_fn = &render_help_auto,
+      .step_fn        = &execute_auto,
       .category       = dana::tool_category::catalog,
     });
 

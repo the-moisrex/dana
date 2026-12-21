@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -19,7 +20,6 @@
 #include <tuple>
 #include <unistd.h>
 #include <vector>
-#include <cstdint>
 
 using namespace dana::tui;
 

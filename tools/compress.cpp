@@ -60,29 +60,29 @@ namespace dana {
             return value;
         }
 
-        void publish_project(project::info const& p, result& r) {
+        void publish_project(project::info const& p, basic_context& r) {
             if (!p.languages.empty()) {
-                r.published.set(fact_keys::project_language, project::to_string(p.languages.front()));
+                r.published().set(fact_keys::project_language, project::to_string(p.languages.front()));
             }
-            r.published.set(fact_keys::project_build, project::to_string(p.build));
+            r.published().set(fact_keys::project_build, project::to_string(p.build));
             if (p.build_dir) {
-                r.published.set(fact_keys::project_build_dir, p.build_dir->string());
+                r.published().set(fact_keys::project_build_dir, p.build_dir->string());
             }
-            r.published.set(fact_keys::project_package, project::to_string(p.package));
-            r.published.set(fact_keys::project_tests, project::to_string(p.tests));
+            r.published().set(fact_keys::project_package, project::to_string(p.package));
+            r.published().set(fact_keys::project_tests, project::to_string(p.tests));
         }
 
         // The intent and focus the engine reads, from the `keys::mode`/`keys::focus`
         // facts a preceding `.fix`/`.debug`/`.run` published. `--for` wins over the fact.
-        compress::signals base_signals(view const& v, std::string_view mode_override) {
+        compress::signals base_signals(basic_context const& v, std::string_view mode_override) {
             compress::signals base;
-            if (auto const prior = prior_of(v).get(fact_keys::mode)) {
+            if (auto const prior = v.prior().get(fact_keys::mode)) {
                 base.mode = signals::intent_from(*prior);
             }
             if (!mode_override.empty()) {
                 base.mode = signals::intent_from(mode_override);
             }
-            if (auto const prior = prior_of(v).get(fact_keys::focus)) {
+            if (auto const prior = v.prior().get(fact_keys::focus)) {
                 base.focus = signals::parse_focus(*prior);
             }
             return base;
@@ -109,7 +109,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_compress(view const& v, result& r) {
+    static void execute_compress_impl(basic_context& v) {
         compress::options                  opt;
         std::string                        mode_override;
         bool                               want_project = false;
@@ -117,8 +117,8 @@ namespace dana {
         bool                               dedup        = true;
         std::vector<std::filesystem::path> files;
 
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            std::string_view const arg = v.args[i];
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            std::string_view const arg = v.args()[i];
             if (arg == "--force" || arg == "-f") {
                 opt.force = true;
             } else if (arg == "--project") {
@@ -128,35 +128,35 @@ namespace dana {
             } else if (arg == kNoDedupFlag) {
                 dedup = false;
             } else if (arg == "--for") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress: --for needs a value"};
                 }
-                mode_override = std::string(v.args[i]);
+                mode_override = std::string(v.args()[i]);
             } else if (arg == "--level") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress: --level needs a value"};
                 }
-                opt.level = static_cast<int>(parse_size(v.args[i], "--level"));
+                opt.level = static_cast<int>(parse_size(v.args()[i], "--level"));
             } else if (arg == "--min-lines") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress: --min-lines needs a value"};
                 }
-                opt.min_lines = parse_size(v.args[i], "--min-lines");
+                opt.min_lines = parse_size(v.args()[i], "--min-lines");
             } else if (arg == "--budget") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress: --budget needs a value"};
                 }
-                opt.budget_lines = parse_size(v.args[i], "--budget");
+                opt.budget_lines = parse_size(v.args()[i], "--budget");
             } else if (arg == "--only") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress: --only needs a value"};
                 }
-                opt.only = split_list(v.args[i]);
+                opt.only = split_list(v.args()[i]);
             } else if (arg == "--skip") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress: --skip needs a value"};
                 }
-                opt.skip = split_list(v.args[i]);
+                opt.skip = split_list(v.args()[i]);
             } else if (arg.size() > 1 && arg.front() == '-') {
                 throw usage_error{"compress: unknown option " + std::string(arg)};
             } else {
@@ -170,8 +170,8 @@ namespace dana {
                 // then under the git root, then a fuzzy `git ls-files | fzf` match,
                 // so `prompt .compress history` finds `runtime/history.hpp`.
                 std::optional<std::filesystem::path> resolved;
-                if (env_of(v).resolve_input_file != nullptr) {
-                    resolved = env_of(v).resolve_input_file(arg);
+                if (v.env().resolve_input_file != nullptr) {
+                    resolved = v.env().resolve_input_file(arg);
                 }
                 if (!resolved) {
                     std::filesystem::path const literal(arg);
@@ -182,7 +182,7 @@ namespace dana {
                 if (!resolved) {
                     throw usage_error{"compress: no such file: " + std::string(arg)};
                 }
-                if (!file_filter::from(prior_of(v), env_of(v)).selected(*resolved)) {
+                if (!file_filter::from(v.prior(), v.env()).selected(*resolved)) {
                     continue;
                 }
                 files.push_back(*resolved);
@@ -191,14 +191,14 @@ namespace dana {
 
         compress::signals base = base_signals(v, mode_override);
         if (want_project || base.mode != signals::intent::general || !base.focus.empty()) {
-            base.project = project::detect(env_of(v).git_root, env_of(v));
-            publish_project(base.project, r);
+            base.project = project::detect(v.env().git_root, v.env());
+            publish_project(base.project, v);
         }
 
         // Drop the files an earlier chain segment already emitted and record the
         // ones this prompt keeps, so `.files X .compress X` does not repeat X.
         bool const had_files = !files.empty();
-        file_scope scope(prior_of(v));
+        file_scope scope(v.prior());
         if (dedup && !explain && had_files) {
             std::erase_if(files, [&](std::filesystem::path const& file) {
                 return scope.seen(file);
@@ -206,10 +206,10 @@ namespace dana {
             for (auto const& file : files) {
                 scope.mark(file);
             }
-            r.published.set(fact_keys::files, scope.fact());
+            v.published().set(fact_keys::files, scope.fact());
         }
 
-        bool const have_stdin = in_of(v).available();
+        bool const have_stdin = v.input().available();
         if (files.empty() && !have_stdin) {
             if (had_files) {
                 return; // every requested file was already emitted
@@ -219,8 +219,8 @@ namespace dana {
 
         std::string document;
         if (files.empty()) {
-            document = std::string(in_of(v).text());
-            in_of(v).spend();
+            document = std::string(v.input().text());
+            v.input().spend();
             if (!document.contains("```") && !document.contains("~~~")) {
                 std::string wrapped  = "```";
                 wrapped             += guess_lang(document);
@@ -233,20 +233,25 @@ namespace dana {
                 document  = std::move(wrapped);
             }
         } else if (explain) {
-            document = files_markdown(files, base.project, v.api_mode);
+            document = files_markdown(files, base.project, v.api_mode());
         }
 
         if (explain) {
             for (auto const& line : compress::explain(document, base, opt)) {
-                r.out += line;
-                r.out.push_back('\n');
+                v.out() += line;
+                v.out().push_back('\n');
             }
             return;
         }
 
         compress::report const rep = files.empty() ? compress::compress_document(document, base, opt)
-                                                   : compress::compress_files(files, base, opt, v.api_mode);
-        r.out                      = rep.text;
+                                                   : compress::compress_files(files, base, opt, v.api_mode());
+        v.out()                    = rep.text;
+    }
+
+    static node_task execute_compress(basic_context& ctx) {
+        execute_compress_impl(ctx);
+        co_return;
     }
 
     // `.compress.delegate`: teach an AI *how* to compress the context. It runs the
@@ -254,38 +259,38 @@ namespace dana {
     // per-region plan and the compressor catalog, then asks for one
     // `prompt .compress …` command. Because the command only tunes the
     // deterministic engine, the AI never sees or rewrites the content itself.
-    static void execute_compress_delegate(view const& v, result& r) {
+    static void execute_compress_delegate_impl(basic_context& v) {
         compress::options                  opt;
         std::string                        mode_override;
         std::vector<std::filesystem::path> files;
 
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            std::string_view const arg = v.args[i];
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            std::string_view const arg = v.args()[i];
             if (arg == "--for") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress.delegate: --for needs a value"};
                 }
-                mode_override = std::string(v.args[i]);
+                mode_override = std::string(v.args()[i]);
             } else if (arg == "--level") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress.delegate: --level needs a value"};
                 }
-                opt.level = static_cast<int>(parse_size(v.args[i], "--level"));
+                opt.level = static_cast<int>(parse_size(v.args()[i], "--level"));
             } else if (arg == "--min-lines") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress.delegate: --min-lines needs a value"};
                 }
-                opt.min_lines = parse_size(v.args[i], "--min-lines");
+                opt.min_lines = parse_size(v.args()[i], "--min-lines");
             } else if (arg == "--only") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress.delegate: --only needs a value"};
                 }
-                opt.only = split_list(v.args[i]);
+                opt.only = split_list(v.args()[i]);
             } else if (arg == "--skip") {
-                if (++i >= v.args.size()) {
+                if (++i >= v.args().size()) {
                     throw usage_error{"compress.delegate: --skip needs a value"};
                 }
-                opt.skip = split_list(v.args[i]);
+                opt.skip = split_list(v.args()[i]);
             } else if (arg.size() > 1 && arg.front() == '-') {
                 throw usage_error{"compress.delegate: unknown option " + std::string(arg)};
             } else {
@@ -294,8 +299,8 @@ namespace dana {
                     throw usage_error{"compress.delegate: " + std::string(arg) + " is a directory, not a file"};
                 }
                 std::optional<std::filesystem::path> resolved;
-                if (env_of(v).resolve_input_file != nullptr) {
-                    resolved = env_of(v).resolve_input_file(arg);
+                if (v.env().resolve_input_file != nullptr) {
+                    resolved = v.env().resolve_input_file(arg);
                 }
                 if (!resolved) {
                     std::filesystem::path const literal(arg);
@@ -306,7 +311,7 @@ namespace dana {
                 if (!resolved) {
                     throw usage_error{"compress.delegate: no such file: " + std::string(arg)};
                 }
-                if (!file_filter::from(prior_of(v), env_of(v)).selected(*resolved)) {
+                if (!file_filter::from(v.prior(), v.env()).selected(*resolved)) {
                     continue;
                 }
                 files.push_back(*resolved);
@@ -314,18 +319,18 @@ namespace dana {
         }
 
         compress::signals base = base_signals(v, mode_override);
-        base.project           = project::detect(env_of(v).git_root, env_of(v));
-        publish_project(base.project, r);
+        base.project           = project::detect(v.env().git_root, v.env());
+        publish_project(base.project, v);
 
-        bool const have_stdin = in_of(v).available();
+        bool const have_stdin = v.input().available();
         if (files.empty() && !have_stdin) {
             throw soft_error{"compress.delegate: no FILE arguments and no piped input"};
         }
 
         std::string document;
         if (files.empty()) {
-            document = std::string(in_of(v).text());
-            in_of(v).spend();
+            document = std::string(v.input().text());
+            v.input().spend();
             if (!document.contains("```") && !document.contains("~~~")) {
                 std::string wrapped  = "```";
                 wrapped             += guess_lang(document);
@@ -338,7 +343,7 @@ namespace dana {
                 document  = std::move(wrapped);
             }
         } else {
-            document = files_markdown(files, base.project, v.api_mode);
+            document = files_markdown(files, base.project, v.api_mode());
         }
 
         std::string out;
@@ -388,8 +393,13 @@ namespace dana {
           "- A region marked `keep (focal)` is the file under repair; never try to compress it.\n"
           "- List the files exactly as they appear above, and always include the extension.\n";
 
-        r.published.set(fact_keys::expect, "command:prompt");
-        r.out = std::move(out);
+        v.published().set(fact_keys::expect, "command:prompt");
+        v.out() = std::move(out);
+    }
+
+    static node_task execute_compress_delegate(basic_context& ctx) {
+        execute_compress_delegate_impl(ctx);
+        co_return;
     }
 
     static void render_help_compress(std::ostream& os) {
@@ -445,41 +455,46 @@ Options:
         }
     }
 
-    static void execute_compress_list(view const& v, result& r) {
-        for (auto const& arg : v.args) {
+    static void execute_compress_list_impl(basic_context& v) {
+        for (auto const& arg : v.args()) {
             if (!arg.empty()) {
                 throw usage_error{"compress.list: takes no arguments"};
             }
         }
 
-        if (auto const lang = prior_of(v).get(fact_keys::project_language)) {
-            r.out = "language: " + std::string(*lang);
-            if (auto const b = prior_of(v).get(fact_keys::project_build)) {
-                r.out += " · build: " + std::string(*b);
+        if (auto const lang = v.prior().get(fact_keys::project_language)) {
+            v.out() = "language: " + std::string(*lang);
+            if (auto const b = v.prior().get(fact_keys::project_build)) {
+                v.out() += " · build: " + std::string(*b);
             }
-            if (auto const d = prior_of(v).get(fact_keys::project_build_dir)) {
-                r.out += " (" + std::string(*d) + ")";
+            if (auto const d = v.prior().get(fact_keys::project_build_dir)) {
+                v.out() += " (" + std::string(*d) + ")";
             }
-            if (auto const p = prior_of(v).get(fact_keys::project_package)) {
-                r.out += " · pkg: " + std::string(*p);
+            if (auto const p = v.prior().get(fact_keys::project_package)) {
+                v.out() += " · pkg: " + std::string(*p);
             }
-            if (auto const t = prior_of(v).get(fact_keys::project_tests)) {
-                r.out += " · tests: " + std::string(*t);
+            if (auto const t = v.prior().get(fact_keys::project_tests)) {
+                v.out() += " · tests: " + std::string(*t);
             }
         } else {
-            r.out = project::summary_line(project::detect(env_of(v).git_root, env_of(v)));
+            v.out() = project::summary_line(project::detect(v.env().git_root, v.env()));
         }
-        r.out += "\n\n";
+        v.out() += "\n\n";
 
         auto const units = compress::get_all_compressors();
         if (units.empty()) {
-            r.out += "no compressors registered\n";
+            v.out() += "no compressors registered\n";
             return;
         }
-        r.out += std::format("{} compressors:\n", units.size());
+        v.out() += std::format("{} compressors:\n", units.size());
         for (auto const& unit : units) {
-            r.out += std::format("  {:<14} {}\n", unit.name, unit.summary);
+            v.out() += std::format("  {:<14} {}\n", unit.name, unit.summary);
         }
+    }
+
+    static node_task execute_compress_list(basic_context& ctx) {
+        execute_compress_list_impl(ctx);
+        co_return;
     }
 
     static void render_help_compress_list(std::ostream& os) {
@@ -528,8 +543,8 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
     DANA_TOOL({
       .name           = "compress",
       .summary        = "Compress the given files (or the piped input) for AI consumption.",
-      .execute_fn     = &execute_compress,
       .render_help_fn = &render_help_compress,
+      .step_fn        = &execute_compress,
       .complete_fn    = &complete_compress,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::core,
@@ -538,16 +553,16 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
     DANA_TOOL({
       .name           = "compress.list",
       .summary        = "List the project shape and every registered compressor with its one-line summary.",
-      .execute_fn     = &execute_compress_list,
       .render_help_fn = &render_help_compress_list,
+      .step_fn        = &execute_compress_list,
       .category       = dana::tool_category::core,
     });
 
     DANA_TOOL({
       .name           = "compress.delegate",
       .summary        = "Ask an AI how to compress the given files and emit a ready-to-run `prompt .compress` command.",
-      .execute_fn     = &execute_compress_delegate,
       .render_help_fn = &render_help_compress_delegate,
+      .step_fn        = &execute_compress_delegate,
       .complete_fn    = &complete_compress,
       .category       = dana::tool_category::core,
     });

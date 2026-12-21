@@ -11,8 +11,8 @@ namespace dana {
     // `tse.analyze` it is deliberately data-free: no arguments, no fetch, no
     // clipboard, so `prompt .tse <symbol> .tse.analyze.history` embeds the dataset
     // once and then these instructions.
-    static void execute_tse_analyze_history(view const& v, result& r) {
-        if (!v.args.empty()) {
+    static void execute_tse_analyze_history_impl(basic_context& v) {
+        if (!v.args().empty()) {
             throw usage_error{
               "prompt tse.analyze.history: takes no arguments — it only prints the analysis "
               "instructions.\nChain it after the data prompt, e.g. "
@@ -20,7 +20,7 @@ namespace dana {
               help_text(render_help_tse_analyze_history)};
         }
 
-        r.out =
+        v.out() =
           R"EOF(You are a technical analyst of the Tehran Stock Exchange (TSE) specializing in pure price action, volume and institutional (legal / حقوقی) investor behaviour.
 
 ### Objective
@@ -99,6 +99,11 @@ Answer directly:
 )EOF";
     }
 
+    static node_task execute_tse_analyze_history(basic_context& ctx) {
+        execute_tse_analyze_history_impl(ctx);
+        co_return;
+    }
+
     static void render_help_tse_analyze_history(std::ostream& os) {
         os << R"EOF(Usage: prompt tse.analyze.history
 
@@ -127,8 +132,8 @@ Options:
         "structurally, identical per-episode metrics from adjusted closes and daily حقیقی/حقوقی flow, the current "
         "episode compared against them, and an evidence-based accumulation verdict with raw price triggers. Carries "
         "no data and takes no arguments: chain it after the data prompt (`prompt .tse فولاد .tse.analyze.history`).",
-      .execute_fn     = &execute_tse_analyze_history,
       .render_help_fn = &render_help_tse_analyze_history,
+      .step_fn        = &execute_tse_analyze_history,
       .category       = dana::tool_category::tse,
     });
 

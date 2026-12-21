@@ -2,6 +2,7 @@
 // already saw gets a one-line note instead of the body again. `run_sub_tool`
 // with `inherit_file_scope = false` is exactly how tool_exec invokes `read`, so
 // the note is exercised the same way the loop hits it.
+#include "../../runtime/basic_context.hpp"
 #include "../../runtime/facts.hpp"
 #include "../../runtime/stage.hpp"
 
@@ -54,10 +55,6 @@ namespace {
         fixture() {
             env.resolve_input_file = &resolve_existing;
         }
-
-        [[nodiscard]] view make() {
-            return view{.name = "test", .args = {}, .text = {}, .prior_ = &prior, .env_ = &env, .in_ = &in};
-        }
     };
 
     // A tool-style read of `path` (+ any extra args) with a fresh file scope, the
@@ -70,9 +67,10 @@ namespace {
         std::vector<std::string> argv{path.string()};
         argv.insert(argv.end(), extra.begin(), extra.end());
         text::string_views const args(argv);
-        view                     v = ctx.make();
-        v.api_mode                 = api_mode;
-        return run_sub_tool(v, "read", args, std::nullopt, nullptr, false).out;
+        basic_context const
+                   v("test", {}, ctx.prior, ctx.env, ctx.in, {}, 0, {}, nullptr, std::nullopt, access::all, api_mode);
+        auto const child = run_sub_tool(v, "read", args, std::nullopt, nullptr, false);
+        return std::string(child.out());
     }
 
     void write_file(std::filesystem::path const& path, std::string_view content, bool append = false) {
@@ -121,24 +119,27 @@ namespace {
         check_contains(read, "1: alpha", "api read: body kept");
 
         std::vector<std::string> const files_args{path.string()};
-        view                           files_view = ctx.make();
-        files_view.api_mode                       = true;
-        auto const files_out =
-          run_sub_tool(files_view, "files", text::string_views(files_args), std::nullopt, nullptr, false).out;
+        basic_context const
+          files_ctx("test", {}, ctx.prior, ctx.env, ctx.in, {}, 0, {}, nullptr, std::nullopt, access::all, true);
+        auto const files_child =
+          run_sub_tool(files_ctx, "files", text::string_views(files_args), std::nullopt, nullptr, false);
+        auto const files_out = std::string(files_child.out());
         check_contains(files_out, "<file name=\"", "api files: open tag");
         check_contains(files_out, "sample.txt\">", "api files: open tag path");
         check_not_contains(files_out, "File ", "api files: inner header omitted");
         check_contains(files_out, "alpha", "api files: body kept");
 
         std::vector<std::string> const head_args{path.string(), "--input-head", "1"};
-        auto const                     files_head =
-          run_sub_tool(files_view, "files", text::string_views(head_args), std::nullopt, nullptr, false).out;
+        auto const                     files_head_child =
+          run_sub_tool(files_ctx, "files", text::string_views(head_args), std::nullopt, nullptr, false);
+        auto const files_head = std::string(files_head_child.out());
         check_contains(files_head, "lines=\"1-1\">", "api files --head: lines attribute");
         check_not_contains(files_head, "(first 1 lines)", "api files --head: inner header omitted");
 
         std::vector<std::string> const grep_args{"alpha", dir.string()};
-        auto const                     grep_out =
-          run_sub_tool(files_view, "files.grep", text::string_views(grep_args), std::nullopt, nullptr, false).out;
+        auto const                     grep_child =
+          run_sub_tool(files_ctx, "files.grep", text::string_views(grep_args), std::nullopt, nullptr, false);
+        auto const grep_out = std::string(grep_child.out());
         check_contains(grep_out, "<file name=\"", "api files.grep: open tag");
         check_contains(grep_out, "sample.txt\">", "api files.grep: open tag path");
         check_not_contains(grep_out, "File ", "api files.grep: inner header omitted");

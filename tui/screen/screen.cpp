@@ -4,12 +4,12 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <poll.h>
 #include <string>
 #include <string_view>
 #include <unistd.h>
-#include <cstdint>
 
 namespace dana::tui {
 

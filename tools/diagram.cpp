@@ -10,19 +10,19 @@
 
 namespace dana {
 
-    static void execute_diagram(view const& v, result& r) {
+    static void execute_diagram_impl(basic_context& v) {
         // diagram.sh runs init_prompt (which already validated --head) before its
         // own --type loop, so --head errors win.
         auto opts = file_options_or_throw(v);
 
         // diagram.sh's loop walks the ORIGINAL arguments, not the parsed ARGS.
         std::string diagram_type = "mermaid";
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            if (v.args[i] == "--type" || v.args[i] == "-t") {
-                if (i + 1 >= v.args.size()) {
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            if (v.args()[i] == "--type" || v.args()[i] == "-t") {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{"Missing value for --type\n"};
                 }
-                diagram_type = std::string(v.args[i + 1]);
+                diagram_type = std::string(v.args()[i + 1]);
                 ++i;
             }
         }
@@ -50,12 +50,17 @@ If the code is complex, produce multiple focused diagrams rather than one overwh
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_diagram(basic_context& ctx) {
+        execute_diagram_impl(ctx);
+        co_return;
     }
 
     static void render_help_diagram(std::ostream& os) {
@@ -90,8 +95,8 @@ Options:
       .name           = "diagram",
       .summary        = "Generates code diagrams (Mermaid, PlantUML, ASCII) from source code or "
                         "descriptions.",
-      .execute_fn     = &execute_diagram,
       .render_help_fn = &render_help_diagram,
+      .step_fn        = &execute_diagram,
       .complete_fn    = &complete_diagram,
       .category       = dana::tool_category::code,
     });

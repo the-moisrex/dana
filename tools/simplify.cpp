@@ -6,12 +6,17 @@
 
 namespace dana {
 
-    static void execute_simplify([[maybe_unused]] dana::view const& v, dana::result& r) {
-        r.out = R"PROMPT(Simplify the code while preserving its existing behavior.
+    static void execute_simplify_impl([[maybe_unused]] basic_context& v) {
+        v.out() = R"PROMPT(Simplify the code while preserving its existing behavior.
 Look for unnecessary complexity, duplication, and opportunities to make the code easier to read and maintain.
 Explain the key simplifications.
 
 )PROMPT";
+    }
+
+    static node_task execute_simplify(basic_context& ctx) {
+        execute_simplify_impl(ctx);
+        co_return;
     }
 
     static void render_help_simplify(std::ostream& os) {
@@ -25,8 +30,8 @@ Options:
     DANA_TOOL({
       .name           = "simplify",
       .summary        = "Simplify code while preserving its existing behavior and public interfaces.",
-      .execute_fn     = &execute_simplify,
       .render_help_fn = &render_help_simplify,
+      .step_fn        = &execute_simplify,
       .category       = dana::tool_category::code,
     });
 

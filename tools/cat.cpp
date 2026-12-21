@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_cat(view const& v, result& r) {
+    static void execute_cat_impl(basic_context& v) {
         auto const opts    = file_options_or_throw(v);
         auto const sources = collect_file_args(v);
 
@@ -31,7 +31,12 @@ namespace dana {
             throw soft_error{"prompt cat: failed to read file: " + file.string() + "\n"};
         }
 
-        r.out = number_lines(trim_context(content, opts.head_lines), opts.numbered);
+        v.out() = number_lines(trim_context(content, opts.head_lines), opts.numbered);
+    }
+
+    static node_task execute_cat(basic_context& ctx) {
+        execute_cat_impl(ctx);
+        co_return;
     }
 
     static void render_help_cat(std::ostream& os) {
@@ -48,8 +53,8 @@ Options:
     DANA_TOOL({
       .name           = "cat",
       .summary        = "Append one file's contents as plain prompt text.",
-      .execute_fn     = &execute_cat,
       .render_help_fn = &render_help_cat,
+      .step_fn        = &execute_cat,
       .category       = dana::tool_category::core,
     });
 

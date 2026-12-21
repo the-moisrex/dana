@@ -30,40 +30,40 @@ namespace dana {
             std::string                error;
         };
 
-        tse_codal_prompt_config parse_tse_codal_args(view const& v) {
+        tse_codal_prompt_config parse_tse_codal_args(basic_context const& v) {
             tse_codal_prompt_config config;
             std::string const       pfx = "prompt tse.codal: ";
 
-            if (auto msg = parse_head_option(v.args, config.head_lines); !msg.empty()) {
+            if (auto msg = parse_head_option(v.args(), config.head_lines); !msg.empty()) {
                 config.failed = true;
                 config.error  = std::move(msg);
                 return config;
             }
 
-            for (std::size_t i = 0; i < v.args.size(); ++i) {
-                std::string_view arg = v.args[i];
+            for (std::size_t i = 0; i < v.args().size(); ++i) {
+                std::string_view arg = v.args()[i];
                 if (arg == "--head") {
                     ++i; // value consumed by parse_head_option
                     continue;
                 }
                 if (arg == "--top") {
-                    if (i + 1 >= v.args.size() || !tse_data::is_positive_int(v.args[i + 1])) {
+                    if (i + 1 >= v.args().size() || !tse_data::is_positive_int(v.args()[i + 1])) {
                         config.failed = true;
                         config.error  = pfx + "--top requires a positive integer\n";
                         return config;
                     }
-                    if (v.args[i + 1].size() > 2) {
+                    if (v.args()[i + 1].size() > 2) {
                         config.failed = true;
                         config.error  = pfx + "--top must be between 1 and 20\n";
                         return config;
                     }
-                    int const top = std::stoi(std::string(v.args[i + 1]));
+                    int const top = std::stoi(std::string(v.args()[i + 1]));
                     if (top < 1 || top > 20) {
                         config.failed = true;
                         config.error  = pfx + "--top must be between 1 and 20\n";
                         return config;
                     }
-                    config.top = std::string(v.args[i + 1]);
+                    config.top = std::string(v.args()[i + 1]);
                     ++i;
                     continue;
                 }
@@ -96,7 +96,7 @@ namespace dana {
                     config.symbol = *id;
                 }
                 if (config.symbol.empty()) {
-                    if (auto id = clipboard_identifier(env_of(v))) {
+                    if (auto id = clipboard_identifier(v.env())) {
                         config.symbol = *id;
                     }
                 }
@@ -116,7 +116,7 @@ namespace dana {
     // Raw Codal dataset, without analysis instructions — so it can be piped or
     // chained into any workflow. Codal is opt-in: `prompt tse` no longer fetches
     // it. The analysis lens is the data-free `tse.analyze`.
-    static void execute_tse_codal(view const& v, result& r) {
+    static void execute_tse_codal_impl(basic_context& v) {
         auto config = parse_tse_codal_args(v);
         if (config.failed) {
             throw tool_error{config.exit_code, std::move(config.error), ""};
@@ -137,9 +137,14 @@ namespace dana {
             throw soft_error{std::format("prompt tse.codal: {}\n", exc.what())};
         }
 
-        r.published.set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
-        tse_data::publish_identity(r, config.symbol);
-        r.out = trim_context(output, config.head_lines);
+        v.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
+        tse_data::publish_identity(v, config.symbol);
+        v.out() = trim_context(output, config.head_lines);
+    }
+
+    static node_task execute_tse_codal(basic_context& ctx) {
+        execute_tse_codal_impl(ctx);
+        co_return;
     }
 
     static void render_help_tse_codal(std::ostream& os) {
@@ -181,8 +186,8 @@ Options:
         "ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite "
         "`فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data "
         "prompts in the chain are searched, then the clipboard.",
-      .execute_fn     = &execute_tse_codal,
       .render_help_fn = &render_help_tse_codal,
+      .step_fn        = &execute_tse_codal,
       .complete_fn    = &tse_data::complete_instrument,
       .declare        = &tse_data::declare_identifier,
       .category       = dana::tool_category::tse,

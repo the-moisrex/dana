@@ -391,14 +391,14 @@ namespace dana {
 
     } // namespace
 
-    static void execute_spp(view const& v, result& r) {
+    static void execute_spp_impl(basic_context& v) {
         auto const head_lines = head_lines_or_throw(v);
-        auto       request    = parse_spp_args(v.args);
+        auto       request    = parse_spp_args(v.args());
 
         // A modifier-only step (`.spp +deps.all`) continues the previous symbol
         // step instead of failing, so `.spp X .spp +deps` means `.spp X .spp X +deps`.
         if (request.symbols.empty()) {
-            if (auto const prior = prior_of(v).get(fact_keys::symbol_names)) {
+            if (auto const prior = v.prior().get(fact_keys::symbol_names)) {
                 request.symbols = text::split_lines(*prior);
             }
         }
@@ -406,7 +406,7 @@ namespace dana {
             throw usage_error{"Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]\n"};
         }
 
-        std::filesystem::path const root = env_of(v).git_root;
+        std::filesystem::path const root = v.env().git_root;
 
         std::string output;
         output += "Additional C++ symbol context:\n\n";
@@ -427,7 +427,7 @@ namespace dana {
                 scope_paths.push_back(path);
             }
         };
-        if (auto const prior = prior_of(v).get(fact_keys::symbol_files)) {
+        if (auto const prior = v.prior().get(fact_keys::symbol_files)) {
             for (auto const& path : text::split_lines(*prior)) {
                 add_scope(path);
             }
@@ -460,7 +460,7 @@ namespace dana {
             }
             return count;
         };
-        if (auto const prior = prior_of(v).get(fact_keys::symbol_ranges)) {
+        if (auto const prior = v.prior().get(fact_keys::symbol_ranges)) {
             for (auto const& line : text::split_lines(*prior)) {
                 if (range_seen.insert(line).second) {
                     range_lines.push_back(line);
@@ -470,7 +470,7 @@ namespace dana {
 
         for (auto const& symbol : request.symbols) {
             auto expansion = toolkit::expand_symbol(symbol);
-            append_expansion(output, symbol, expansion, head_lines, v.api_mode);
+            append_expansion(output, symbol, expansion, head_lines, v.api_mode());
 
             for (auto const& part : expansion.parts) {
                 if (std::ranges::find(file_paths, part.location.path) == file_paths.end()) {
@@ -529,7 +529,7 @@ namespace dana {
               dep_direct,
               root,
               head_lines,
-              v.api_mode);
+              v.api_mode());
         }
         if (request.deps_all) {
             append_uncompressed_entries(
@@ -538,10 +538,16 @@ namespace dana {
               dep_all,
               root,
               head_lines,
-              v.api_mode);
+              v.api_mode());
         }
         if (request.callers) {
-            append_uncompressed_entries(output, "Callers (uncompressed)", caller_direct, root, head_lines, v.api_mode);
+            append_uncompressed_entries(
+              output,
+              "Callers (uncompressed)",
+              caller_direct,
+              root,
+              head_lines,
+              v.api_mode());
         }
         if (request.callers_all) {
             append_uncompressed_entries(
@@ -550,7 +556,7 @@ namespace dana {
               caller_all,
               root,
               head_lines,
-              v.api_mode);
+              v.api_mode());
         }
 
         std::unordered_set<std::string> emitted_outlines;
@@ -560,9 +566,9 @@ namespace dana {
               "Dependencies (outline)",
               dep_direct,
               root,
-              env_of(v),
+              v.env(),
               emitted_outlines,
-              v.api_mode);
+              v.api_mode());
         }
         if (request.deps_all_outline) {
             append_outline_entries(
@@ -570,9 +576,9 @@ namespace dana {
               "Dependencies (transitive, outline)",
               dep_all,
               root,
-              env_of(v),
+              v.env(),
               emitted_outlines,
-              v.api_mode);
+              v.api_mode());
         }
         if (request.callers_outline) {
             append_outline_entries(
@@ -580,9 +586,9 @@ namespace dana {
               "Callers (outline)",
               caller_direct,
               root,
-              env_of(v),
+              v.env(),
               emitted_outlines,
-              v.api_mode);
+              v.api_mode());
         }
         if (request.callers_all_outline) {
             append_outline_entries(
@@ -590,15 +596,15 @@ namespace dana {
               "Callers (transitive, outline)",
               caller_all,
               root,
-              env_of(v),
+              v.env(),
               emitted_outlines,
-              v.api_mode);
+              v.api_mode());
         }
         if (request.file) {
             output += "## File context (outline)\n\n";
             for (auto const& path : file_paths) {
                 if (emitted_outlines.insert(path).second) {
-                    append_outline(output, path, root, env_of(v), v.api_mode);
+                    append_outline(output, path, root, v.env(), v.api_mode());
                 }
             }
         }
@@ -615,7 +621,7 @@ namespace dana {
             symbol_fact += symbol;
             symbol_fact.push_back('\n');
         }
-        r.published.set(fact_keys::symbol_names, symbol_fact);
+        v.published().set(fact_keys::symbol_names, symbol_fact);
 
         if (!scope_paths.empty()) {
             std::string fact;
@@ -623,7 +629,7 @@ namespace dana {
                 fact += path;
                 fact.push_back('\n');
             }
-            r.published.set(fact_keys::symbol_files, fact);
+            v.published().set(fact_keys::symbol_files, fact);
         }
         if (!range_lines.empty()) {
             std::string fact;
@@ -631,12 +637,17 @@ namespace dana {
                 fact += line;
                 fact.push_back('\n');
             }
-            r.published.set(fact_keys::symbol_ranges, fact);
+            v.published().set(fact_keys::symbol_ranges, fact);
         }
 
         // output += "Use the symbol context above when analyzing the issue.";
-        r.out = std::move(output);
-        r.err = {};
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = {};
+    }
+
+    static node_task execute_spp(basic_context& ctx) {
+        execute_spp_impl(ctx);
+        co_return;
     }
 
     static void render_help_spp(std::ostream& os) {
@@ -676,8 +687,8 @@ Options:
     DANA_TOOL({
       .name           = "spp",
       .summary        = "Builds a C++ debugging prompt and expands the given symbols through `spp`.",
-      .execute_fn     = &execute_spp,
       .render_help_fn = &render_help_spp,
+      .step_fn        = &execute_spp,
       .complete_fn    = &complete_spp,
       // A modifier-only step reads the symbols the previous `.spp` published.
       .sequential     = true,

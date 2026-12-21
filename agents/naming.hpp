@@ -9,10 +9,6 @@
 
 namespace dana::agents {
 
-    // Environment variable carrying the active session agent into a chain child
-    // process. An agent prompt without an explicit suffix resolves to it.
-    inline constexpr char const kActiveAgentEnv[] = "DANA_ACTIVE_AGENT";
-
     // The transport a generated name selects.
     enum struct [[nodiscard]] agent_mode : std::uint8_t {
         ai,

@@ -252,8 +252,7 @@ namespace dana::toolkit::tse {
                     length = 2;
                 }
                 for (std::size_t j = 1; j < length; ++j) {
-                    value =
-                      (value << 6U) | static_cast<char32_t>(static_cast<std::uint8_t>(normalized[i + j]) & 0x3FU);
+                    value = (value << 6U) | static_cast<char32_t>(static_cast<std::uint8_t>(normalized[i + j]) & 0x3FU);
                 }
                 if (is_word_codepoint(value)) {
                     if (pending_dash && !out.empty()) {

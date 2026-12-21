@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_review(view const& v, result& r) {
+    static void execute_review_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output  = R"PROMPT(Review this code like a strong practical reviewer.
@@ -21,12 +21,17 @@ If there are no major issues, say that clearly and still suggest a small safe im
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_review(basic_context& ctx) {
+        execute_review_impl(ctx);
+        co_return;
     }
 
     static void render_help_review(std::ostream& os) {
@@ -42,8 +47,8 @@ Options:
     DANA_TOOL({
       .name           = "review",
       .summary        = "Review this code like a strong practical reviewer.",
-      .execute_fn     = &execute_review,
       .render_help_fn = &render_help_review,
+      .step_fn        = &execute_review,
       .category       = dana::tool_category::code,
     });
 

@@ -24,7 +24,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_diff(view const& v, result& r) {
+    static void execute_git_diff_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         if (!git::is_inside_worktree()) [[unlikely]] {
@@ -32,9 +32,9 @@ namespace dana {
         }
 
         auto const        files  = positional_args(v);
-        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
+        file_filter const filter = file_filter::from(v.prior(), v.env());
 
-        std::filesystem::path git_root = env_of(v).git_root;
+        std::filesystem::path git_root = v.env().git_root;
 
         // A scope is an implicit pathspec.
         std::string spec;
@@ -61,8 +61,8 @@ namespace dana {
                 output += trim_context_nl(diff_output, opts.head_lines);
                 output += "```\n";
             } else {
-                r.out.clear();
-                r.err = "No diffs found for the specified files.\n";
+                v.out().clear();
+                v.diagnostic_buffer() = "No diffs found for the specified files.\n";
                 return;
             }
         } else {
@@ -110,7 +110,7 @@ namespace dana {
                           {
                             {"status", "new"}
                         },
-                          v.api_mode);
+                          v.api_mode());
                     }
                     if (nl == std::string::npos) {
                         break;
@@ -120,13 +120,18 @@ namespace dana {
             }
 
             if (unstaged_diff.empty() && untracked.empty()) {
-                r.out.clear();
-                r.err = "No changes found in the working tree.\n";
+                v.out().clear();
+                v.diagnostic_buffer() = "No changes found in the working tree.\n";
                 return;
             }
         }
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_git_diff(basic_context& ctx) {
+        execute_git_diff_impl(ctx);
+        co_return;
     }
 
     static void render_help_git_diff(std::ostream& os) {
@@ -144,8 +149,8 @@ Options:
       .name           = "git.diff",
       .summary        = "Shows Git diffs for the specified files. If no files are provided, shows all unstaged changes "
                         "and untracked files.",
-      .execute_fn     = &execute_git_diff,
       .render_help_fn = &render_help_git_diff,
+      .step_fn        = &execute_git_diff,
       .category       = dana::tool_category::git,
     });
 

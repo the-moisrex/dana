@@ -11,8 +11,8 @@ namespace dana {
     // deliberately data-free: it takes no arguments and never fetches, reads the
     // clipboard or embeds a snapshot, so `prompt .tse <symbol> .tse.analyze` adds
     // the dataset exactly once (from `tse`) and then these instructions.
-    static void execute_tse_analyze(view const& v, result& r) {
-        if (!v.args.empty()) [[unlikely]] {
+    static void execute_tse_analyze_impl(basic_context& v) {
+        if (!v.args().empty()) [[unlikely]] {
             throw usage_error{
               "prompt tse.analyze: takes no arguments — it only prints the analysis "
               "instructions.\nChain it after the data prompt, e.g. "
@@ -20,7 +20,7 @@ namespace dana {
               help_text(render_help_tse_analyze)};
         }
 
-        r.out =
+        v.out() =
           R"EOF(You are an institutional analyst of the Tehran Stock Exchange (TSE). Analyze the instrument data in this prompt.
 
 ### 0. Data provenance and absent sections
@@ -102,6 +102,11 @@ Treat these as descriptive statistics and reconcile them with the table. A null 
 )EOF";
     }
 
+    static node_task execute_tse_analyze(basic_context& ctx) {
+        execute_tse_analyze_impl(ctx);
+        co_return;
+    }
+
     static void render_help_tse_analyze(std::ostream& os) {
         os << R"EOF(Usage: prompt tse.analyze
 
@@ -132,8 +137,8 @@ Options:
         "order books, حقیقی/حقوقی flows, statistics, fundamentals, fund NAV, optional chained Codal filings and a "
         "bullish/bearish/neutral scenario plan. Carries no data and takes no arguments: chain it after the data "
         "prompt (`prompt .tse فولاد .tse.analyze`), adding `.tse.codal` when filings are needed.",
-      .execute_fn     = &execute_tse_analyze,
       .render_help_fn = &render_help_tse_analyze,
+      .step_fn        = &execute_tse_analyze,
       .category       = dana::tool_category::tse,
     });
 

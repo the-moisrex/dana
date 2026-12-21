@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_refactor(view const& v, result& r) {
+    static void execute_refactor_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Refactor this while preserving behavior.
@@ -21,7 +21,7 @@ Keep the diff as small and safe as possible.
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         for (auto arg : sources.missing) {
             error += "Warning: File '" + std::string(arg) +
@@ -29,8 +29,13 @@ Keep the diff as small and safe as possible.
                      "regular file.\n";
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_refactor(basic_context& ctx) {
+        execute_refactor_impl(ctx);
+        co_return;
     }
 
     static void render_help_refactor(std::ostream& os) {
@@ -46,8 +51,8 @@ Options:
     DANA_TOOL({
       .name           = "refactor",
       .summary        = "Refactor this while preserving behavior.",
-      .execute_fn     = &execute_refactor,
       .render_help_fn = &render_help_refactor,
+      .step_fn        = &execute_refactor,
       .category       = dana::tool_category::code,
     });
 

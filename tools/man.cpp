@@ -11,7 +11,7 @@ namespace dana {
 
     static void render_help_man(std::ostream& os);
 
-    static void execute_man(view const& v, result& r) {
+    static void execute_man_impl(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
 
         auto pages = positional_args(v);
@@ -53,7 +53,12 @@ namespace dana {
         }
         output += "\n```\n\n";
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_man(basic_context& ctx) {
+        execute_man_impl(ctx);
+        co_return;
     }
 
     static void render_help_man(std::ostream& os) {
@@ -74,8 +79,8 @@ Options:
       .name           = "man",
       .summary        = "Fetches the manual page for the given command(s) and appends it as a Markdown code "
                         "block. This is essentially a shorthand for `prompt cli man -P cat <page>`.",
-      .execute_fn     = &execute_man,
       .render_help_fn = &render_help_man,
+      .step_fn        = &execute_man,
       .category       = dana::tool_category::code,
     });
 

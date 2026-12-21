@@ -3,11 +3,11 @@
 // The plan/build/explore agents register themselves through `DANA_AGENT`, so
 // linking the library is enough to populate the registry.
 
-#include "../../agents/agent.hpp"
 #include "../../agents/naming.hpp"
+#include "../../agents/nodes.hpp"
 #include "../../agents/permission.hpp"
-#include "../../agents/task.hpp"
 #include "../../agents/toolset.hpp"
+#include "../../runtime/co_task.hpp"
 
 #include <iostream>
 #include <memory>
@@ -40,11 +40,11 @@ namespace {
         return call;
     }
 
-    dana::agents::task<int> answer_task(int value) {
+    dana::co_task<int> answer_task(int value) {
         co_return value + 1;
     }
 
-    dana::agents::task<std::string> echo_task(std::string value) {
+    dana::co_task<std::string> echo_task(std::string value) {
         co_return value;
     }
 
@@ -53,20 +53,20 @@ namespace {
 int main() {
     using namespace dana::agents;
 
-    // The built-in agents are registered.
-    auto const agents = list_agents();
+    // The built-in agents are registered in the node table.
+    auto const agents = agent_nodes();
     check(!agents.empty(), "at least one agent is registered");
 
-    auto const* plan_info = find_agent_info("plan");
+    auto const* plan_info = find_agent_node("plan");
     check(plan_info != nullptr, "plan is registered");
-    auto const* build_info = find_agent_info("build");
+    auto const* build_info = find_agent_node("build");
     check(build_info != nullptr, "build is registered");
     if (plan_info != nullptr && build_info != nullptr) {
         check(plan_info->name != build_info->name, "plan and build are distinct agents");
         check(!plan_info->description.empty(), "plan has a description");
     }
 
-    check(find_agent_info("does-not-exist") == nullptr, "unknown agent is not found");
+    check(find_agent_node("does-not-exist") == nullptr, "unknown agent is not found");
 
     {
         auto const bare = parse_agent_prompt("ai.gap");
@@ -90,11 +90,11 @@ int main() {
         check(!is_agent_prompt_name("ai."), "an empty ai suffix is not an agent prompt");
     }
 
-    auto plan = create_agent("plan");
-    check(plan != nullptr, "plan can be created");
-    auto build = create_agent("build");
-    check(build != nullptr, "build can be created");
-    check(create_agent("does-not-exist") == nullptr, "creating an unknown agent returns null");
+    auto const* plan = find_agent_node("plan");
+    check(plan != nullptr, "plan can be resolved");
+    auto const* build = find_agent_node("build");
+    check(build != nullptr, "build can be resolved");
+    check(find_agent_node("does-not-exist") == nullptr, "resolving an unknown agent returns null");
 
     {
         auto const plan_access = dana::read_only_access(dana::access::question | dana::access::todo);
@@ -169,8 +169,8 @@ int main() {
     }
 
     // Coroutines: a lazy task is driven to completion by `sync_wait`.
-    check(sync_wait(answer_task(41)) == 42, "task<int> returns its value");
-    check_equal(sync_wait(echo_task("hello")), "hello", "task<string> returns its value");
+    check(dana::sync_wait(answer_task(41)) == 42, "task<int> returns its value");
+    check_equal(dana::sync_wait(echo_task("hello")), "hello", "task<string> returns its value");
 
     if (failures != 0) {
         std::cerr << failures << " agent test(s) failed\n";

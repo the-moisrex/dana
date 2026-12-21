@@ -1,7 +1,7 @@
 #include "keccak.hpp"
 
-#include <cstring>
 #include <cstdint>
+#include <cstring>
 
 namespace dana::ai::crypto {
 

@@ -8,6 +8,7 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <curl/curl.h>
@@ -20,7 +21,6 @@
 #include <sstream>
 #include <string>
 #include <thread>
-#include <cstdint>
 
 #ifdef PROMPT_HAVE_CURL_IMPERSONATE
 extern "C" CURLcode curl_easy_impersonate(CURL* curl, char const* target, int default_headers);

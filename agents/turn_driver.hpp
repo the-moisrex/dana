@@ -10,13 +10,14 @@
 // agent and arrive through `turn_policy`.
 
 #include "../ai/cli.hpp"
+#include "../runtime/co_task.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana::agents {
 
@@ -136,11 +137,13 @@ namespace dana::agents {
         std::string error;
     };
 
-    loop_result run_turn_driver(
-      std::string         initial,
-      loop_options const& options,
-      loop_io const&      io,
-      turn_policy const&  policy = {});
+    [[nodiscard]] co_task<loop_result>
+    run_turn_driver(std::string initial, loop_options options, loop_io io, turn_policy policy = {});
+
+    // The standard chat policy: refusal retries, no-action nudging and the DONE
+    // completion marker. `nudge_on_no_action` is true when the effective toolset
+    // can edit files.
+    [[nodiscard]] turn_policy standard_policy(bool nudge_on_no_action, int refusal_retries = 3);
 
     // Keep the first `head_lines` lines and at most `max_bytes` bytes, appending a
     // one-line note when anything was dropped. 0 disables either limit.

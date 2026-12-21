@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_comments(view const& v, result& r) {
+    static void execute_comments_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Improve the comments and inline documentation here.
@@ -20,14 +20,19 @@ Provide the result as a git diff.
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         for (auto arg : sources.missing) {
             error += std::format("Warning: File not found: {}\n", std::string(arg));
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_comments(basic_context& ctx) {
+        execute_comments_impl(ctx);
+        co_return;
     }
 
     static void render_help_comments(std::ostream& os) {
@@ -43,8 +48,8 @@ Options:
     DANA_TOOL({
       .name           = "comments",
       .summary        = "Improve the comments and inline documentation here.",
-      .execute_fn     = &execute_comments,
       .render_help_fn = &render_help_comments,
+      .step_fn        = &execute_comments,
       .category       = dana::tool_category::code,
     });
 

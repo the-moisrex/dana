@@ -228,22 +228,22 @@ namespace dana {
 
     } // namespace
 
-    static void execute_read(view const& v, result& r) {
+    static void execute_read_impl(basic_context& v) {
         file_options const opts   = file_options_or_throw(v);
-        std::size_t const  offset = parse_offset(v.args);
+        std::size_t const  offset = parse_offset(v.args());
 
         // Preserve the existing --head 0 behavior.
         std::size_t const limit = opts.head_lines == 0 ? 1 : opts.head_lines.value_or(2000);
 
         std::string output;
         std::string error;
-        auto const  paths = read_positionals(v.args);
-        bool const  force = has_force_flag(v.args);
+        auto const  paths = read_positionals(v.args());
+        bool const  force = has_force_flag(v.args());
 
         // Piped stdin is consumed once and shared with subsequent chain segments.
-        if (in_of(v).available() && paths.empty()) {
-            std::string_view const text = in_of(v).text();
-            in_of(v).spend();
+        if (v.input().available() && paths.empty()) {
+            std::string_view const text = v.input().text();
+            v.input().spend();
 
             std::vector<std::string_view> lines;
             lines.reserve(static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1);
@@ -284,9 +284,9 @@ namespace dana {
                 }
             }
 
-            r.out    = render_file_block("stdin", header, body, attrs, v.api_mode);
-            r.err    = std::move(error);
-            r.folded = !r.out.empty();
+            v.out()               = render_file_block("stdin", header, body, attrs, v.api_mode());
+            v.diagnostic_buffer() = std::move(error);
+            v.set_folded(!v.out().empty());
             return;
         }
 
@@ -294,20 +294,20 @@ namespace dana {
             throw usage_error("read: no FILE or DIRECTORY arguments\n");
         }
 
-        file_scope        scope(prior_of(v));
-        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
+        file_scope        scope(v.prior());
+        file_filter const filter = file_filter::from(v.prior(), v.env());
 
         for (auto const& original_path : paths) {
             std::string const&                   path_str = original_path;
             std::optional<std::filesystem::path> resolved;
             if (path_str.starts_with("http://") || path_str.starts_with("https://")) {
-                if (!has(v.granted, access::network_read)) {
+                if (!has(v.granted(), access::network_read)) {
                     error += "read: network access is not granted\n";
                     continue;
                 }
                 resolved = download_url(path_str, error);
             } else {
-                resolved = filter.resolve(env_of(v), path_str);
+                resolved = filter.resolve(v.env(), path_str);
             }
             if (!resolved) {
                 warn_missing_file(error, path_str);
@@ -370,7 +370,7 @@ namespace dana {
                         append_truncation(body, end + 1);
                     }
                 }
-                output += render_directory_block(path_str, header, body, attrs, v.api_mode);
+                output += render_directory_block(path_str, header, body, attrs, v.api_mode());
             } else if (std::filesystem::is_regular_file(status)) {
                 if (!filter.selected(path)) {
                     continue;
@@ -495,17 +495,22 @@ namespace dana {
                     }
                 }
 
-                output += render_file_block(path_str, header, body, attrs, v.api_mode);
+                output += render_file_block(path_str, header, body, attrs, v.api_mode());
                 scope.mark(path);
             } else [[unlikely]] {
                 error += std::format("read: {}: unsupported file type: \"{}\"\n", path_str, path.string());
             }
         }
 
-        r.out    = std::move(output);
-        r.err    = std::move(error);
-        r.folded = !r.out.empty();
-        r.published.set(fact_keys::files, scope.fact());
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+        v.set_folded(!v.out().empty());
+        v.published().set(fact_keys::files, scope.fact());
+    }
+
+    static node_task execute_read(basic_context& ctx) {
+        execute_read_impl(ctx);
+        co_return;
     }
 
     namespace {
@@ -584,7 +589,7 @@ namespace dana {
             auto& state = file_read_state_for(ctx);
             if (!state.instructions_seeded) {
                 state.instructions_seeded = true;
-                for (auto const& dir : upward_chain(env_of(*ctx.chain).working_dir, env_of(*ctx.chain).git_root)) {
+                for (auto const& dir : upward_chain(ctx.chain->env().working_dir, ctx.chain->env().git_root)) {
                     for (auto const name : kInstructionNames) {
                         state.seen_instructions.insert(canonical_key(dir / name));
                     }
@@ -598,7 +603,7 @@ namespace dana {
                 }
 
                 std::filesystem::path const path{file};
-                for (auto const& dir : upward_chain(path.parent_path(), env_of(*ctx.chain).git_root)) {
+                for (auto const& dir : upward_chain(path.parent_path(), ctx.chain->env().git_root)) {
                     for (auto const name : kInstructionNames) {
                         auto const      candidate = dir / name;
                         std::error_code ec;
@@ -609,7 +614,7 @@ namespace dana {
                         if (!state.seen_instructions.insert(canonical).second) {
                             continue;
                         }
-                        out.extra += read_instruction(candidate, ctx.chain->api_mode);
+                        out.extra += read_instruction(candidate, ctx.chain->api_mode());
                     }
                 }
             }
@@ -660,8 +665,8 @@ Options:
       .summary =
         "Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line "
         "number.",
-      .execute_fn        = &execute_read,
       .render_help_fn    = &render_help_read,
+      .step_fn           = &execute_read,
       .permission_action = "read",
       .files             = file_effect::embeds,
       .input             = schema::make_input(

@@ -29,34 +29,25 @@ namespace {
     }
 
     struct fixture {
-        std::string        text;
-        std::vector<std::string_view> args;
-        std::vector<std::string_view> body;
+        std::string                          text;
+        std::vector<std::string_view>        args;
+        std::vector<std::string_view>        body;
         std::vector<dana::prompt_invocation> body_plan;
-        dana::facts        prior;
-        dana::environment  env;
-        dana::stdin_source input;
-        dana::chain_state  chain;
-
-        dana::view make_view(std::size_t index = 0) {
-            return dana::view{
-              .name   = "each",
-              .args   = dana::text::string_views(args),
-              .text   = text,
-              .index  = index,
-              .body   = dana::text::string_views(body),
-              .prior_ = &prior,
-              .env_   = &env,
-              .in_    = &input,
-              .chain  = &chain,
-            };
-        }
+        dana::facts                          prior;
+        dana::environment                    env;
+        dana::stdin_source                   input;
+        dana::chain_state                    chain;
     };
 
-    dana::result run_each(fixture& f) {
+    struct outcome {
+        std::string out;
+        std::string err;
+    };
+
+    outcome run_each(fixture& f) {
         auto const* desc = dana::find_tool("each");
         check(desc != nullptr, "each descriptor registered");
-        dana::chain_cursor cursor;
+        dana::chain_cursor                        cursor;
         std::vector<dana::tool_descriptor const*> descs;
         for (auto const& inv : f.body_plan) {
             descs.push_back(dana::find_tool(inv.name));
@@ -66,9 +57,22 @@ namespace {
         cursor.body_plan  = f.body_plan;
         cursor.body_descs = descs;
         cursor.body_end   = f.body_plan.size();
-        dana::basic_context ctx(f.make_view(), dana::invocation_options{.chain = &f.chain, .cursor = &cursor});
+        dana::basic_context ctx(
+          "each",
+          dana::text::string_views(f.args),
+          f.prior,
+          f.env,
+          f.input,
+          f.text,
+          0,
+          dana::text::string_views(f.body),
+          &f.chain,
+          std::nullopt,
+          dana::access::all,
+          false,
+          dana::invocation_options{.chain = &f.chain, .cursor = &cursor});
         dana::invoke_tool(*desc, ctx);
-        return ctx.release_result();
+        return {std::string(ctx.out()), std::string(ctx.err())};
     }
 
     fixture make_table_fixture() {
@@ -87,7 +91,7 @@ namespace {
 
 int main() {
     {
-        auto f = make_table_fixture();
+        auto f   = make_table_fixture();
         auto out = run_each(f);
         check_contains(out.out, "## alpha", "each emits item header");
         check_contains(out.out, "alpha", "each runs body for first item");
@@ -99,19 +103,19 @@ int main() {
         f.body.clear();
         f.body_plan.clear();
         auto out = run_each(f);
-        check_contains(out.stderr_buffer, "2 items:", "each --list lists items on stderr");
-        check_contains(out.stderr_buffer, "alpha", "each --list includes first label");
+        check_contains(out.err, "2 items:", "each --list lists items on stderr");
+        check_contains(out.err, "alpha", "each --list includes first label");
     }
     {
-        auto f = make_table_fixture();
-        f.args = {"table:name", "--print"};
+        auto f   = make_table_fixture();
+        f.args   = {"table:name", "--print"};
         auto out = run_each(f);
         check_contains(out.out, "prompt note alpha", "each --print prints substituted command");
         check_contains(out.out, "prompt note beta", "each --print prints every item");
     }
     {
-        auto f = make_table_fixture();
-        f.args = {"table:name", "--json"};
+        auto f   = make_table_fixture();
+        f.args   = {"table:name", "--json"};
         auto out = run_each(f);
         check_contains(out.out, "\"index\": 1", "each --json includes first item");
         check_contains(out.out, "\"stdout\": \"\\nalpha\\n\\n\"", "each --json captures body stdout");

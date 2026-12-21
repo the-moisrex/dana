@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_hoist_if(view const& v, result& r) {
+    static void execute_hoist_if_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output =
@@ -24,14 +24,19 @@ Do not hoist conditions that depend on the loop variable or mutate state inside 
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         for (auto arg : sources.missing) {
             error += std::format("Warning: File '{}' not found or is not a regular file.\n", std::string(arg));
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_hoist_if(basic_context& ctx) {
+        execute_hoist_if_impl(ctx);
+        co_return;
     }
 
     static void render_help_hoist_if(std::ostream& os) {
@@ -47,8 +52,8 @@ Options:
     DANA_TOOL({
       .name           = "hoist-if",
       .summary        = "Hoist invariant if statements out of loops for performance.",
-      .execute_fn     = &execute_hoist_if,
       .render_help_fn = &render_help_hoist_if,
+      .step_fn        = &execute_hoist_if,
       .category       = dana::tool_category::code,
     });
 

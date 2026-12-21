@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -18,7 +19,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <cstdint>
 
 namespace dana::permission {
 

@@ -2,6 +2,7 @@
 // loop does not treat a harmless repeat as a failed edit), an ambiguous match
 // names the lines, and a stale `--line` relocates instead of demanding a re-read.
 // Driven through `run_sub_tool` exactly like a tool call.
+#include "../../runtime/basic_context.hpp"
 #include "../../runtime/errors.hpp"
 #include "../../runtime/facts.hpp"
 #include "../../runtime/stage.hpp"
@@ -40,10 +41,6 @@ namespace {
         facts        prior;
         environment  env;
         stdin_source in;
-
-        [[nodiscard]] view make() {
-            return view{.name = "test", .args = {}, .text = {}, .prior_ = &prior, .env_ = &env, .in_ = &in};
-        }
     };
 
     struct outcome {
@@ -58,8 +55,9 @@ namespace {
             argv.emplace_back(arg);
         }
         text::string_views const args(argv);
+        basic_context const      v("test", {}, ctx.prior, ctx.env, ctx.in);
         try {
-            return {run_sub_tool(ctx.make(), "edit", args, std::nullopt, nullptr, false).out, {}};
+            return {std::string(run_sub_tool(v, "edit", args, std::nullopt, nullptr, false).out()), {}};
         } catch (tool_error const& err) {
             return {{}, err.what()};
         }

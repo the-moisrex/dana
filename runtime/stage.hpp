@@ -5,6 +5,7 @@
 #include "facts.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -12,7 +13,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 
@@ -82,87 +82,6 @@ namespace dana {
         bool        m_spent = false;
     };
 
-    // Everything a segment may read. All views point into dispatcher-owned storage
-    // that outlives the call; a segment never mutates chain state.
-    // todo: must be removed and merged into context
-    struct [[nodiscard]] view {
-        std::string_view   name;
-        text::string_views args;
-        // The accumulated chain text before this segment (the sink barrier).
-        std::string_view text;
-        // The segment's 0-based position in the chain. A prompt that behaves
-        // differently as the first content producer (`.verify` errors on no
-        // changes only when nothing precedes it) reads this.
-        std::size_t index = 0;
-        // The verbatim tokens of a body-taking prompt (`.each`), empty otherwise.
-        // NOLINTNEXTLINE(readability-redundant-member-init) — keep `view{...}` aggregates warning-free.
-        text::string_views body{};
-        // Declarations for this batch plus the artifacts of completed segments.
-        // Borrowed pointers (not references) keep the struct assignable; the
-        // `prior_of`/`env_of`/`in_of` free functions read them.
-        facts const*       prior_       = nullptr;
-        environment const* env_         = nullptr;
-        stdin_source*      in_          = nullptr;
-        // The live chain state (sinks only; null for ordinary prompts and in the
-        // no-sink path). Read-only: a prompt never mutates it. `.stash` reads the
-        // raw text and artifacts from here, without the redaction legend the sink
-        // input carries.
-        chain_state const* chain        = nullptr;
-        // The shared sink `--head` value, when one was given (sinks only). The
-        // dispatcher has already applied it to `text`; a sink that reads `chain`
-        // applies it itself.
-        std::optional<std::size_t> head = std::nullopt;
-        // The capability mask this run grants. Direct chains get everything;
-        // an agent narrows it through `loop_spec::granted` and nested tools
-        // inherit the parent's mask.
-        access granted                  = access::all;
-        // True when the segment runs as an API tool call. File-producing tools
-        // omit their inner "File: ..." / "Read file ..." heading in API mode and
-        // carry its details as <file ...> attributes instead. Direct chains and
-        // chat transports keep the heading (the default).
-        bool api_mode                   = false;
-    };
-
-    // Everything a segment may produce. The dispatcher sanitizes `out`, merges
-    // `published`, prints `err`/`stderr_buffer`, and applies the flags.
-    // todo: must be removed and merged into context
-    struct [[nodiscard]] result {
-        std::string out;
-        std::string err;
-        std::string stderr_buffer;
-        facts       published;
-        bool        no_clipboard = false;
-        // Sink-only: drop the accumulated context after this sink succeeds
-        // (`.clear`, and `.flush` once its file is written).
-        bool clear               = false;
-        // Sink-only: replace the whole chain state (text, facts, redaction flag and
-        // failure taint) with this snapshot. `.stashed` uses it to continue a saved
-        // context. When `restore_append` is set the history merge is recorded as an
-        // append (the snapshot already contains the appended text).
-        std::optional<chain_state> restore;
-        bool                       restore_append = false;
-        // Sink-only: keep `out` for the chain context and the history record but do
-        // not print or copy it (`.stashed --quiet`).
-        bool silent                               = false;
-        // Ask the TUI to fold this tool's output by default (long listings,
-        // skills, read-only command output).
-        bool folded                               = false;
-        bool stdout_streamed                      = false;
-        bool stderr_streamed                      = false;
-        // Installed by the dispatcher (see stream_config): tools write chunks
-        // through write_stdout/write_stderr, which always accumulate and tee to
-        // the live writer when one is installed.
-        stream_config stream{};
-        // Per-invocation typed output filter installed by the adapter for
-        // legacy `execute_fn` tools. Middleware nodes route through
-        // `context::emit`, which applies the same pipeline directly.
-        std::function<void(std::uint8_t, std::string&)> output_filter{};
-
-        void write_stdout(std::string_view chunk);
-        void write_stderr(std::string_view chunk);
-        void finish_streams() const;
-    };
-
     // The cheap, argv/env-derived pre-pass: run in the dispatcher (the parent)
     // before a batch forks, so parallel siblings agree on one identity. A hook must
     // not print, must not touch the network, and must treat `args`/`environment`
@@ -191,18 +110,6 @@ namespace dana {
 
     // Read the borrowed fields of the aggregate views. Free functions keep the
     // structs plain (no member functions) while still naming the intent.
-    [[nodiscard]] inline facts const& prior_of(view const& v) noexcept {
-        return *v.prior_;
-    }
-
-    [[nodiscard]] inline environment const& env_of(view const& v) noexcept {
-        return *v.env_;
-    }
-
-    [[nodiscard]] inline stdin_source& in_of(view const& v) noexcept {
-        return *v.in_;
-    }
-
     [[nodiscard]] inline environment const& env_of(declaration const& d) noexcept {
         return *d.env_;
     }
@@ -223,10 +130,6 @@ namespace dana {
         return *f.known_;
     }
 
-    [[nodiscard]] inline access access_of(view const& v) noexcept {
-        return v.granted;
-    }
-
     [[nodiscard]] inline access access_of(declaration const& d) noexcept {
         return d.granted;
     }
@@ -243,13 +146,15 @@ namespace dana {
       environment const& env,
       std::string_view   wanted);
 
-    // Run another registered prompt in-process with a fresh result. The child sees
-    // the parent's environment and facts (plus `extra_facts`); its own stdin is the
-    // optional `stdin_text`. `inherit_file_scope` is false for a tool call, which
-    // must read a file even when the chain already embedded it (the `keys::files`
-    // dedup record is dropped). Errors propagate to the caller as usual.
-    result run_sub_tool(
-      view const&                     parent,
+    // Run another registered prompt in-process with a fresh child context. The
+    // child sees the parent's environment and facts (plus `extra_facts`); its own
+    // stdin is the optional `stdin_text`. `inherit_file_scope` is false for a tool
+    // call, which must read a file even when the chain already embedded it (the
+    // `keys::files` dedup record is dropped). Errors propagate to the caller as
+    // usual.
+    struct basic_context;
+    [[nodiscard]] basic_context run_sub_tool(
+      basic_context const&            parent,
       std::string_view                name,
       text::string_views              args,
       std::optional<std::string_view> stdin_text         = std::nullopt,
@@ -259,8 +164,8 @@ namespace dana {
     // Like `run_sub_tool`, but the child's chain text is `text` instead of
     // empty. A tool that runs a nested prompt (a subagent) needs this because
     // the AI prompts read their task from the chain text, not stdin.
-    result run_sub_tool_text(
-      view const&                     parent,
+    [[nodiscard]] basic_context run_sub_tool_text(
+      basic_context const&            parent,
       std::string_view                name,
       text::string_views              args,
       std::string_view                text,

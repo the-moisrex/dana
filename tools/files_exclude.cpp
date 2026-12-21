@@ -16,14 +16,14 @@ namespace dana {
         constexpr std::string_view kSummary =
           "Exclude files from every file prompt in the same batch (fuzzy-picked when no pattern is given).";
 
-        void execute_files_exclude(view const& v, result& r) {
-            file_filter const filter = file_filter::from(prior_of(v), env_of(v));
+        void execute_files_exclude_impl(basic_context& v) {
+            file_filter const filter = file_filter::from(v.prior(), v.env());
 
             bool                     clear = false;
             bool                     list  = false;
             std::vector<std::string> patterns;
 
-            for (auto const arg : v.args) {
+            for (auto const arg : v.args()) {
                 if (arg == "--clear") {
                     clear = true;
                 } else if (arg == "--list") {
@@ -39,17 +39,17 @@ namespace dana {
                 patterns.clear();
             } else if (patterns.empty() && !list) {
                 // No pattern names a file to exclude: pick them.
-                for (auto const& picked : select_files(env_of(v), filter)) {
-                    patterns.push_back(display_path(env_of(v), picked));
+                for (auto const& picked : select_files(v.env(), filter)) {
+                    patterns.push_back(display_path(v.env(), picked));
                 }
                 if (patterns.empty()) {
-                    r.err = "files.exclude: no files selected\n";
+                    v.diagnostic_buffer() = "files.exclude: no files selected\n";
                     return;
                 }
             }
 
             auto const fact = clear ? std::string{} : filter.exclude_fact(patterns);
-            r.published.set(fact_keys::excluded_files, fact);
+            v.published().set(fact_keys::excluded_files, fact);
 
             if (list || clear) {
                 std::string report = clear ? "files.exclude: cleared\n" : "files.exclude:\n";
@@ -65,8 +65,13 @@ namespace dana {
                         }
                     }
                 }
-                r.err = std::move(report);
+                v.diagnostic_buffer() = std::move(report);
             }
+        }
+
+        static node_task execute_files_exclude(basic_context& ctx) {
+            execute_files_exclude_impl(ctx);
+            co_return;
         }
 
         void render_help_files_exclude(std::ostream& os) {
@@ -105,8 +110,8 @@ Examples:
     DANA_TOOL({
       .name           = "files.exclude",
       .summary        = kSummary,
-      .execute_fn     = &execute_files_exclude,
       .render_help_fn = &render_help_files_exclude,
+      .step_fn        = &execute_files_exclude,
       .files          = file_effect::filters,
       .category       = dana::tool_category::core,
     });

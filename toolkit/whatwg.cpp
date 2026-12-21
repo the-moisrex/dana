@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -18,7 +19,6 @@
 #include <unistd.h>
 #include <unordered_set>
 #include <vector>
-#include <cstdint>
 
 namespace dana::toolkit {
 

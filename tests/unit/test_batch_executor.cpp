@@ -25,7 +25,7 @@ namespace {
     }
 
     void test_inline_executor_order() {
-        std::vector<std::string> order;
+        std::vector<std::string>     order;
         std::vector<dana::batch_job> jobs;
         for (int i = 0; i < 3; ++i) {
             dana::batch_job job;
@@ -37,7 +37,7 @@ namespace {
             jobs.push_back(std::move(job));
         }
         dana::inline_batch_executor executor;
-        auto const outcomes = executor.run(jobs);
+        auto const                  outcomes = executor.run(jobs);
         check(order.size() == 3 && order[0] == "0" && order[1] == "1" && order[2] == "2",
               "inline executor runs in argv order");
         check(outcomes.size() == 3 && outcomes[0].out == "0" && outcomes[2].out == "2",
@@ -45,9 +45,9 @@ namespace {
     }
 
     void test_precomputed_skips_run() {
-        bool ran = false;
+        bool            ran = false;
         dana::batch_job job;
-        job.name           = "help";
+        job.name            = "help";
         job.has_precomputed = true;
         job.precomputed     = make_outcome("help text");
         job.run             = [&] {
@@ -55,7 +55,7 @@ namespace {
             return make_outcome("ran");
         };
         dana::inline_batch_executor executor;
-        auto const outcomes = executor.run(std::span<dana::batch_job const>(&job, 1));
+        auto const                  outcomes = executor.run(std::span<dana::batch_job const>(&job, 1));
         check(!ran, "precomputed job does not run");
         check(outcomes.size() == 1 && outcomes[0].out == "help text", "precomputed outcome returned");
     }
@@ -71,7 +71,7 @@ namespace {
             jobs.push_back(std::move(job));
         }
         dana::fork_batch_executor executor;
-        auto const outcomes = executor.run(jobs);
+        auto const                outcomes = executor.run(jobs);
         check(outcomes.size() == 3, "fork executor returns one outcome per job");
         if (outcomes.size() == 3) {
             check(outcomes[0].out == "out0" && outcomes[1].out == "out1" && outcomes[2].out == "out2",

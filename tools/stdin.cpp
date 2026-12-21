@@ -6,16 +6,21 @@
 
 namespace dana {
 
-    static void execute_stdin(view const& v, result& r) {
+    static void execute_stdin_impl(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
 
         // bash's `if ! embed_stdin` branch: no piped stdin is a hard error.
-        if (!in_of(v).piped()) {
+        if (!v.input().piped()) {
             throw soft_error{"prompt stdin: No input. Pipe something to stdin.\n"};
         }
 
-        r.out = embed_stdin(in_of(v).text(), head_lines);
-        in_of(v).spend();
+        v.out() = embed_stdin(v.input().text(), head_lines);
+        v.input().spend();
+    }
+
+    static node_task execute_stdin(basic_context& ctx) {
+        execute_stdin_impl(ctx);
+        co_return;
     }
 
     static void render_help_stdin(std::ostream& os) {
@@ -35,8 +40,8 @@ Options:
       .name           = "stdin",
       .summary        = "Read from stdin and embed the content as context for the AI. Pipe something into "
                         "this prompt to include it in the AI context.",
-      .execute_fn     = &execute_stdin,
       .render_help_fn = &render_help_stdin,
+      .step_fn        = &execute_stdin,
       .category       = dana::tool_category::core,
     });
 

@@ -34,7 +34,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git(view const& v, result& r) {
+    static void execute_git_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         // parse_arguments leaves the non-flag files in ARGS (with --head N removed).
@@ -84,16 +84,21 @@ Common scenarios you can help with:
                 std::string const header  = std::format("File: {}\n\n", name);
                 std::string const body =
                   fenced_file_body(lang, number_lines(trim_context_nl(content, opts.head_lines), opts.numbered), true);
-                output += render_file_block(name, header, body, {}, v.api_mode);
+                output += render_file_block(name, header, body, {}, v.api_mode());
             } else {
                 error += std::format("Warning: File '{}' not found.\n", file);
             }
         }
 
         if (!error.empty()) {
-            r.err = std::move(error);
+            v.diagnostic_buffer() = std::move(error);
         }
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_git(basic_context& ctx) {
+        execute_git_impl(ctx);
+        co_return;
     }
 
     static void render_help_git(std::ostream& os) {
@@ -111,8 +116,8 @@ Options:
       .name           = "git",
       .summary        = "Git workflow assistance prompt. Helps with branching strategies, merge conflicts, rebasing, "
                         "bisecting, and other git operations.",
-      .execute_fn     = &execute_git,
       .render_help_fn = &render_help_git,
+      .step_fn        = &execute_git,
       .category       = dana::tool_category::git,
     });
 

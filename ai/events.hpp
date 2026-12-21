@@ -4,12 +4,12 @@
 // adapter translates its site's wire format into this flat sequence; the
 // renderer, the --json emitter and the sinks only ever see this model.
 
+#include <cstdint>
 #include <functional>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <cstdint>
 
 namespace dana::ai {
 

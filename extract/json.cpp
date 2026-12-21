@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <format>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -13,7 +14,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana::extract {
 

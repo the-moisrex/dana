@@ -1,10 +1,10 @@
 #include "types.hpp"
 
+#include <cstdint>
 #include <cwchar>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana::tui {
 
@@ -48,8 +48,8 @@ namespace dana::tui {
         std::size_t index = 0;
         while (index < text.size()) {
             std::uint8_t const lead   = static_cast<std::uint8_t>(text[index]);
-            std::size_t         length = 0;
-            char32_t            cp     = kReplacement;
+            std::size_t        length = 0;
+            char32_t           cp     = kReplacement;
             if (lead < 0x80U) {
                 length = 1;
                 cp     = lead;

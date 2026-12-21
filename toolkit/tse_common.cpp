@@ -9,6 +9,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <format>
@@ -17,7 +18,6 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <cstdint>
 
 namespace dana::toolkit::tse {
 

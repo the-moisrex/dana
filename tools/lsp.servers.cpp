@@ -12,8 +12,8 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_servers(view const& v, result& r) {
-            auto opt = lsp_prompt::parse_common(v.args);
+        void execute_lsp_servers_impl(basic_context& v) {
+            auto opt = lsp_prompt::parse_common(v.args());
 
             bool        stop     = false;
             bool        stop_all = false;
@@ -31,7 +31,7 @@ namespace dana {
                 }
             }
 
-            auto const  config_root = env_of(v).git_root.empty() ? env_of(v).working_dir : env_of(v).git_root;
+            auto const  config_root = v.env().git_root.empty() ? v.env().working_dir : v.env().git_root;
             std::string error;
             auto        cfg = lsp::load_config(config_root, opt.config, error);
             if (!error.empty()) {
@@ -45,8 +45,8 @@ namespace dana {
                     auto const override = lsp::make_command_override(*opt.server);
                     auto const root     = lsp::find_root(
                       override,
-                      file_hint.empty() ? env_of(v).working_dir : std::filesystem::path(file_hint),
-                      env_of(v).git_root);
+                      file_hint.empty() ? v.env().working_dir : std::filesystem::path(file_hint),
+                      v.env().git_root);
                     if (lsp::stop_broker(root, override, error)) {
                         stopped.push_back("override");
                     }
@@ -63,24 +63,24 @@ namespace dana {
                         }
                         auto const root = lsp::find_root(
                           server,
-                          file_hint.empty() ? env_of(v).working_dir : std::filesystem::path(file_hint),
-                          env_of(v).git_root);
+                          file_hint.empty() ? v.env().working_dir : std::filesystem::path(file_hint),
+                          v.env().git_root);
                         if (lsp::stop_broker(root, server, error)) {
                             stopped.push_back(key);
                         }
                     }
                 }
                 if (opt.json) {
-                    r.out  = json(stopped).dump(2);
-                    r.out += '\n';
+                    v.out()  = json(stopped).dump(2);
+                    v.out() += '\n';
                     return;
                 }
                 if (stopped.empty()) {
-                    r.err = "lsp.servers: no running broker matched\n";
+                    v.diagnostic_buffer() = "lsp.servers: no running broker matched\n";
                     return;
                 }
                 for (auto const& key : stopped) {
-                    r.out += "stopped " + key + "\n";
+                    v.out() += "stopped " + key + "\n";
                 }
                 return;
             }
@@ -96,12 +96,12 @@ namespace dana {
                       {  "transport",   server.transport},
                       {     "shared",      server.shared},
                     };
-                    auto const root  = lsp::find_root(server, env_of(v).working_dir, env_of(v).git_root);
+                    auto const root  = lsp::find_root(server, v.env().working_dir, v.env().git_root);
                     entry["running"] = lsp::broker_running(root, server);
                     out.push_back(std::move(entry));
                 }
-                r.out  = out.dump(2);
-                r.out += '\n';
+                v.out()  = out.dump(2);
+                v.out() += '\n';
                 return;
             }
 
@@ -113,7 +113,7 @@ namespace dana {
                     }
                     command += part;
                 }
-                r.out += std::format("{:<16} {}\n", key, command.empty() ? "<endpoint>" : command);
+                v.out() += std::format("{:<16} {}\n", key, command.empty() ? "<endpoint>" : command);
                 if (!server.extensions.empty()) {
                     std::string extensions;
                     for (auto const& extension : server.extensions) {
@@ -122,9 +122,14 @@ namespace dana {
                         }
                         extensions += extension;
                     }
-                    r.out += std::format("{:<16} .{}\n", "", extensions);
+                    v.out() += std::format("{:<16} .{}\n", "", extensions);
                 }
             }
+        }
+
+        static node_task execute_lsp_servers(basic_context& ctx) {
+            execute_lsp_servers_impl(ctx);
+            co_return;
         }
 
         void render_help_lsp_servers(std::ostream& os) {
@@ -150,8 +155,8 @@ Options:
     DANA_TOOL({
       .name           = "lsp.servers",
       .summary        = "List the configured language servers and stop their reusable brokers.",
-      .execute_fn     = &execute_lsp_servers,
       .render_help_fn = &render_help_lsp_servers,
+      .step_fn        = &execute_lsp_servers,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

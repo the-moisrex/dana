@@ -1,7 +1,7 @@
 #include "fuzzy.hpp"
 
-#include <string>
 #include <cstdint>
+#include <string>
 
 namespace dana::fuzzy {
 

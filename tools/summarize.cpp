@@ -7,9 +7,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <string>
 #include <string_view>
-#include <cstdint>
 
 namespace dana {
 
@@ -64,13 +64,13 @@ namespace dana {
 
     } // namespace
 
-    static void execute_summarize(view const& v, result& r) {
+    static void execute_summarize_impl(basic_context& v) {
         // bash checks `[ -t 0 ]`: a piped stdin wins over the clipboard.
         std::string input;
-        if (in_of(v).piped()) {
-            input = strip_trailing_newlines(in_of(v).text());
+        if (v.input().piped()) {
+            input = strip_trailing_newlines(v.input().text());
         } else {
-            input = strip_trailing_newlines(clipboard_content(env_of(v)));
+            input = strip_trailing_newlines(clipboard_content(v.env()));
             if (input.empty()) {
                 throw soft_error{"No input. Pipe a URL or clipboard content.\n"};
             }
@@ -84,15 +84,20 @@ namespace dana {
             bool       is_ok  = false;
             auto const result = transform_url(trimmed, is_ok);
             if (is_ok) {
-                output += result;
-                r.out   = std::move(output);
+                output  += result;
+                v.out()  = std::move(output);
                 return;
             }
             // transform_url failed: fall back to the raw input.
         }
 
-        output += input;
-        r.out   = std::move(output);
+        output  += input;
+        v.out()  = std::move(output);
+    }
+
+    static node_task execute_summarize(basic_context& ctx) {
+        execute_summarize_impl(ctx);
+        co_return;
     }
 
     static void render_help_summarize(std::ostream& os) {
@@ -109,8 +114,8 @@ If stdin is a single URL, it tries to fetch subtitles/text first.
       .name           = "summarize",
       .summary        = "Builds a prompt that summarizes stdin. If stdin is a single URL, it tries to "
                         "fetch subtitles/text first.",
-      .execute_fn     = &execute_summarize,
       .render_help_fn = &render_help_summarize,
+      .step_fn        = &execute_summarize,
       .category       = dana::tool_category::other,
     });
 

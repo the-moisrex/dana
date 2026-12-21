@@ -10,19 +10,19 @@
 
 namespace dana {
 
-    static void execute_list(view const& v, result& r) {
+    static void execute_list_impl(basic_context& v) {
         // This prompt embeds no files, so --head is validated (and stripped) but
         // its value is never used.
         head_lines_or_throw(v);
 
         bool names_only = false;
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            if (v.args[i] == "--head") {
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            if (v.args()[i] == "--head") {
                 ++i;
-            } else if (v.args[i] == "--names") {
+            } else if (v.args()[i] == "--names") {
                 names_only = true;
             } else {
-                throw usage_error{"prompt list: unknown argument: " + std::string(v.args[i]) + "\n", {}, true};
+                throw usage_error{"prompt list: unknown argument: " + std::string(v.args()[i]) + "\n", {}, true};
             }
         }
 
@@ -59,9 +59,14 @@ namespace dana {
             }
         }
 
-        output         += std::format("\n{} prompts\n", sorted.size());
-        r.out           = std::move(output);
-        r.no_clipboard  = true;
+        output  += std::format("\n{} prompts\n", sorted.size());
+        v.out()  = std::move(output);
+        v.set_no_clipboard(true);
+    }
+
+    static node_task execute_list(basic_context& ctx) {
+        execute_list_impl(ctx);
+        co_return;
     }
 
     static void render_help_list(std::ostream& os) {
@@ -83,8 +88,8 @@ Options:
     DANA_TOOL({
       .name           = "list",
       .summary        = "List all available prompts with a short description.",
-      .execute_fn     = &execute_list,
       .render_help_fn = &render_help_list,
+      .step_fn        = &execute_list,
       .category       = dana::tool_category::catalog,
     });
 

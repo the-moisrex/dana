@@ -67,7 +67,7 @@ namespace {
                 }
                 request.append(buffer, static_cast<std::size_t>(n));
             }
-            std::string path = "/";
+            std::string path  = "/";
             auto const  space = request.find(' ');
             if (space != std::string::npos) {
                 auto const end = request.find(' ', space + 1);
@@ -80,7 +80,9 @@ namespace {
             } else if (path == "/retry") {
                 ++retries;
                 if (retries == 1) {
-                    write_all(client, "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfail");
+                    write_all(
+                      client,
+                      "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfail");
                 } else {
                     write_all(client, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
                 }
@@ -128,8 +130,8 @@ int main() {
 
     {
         dana::event_loop_executor exec;
-        dana::ai::http_request request;
-        request.url = url("/ok");
+        dana::ai::http_request    request;
+        request.url         = url("/ok");
         auto const response = drive(exec, dana::ai::perform_async(exec, request));
         check(response.status == 200, "perform_async status");
         check(response.body == "hello async", "perform_async body");
@@ -137,41 +139,32 @@ int main() {
 
     {
         dana::event_loop_executor exec;
-        dana::ai::http_request request;
+        dana::ai::http_request    request;
         request.url = url("/lines");
         std::vector<std::string> lines;
-        auto const response = drive(
-          exec,
-          dana::ai::stream_lines_async(
-            exec,
-            request,
-            [&lines](std::string_view line) {
-                lines.emplace_back(line);
-            }));
+        auto const response = drive(exec, dana::ai::stream_lines_async(exec, request, [&lines](std::string_view line) {
+                                        lines.emplace_back(line);
+                                    }));
         check(response.status == 200, "stream_lines_async status");
         check(lines.size() == 2 && lines[0] == "line1" && lines[1] == "line2", "stream_lines_async lines");
     }
 
     {
         dana::event_loop_executor exec;
-        dana::ai::http_request request;
+        dana::ai::http_request    request;
         request.url = url("/lines");
         std::string chunks;
-        auto const response = drive(
-          exec,
-          dana::ai::stream_chunks_async(
-            exec,
-            request,
-            [&chunks](std::string_view chunk) {
-                chunks.append(chunk);
-            }));
+        auto const  response =
+          drive(exec, dana::ai::stream_chunks_async(exec, request, [&chunks](std::string_view chunk) {
+                    chunks.append(chunk);
+                }));
         check(response.status == 200, "stream_chunks_async status");
         check(chunks == "line1\nline2\n", "stream_chunks_async chunks");
     }
 
     {
         dana::event_loop_executor exec;
-        dana::ai::http_request request;
+        dana::ai::http_request    request;
         request.url           = url("/retry");
         request.retry_base_ms = 1;
         request.retry_max_ms  = 2;
@@ -182,10 +175,10 @@ int main() {
 
     {
         dana::event_loop_executor exec;
-        dana::ai::http_request request;
+        dana::ai::http_request    request;
         request.url = url("/hang");
         dana::cancel_source source;
-        auto task = dana::ai::perform_async(exec, request, source.token());
+        auto                task = dana::ai::perform_async(exec, request, source.token());
         task.resume();
         exec.run_until_idle();
         source.cancel();

@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_branchless(view const& v, result& r) {
+    static void execute_branchless_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output;
@@ -47,14 +47,19 @@ OUTPUT:
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         for (auto arg : sources.missing) {
             error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_branchless(basic_context& ctx) {
+        execute_branchless_impl(ctx);
+        co_return;
     }
 
     static void render_help_branchless(std::ostream& os) {
@@ -70,8 +75,8 @@ Options:
     DANA_TOOL({
       .name           = "branchless",
       .summary        = "Rewrite this C++ code to be branchless.",
-      .execute_fn     = &execute_branchless,
       .render_help_fn = &render_help_branchless,
+      .step_fn        = &execute_branchless,
       .category       = dana::tool_category::code,
     });
 

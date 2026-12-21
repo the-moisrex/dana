@@ -3,10 +3,10 @@
 #include "errors.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <format>
 #include <limits>
-#include <cstdint>
 
 namespace dana {
 
@@ -48,9 +48,8 @@ namespace dana {
         return {};
     }
 
-    std::string parse_input_head_option(text::string_views args,
-                                        std::optional<std::size_t>& head_lines,
-                                        bool const strict) {
+    std::string
+    parse_input_head_option(text::string_views args, std::optional<std::size_t>& head_lines, bool const strict) {
         std::vector<std::string_view> rewritten;
         rewritten.reserve(args.size());
         for (std::size_t i = 0; i < args.size(); ++i) {
@@ -81,17 +80,17 @@ namespace dana {
         return msg;
     }
 
-    std::optional<std::size_t> input_head_lines_or_throw(view const& in, bool const strict) {
+    std::optional<std::size_t> input_head_lines_or_throw(basic_context const& in, bool const strict) {
         std::optional<std::size_t> head_lines;
-        if (auto msg = parse_input_head_option(in.args, head_lines, strict); !msg.empty()) {
+        if (auto msg = parse_input_head_option(in.args(), head_lines, strict); !msg.empty()) {
             throw usage_error{std::move(msg)};
         }
         return head_lines;
     }
 
-    std::optional<std::size_t> head_lines_or_throw(view const& in, bool strict) {
+    std::optional<std::size_t> head_lines_or_throw(basic_context const& in, bool strict) {
         std::optional<std::size_t> head_lines;
-        if (auto msg = parse_head_option(in.args, head_lines, strict); !msg.empty()) {
+        if (auto msg = parse_head_option(in.args(), head_lines, strict); !msg.empty()) {
             throw usage_error{std::move(msg)};
         }
         return head_lines;
@@ -103,12 +102,12 @@ namespace dana {
         });
     }
 
-    file_options file_options_or_throw(view const& in, bool strict) {
+    file_options file_options_or_throw(basic_context const& in, bool strict) {
         file_options opts;
-        if (auto msg = parse_input_head_option(in.args, opts.head_lines, strict); !msg.empty()) {
+        if (auto msg = parse_input_head_option(in.args(), opts.head_lines, strict); !msg.empty()) {
             throw usage_error{std::move(msg)};
         }
-        for (std::string_view arg : in.args) {
+        for (std::string_view arg : in.args()) {
             if (is_number_flag(arg)) {
                 opts.numbered = true;
             } else if (arg == kNoDedupFlag) {
@@ -155,8 +154,8 @@ namespace dana {
         return out;
     }
 
-    std::vector<std::string> positional_args(view const& in) {
-        return positional_args(in.args);
+    std::vector<std::string> positional_args(basic_context const& in) {
+        return positional_args(in.args());
     }
 
     file_args collect_file_args(text::string_views args) {
@@ -179,8 +178,8 @@ namespace dana {
         return result;
     }
 
-    file_args collect_file_args(view const& in) {
-        return collect_file_args(in.args);
+    file_args collect_file_args(basic_context const& in) {
+        return collect_file_args(in.args());
     }
 
 } // namespace dana

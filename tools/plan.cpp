@@ -10,15 +10,15 @@ namespace dana {
     // The plan-mode instructions. Deliberately data-free: it takes no arguments and
     // embeds nothing, so `prompt .files a.cpp .plan` adds the code exactly once
     // (from `.files`) and then these instructions.
-    static void execute_plan(view const& v, result& r) {
-        if (!v.args.empty()) {
+    static void execute_plan_impl(basic_context& v) {
+        if (!v.args().empty()) {
             throw usage_error{
               "prompt plan: takes no arguments — it only prints the plan-mode instructions.\n"
               "Chain it after a file prompt, e.g. `prompt .files a.cpp .plan`.\n" +
               help_text(render_help_plan)};
         }
 
-        r.out =
+        v.out() =
           R"HELP(You are in PLAN MODE. Your goal is to produce a detailed, decision-complete
 implementation plan before writing any code.
 
@@ -83,6 +83,11 @@ Produce a structured plan with these sections:
 )HELP";
     }
 
+    static node_task execute_plan(basic_context& ctx) {
+        execute_plan_impl(ctx);
+        co_return;
+    }
+
     static void render_help_plan(std::ostream& os) {
         os << R"EOF(Usage: prompt plan
 
@@ -99,8 +104,8 @@ This prompt carries no data and takes no arguments: chain it after a file prompt
       .summary        = "Generates a structured plan mode prompt for an AI assistant. The AI is instructed "
                         "to ask clarifying questions, analyze the code in the prompt, and produce a detailed "
                         "implementation plan before writing any code.",
-      .execute_fn     = &execute_plan,
       .render_help_fn = &render_help_plan,
+      .step_fn        = &execute_plan,
       .category       = dana::tool_category::code,
     });
 

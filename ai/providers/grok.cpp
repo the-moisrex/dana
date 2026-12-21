@@ -12,13 +12,13 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
-#include <cstdint>
 
 namespace dana::ai {
 
@@ -31,14 +31,14 @@ namespace dana::ai {
 
         /// How many transcript entries to replay when a conversation is resumed from a
         /// new process (the socket cannot be reattached).
-        constexpr std::size_t   kMaxReplay                      = 20;
-        constexpr std::size_t   kErrorTextLimit                 = 300;
-        constexpr std::size_t   kToolArgumentLimit              = 400;
-        constexpr std::size_t   kInlineLimit                    = 64UL * 1024UL;
-        constexpr std::int64_t  kUploadTimeoutSeconds           = 300;
-        constexpr std::size_t   kUidMarkerLength                = 5;
-        constexpr std::uint8_t kUtf8ContinuationMask           = 0xC0U;
-        constexpr std::uint8_t kUtf8Continuation               = 0x80U;
+        constexpr std::size_t  kMaxReplay                       = 20;
+        constexpr std::size_t  kErrorTextLimit                  = 300;
+        constexpr std::size_t  kToolArgumentLimit               = 400;
+        constexpr std::size_t  kInlineLimit                     = 64UL * 1024UL;
+        constexpr std::int64_t kUploadTimeoutSeconds            = 300;
+        constexpr std::size_t  kUidMarkerLength                 = 5;
+        constexpr std::uint8_t kUtf8ContinuationMask            = 0xC0U;
+        constexpr std::uint8_t kUtf8Continuation                = 0x80U;
         // A healthy answer can be silent for a while; only a dead socket should
         // end the turn. Ping after this many idle seconds and give up after a few
         // unanswered pings.

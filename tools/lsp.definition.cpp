@@ -12,8 +12,8 @@ namespace dana {
 
     namespace {
 
-        void execute_lsp_definition(view const& v, result& r) {
-            auto opt = lsp_prompt::parse_common(v.args);
+        void execute_lsp_definition_impl(basic_context& v) {
+            auto opt = lsp_prompt::parse_common(v.args());
 
             std::string                   symbol;
             std::vector<std::string_view> rest;
@@ -58,19 +58,24 @@ namespace dana {
                 for (auto const& loc : locations) {
                     out.push_back(lsp_prompt::location_to_json(v, loc));
                 }
-                r.out  = out.dump(2);
-                r.out += '\n';
+                v.out()  = out.dump(2);
+                v.out() += '\n';
                 return;
             }
 
             if (locations.empty()) {
-                r.err = "lsp.definition: no definition found\n";
+                v.diagnostic_buffer() = "lsp.definition: no definition found\n";
                 return;
             }
             for (auto const& loc : locations) {
-                r.out += lsp_prompt::format_location(v, loc);
-                r.out += '\n';
+                v.out() += lsp_prompt::format_location(v, loc);
+                v.out() += '\n';
             }
+        }
+
+        static node_task execute_lsp_definition(basic_context& ctx) {
+            execute_lsp_definition_impl(ctx);
+            co_return;
         }
 
         void render_help_lsp_definition(std::ostream& os) {
@@ -101,8 +106,8 @@ Options:
     DANA_TOOL({
       .name           = "lsp.definition",
       .summary        = "Ask the language server where a symbol is defined.",
-      .execute_fn     = &execute_lsp_definition,
       .render_help_fn = &render_help_lsp_definition,
+      .step_fn        = &execute_lsp_definition,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

@@ -5,12 +5,12 @@
 #include "../runtime/tool_registry.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <ostream>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 
@@ -29,30 +29,30 @@ namespace dana {
             std::vector<std::string> text;
         };
 
-        acp_options parse_args(view const& v) {
+        acp_options parse_args(basic_context const& v) {
             acp_options opts;
             std::size_t i = 0;
-            if (i < v.args.size() && v.args[i] == "list") {
+            if (i < v.args().size() && v.args()[i] == "list") {
                 opts.mode = acp_options::mode::list;
                 ++i;
-            } else if (i < v.args.size() && v.args[i] == "run") {
+            } else if (i < v.args().size() && v.args()[i] == "run") {
                 ++i;
             }
-            if (
-              opts.mode == acp_options::mode::run && i < v.args.size() && !std::string_view(v.args[i]).starts_with('-'))
+            if (opts.mode == acp_options::mode::run && i < v.args().size() &&
+                !std::string_view(v.args()[i]).starts_with('-'))
             {
-                opts.agent = v.args[i++];
+                opts.agent = v.args()[i++];
             }
-            for (; i < v.args.size(); ++i) {
-                std::string_view const arg = v.args[i];
+            for (; i < v.args().size(); ++i) {
+                std::string_view const arg = v.args()[i];
                 if (arg == "--yes" || arg == "-y") {
                     opts.yes = true;
-                } else if (arg == "--cwd" && i + 1 < v.args.size()) {
-                    opts.cwd = std::string(v.args[++i]);
+                } else if (arg == "--cwd" && i + 1 < v.args().size()) {
+                    opts.cwd = std::string(v.args()[++i]);
                 } else if (arg.starts_with("--cwd=")) {
                     opts.cwd = std::string(arg.substr(std::string_view{"--cwd="}.size()));
-                } else if (arg == "--session" && i + 1 < v.args.size()) {
-                    opts.session = v.args[++i];
+                } else if (arg == "--session" && i + 1 < v.args().size()) {
+                    opts.session = v.args()[++i];
                 } else if (arg.starts_with("--session=")) {
                     opts.session = std::string(arg.substr(std::string_view{"--session="}.size()));
                 } else if (arg.starts_with('-') && opts.mode == acp_options::mode::run && opts.agent.empty()) {
@@ -75,43 +75,43 @@ namespace dana {
             return out;
         }
 
-        void print_agents(view const& v, result& r) {
+        void print_agents(basic_context& v) {
             std::string error;
-            auto const  agents  = acp::load_agents(env_of(v).git_root, error);
-            r.out              += "config: ";
-            r.out              += acp::agents_path(env_of(v).git_root).string();
-            r.out              += '\n';
+            auto const  agents  = acp::load_agents(v.env().git_root, error);
+            v.out()            += "config: ";
+            v.out()            += acp::agents_path(v.env().git_root).string();
+            v.out()            += '\n';
             if (agents.empty()) {
-                r.out += "no agents configured\n";
+                v.out() += "no agents configured\n";
                 return;
             }
             for (auto const& agent : agents) {
-                r.out += "  ";
-                r.out += agent.name;
-                r.out += "  ";
+                v.out() += "  ";
+                v.out() += agent.name;
+                v.out() += "  ";
                 for (std::size_t i = 0; i < agent.command.size(); ++i) {
                     if (i != 0) {
-                        r.out += ' ';
+                        v.out() += ' ';
                     }
-                    r.out += agent.command[i];
+                    v.out() += agent.command[i];
                 }
-                r.out += '\n';
+                v.out() += '\n';
             }
         }
 
-        acp::agent_config find_agent(view const& v, std::string const& name) {
+        acp::agent_config find_agent(basic_context const& v, std::string const& name) {
             std::string error;
-            auto const  agents = acp::load_agents(env_of(v).git_root, error);
+            auto const  agents = acp::load_agents(v.env().git_root, error);
             for (auto const& agent : agents) {
                 if (agent.name == name) {
                     return agent;
                 }
             }
-            throw soft_error{"prompt acp: no agent named '" + name + "' (see " +
-                             acp::agents_path(env_of(v).git_root).string() + ")\n"};
+            throw soft_error{
+              "prompt acp: no agent named '" + name + "' (see " + acp::agents_path(v.env().git_root).string() + ")\n"};
         }
 
-        void run_agent(view const& v, acp_options const& opts, result& r) {
+        void run_agent(basic_context& v, acp_options const& opts) {
             if (opts.agent.empty()) {
                 throw usage_error{"prompt acp: run needs an agent name\n"};
             }
@@ -125,7 +125,7 @@ namespace dana {
                 config.cwd = opts.cwd;
             }
             std::filesystem::path const cwd =
-              config.cwd.empty() ? env_of(v).working_dir : std::filesystem::absolute(config.cwd);
+              config.cwd.empty() ? v.env().working_dir : std::filesystem::absolute(config.cwd);
 
             std::string error;
             auto        connection = acp::client::connect(config, error);
@@ -136,7 +136,7 @@ namespace dana {
                 throw soft_error{error + "\n"};
             }
 
-            policy::engine engine(env_of(v));
+            policy::engine engine(v.env());
             connection->set_policy(&engine, cwd);
 
             std::string session_id = opts.session;
@@ -153,25 +153,25 @@ namespace dana {
             auto const stop = connection->prompt(
               session_id,
               text,
-              [&r](acp::session_update_info const& update) {
+              [&v](acp::session_update_info const& update) {
                   if (!update.text.empty()) {
-                      r.out += update.text;
+                      v.out() += update.text;
                       if (update.text.back() != '\n') {
-                          r.out += '\n';
+                          v.out() += '\n';
                       }
                   } else if (update.kind == "tool_call" || update.kind == "tool_call_update") {
-                      r.out += "[tool] ";
-                      r.out += update.tool_call_id;
+                      v.out() += "[tool] ";
+                      v.out() += update.tool_call_id;
                       if (!update.title.empty()) {
-                          r.out += " ";
-                          r.out += update.title;
+                          v.out() += " ";
+                          v.out() += update.title;
                       }
                       if (!update.status.empty()) {
-                          r.out += " (";
-                          r.out += update.status;
-                          r.out += ')';
+                          v.out() += " (";
+                          v.out() += update.status;
+                          v.out() += ')';
                       }
-                      r.out += '\n';
+                      v.out() += '\n';
                   }
               },
               error);
@@ -180,13 +180,18 @@ namespace dana {
             }
         }
 
-        void execute_acp(view const& v, result& r) {
+        void execute_acp_impl(basic_context& v) {
             acp_options const opts = parse_args(v);
             if (opts.mode == acp_options::mode::list) {
-                print_agents(v, r);
+                print_agents(v);
                 return;
             }
-            run_agent(v, opts, r);
+            run_agent(v, opts);
+        }
+
+        static node_task execute_acp(basic_context& ctx) {
+            execute_acp_impl(ctx);
+            co_return;
         }
 
         void render_help_acp(std::ostream& os) {
@@ -220,8 +225,8 @@ policy engine, so the remote agent cannot widen what this machine allows.
     DANA_TOOL({
       .name           = "acp",
       .summary        = "Connect to an external ACP agent, run a prompt, and stream its updates.",
-      .execute_fn     = &execute_acp,
       .render_help_fn = &render_help_acp,
+      .step_fn        = &execute_acp,
       .category       = dana::tool_category::ai,
     });
 

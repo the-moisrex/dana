@@ -54,7 +54,7 @@ namespace {
         dana::async::process_options options;
         options.argv       = {"/bin/cat"};
         options.stdin_data = std::move(input);
-        auto proc          = co_await dana::async::spawn_process(exec, std::move(options));
+        auto        proc   = co_await dana::async::spawn_process(exec, std::move(options));
         std::string out;
         while (auto chunk = co_await proc.read_stdout()) {
             out += *chunk;
@@ -89,23 +89,23 @@ int main() {
 
     {
         dana::event_loop_executor exec;
-        auto const start = std::chrono::steady_clock::now();
-        auto const value = drive(exec, timer_value(exec, 15ms));
-        auto const took  = std::chrono::steady_clock::now() - start;
+        auto const                start = std::chrono::steady_clock::now();
+        auto const                value = drive(exec, timer_value(exec, 15ms));
+        auto const                took  = std::chrono::steady_clock::now() - start;
         check(value == 42, "timer resumes the coroutine");
         check(took >= 10ms, "timer waits for the deadline");
     }
 
     {
         dana::event_loop_executor exec;
-        int pipe_fds[2] = {-1, -1};
+        int                       pipe_fds[2] = {-1, -1};
         check(::pipe(pipe_fds) == 0, "pipe created");
         int const flags = ::fcntl(pipe_fds[0], F_GETFL, 0);
         ::fcntl(pipe_fds[0], F_SETFL, flags | O_NONBLOCK);
         auto task = read_byte(exec, pipe_fds[0]);
         task.resume();
         check(!task.done(), "fd wait suspends before data arrives");
-        char const byte = 'x';
+        char const byte    = 'x';
         auto const written = ::write(pipe_fds[1], &byte, 1);
         check(written == 1, "wrote one byte");
         while (!task.done()) {
@@ -118,24 +118,24 @@ int main() {
 
     {
         dana::event_loop_executor exec;
-        int code = -1;
-        auto const out = drive(exec, run_cat(exec, "hello\nworld\n", code));
+        int                       code = -1;
+        auto const                out  = drive(exec, run_cat(exec, "hello\nworld\n", code));
         check(out == "hello\nworld\n", "async process pipes stdin to stdout");
         check(code == 0, "async process reports exit code");
     }
 
     {
         dana::event_loop_executor exec;
-        bool timed_out = false;
-        auto const code = drive(exec, run_timeout(exec, timed_out));
+        bool                      timed_out = false;
+        auto const                code      = drive(exec, run_timeout(exec, timed_out));
         check(timed_out, "async process timeout marks the handle");
         check(code != 0, "timed out process has non-zero exit code");
     }
 
     {
         dana::event_loop_executor exec;
-        dana::cancel_source source;
-        auto task = run_cancel(exec, source);
+        dana::cancel_source       source;
+        auto                      task = run_cancel(exec, source);
         task.resume();
         exec.run_until_idle();
         source.cancel();
@@ -150,9 +150,9 @@ int main() {
 
     {
         dana::cancel_source source;
-        int called = 0;
+        int                 called = 0;
         {
-            auto const token = source.token();
+            auto const                token = source.token();
             dana::cancel_subscription sub{token, [&called] {
                                               ++called;
                                           }};

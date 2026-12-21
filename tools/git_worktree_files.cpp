@@ -37,7 +37,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_worktree_files(view const& v, result& r) {
+    static void execute_git_worktree_files_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         if (!git::is_inside_worktree()) [[unlikely]] {
@@ -70,9 +70,9 @@ namespace dana {
 
         base_branch = detect_base_branch(base_branch);
 
-        file_filter const filter = file_filter::from(prior_of(v), env_of(v));
+        file_filter const filter = file_filter::from(v.prior(), v.env());
         std::string       spec;
-        if (filter.has_root() && !env_of(v).git_root.empty()) {
+        if (filter.has_root() && !v.env().git_root.empty()) {
             spec = filter.root().string();
         }
 
@@ -93,26 +93,26 @@ namespace dana {
 
         if (filter.has_patterns()) {
             std::erase_if(changed_files, [&](std::string_view file) {
-                return !filter.selected(env_of(v).git_root / file);
+                return !filter.selected(v.env().git_root / file);
             });
         }
 
         if (changed_files.empty()) {
-            r.out.clear();
-            r.err = "No changed files found between current branch and " + base_branch + ".\n";
+            v.out().clear();
+            v.diagnostic_buffer() = "No changed files found between current branch and " + base_branch + ".\n";
             return;
         }
 
         std::optional<std::filesystem::path> git_root;
-        if (!env_of(v).git_root.empty()) {
-            git_root = env_of(v).git_root;
+        if (!v.env().git_root.empty()) {
+            git_root = v.env().git_root;
         }
 
         std::string output;
         std::string error;
-        file_scope  scope(prior_of(v));
+        file_scope  scope(v.prior());
         for (auto const& file : changed_files) {
-            auto resolved = resolve_input_file(env_of(v), file);
+            auto resolved = resolve_input_file(v.env(), file);
             if (!resolved) {
                 error += std::format("prompt git.worktree.files: file not found: {}\n", file);
                 continue;
@@ -146,14 +146,19 @@ namespace dana {
             header += "\n\n";
             std::string const body =
               fenced_file_body(lang, number_lines(trim_context_nl(raw, opts.head_lines), opts.numbered), true);
-            output += render_file_block(rel.string(), header, body, attrs, v.api_mode);
+            output += render_file_block(rel.string(), header, body, attrs, v.api_mode());
         }
 
         if (!error.empty()) {
-            r.err = std::move(error);
+            v.diagnostic_buffer() = std::move(error);
         }
-        r.out = std::move(output);
-        r.published.set(fact_keys::files, scope.fact());
+        v.out() = std::move(output);
+        v.published().set(fact_keys::files, scope.fact());
+    }
+
+    static node_task execute_git_worktree_files(basic_context& ctx) {
+        execute_git_worktree_files_impl(ctx);
+        co_return;
     }
 
     static void render_help_git_worktree_files(std::ostream& os) {
@@ -176,8 +181,8 @@ Options:
       .summary        = "Embeds files changed since the upstream branch as Markdown code blocks. By default, compares "
                         "against the upstream tracking branch (or origin/main). Explicit FILE arguments restrict "
                         "embedding to only those changed files.",
-      .execute_fn     = &execute_git_worktree_files,
       .render_help_fn = &render_help_git_worktree_files,
+      .step_fn        = &execute_git_worktree_files,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::git,
     });

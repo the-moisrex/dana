@@ -48,7 +48,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_git_dirty(view const& v, result& r) {
+    static void execute_git_dirty_impl(basic_context& v) {
         // This prompt parses its own flags (not the shared --head parser), and its
         // --head accepts any value verbatim. --help/-h are intercepted by the
         // dispatcher before we run.
@@ -67,33 +67,33 @@ namespace dana {
         std::vector<std::string>   only;
         std::vector<std::string>   exclude;
 
-        for (std::size_t i = 0; i < v.args.size();) {
-            std::string_view a = v.args[i];
+        for (std::size_t i = 0; i < v.args().size();) {
+            std::string_view a = v.args()[i];
             if (a == "--help" || a == "-h") {
                 ++i; // handled by the dispatcher; unreachable in practice
             } else if (a == "--only") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{"Missing value for --only\n"};
                 }
-                only.emplace_back(v.args[i + 1]);
+                only.emplace_back(v.args()[i + 1]);
                 i += 2;
             } else if (a == "--exclude") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{"Missing value for --exclude\n"};
                 }
-                exclude.emplace_back(v.args[i + 1]);
+                exclude.emplace_back(v.args()[i + 1]);
                 i += 2;
             } else if (a == "--head") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{"Missing value for --head\n"};
                 }
-                head_lines  = static_cast<std::size_t>(std::strtoull(std::string(v.args[i + 1]).c_str(), nullptr, 10));
-                i          += 2;
+                head_lines = static_cast<std::size_t>(std::strtoull(std::string(v.args()[i + 1]).c_str(), nullptr, 10));
+                i += 2;
             } else if (a == "--context" || a == "-U") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{"Missing value for --context\n"};
                 }
-                context_lines  = static_cast<int>(std::strtol(std::string(v.args[i + 1]).c_str(), nullptr, 10));
+                context_lines  = static_cast<int>(std::strtol(std::string(v.args()[i + 1]).c_str(), nullptr, 10));
                 i             += 2;
             } else if (is_number_flag(a)) {
                 numbered = true;
@@ -142,8 +142,8 @@ namespace dana {
             throw soft_error{"prompt git-dirty: Error: Not inside a git repository.\n"};
         }
 
-        std::filesystem::path git_root = env_of(v).git_root;
-        file_filter const     filter   = file_filter::from(prior_of(v), env_of(v)).with(only, exclude);
+        std::filesystem::path git_root = v.env().git_root;
+        file_filter const     filter   = file_filter::from(v.prior(), v.env()).with(only, exclude);
 
         // A scope is an implicit pathspec: the git commands only look below it.
         std::string spec;
@@ -262,16 +262,16 @@ namespace dana {
 
         bool has_content = !staged_files.empty() || !unstaged_files.empty() || !untracked_files.empty();
         if (!has_content) {
-            r.out.clear();
-            r.err = "No changes found in the repository.\n";
-            r.published.set(fact_keys::no_changes, "1");
+            v.out().clear();
+            v.diagnostic_buffer() = "No changes found in the repository.\n";
+            v.published().set(fact_keys::no_changes, "1");
             return;
         }
 
         std::string output;
         output += '\n'; // the unconditional `echo` after the content check
 
-        file_scope scope(prior_of(v));
+        file_scope scope(v.prior());
 
         // Reads GIT_ROOT/filepath as a full file block with the given status
         // ("new" or a name-status code such as "M"); returns false when the file
@@ -306,7 +306,7 @@ namespace dana {
               {
                 {"status", std::string(status)}
             },
-              v.api_mode);
+              v.api_mode());
             return true;
         };
 
@@ -403,14 +403,19 @@ namespace dana {
         // is only the leading newline, treat it as no changes rather than handing
         // an empty template to a later sink.
         if (output.find_first_not_of("\n \t") == std::string::npos) {
-            r.out.clear();
-            r.err = "No changes found in the repository.\n";
-            r.published.set(fact_keys::no_changes, "1");
+            v.out().clear();
+            v.diagnostic_buffer() = "No changes found in the repository.\n";
+            v.published().set(fact_keys::no_changes, "1");
             return;
         }
 
-        r.out = std::move(output);
-        r.published.set(fact_keys::files, scope.fact());
+        v.out() = std::move(output);
+        v.published().set(fact_keys::files, scope.fact());
+    }
+
+    static node_task execute_git_dirty(basic_context& ctx) {
+        execute_git_dirty_impl(ctx);
+        co_return;
     }
 
     static void render_help_git_dirty(std::ostream& os) {
@@ -461,8 +466,8 @@ EXAMPLES:
       .name           = "git-dirty",
       .summary        = "Show uncommitted/changed files in the current Git repository. By default it lists all staged "
                         "and unstaged changes (--all --files); the options below switch to diffs or full file contents.",
-      .execute_fn     = &execute_git_dirty,
       .render_help_fn = &render_help_git_dirty,
+      .step_fn        = &execute_git_dirty,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::git,
     });

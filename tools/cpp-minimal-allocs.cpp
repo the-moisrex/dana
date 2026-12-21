@@ -5,8 +5,8 @@
 
 namespace dana {
 
-    static void execute_cpp_minimal_allocations([[maybe_unused]] view const& v, result& r) {
-        r.out = R"PROMPT(Reduce the number of heap allocations in this code to the practical minimum.
+    static void execute_cpp_minimal_allocations_impl([[maybe_unused]] basic_context& v) {
+        v.out() = R"PROMPT(Reduce the number of heap allocations in this code to the practical minimum.
 Rewrite each allocation site so it is either eliminated or amortised:
 - reserve containers and strings once up front instead of growing them;
 - reuse buffers instead of allocating fresh ones per iteration or call;
@@ -20,6 +20,11 @@ that can be applied directly; prefer minimal, surgical changes.
 )PROMPT";
     }
 
+    static node_task execute_cpp_minimal_allocations(basic_context& ctx) {
+        execute_cpp_minimal_allocations_impl(ctx);
+        co_return;
+    }
+
     static void render_help_cpp_minimal_allocations(std::ostream& os) {
         os << file_usage_help("cpp.minimal-allocations") << R"EOF(
 Ask the AI to rewrite this code to use as few heap allocations as possible.
@@ -31,8 +36,8 @@ Options:
     DANA_TOOL({
       .name           = "cpp.minimal-allocations",
       .summary        = "Ask the AI to rewrite this code to use as few heap allocations as possible.",
-      .execute_fn     = &execute_cpp_minimal_allocations,
       .render_help_fn = &render_help_cpp_minimal_allocations,
+      .step_fn        = &execute_cpp_minimal_allocations,
       .category       = dana::tool_category::code,
     });
 

@@ -24,10 +24,10 @@ namespace dana {
             bool abort_on_error = false;
         };
 
-        run_options parse_run_args(view const& v) {
+        run_options parse_run_args(basic_context const& v) {
             run_options opts;
-            for (std::size_t i = 0; i < v.args.size(); ++i) {
-                std::string_view const arg = v.args[i];
+            for (std::size_t i = 0; i < v.args().size(); ++i) {
+                std::string_view const arg = v.args()[i];
                 if (arg == "--print") {
                     opts.print_only = true;
                 } else if (arg == "--list") {
@@ -37,10 +37,10 @@ namespace dana {
                 } else if (arg == "--yes") {
                     opts.yes = true;
                 } else if (arg == "--on-call-error") {
-                    if (++i >= v.args.size()) {
+                    if (++i >= v.args().size()) {
                         throw usage_error{"tools.run: --on-call-error needs abort or continue\n"};
                     }
-                    std::string_view const value = v.args[i];
+                    std::string_view const value = v.args()[i];
                     if (value == "abort") {
                         opts.abort_on_error = true;
                     } else if (value == "continue") {
@@ -61,18 +61,18 @@ namespace dana {
 
     } // namespace
 
-    static void execute_tools_run(view const& v, result& r) {
+    static void execute_tools_run_impl(basic_context& v) {
         run_options const opts = parse_run_args(v);
 
-        auto const calls = tool_call::extract(v.text);
+        auto const calls = tool_call::extract(v.text());
         if (calls.empty()) {
-            r.err = "prompt tools.run: no tool calls in the context\n";
+            v.diagnostic_buffer() = "prompt tools.run: no tool calls in the context\n";
             return;
         }
 
         if (opts.list_only) {
             for (auto const& call : calls) {
-                r.err += "tool: " + call.name + " " + call.input.dump() + "\n";
+                v.diagnostic_buffer() += "tool: " + call.name + " " + call.input.dump() + "\n";
             }
             return;
         }
@@ -82,8 +82,8 @@ namespace dana {
                 std::vector<std::string> argv = tool_call::to_argv(call);
                 std::vector<std::string> chain{"prompt", call.name};
                 chain.insert(chain.end(), argv.begin(), argv.end());
-                r.out += agent::join_argv(chain);
-                r.out += '\n';
+                v.out() += agent::join_argv(chain);
+                v.out() += '\n';
             }
             return;
         }
@@ -92,8 +92,13 @@ namespace dana {
         exec_options.yes            = opts.yes;
         exec_options.abort_on_error = opts.abort_on_error;
         exec_options.json           = opts.json;
-        auto const outcome          = run_tools_in_text(v, v.text, exec_options);
-        r.out = opts.json ? outcome.json_report : tool_call::replace_calls(v.text, outcome.blocks);
+        auto const outcome          = run_tools_in_text(v, v.text(), exec_options);
+        v.out() = opts.json ? outcome.json_report : tool_call::replace_calls(v.text(), outcome.blocks);
+    }
+
+    static node_task execute_tools_run(basic_context& ctx) {
+        execute_tools_run_impl(ctx);
+        co_return;
     }
 
     static void render_help_tools_run(std::ostream& os) {
@@ -155,8 +160,8 @@ See also: `.tools` (the catalog), `.exec` (run an argv command), `.extract`.
     DANA_TOOL({
       .name           = "tools.run",
       .summary        = "Run the tool calls in the chain context (from an AI answer) and continue with their results.",
-      .execute_fn     = &execute_tools_run,
       .render_help_fn = &render_help_tools_run,
+      .step_fn        = &execute_tools_run,
       .role           = chain_role::sink,
       .category       = dana::tool_category::catalog,
     });

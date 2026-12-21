@@ -7,11 +7,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <format>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 
@@ -150,9 +150,9 @@ namespace dana {
 
     } // namespace
 
-    static void execute_yt(view const& v, result& r) {
+    static void execute_yt_impl(basic_context& v) {
         bool fallback = false;
-        for (auto const arg : v.args) {
+        for (auto const arg : v.args()) {
             if (arg == "--fallback") {
                 fallback = true;
             } else [[unlikely]] {
@@ -162,10 +162,10 @@ namespace dana {
 
         // bash checks `[ -t 0 ]`: a piped stdin wins over the clipboard.
         std::string input;
-        if (in_of(v).piped()) {
-            input = strip_trailing_newlines(in_of(v).text());
+        if (v.input().piped()) {
+            input = strip_trailing_newlines(v.input().text());
         } else {
-            input = strip_trailing_newlines(clipboard_content(env_of(v)));
+            input = strip_trailing_newlines(clipboard_content(v.env()));
             if (input.empty()) {
                 throw soft_error{"No input. Pipe a URL or clipboard content.\n"};
             }
@@ -177,9 +177,9 @@ namespace dana {
         if (file || is_url(trimmed)) {
             auto const fetched = file ? transform_file(*file) : transform_url(trimmed);
             if (fetched.ok) {
-                output += article_request(fetched.link);
-                output += fetched.text;
-                r.out   = std::move(output);
+                output  += article_request(fetched.link);
+                output  += fetched.text;
+                v.out()  = std::move(output);
                 return;
             }
             // A failed fetch is a failure, not a reason to hand the AI a bare URL:
@@ -202,14 +202,20 @@ namespace dana {
             if (reasons.empty()) {
                 reasons = "no subtitles found";
             }
-            r.err = std::format("prompt yt: could not fetch subtitles ({}); falling back to the raw {}\n",
-                                reasons,
-                                file ? "file" : "URL");
+            v.diagnostic_buffer() = std::format(
+              "prompt yt: could not fetch subtitles ({}); falling back to the raw {}\n",
+              reasons,
+              file ? "file" : "URL");
         }
 
-        output += article_request({});
-        output += input;
-        r.out   = std::move(output);
+        output  += article_request({});
+        output  += input;
+        v.out()  = std::move(output);
+    }
+
+    static node_task execute_yt(basic_context& ctx) {
+        execute_yt_impl(ctx);
+        co_return;
     }
 
     static void render_help_yt(std::ostream& os) {
@@ -234,8 +240,8 @@ Options:
       .name = "yt",
       .summary =
         "Builds an article-writing prompt from stdin, fetching subtitles from a URL or a downloaded media file.",
-      .execute_fn     = &execute_yt,
       .render_help_fn = &render_help_yt,
+      .step_fn        = &execute_yt,
       .category       = dana::tool_category::other,
     });
 

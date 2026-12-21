@@ -610,8 +610,8 @@ DANA_TOOL(
   {.name           = "read",
    .summary        = "...",
    .tool_summary   = "...",              // model-facing
-   .execute_fn     = &execute_read,
    .render_help_fn = &render_help_read,
+   .step_fn        = &execute_read,
    .input          = schema::make_input(
      {schema::int_flag("offset", "..."), schema::bool_flag("num", "...")},
      {schema::argument("FILE", "...", true, true)}),

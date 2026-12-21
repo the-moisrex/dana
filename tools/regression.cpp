@@ -47,7 +47,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_regression(view const& v, result& r) {
+    static void execute_regression_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Find regressions likely introduced by these changes.
@@ -57,20 +57,25 @@ Prefer high-signal findings over speculation; say plainly when no likely regress
 
 )PROMPT";
 
-        if (in_of(v).piped()) {
-            output += embed_stdin(in_of(v).text(), opts.head_lines);
-            in_of(v).spend();
+        if (v.input().piped()) {
+            output += embed_stdin(v.input().text(), opts.head_lines);
+            v.input().spend();
         }
 
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_regression(basic_context& ctx) {
+        execute_regression_impl(ctx);
+        co_return;
     }
 
     static void render_help_regression(std::ostream& os) {
@@ -86,8 +91,8 @@ Options:
     DANA_TOOL({
       .name           = "regression",
       .summary        = "Find regressions likely introduced by these changes.",
-      .execute_fn     = &execute_regression,
       .render_help_fn = &render_help_regression,
+      .step_fn        = &execute_regression,
       .declare        = &declare_regression,
       .category       = dana::tool_category::code,
     });

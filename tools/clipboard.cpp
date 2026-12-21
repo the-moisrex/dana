@@ -24,14 +24,14 @@ namespace dana {
 
         // Paste is a source: read the clipboard and embed it as context. `clipboard`
         // and its `.c.p` alias share this path; only `v.name` and the help differ.
-        void run_paste(view const& v, result& r, void (*render_help)(std::ostream&)) {
+        void run_paste(basic_context& v, void (*render_help)(std::ostream&)) {
             auto head_lines = head_lines_or_throw(v);
 
             // An optional `paste` subcommand mirrors `.c.p`/`.c.c`. `copy` cannot run
             // here: a source prompt never receives the accumulated chain context, so
             // copying is the sink `.c.c`.
-            for (std::size_t i = 0; i < v.args.size(); ++i) {
-                std::string_view const arg = v.args[i];
+            for (std::size_t i = 0; i < v.args().size(); ++i) {
+                std::string_view const arg = v.args()[i];
                 if (arg == "--head") {
                     ++i; // value validated by head_lines_or_throw
                     continue;
@@ -42,11 +42,11 @@ namespace dana {
                 if (arg == "copy") {
                     throw usage_error{std::format(
                       "prompt {}: `copy` writes the chain context and runs as a sink; use `.c.c` instead\n{}",
-                      v.name,
+                      v.name(),
                       help_text(render_help))};
                 }
                 throw usage_error{
-                  std::format("prompt {}: unexpected argument: {}\n{}", v.name, arg, help_text(render_help))};
+                  std::format("prompt {}: unexpected argument: {}\n{}", v.name(), arg, help_text(render_help))};
             }
 
             // bash: content="$(clipboard_content)" — the command substitution strips
@@ -54,35 +54,45 @@ namespace dana {
             // both sides here too, so `--head N` counts real content lines rather than
             // the blank edges a terminal copy carries (the dispatcher trims the emitted
             // block the same way).
-            std::string content(dana::text::strip_newlines(clipboard_content(env_of(v))));
+            std::string content(dana::text::strip_newlines(clipboard_content(v.env())));
             if (content.empty()) {
-                throw soft_error{std::format("prompt {}: Clipboard is empty or unavailable.\n", v.name)};
+                throw soft_error{std::format("prompt {}: Clipboard is empty or unavailable.\n", v.name())};
             }
 
-            r.out = trim_context_nl(content, head_lines);
+            v.out() = trim_context_nl(content, head_lines);
         }
 
     } // namespace
 
-    static void execute_clipboard(view const& v, result& r) {
-        run_paste(v, r, &render_help_clipboard);
+    static void execute_clipboard_impl(basic_context& v) {
+        run_paste(v, &render_help_clipboard);
     }
 
-    static void execute_cp(view const& v, result& r) {
-        run_paste(v, r, &render_help_cp);
+    static node_task execute_clipboard(basic_context& ctx) {
+        execute_clipboard_impl(ctx);
+        co_return;
+    }
+
+    static void execute_cp_impl(basic_context& v) {
+        run_paste(v, &render_help_cp);
+    }
+
+    static node_task execute_cp(basic_context& ctx) {
+        execute_cp_impl(ctx);
+        co_return;
     }
 
     // `.c.c` is a passthrough sink: it writes the accumulated chain context to the
     // system clipboard and leaves the context unchanged, so it can sit before
     // another sink such as `.chat.grok`.
-    static void execute_cc(view const& v, result& r) {
-        if (!v.args.empty()) {
+    static void execute_cc_impl(basic_context& v) {
+        if (!v.args().empty()) {
             throw usage_error{std::format("prompt c.c: does not take arguments\n{}", help_text(render_help_cc))};
         }
 
         // --head (and the other sink flags) are dispatcher-owned: the context this
         // sink receives is already trimmed. The bytes are copied verbatim.
-        std::string const content(v.text);
+        std::string const content(v.text());
         if (content.empty()) {
             throw soft_error{"prompt c.c: no chain context to copy\n"};
         }
@@ -92,7 +102,12 @@ namespace dana {
 
         // No stdout, so the dispatcher treats it as a passthrough tap and keeps the
         // context (and any failure taint) for later segments.
-        r.no_clipboard = true;
+        v.set_no_clipboard(true);
+    }
+
+    static node_task execute_cc(basic_context& ctx) {
+        execute_cc_impl(ctx);
+        co_return;
     }
 
     static void render_help_clipboard(std::ostream& os) {
@@ -149,8 +164,8 @@ Examples:
     DANA_TOOL({
       .name           = "clipboard",
       .summary        = "Read from the clipboard and embed the content as context for the AI.",
-      .execute_fn     = &execute_clipboard,
       .render_help_fn = &render_help_clipboard,
+      .step_fn        = &execute_clipboard,
       .category       = dana::tool_category::core,
       .required       = access::clipboard_read,
     });
@@ -159,8 +174,8 @@ Examples:
     DANA_TOOL({
       .name           = "c.p",
       .summary        = "Paste alias for `.clipboard`: read the clipboard and embed the content as context.",
-      .execute_fn     = &execute_cp,
       .render_help_fn = &render_help_cp,
+      .step_fn        = &execute_cp,
       .category       = dana::tool_category::core,
       .required       = access::clipboard_read,
     });
@@ -169,8 +184,8 @@ Examples:
     DANA_TOOL({
       .name    = "c.c",
       .summary = "Copy the accumulated chain context to the system clipboard, then pass the context through unchanged.",
-      .execute_fn     = &execute_cc,
       .render_help_fn = &render_help_cc,
+      .step_fn        = &execute_cc,
       .role           = chain_role::sink,
       .stream_output  = false,
       .category       = dana::tool_category::core,

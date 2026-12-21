@@ -6,6 +6,7 @@
 // child-exit notification. No worker threads are spawned.
 
 #include "cancel.hpp"
+#include "co_task.hpp"
 
 #include <chrono>
 #include <coroutine>
@@ -214,6 +215,18 @@ namespace dana {
 
     [[nodiscard]] inline child_wait_awaiter wait_child(executor& exec, pid_t pid) {
         return child_wait_awaiter{exec, pid};
+    }
+
+    // Drive a lazy task to completion using `exec` for suspended awaitables.
+    // Inline tasks complete on the first resume; event-loop tasks pump the loop
+    // until the top-level frame finishes.
+    template <typename T>
+    T sync_wait(executor& exec, co_task<T> task) {
+        task.resume();
+        while (!task.done()) {
+            exec.run();
+        }
+        return task.await_resume();
     }
 
 } // namespace dana

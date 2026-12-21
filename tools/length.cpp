@@ -409,11 +409,11 @@ namespace dana {
 
     } // namespace
 
-    static void execute_length(view const& v, result& r) {
+    static void execute_length_impl(basic_context& v) {
         // Any argument may hold a whole phrase ("200 words", "a letter"), so every
         // argv token is split into words and lower-cased before matching.
         std::vector<std::string> tokens;
-        for (std::string_view arg : v.args) {
+        for (std::string_view arg : v.args()) {
             for (auto& word : dana::text::words(arg)) {
                 std::ranges::transform(word, word.begin(), [](std::uint8_t c) {
                     return static_cast<char>(std::tolower(c));
@@ -575,10 +575,15 @@ namespace dana {
 
         spec.mode = requested_mode.value_or(length_mode::rough);
         if (spec.amount.has_value()) {
-            r.out = render_amount(*spec.amount, spec.unit, spec.mode);
+            v.out() = render_amount(*spec.amount, spec.unit, spec.mode);
         } else {
-            r.out = std::string(preset_instruction(spec.preset)) + '\n';
+            v.out() = std::string(preset_instruction(spec.preset)) + '\n';
         }
+    }
+
+    static node_task execute_length(basic_context& ctx) {
+        execute_length_impl(ctx);
+        co_return;
     }
 
     static void render_help_length(std::ostream& os) {
@@ -628,8 +633,8 @@ Examples:
     DANA_TOOL({
       .name           = "length",
       .summary        = "Set the answer length (or shape) the AI should target, roughly or exactly.",
-      .execute_fn     = &execute_length,
       .render_help_fn = &render_help_length,
+      .step_fn        = &execute_length,
       .complete_fn    = &complete_length,
       .category       = dana::tool_category::core,
     });

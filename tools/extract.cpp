@@ -39,11 +39,11 @@ namespace dana {
 
     } // namespace
 
-    static void execute_extract(view const& v, result& r) {
+    static void execute_extract_impl(basic_context& v) {
         std::vector<extract::selection> entries;
         select_flags                    flags;
         bool                            options = true;
-        for (auto arg : v.args) {
+        for (auto arg : v.args()) {
             if (options && arg == "--") {
                 options = false;
                 continue;
@@ -69,7 +69,7 @@ namespace dana {
             }
         }
         if (entries.empty()) {
-            if (auto expected = prior_of(v).get(fact_keys::expect)) {
+            if (auto expected = v.prior().get(fact_keys::expect)) {
                 entries = extract::parse_plan(*expected);
             }
         }
@@ -87,7 +87,7 @@ namespace dana {
               "prompt extract: the plan needs an unnamed (primary) selector\n" + help_text(render_help_extract)};
         }
 
-        if (v.text.empty()) [[unlikely]] {
+        if (v.text().empty()) [[unlikely]] {
             throw soft_error{"prompt extract: no accumulated context to extract from\n"};
         }
 
@@ -97,7 +97,7 @@ namespace dana {
             if (entry.bind.empty()) {
                 continue;
             }
-            auto const matches = extract::run(v.text, entry);
+            auto const matches = extract::run(v.text(), entry);
             if (matches.size() != 1) [[unlikely]] {
                 if (matches.empty()) {
                     throw soft_error{"prompt extract: no block matches --one\n"};
@@ -106,7 +106,7 @@ namespace dana {
                   "prompt extract: --one needs exactly one block, got {} (narrow the selection or drop --one)\n",
                   matches.size())};
             }
-            r.published.set(entry.bind, rstrip_newlines(extract::render_selection(matches, entry, false, {})));
+            v.published().set(entry.bind, rstrip_newlines(extract::render_selection(matches, entry, false, {})));
         }
 
         // The primary entry replaces the chain context (a named-only single entry
@@ -118,7 +118,7 @@ namespace dana {
                                         return entry.bind.empty();
                                     })
             : entries.front();
-        auto matches = extract::run(v.text, primary);
+        auto matches = extract::run(v.text(), primary);
 
         if (flags.list) {
             // Inventory only: show the candidates on stderr and leave the chain
@@ -126,8 +126,8 @@ namespace dana {
             if (matches.empty()) {
                 throw_no_match(primary);
             }
-            r.err          = extract::render_list(matches, false);
-            r.no_clipboard = true;
+            v.diagnostic_buffer() = extract::render_list(matches, false);
+            v.set_no_clipboard(true);
             return;
         }
 
@@ -143,11 +143,16 @@ namespace dana {
             for (auto const& m : matches) {
                 array.push_back(extract::block_record(m, false));
             }
-            r.out = array.dump(2) + "\n";
+            v.out() = array.dump(2) + "\n";
             return;
         }
 
-        r.out = extract::render_selection(matches, primary, false, {});
+        v.out() = extract::render_selection(matches, primary, false, {});
+    }
+
+    static node_task execute_extract(basic_context& ctx) {
+        execute_extract_impl(ctx);
+        co_return;
     }
 
     static void render_help_extract(std::ostream& os) {
@@ -186,8 +191,8 @@ Examples:
       .name           = "extract",
       .summary        = "Take tables, code blocks, sections, commands or labelled values out of the chain context, "
                         "using the shape the AI was asked for.",
-      .execute_fn     = &execute_extract,
       .render_help_fn = &render_help_extract,
+      .step_fn        = &execute_extract,
       .role           = chain_role::sink,
       .complete_fn    = &extract::complete_selector,
       .category       = dana::tool_category::core,

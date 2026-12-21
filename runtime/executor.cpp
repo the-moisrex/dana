@@ -66,9 +66,8 @@ namespace dana {
         m_stopped = true;
     }
 
-    std::uint64_t inline_executor::schedule_timer(
-      std::chrono::steady_clock::time_point /*deadline*/,
-      std::function<void()> callback) {
+    std::uint64_t inline_executor::schedule_timer(std::chrono::steady_clock::time_point /*deadline*/,
+                                                  std::function<void()> callback) {
         if (callback) {
             callback();
         }
@@ -143,8 +142,7 @@ namespace dana {
 
     void event_loop_executor::drain_wake() {
         std::uint64_t value = 0;
-        while (::read(m_wake_fd, &value, sizeof(value)) > 0) {
-        }
+        while (::read(m_wake_fd, &value, sizeof(value)) > 0) {}
     }
 
     void event_loop_executor::schedule(std::coroutine_handle<> handle) {
@@ -159,9 +157,8 @@ namespace dana {
         wake();
     }
 
-    std::uint64_t event_loop_executor::schedule_timer(
-      std::chrono::steady_clock::time_point deadline,
-      std::function<void()> callback) {
+    std::uint64_t event_loop_executor::schedule_timer(std::chrono::steady_clock::time_point deadline,
+                                                      std::function<void()>                 callback) {
         auto const id = m_next_timer_id++;
         m_timers.push_back(timer_entry{.id = id, .deadline = deadline, .callback = std::move(callback)});
         wake();
@@ -178,8 +175,8 @@ namespace dana {
     }
 
     void event_loop_executor::watch_fd(
-      int const fd,
-      std::uint32_t const events,
+      int const                          fd,
+      std::uint32_t const                events,
       std::function<void(std::uint32_t)> callback) {
         epoll_event event{};
         event.events  = events;
@@ -233,11 +230,9 @@ namespace dana {
         }
         // Fallback: poll with a timer. `waitid(...WNOWAIT)` observes exit without
         // reaping so `waitpid` in the caller still gets the status.
-        entry.poll_timer = schedule_timer(
-          std::chrono::steady_clock::now() + std::chrono::milliseconds(5),
-          [this, pid] {
-              handle_child_exit(pid);
-          });
+        entry.poll_timer = schedule_timer(std::chrono::steady_clock::now() + std::chrono::milliseconds(5), [this, pid] {
+            handle_child_exit(pid);
+        });
         m_children.push_back(std::move(entry));
     }
 
@@ -272,9 +267,8 @@ namespace dana {
                 ::close(it->pidfd);
                 it->pidfd = -1;
             } else if (!child_exited(pid)) {
-                it->poll_timer = schedule_timer(
-                  std::chrono::steady_clock::now() + std::chrono::milliseconds(5),
-                  [this, pid] {
+                it->poll_timer =
+                  schedule_timer(std::chrono::steady_clock::now() + std::chrono::milliseconds(5), [this, pid] {
                       handle_child_exit(pid);
                   });
                 return;
@@ -301,7 +295,7 @@ namespace dana {
     }
 
     void event_loop_executor::process_timers() {
-        auto const now = std::chrono::steady_clock::now();
+        auto const                         now = std::chrono::steady_clock::now();
         std::vector<std::function<void()>> due;
         for (auto it = m_timers.begin(); it != m_timers.end();) {
             if (it->deadline <= now) {
@@ -322,7 +316,7 @@ namespace dana {
         if (m_timers.empty()) {
             return -1;
         }
-        auto const now = std::chrono::steady_clock::now();
+        auto const now  = std::chrono::steady_clock::now();
         auto       best = m_timers.front().deadline;
         for (auto const& entry : m_timers) {
             if (entry.deadline < best) {

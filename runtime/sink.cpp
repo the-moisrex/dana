@@ -124,7 +124,7 @@ namespace dana {
     }
 
     process::command_result run_sink_tool(
-      result&                   out,
+      basic_context&            out,
       std::vector<std::string>  argv,
       std::string               stdin_data,
       std::chrono::milliseconds timeout) {

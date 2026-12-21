@@ -6,12 +6,12 @@
 #include "../runtime/tool_registry.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <ostream>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 
@@ -67,59 +67,59 @@ namespace dana {
             return opts;
         }
 
-        void print_config(view const& v, result& r) {
+        void print_config(basic_context& v) {
             std::string error;
-            auto const  servers  = mcp::load_servers(env_of(v).git_root, error);
-            r.out               += "config: ";
-            r.out               += mcp::config_path(env_of(v).git_root).string();
-            r.out               += '\n';
+            auto const  servers  = mcp::load_servers(v.env().git_root, error);
+            v.out()             += "config: ";
+            v.out()             += mcp::config_path(v.env().git_root).string();
+            v.out()             += '\n';
             if (servers.empty()) {
-                r.out += "no servers configured\n";
+                v.out() += "no servers configured\n";
                 return;
             }
             for (auto const& server : servers) {
-                r.out += "  ";
-                r.out += server.name;
-                r.out += "  ";
+                v.out() += "  ";
+                v.out() += server.name;
+                v.out() += "  ";
                 for (std::size_t i = 0; i < server.command.size(); ++i) {
                     if (i != 0) {
-                        r.out += ' ';
+                        v.out() += ' ';
                     }
-                    r.out += server.command[i];
+                    v.out() += server.command[i];
                 }
-                r.out += '\n';
+                v.out() += '\n';
             }
         }
 
-        void print_connect(mcp::connect_report const& report, result& r) {
+        void print_connect(mcp::connect_report const& report, basic_context& r) {
             if (report.servers.empty()) {
-                r.out = "no servers connected\n";
+                r.out() = "no servers connected\n";
                 return;
             }
             for (auto const& server : report.servers) {
-                r.out += server;
-                r.out += '\n';
+                r.out() += server;
+                r.out() += '\n';
             }
-            r.out += std::to_string(report.tools);
-            r.out += " tool(s) registered\n";
+            r.out() += std::to_string(report.tools);
+            r.out() += " tool(s) registered\n";
         }
 
-        void execute_mcp(view const& v, result& r) {
-            mcp_options const opts = parse_args(v.args);
+        void execute_mcp_impl(basic_context& v) {
+            mcp_options const opts = parse_args(v.args());
 
             if (opts.mode == mcp_options::mode::list) {
-                print_config(v, r);
+                print_config(v);
                 return;
             }
 
             std::string         error;
             mcp::connect_report report;
-            if (!mcp::connect_servers(env_of(v).git_root, opts.servers, report, error)) {
+            if (!mcp::connect_servers(v.env().git_root, opts.servers, report, error)) {
                 throw soft_error{error + "\n"};
             }
 
             if (opts.mode == mcp_options::mode::connect) {
-                print_connect(report, r);
+                print_connect(report, v);
                 return;
             }
 
@@ -139,17 +139,22 @@ namespace dana {
 
             catalog_context const ctx{
               .session_id = {},
-              .workspace  = env_of(v).working_dir.string(),
-              .prior      = &prior_of(v),
-              .granted    = access_of(v),
+              .workspace  = v.env().working_dir.string(),
+              .prior      = &v.prior(),
+              .granted    = v.granted(),
             };
             tool_execute_options run_opts;
             run_opts.yes             = opts.yes;
             tool_result const result = execute_tool(v, call, ctx, run_opts);
-            r.out                    = result.content;
+            v.out()                  = result.content;
             if (!ok(result)) [[unlikely]] {
                 throw tool_error{to_exit_code(result.status), result.content};
             }
+        }
+
+        static node_task execute_mcp(basic_context& ctx) {
+            execute_mcp_impl(ctx);
+            co_return;
         }
 
         void render_help_mcp(std::ostream& os) {
@@ -184,8 +189,8 @@ namespaced tool, e.g. `deny dana__run`.
     DANA_TOOL({
       .name           = "mcp",
       .summary        = "Connect to MCP servers, discover their tools, and call them through the executor.",
-      .execute_fn     = &execute_mcp,
       .render_help_fn = &render_help_mcp,
+      .step_fn        = &execute_mcp,
       .category       = dana::tool_category::catalog,
     });
 

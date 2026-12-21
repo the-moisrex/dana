@@ -29,7 +29,9 @@ namespace {
         return value;
     }
 
-    void execute_stub(view const&, result&) {}
+    dana::node_task execute_stub(basic_context&) {
+        co_return;
+    }
 
     void render_help_stub(std::ostream&) {}
 
@@ -50,24 +52,24 @@ namespace {
     DANA_TOOL({
       .name           = "test.finalize.a",
       .summary        = "test",
-      .execute_fn     = &execute_stub,
       .render_help_fn = &render_help_stub,
+      .step_fn        = &execute_stub,
       .finalize       = &finalize_a,
       .category       = tool_category::other,
     });
     DANA_TOOL({
       .name           = "test.finalize.b",
       .summary        = "test",
-      .execute_fn     = &execute_stub,
       .render_help_fn = &render_help_stub,
+      .step_fn        = &execute_stub,
       .finalize       = &finalize_b,
       .category       = tool_category::other,
     });
     DANA_TOOL({
       .name           = "test.finalize.fail",
       .summary        = "test",
-      .execute_fn     = &execute_stub,
       .render_help_fn = &render_help_stub,
+      .step_fn        = &execute_stub,
       .finalize       = &finalize_fail,
       .category       = tool_category::other,
     });

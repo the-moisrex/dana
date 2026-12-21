@@ -4,8 +4,8 @@
 // workspace is, and the chain/session facts. It is deliberately small and owns
 // its strings, so a `tool_summary_fn` / `tool_available_fn` can receive a
 // temporary without dangling. `prior` is a borrowed pointer whose lifetime the
-// caller owns (it is always a `view::prior` or a session's own facts); it is a
-// pointer rather than a reference so the struct stays a plain aggregate.
+// caller owns (it is always a context's prior facts or a session's own facts);
+// it is a pointer rather than a reference so the struct stays a plain aggregate.
 
 #include "access.hpp"
 #include "facts.hpp"
@@ -15,15 +15,15 @@
 
 namespace dana {
 
-    struct view;
+    struct basic_context;
 
     struct [[nodiscard]] catalog_context {
         std::string  session_id;                        // empty for a plain chain invocation
         std::string  workspace;                         // absolute path
         facts const* prior                   = nullptr; // borrowed; the caller owns the lifetime
-        // The chain view the call is running under. A tool that runs a nested
-        // prompt (a subagent) uses it; null in a standalone executor test.
-        view const* chain                    = nullptr;
+        // The invocation context the call is running under. A tool that runs a
+        // nested prompt (a subagent) uses it; null in a standalone executor test.
+        basic_context const* chain           = nullptr;
         // The interactive channel for the `question` tool. Null when the caller
         // has no way to ask (an unattended run), which makes the tool cancel.
         question::ask_fn const* ask_question = nullptr;

@@ -10,7 +10,7 @@
 
 namespace dana {
 
-    static void execute_whatwg_url_specs(view const& v, result& r) {
+    static void execute_whatwg_url_specs_impl(basic_context& v) {
         auto head_lines = head_lines_or_throw(v);
 
         auto sections = positional_args(v);
@@ -23,11 +23,12 @@ Ensure that any code, fixes, or analysis strictly adhere to these standard algor
         if (sections.empty()) {
             // No queries: the help is streamed verbatim inside a code fence (no
             // --head applied here), preceded by the stderr warning.
-            output += "```text\n";
-            output += toolkit::whatwg_help();
-            output += "```\n\n";
-            r.out   = std::move(output);
-            r.err   = "Warning: No queries provided. Use 'list' to see sections or provide specific keywords.\n";
+            output  += "```text\n";
+            output  += toolkit::whatwg_help();
+            output  += "```\n\n";
+            v.out()  = std::move(output);
+            v.diagnostic_buffer() =
+              "Warning: No queries provided. Use 'list' to see sections or provide specific keywords.\n";
             return;
         }
 
@@ -50,11 +51,16 @@ Ensure that any code, fixes, or analysis strictly adhere to these standard algor
         try {
             output += trim_context_nl(toolkit::whatwg_query(queries), head_lines);
         } catch (std::exception const& error) {
-            r.err = std::format("whatwg-url-specs: {}\n", error.what());
+            v.diagnostic_buffer() = std::format("whatwg-url-specs: {}\n", error.what());
         }
         output += "```\n\n";
 
-        r.out = std::move(output);
+        v.out() = std::move(output);
+    }
+
+    static node_task execute_whatwg_url_specs(basic_context& ctx) {
+        execute_whatwg_url_specs_impl(ctx);
+        co_return;
     }
 
     static void render_help_whatwg_url_specs(std::ostream& os) {
@@ -74,10 +80,10 @@ Options:
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
-      .name       = "whatwg-url-specs",
-      .summary    = "Fetches relevant sections of the WHATWG URL specification and adds them to the prompt context.",
-      .execute_fn = &execute_whatwg_url_specs,
+      .name    = "whatwg-url-specs",
+      .summary = "Fetches relevant sections of the WHATWG URL specification and adds them to the prompt context.",
       .render_help_fn = &render_help_whatwg_url_specs,
+      .step_fn        = &execute_whatwg_url_specs,
       .category       = dana::tool_category::code,
     });
 

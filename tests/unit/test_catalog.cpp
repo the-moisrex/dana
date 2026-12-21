@@ -52,16 +52,8 @@ namespace {
             env.resolve_input_file = &resolve_existing;
         }
 
-        [[nodiscard]] view make(dana::access granted = dana::access::all) {
-            return view{
-              .name    = "test",
-              .args    = {},
-              .text    = {},
-              .prior_  = &prior,
-              .env_    = &env,
-              .in_     = &in,
-              .granted = granted,
-            };
+        [[nodiscard]] basic_context make(dana::access granted = dana::access::all) {
+            return basic_context("test", {}, prior, env, in, {}, 0, {}, nullptr, std::nullopt, granted);
         }
 
         [[nodiscard]] catalog_context context(dana::access granted = dana::access::all) {
@@ -77,7 +69,7 @@ namespace {
     std::string tool_names(fixture& ctx) {
         std::vector<std::string> const args{"--for", "chat", "--format", "names"};
         text::string_views const       views(args);
-        return run_sub_tool(ctx.make(), "tools", views, std::nullopt, nullptr, false).out;
+        return std::string(run_sub_tool(ctx.make(), "tools", views, std::nullopt, nullptr, false).out());
     }
 
     bool names_contain(std::string const& names, std::string_view wanted) {
@@ -137,7 +129,7 @@ namespace {
         auto read_names =
           [&](dana::access granted, std::vector<std::string> args = {"--for", "chat", "--format", "names"}) {
               text::string_views const views(args);
-              return run_sub_tool(ctx.make(granted), "tools", views, std::nullopt, nullptr, false).out;
+              return std::string(run_sub_tool(ctx.make(granted), "tools", views, std::nullopt, nullptr, false).out());
           };
 
         auto const read_only = read_names(dana::access::read);
@@ -264,7 +256,7 @@ namespace {
         std::vector<std::string> const args{"--for", "native"};
         text::string_views const       views(args);
         auto const                     catalog = run_sub_tool(ctx.make(), "tools", views, std::nullopt, nullptr, false);
-        auto const                     parsed  = nlohmann::json::parse(catalog.out, nullptr, false);
+        auto const                     parsed  = nlohmann::json::parse(catalog.out(), nullptr, false);
         check(!parsed.is_discarded() && parsed.is_array(), "native catalog: parses");
 
         catalog_snapshot snapshot;

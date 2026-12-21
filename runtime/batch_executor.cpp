@@ -67,10 +67,10 @@ namespace dana {
     }
 
     std::vector<segment_outcome> fork_batch_executor::run(std::span<batch_job const> const jobs) {
-        std::size_t const                  size = jobs.size();
-        std::vector<segment_outcome>       outcomes(size);
-        std::vector<int>                   read_fds(size, -1);
-        std::vector<pid_t>                 children(size, -1);
+        std::size_t const            size = jobs.size();
+        std::vector<segment_outcome> outcomes(size);
+        std::vector<int>             read_fds(size, -1);
+        std::vector<pid_t>           children(size, -1);
 
         // Fork every job before reading anything: a prompt must never fork from
         // a multi-threaded parent, and forking up front keeps each child

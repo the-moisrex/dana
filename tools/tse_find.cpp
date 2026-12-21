@@ -3,8 +3,13 @@
 
 namespace dana {
 
-    static void execute_tse_find(view const& v, result& r) {
-        execute_tse_find_impl(v, r);
+    static void execute_tse_find_entry_impl(basic_context& v) {
+        execute_tse_find_impl(v);
+    }
+
+    static node_task execute_tse_find(basic_context& ctx) {
+        execute_tse_find_entry_impl(ctx);
+        co_return;
     }
 
     static void render_help_tse_find(std::ostream& os) {
@@ -24,8 +29,8 @@ namespace dana {
         "(tse/json/jsonl/table) and the AI ranks the matches with the real numbers and suggests deep-dive prompts. "
         "Chat mode (default) makes the AI emit exactly one command it cannot run itself; agentic mode makes it "
         "execute the command and relax filters until the screen returns matches.",
-      .execute_fn     = &execute_tse_find,
       .render_help_fn = &render_help_tse_find,
+      .step_fn        = &execute_tse_find,
       .category       = dana::tool_category::tse,
     });
 

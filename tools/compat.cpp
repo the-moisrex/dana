@@ -14,7 +14,7 @@ namespace dana {
         inline constexpr std::string_view help_summary = "Find places where the code violates backward-compatibility.";
     } // namespace
 
-    static void execute_compat(view const& v, result& r) {
+    static void execute_compat_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Review this code for backward-compatibility violations.
@@ -43,20 +43,25 @@ Report findings as a compact list, most severe first.
         std::string error;
         auto        sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
-        if (in_of(v).piped()) {
-            std::string_view const in_text = in_of(v).text();
-            in_of(v).spend();
+        if (v.input().piped()) {
+            std::string_view const in_text = v.input().text();
+            v.input().spend();
             if (!in_text.empty()) {
                 output += embed_stdin(in_text, opts.head_lines);
             }
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_compat(basic_context& ctx) {
+        execute_compat_impl(ctx);
+        co_return;
     }
 
     static void render_help_compat(std::ostream& os) {
@@ -70,8 +75,8 @@ Options:
     DANA_TOOL({
       .name           = "compat",
       .summary        = help_summary,
-      .execute_fn     = &execute_compat,
       .render_help_fn = &render_help_compat,
+      .step_fn        = &execute_compat,
       .category       = dana::tool_category::code,
     });
 

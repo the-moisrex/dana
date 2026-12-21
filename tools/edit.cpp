@@ -1039,7 +1039,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_edit(view const& v, result& r) {
+    static void execute_edit_impl(basic_context& v) {
         // Validates --head and accepts --num/--numbered for consistency with the
         // other file prompts; --input-head doubles as the scan limit below.
         auto const opts = file_options_or_throw(v);
@@ -1063,8 +1063,8 @@ namespace dana {
         std::string                relocation_note;
 
         std::size_t i{};
-        while (i < v.args.size()) {
-            auto const arg = v.args[i];
+        while (i < v.args().size()) {
+            auto const arg = v.args()[i];
 
             if ((arg == "--head" || arg == "--input-head")) {
                 i += 2;
@@ -1075,58 +1075,58 @@ namespace dana {
                 continue;
             }
             if (arg == "--old") {
-                if (i + 1 >= v.args.size()) [[unlikely]] {
+                if (i + 1 >= v.args().size()) [[unlikely]] {
                     throw usage_error{"--old requires a value.\n"};
                 }
-                old_string  = std::string{v.args[i + 1]};
+                old_string  = std::string{v.args()[i + 1]};
                 i          += 2;
                 continue;
             }
             if (arg == "--new") {
-                if (i + 1 >= v.args.size()) [[unlikely]] {
+                if (i + 1 >= v.args().size()) [[unlikely]] {
                     throw usage_error{"--new requires a value.\n"};
                 }
-                new_string  = std::string{v.args[i + 1]};
+                new_string  = std::string{v.args()[i + 1]};
                 i          += 2;
                 continue;
             }
             if (arg == "--old-file") {
-                if (i + 1 >= v.args.size()) [[unlikely]] {
+                if (i + 1 >= v.args().size()) [[unlikely]] {
                     throw usage_error{"--old-file requires a path.\n"};
                 }
-                old_file  = std::string{v.args[i + 1]};
+                old_file  = std::string{v.args()[i + 1]};
                 i        += 2;
                 continue;
             }
             if (arg == "--new-file") {
-                if (i + 1 >= v.args.size()) [[unlikely]] {
+                if (i + 1 >= v.args().size()) [[unlikely]] {
                     throw usage_error{"--new-file requires a path.\n"};
                 }
-                new_file  = std::string{v.args[i + 1]};
+                new_file  = std::string{v.args()[i + 1]};
                 i        += 2;
                 continue;
             }
             if (arg == "--line") {
-                if (i + 1 >= v.args.size()) [[unlikely]] {
+                if (i + 1 >= v.args().size()) [[unlikely]] {
                     throw usage_error{"--line requires a line number.\n"};
                 }
-                line_number  = parse_line_number(v.args[i + 1], "--line");
+                line_number  = parse_line_number(v.args()[i + 1], "--line");
                 i           += 2;
                 continue;
             }
             if (arg == "--end") {
-                if (i + 1 >= v.args.size()) [[unlikely]] {
+                if (i + 1 >= v.args().size()) [[unlikely]] {
                     throw usage_error{"--end requires a line number.\n"};
                 }
-                end_number  = parse_line_number(v.args[i + 1], "--end");
+                end_number  = parse_line_number(v.args()[i + 1], "--end");
                 i          += 2;
                 continue;
             }
             if (arg == "--expect") {
-                if (i + 1 >= v.args.size()) [[unlikely]] {
+                if (i + 1 >= v.args().size()) [[unlikely]] {
                     throw usage_error{"--expect requires a value.\n"};
                 }
-                expect_text  = std::string{v.args[i + 1]};
+                expect_text  = std::string{v.args()[i + 1]};
                 i           += 2;
                 continue;
             }
@@ -1203,12 +1203,12 @@ namespace dana {
 
             // The option validation above guarantees from_path is engaged here.
             if (*from_path == "-") {
-                if (in_of(v).spent() || !in_of(v).piped()) [[unlikely]] {
+                if (v.input().spent() || !v.input().piped()) [[unlikely]] {
                     throw usage_error{"--" + std::string{what} + "-file - requires piped stdin.\n"};
                 }
 
-                std::string text{in_of(v).text()};
-                in_of(v).spend();
+                std::string text{v.input().text()};
+                v.input().spend();
                 return text;
             }
 
@@ -1226,8 +1226,8 @@ namespace dana {
             if (old_text == new_text) {
                 // A no-op is not a failure: reporting it as one makes the loop treat
                 // any later "done" as premature. Say so and succeed.
-                r.out          = "No change: old and new text are identical (" + path + ")\n";
-                r.no_clipboard = true;
+                v.out() = "No change: old and new text are identical (" + path + ")\n";
+                v.set_no_clipboard(true);
                 return;
             }
         }
@@ -1303,8 +1303,8 @@ namespace dana {
             }
 
             if (replacement == region) {
-                r.out          = "No change: the edit leaves " + path + " unchanged.\n";
-                r.no_clipboard = true;
+                v.out() = "No change: the edit leaves " + path + " unchanged.\n";
+                v.set_no_clipboard(true);
                 return;
             }
 
@@ -1387,9 +1387,9 @@ namespace dana {
             }
 
             if (replaced == source) {
-                r.out          = endings_only ? "No change: " + path + " already has those line endings.\n"
-                                              : "No change: the edit leaves " + path + " unchanged.\n";
-                r.no_clipboard = true;
+                v.out() = endings_only ? "No change: " + path + " already has those line endings.\n"
+                                       : "No change: the edit leaves " + path + " unchanged.\n";
+                v.set_no_clipboard(true);
                 return;
             }
 
@@ -1437,8 +1437,13 @@ namespace dana {
             }
         }
 
-        r.out          = std::move(status);
-        r.no_clipboard = true;
+        v.out() = std::move(status);
+        v.set_no_clipboard(true);
+    }
+
+    static node_task execute_edit(basic_context& ctx) {
+        execute_edit_impl(ctx);
+        co_return;
     }
 
     static void render_help_edit(std::ostream& os) {
@@ -1526,8 +1531,8 @@ Options:
                            "the old text; --all for every occurrence, --diff to show the change.",
       .tool_summary      = "Replace text in a file: exact `old` text, or a 1-based `line`/`end` range, with `new`. "
                            "Line mode avoids repeating the old content; `expect` guards a stale snapshot.",
-      .execute_fn        = &execute_edit,
       .render_help_fn    = &render_help_edit,
+      .step_fn           = &execute_edit,
       .permission_action = "edit",
       .edits_files       = true,
       .input             = schema::make_input(

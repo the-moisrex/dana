@@ -1,6 +1,7 @@
 #include "server.hpp"
 
 #include "../core/environment.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/policy.hpp"
 #include "../runtime/schema.hpp"
@@ -76,7 +77,7 @@ namespace dana::mcp {
             return tools;
         }
 
-        json call_tool(view const&            current,
+        json call_tool(basic_context const&   current,
                        catalog_context const& ctx,
                        json const&            params,
                        server_options const&  opts,
@@ -138,7 +139,7 @@ namespace dana::mcp {
             };
         }
 
-        json handle(view const&            current,
+        json handle(basic_context const&   current,
                     catalog_context const& ctx,
                     json const&            request,
                     server_options const&  opts,
@@ -225,15 +226,7 @@ namespace dana::mcp {
           .workspace  = env.working_dir.string(),
           .prior      = &prior,
         };
-        view const current{
-          .name   = {},
-          .args   = {},
-          .text   = {},
-          .index  = 0,
-          .prior_ = &prior,
-          .env_   = &env,
-          .in_    = &in,
-        };
+        basic_context const current(std::string_view{}, text::string_views{}, prior, env, in);
         // One engine for the whole session, so an `[a]lways` approval persists
         // across calls instead of asking again for every request.
         policy::engine engine(env);

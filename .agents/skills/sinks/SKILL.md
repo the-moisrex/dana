@@ -14,8 +14,8 @@ A sink is a chain barrier, not an ordinary tool. Register it with the same
 DANA_TOOL({
     .name           = "<name>",
     .summary        = "<summary>",
-    .execute_fn     = &execute_<name>,
     .render_help_fn = &render_help_<name>,
+    .step_fn        = &execute_<name>,
     .role           = chain_role::sink,
     .stream_output  = false, // silent sink; omit for a streaming one
 });
@@ -23,28 +23,28 @@ DANA_TOOL({
 
 Contiguous sinks chain in argv order, each answer feeding the next. Adding a
 sink does not touch the AI code or the dispatcher: the descriptor role makes
-`main.cpp` batch everything before it, hand the sink the accumulated `v.text`,
+`main.cpp` batch everything before it, hand the sink the accumulated `ctx.text()`,
 and let its answer become the context later segments see.
 
 - **Shared flags are dispatcher-owned** (`runtime/sink_types.hpp` + `sink.hpp`):
   `--on-error abort|continue|skip` (default abort), `--with-context`,
   `--show-context` and `--head N`. `parse_sink_args` removes them once in
   `main.cpp`; the sink implementation only sees its own arguments.
-- **Reading the barrier:** the sink reads `v.text`; `--head` has already been
+- **Reading the barrier:** the sink reads `ctx.text()`; `--head` has already been
   applied to it by the dispatcher — do not trim it again (`trim_context_lines`
   is the shared helper behind it, applied before the redaction legend is
   prepended). A barrier's stderr is printed by the dispatcher and is never part
   of the chain context.
-- **Streaming:** use `write_stdout(v, r, chunk)` and `write_stderr(v, r, chunk)`.
-  They append to `r.out`/`r.stderr_buffer` and, when the dispatcher enabled
-  streaming, call `v.stream.stdout_writer`/`v.stream.stderr_writer`
-  immediately. `run_sink_tool(v, r, argv, stdin, timeout)` wires both to
+- **Streaming:** use `ctx.write_stdout(chunk)` and `ctx.write_stderr(chunk)`.
+  They append to `ctx.out()`/`ctx.err()` and, when the dispatcher enabled
+  streaming, call `ctx.stream().stdout_writer`/`ctx.stream().stderr_writer`
+  immediately. `run_sink_tool(ctx, argv, stdin, timeout)` wires both to
   `process::command`'s `on_stdout`/`on_stderr` tee callbacks.
 - **Terminal rendering:** a tool-backed sink's stdout is a pipe, so a tool that
   checks `isatty()` would drop its color/Markdown. Pass its force-terminal flag
   when `isatty(STDOUT_FILENO)`, keep the styled bytes display-only, and take the
   chain context from a plain side channel (a `--context-file` read back into
-  `r.out`), so rich frames never reach the clipboard or the next tool. Forward
+  `ctx.out()`), so rich frames never reach the clipboard or the next tool. Forward
   the terminal size too (`--width`/`--height`, from `TIOCGWINSZ`): the child
   cannot measure a terminal it is not attached to. The native `ai.*` sinks now
   render in-process, but the same split applies to any external tool sink.

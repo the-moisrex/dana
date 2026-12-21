@@ -154,7 +154,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_overengineering(view const& v, result& r) {
+    static void execute_overengineering_impl(basic_context& v) {
         // overengineering.sh parses "$@" itself (never init_prompt), so its loop
         // sees the unprocessed arguments.
         std::vector<std::string_view> selected;
@@ -162,18 +162,18 @@ namespace dana {
         std::string                   head_spec;
         bool                          numbered = false;
 
-        for (std::size_t i = 0; i < v.args.size(); ++i) {
-            std::string_view arg = v.args[i];
+        for (std::size_t i = 0; i < v.args().size(); ++i) {
+            std::string_view arg = v.args()[i];
             if (arg == "--help" || arg == "-h") {
                 std::string help = help_text(render_help_overengineering);
-                r.out            = help;
+                v.out()          = help;
                 return;
             }
             if (arg == "--head") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{"Missing value for --head\n"};
                 }
-                head_spec = std::string(v.args[i + 1]);
+                head_spec = std::string(v.args()[i + 1]);
                 ++i;
                 continue;
             }
@@ -182,7 +182,7 @@ namespace dana {
                 continue;
             }
             if (arg == "list") {
-                r.out = render_pattern_list();
+                v.out() = render_pattern_list();
                 return;
             }
             if (arg.starts_with('-')) {
@@ -215,14 +215,19 @@ namespace dana {
                 std::string const body   = fenced_file_body(
                   infer_lang(file),
                   number_lines(head_spec.empty() ? read_file(file) : run_head(head_spec, file), numbered));
-                output += render_file_block(name, header, body, {}, v.api_mode);
+                output += render_file_block(name, header, body, {}, v.api_mode());
             } else {
                 error += std::format("Warning: File '{}' not found or is not a regular file.\n", std::string(arg));
             }
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_overengineering(basic_context& ctx) {
+        execute_overengineering_impl(ctx);
+        co_return;
     }
 
     static void render_help_overengineering(std::ostream& os) {
@@ -270,8 +275,8 @@ Options:
     DANA_TOOL({
       .name           = "overengineering",
       .summary        = "Critique code for over-engineering patterns.",
-      .execute_fn     = &execute_overengineering,
       .render_help_fn = &render_help_overengineering,
+      .step_fn        = &execute_overengineering,
       .complete_fn    = &complete_overengineering,
       .category       = dana::tool_category::code,
     });

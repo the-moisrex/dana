@@ -7,6 +7,7 @@
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -27,7 +28,6 @@
 #include <utility>
 #include <vector>
 #include <zlib.h>
-#include <cstdint>
 
 namespace dana::toolkit {
 
@@ -946,7 +946,7 @@ namespace dana::toolkit {
         [[nodiscard]] std::string aes_cbc_decrypt(
           std::span<std::uint8_t const> key,
           std::span<std::uint8_t const> iv,
-          std::string const&             ciphertext) {
+          std::string const&            ciphertext) {
             if (ciphertext.empty()) {
                 return {};
             }

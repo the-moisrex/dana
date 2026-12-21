@@ -7,6 +7,7 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -15,7 +16,6 @@
 #include <string_view>
 #include <unistd.h>
 #include <vector>
-#include <cstdint>
 
 namespace dana::toolkit {
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <format>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -15,7 +16,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 
@@ -37,11 +37,11 @@ namespace dana {
             bool                                here        = false;
         };
 
-        find_options parse_find(view const& v) {
+        find_options parse_find(basic_context const& v) {
             find_options opts;
             opts.head = head_lines_or_throw(v);
-            for (std::size_t i = 0; i < v.args.size(); ++i) {
-                std::string_view const arg = v.args[i];
+            for (std::size_t i = 0; i < v.args().size(); ++i) {
+                std::string_view const arg = v.args()[i];
                 if (arg == "--head") {
                     ++i;
                     continue;
@@ -67,10 +67,10 @@ namespace dana {
                     continue;
                 }
                 if (arg == "--name" || arg == "--since" || arg == "--limit" || arg == "--context") {
-                    if (i + 1 >= v.args.size()) {
+                    if (i + 1 >= v.args().size()) {
                         throw usage_error{std::format("prompt history.find: {} needs a value\n", arg)};
                     }
-                    std::string_view const value = v.args[++i];
+                    std::string_view const value = v.args()[++i];
                     if (arg == "--name") {
                         opts.segment_name = std::string(value);
                     } else if (arg == "--since") {
@@ -164,7 +164,7 @@ namespace dana {
             return out;
         }
 
-        void execute_find(view const& v, result& r) {
+        void execute_find(basic_context& v) {
             find_options const opts = parse_find(v);
 
             std::optional<std::regex> pattern;
@@ -309,7 +309,7 @@ namespace dana {
             if (!out.empty() && out.back() != '\n') {
                 out += '\n';
             }
-            r.out = std::move(out);
+            v.out() = std::move(out);
         }
 
         void render_help_history_find(std::ostream& os) {
@@ -344,8 +344,13 @@ Examples:
 
     } // namespace
 
-    static void execute_history_find_entry(view const& v, result& r) {
-        execute_find(v, r);
+    static void execute_history_find_entry_impl(basic_context& v) {
+        execute_find(v);
+    }
+
+    static node_task execute_history_find_entry(basic_context& ctx) {
+        execute_history_find_entry_impl(ctx);
+        co_return;
     }
 
     void complete_find(completion_request const& request, std::ostream& out) {
@@ -361,10 +366,10 @@ Examples:
     }
 
     DANA_TOOL({
-      .name       = "history.find",
-      .summary    = "Search recorded prompt runs — segment text and command lines — case-insensitively or by regex.",
-      .execute_fn = &execute_history_find_entry,
+      .name    = "history.find",
+      .summary = "Search recorded prompt runs — segment text and command lines — case-insensitively or by regex.",
       .render_help_fn = &render_help_history_find,
+      .step_fn        = &execute_history_find_entry,
       .complete_fn    = &complete_find,
       .record         = false,
       .category       = dana::tool_category::history,

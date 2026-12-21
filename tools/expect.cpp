@@ -15,9 +15,9 @@ namespace dana {
 
     static void render_help_expect(std::ostream& os);
 
-    static void execute_expect(view const& v, result& r) {
+    static void execute_expect_impl(basic_context& v) {
         std::vector<extract::selection> entries;
-        for (auto arg : v.args) {
+        for (auto arg : v.args()) {
             if (arg.starts_with('-')) {
                 throw usage_error{
                   std::format("prompt expect: unknown option {}\n{}", arg, help_text(render_help_expect))};
@@ -48,8 +48,13 @@ namespace dana {
             return a.bind.empty() && !b.bind.empty();
         });
 
-        r.out = entries.size() == 1 ? extract::contract_for(entries.front()) : extract::combined_contract(entries);
-        r.published.set(fact_keys::expect, extract::format_plan(entries));
+        v.out() = entries.size() == 1 ? extract::contract_for(entries.front()) : extract::combined_contract(entries);
+        v.published().set(fact_keys::expect, extract::format_plan(entries));
+    }
+
+    static node_task execute_expect(basic_context& ctx) {
+        execute_expect_impl(ctx);
+        co_return;
     }
 
     static void render_help_expect(std::ostream& os) {
@@ -93,8 +98,8 @@ Options:
       .name           = "expect",
       .summary        = "State the exact response shape the AI should return and publish it for the following "
                         "extraction stage.",
-      .execute_fn     = &execute_expect,
       .render_help_fn = &render_help_expect,
+      .step_fn        = &execute_expect,
       .complete_fn    = &extract::complete_selector,
       .category       = dana::tool_category::core,
     });

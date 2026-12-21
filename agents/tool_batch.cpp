@@ -1,4 +1,4 @@
-#include "tool_batch_runner.hpp"
+#include "tool_batch.hpp"
 
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
@@ -7,6 +7,7 @@
 #include "../runtime/facts.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_registry.hpp"
+#include "agent_ui.hpp"
 #include "bridge.hpp"
 
 #include <algorithm>
@@ -17,33 +18,34 @@
 
 namespace dana::agents {
 
-    tool_batch_runner::tool_batch_runner(
-      view const&             chain,
+    tool_batch_state::tool_batch_state(
+      basic_context const&    chain,
       alias::table const&     aliases,
-      agent_config const&     config,
-      agent_display const&    display,
+      agent_flags const&      flags,
+      agent_ui&               ui,
       resolved_permission     permission,
       catalog_snapshot const* snapshot,
       toolset                 tools)
       : chain_(&chain),
         aliases_(&aliases),
-        config_(&config),
-        display_(&display),
+        flags_(&flags),
+        ui_(&ui),
         permission_(std::move(permission)),
         snapshot_(snapshot),
         tools_(std::move(tools)) {
         hook_ctx_.chain = &chain;
     }
 
-    std::optional<tool_batch> tool_batch_runner::run_text(std::string_view answer) {
+    co_task<std::optional<tool_batch>> tool_batch_state::run_text(std::string_view answer) {
         std::string const revealed = aliases_->reveal(answer);
         auto              calls    = tool_call::extract(revealed);
         std::size_t const found    = calls.size();
-        return execute_batch(std::move(calls), found);
+        co_return execute_batch(std::move(calls), found);
     }
 
-    std::optional<tool_batch> tool_batch_runner::run_native(std::vector<ai::native_call> const& calls,
-                                                            bridge&                             transport) {
+    co_task<std::optional<tool_batch>> tool_batch_state::run_native(
+      std::vector<ai::native_call> const& calls,
+      bridge&                             transport) {
         std::vector<tool_call::call>    batch;
         std::unordered_set<std::string> answered;
         batch.reserve(calls.size());
@@ -77,12 +79,12 @@ namespace dana::agents {
             }
             transport.append_tool_results(messages);
             transport.save();
-            return tool_batch{};
+            co_return tool_batch{};
         }
 
         auto batch_out = execute_batch(std::move(batch), calls.size());
         if (!batch_out) {
-            return std::nullopt;
+            co_return std::nullopt;
         }
 
         std::vector<ai::tool_result_message> messages;
@@ -110,27 +112,23 @@ namespace dana::agents {
         }
         transport.append_tool_results(messages);
         transport.save();
-        return batch_out;
+        co_return batch_out;
     }
 
-    std::optional<tool_batch> tool_batch_runner::execute_batch(std::vector<tool_call::call> calls, std::size_t found) {
+    std::optional<tool_batch> tool_batch_state::execute_batch(std::vector<tool_call::call> calls, std::size_t found) {
         last_cancelled_ = false;
         tool_batch_options exec_options;
-        exec_options.yes       = config_->yes;
-        exec_options.max_calls = config_->loop.max_calls_per_turn;
+        exec_options.yes       = flags_->yes;
+        exec_options.max_calls = flags_->max_calls_per_turn;
         exec_options.snapshot  = snapshot_;
         exec_options.authorize = [this](tool_call::call const& call, std::string& reason) {
             return allow(permission_.gate, call, reason);
         };
         exec_options.on_start = [this](tool_call::call const& call) {
-            if (display_->tool_start) {
-                display_->tool_start(call);
-            }
+            ui_->tool_start(call);
         };
         exec_options.on_result = [this](tool_call::call const& call, tool_result const& result) {
-            // A chain-mode editor saw the call start over the bridge; close the
-            // same entry here even if a later call aborts the batch.
-            if (!config_->no_tools) {
+            if (!flags_->no_tools) {
                 ask_bridge::tool_finished(
                   call.id,
                   call.name,
@@ -150,14 +148,12 @@ namespace dana::agents {
         };
 
         if (calls.empty()) {
-            if (display_->usage) {
-                display_->usage({});
-            }
+            ui_->usage({});
             return std::nullopt;
         }
 
         std::string       key;
-        std::size_t const limit = config_->loop.max_calls_per_turn;
+        std::size_t const limit = flags_->max_calls_per_turn;
         std::size_t const count = limit != 0 && calls.size() > limit ? limit : calls.size();
         for (std::size_t index = 0; index < count; ++index) {
             auto const& call  = calls[index];
@@ -176,13 +172,11 @@ namespace dana::agents {
             ++repeated_results_;
             ++consecutive_repeats_;
             if (consecutive_repeats_ >= 8) {
-                if (display_->status) {
-                    display_->status("! stopping: the model repeated the same call too many times\n");
-                }
+                ui_->status("! stopping: the model repeated the same call too many times\n");
                 return std::nullopt;
             }
-            if (!config_->no_tools && display_->status) {
-                display_->status("  ! repeat call skipped\n");
+            if (!flags_->no_tools) {
+                ui_->status("  ! repeat call skipped\n");
             }
             std::string note  = "### Tool: repeat (skipped ";
             note             += std::to_string(repeated_results_);
@@ -196,9 +190,6 @@ namespace dana::agents {
         try {
             outcome = run_tool_calls(*chain_, std::move(calls), exec_options);
         } catch (tool_error const& cancelled) {
-            // A decline (or a hard policy deny) stops the batch. The loop ends
-            // the turn instead of letting the exception escape; the partial
-            // blocks still describe what ran before the refusal.
             last_cancelled_ = true;
             last_failed_    = true;
             seen_results_.erase(key_hash);
@@ -217,8 +208,6 @@ namespace dana::agents {
             return desc != nullptr && (desc->edits_files || desc->permission_action == "read");
         });
 
-        // Post-call hooks observe each finished call (e.g. a read records the
-        // file version and injects nearby instruction files).
         std::string hook_extra;
         std::string hook_status;
         for (std::size_t index = 0; index < outcome.results.size() && index < outcome.calls.size(); ++index) {
@@ -237,7 +226,6 @@ namespace dana::agents {
             hook_status += hook_out.status;
         }
 
-        // Post-batch hooks run for every visible tool that declares one.
         for (auto const& descriptor : all_tools()) {
             if (descriptor.after_batch_fn == nullptr || !tools_.visible(tool_ref{&descriptor})) {
                 continue;
@@ -255,18 +243,15 @@ namespace dana::agents {
             blocks                   += hidden;
             extra                    += hidden;
         }
-        if (!hook_status.empty() && !config_->no_tools && display_->status) {
-            display_->status(hook_status);
+        if (!hook_status.empty() && !flags_->no_tools) {
+            ui_->status(hook_status);
         }
-        if (!config_->no_tools) {
-            if (found > outcome.calls.size() && display_->status) {
-                display_->status(
-                  "  ! dropped " + std::to_string(found - outcome.calls.size()) + " call(s); the per-turn limit is " +
-                  std::to_string(config_->loop.max_calls_per_turn) + "\n");
+        if (!flags_->no_tools) {
+            if (found > outcome.calls.size()) {
+                ui_->status("  ! dropped " + std::to_string(found - outcome.calls.size()) +
+                            " call(s); the per-turn limit is " + std::to_string(flags_->max_calls_per_turn) + "\n");
             }
-            if (display_->results) {
-                display_->results(outcome, config_->tool_preview, config_->show_tools);
-            }
+            ui_->results(outcome, flags_->tool_preview, flags_->show_tools);
         }
 
         bool const edited = std::ranges::any_of(outcome.calls, [](tool_call::call const& call) {
@@ -274,25 +259,23 @@ namespace dana::agents {
             return desc != nullptr && desc->edits_files;
         });
 
-        if (edited && !config_->verify_command.empty()) {
+        if (edited && !flags_->verify_command.empty()) {
             try {
-                std::vector<std::string> verify_args{config_->verify_command};
+                std::vector<std::string> verify_args{flags_->verify_command};
                 text::string_views const verify_views(verify_args);
                 auto const  checked       = run_sub_tool(*chain_, "cli", verify_views, std::nullopt, nullptr, false);
                 std::string verify_block  = "### Tool: verify\n";
-                verify_block             += aliases_->hide(checked.out);
+                verify_block             += aliases_->hide(checked.out());
                 if (!verify_block.ends_with('\n')) {
                     verify_block += '\n';
                 }
                 blocks += verify_block;
                 extra  += verify_block;
-                if (!config_->no_tools && display_->status) {
-                    display_->status("  ⚙ verify " + config_->verify_command + "\n");
+                if (!flags_->no_tools) {
+                    ui_->status("  ⚙ verify " + flags_->verify_command + "\n");
                 }
             } catch (std::exception const& failure) {
-                if (display_->status) {
-                    display_->status("  ! verify failed: " + std::string(failure.what()) + "\n");
-                }
+                ui_->status("  ! verify failed: " + std::string(failure.what()) + "\n");
             }
         }
 

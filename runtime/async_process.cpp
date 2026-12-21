@@ -50,7 +50,7 @@ namespace dana::async {
                 return std::nullopt;
             }
             for (;;) {
-                pollfd pfd{.fd = fd, .events = POLLIN, .revents = 0};
+                pollfd    pfd{.fd = fd, .events = POLLIN, .revents = 0};
                 int const ready = ::poll(&pfd, 1, -1);
                 if (ready < 0) {
                     if (errno == EINTR) {
@@ -60,7 +60,7 @@ namespace dana::async {
                     return std::nullopt;
                 }
                 std::array<char, 8192> buffer{};
-                auto const n = ::read(fd, buffer.data(), buffer.size());
+                auto const             n = ::read(fd, buffer.data(), buffer.size());
                 if (n > 0) {
                     return std::string(buffer.data(), static_cast<std::size_t>(n));
                 }
@@ -90,160 +90,274 @@ namespace dana::async {
 
     } // namespace
 
-    process_handle::process_handle(process_handle&& other) noexcept
-      : m_executor(std::exchange(other.m_executor, nullptr)),
-        m_pid(std::exchange(other.m_pid, -1)),
-        m_stdin_fd(std::exchange(other.m_stdin_fd, -1)),
-        m_out_fd(std::exchange(other.m_out_fd, -1)),
-        m_err_fd(std::exchange(other.m_err_fd, -1)),
-        m_exit_code(std::exchange(other.m_exit_code, 0)),
-        m_waited(std::exchange(other.m_waited, true)),
-        m_timed_out(std::exchange(other.m_timed_out, false)),
-        m_timeout(std::exchange(other.m_timeout, std::chrono::milliseconds{0})),
-        m_timeout_timer(std::exchange(other.m_timeout_timer, 0)),
-        m_cancel_sub(std::move(other.m_cancel_sub)) {}
+    struct process_state {
+        executor*                 exec      = nullptr;
+        pid_t                     pid       = -1;
+        int                       stdin_fd  = -1;
+        int                       out_fd    = -1;
+        int                       err_fd    = -1;
+        int                       exit_code = 0;
+        bool                      waited    = false;
+        bool                      timed_out = false;
+        bool                      cancelled = false;
+        bool                      stopped   = false;
+        std::chrono::milliseconds timeout{0};
+        cancel_token              cancel{};
+        cancel_subscription       cancel_sub;
+        std::string               stdin_data;
+        std::size_t               stdin_offset   = 0;
+        std::uint64_t             timeout_timer  = 0;
+        std::uint64_t             cancel_timer   = 0;
+        bool                      stdin_watching = false;
+
+        void stop_timers() {
+            if (exec != nullptr) {
+                if (timeout_timer != 0) {
+                    exec->cancel_timer(timeout_timer);
+                    timeout_timer = 0;
+                }
+                if (cancel_timer != 0) {
+                    exec->cancel_timer(cancel_timer);
+                    cancel_timer = 0;
+                }
+            }
+        }
+
+        void stop_stdin() {
+            if (stdin_watching && exec != nullptr && stdin_fd >= 0) {
+                exec->unwatch_fd(stdin_fd);
+            }
+            stdin_watching = false;
+            close_fd(stdin_fd);
+        }
+
+        void close_all() {
+            stop_stdin();
+            close_fd(out_fd);
+            close_fd(err_fd);
+        }
+    };
+
+    namespace {
+
+        void arm_stdin_writer(std::shared_ptr<process_state> const& state) {
+            if (!state || state->stopped || state->stdin_fd < 0) {
+                return;
+            }
+            if (state->stdin_offset >= state->stdin_data.size()) {
+                state->stop_stdin();
+                return;
+            }
+            if (state->exec == nullptr || state->exec->immediate()) {
+                (void) write_all_blocking(state->stdin_fd,
+                                          std::string_view(state->stdin_data).substr(state->stdin_offset));
+                state->stdin_offset = state->stdin_data.size();
+                state->stop_stdin();
+                return;
+            }
+            if (state->stdin_watching) {
+                return;
+            }
+            state->stdin_watching             = true;
+            std::weak_ptr<process_state> weak = state;
+            state->exec->watch_fd(state->stdin_fd, EPOLLOUT, [weak](std::uint32_t const revents) {
+                auto locked = weak.lock();
+                if (!locked || locked->stopped || locked->stdin_fd < 0) {
+                    return;
+                }
+                if ((revents & (EPOLLERR | EPOLLHUP)) != 0 && (revents & EPOLLOUT) == 0) {
+                    locked->stop_stdin();
+                    return;
+                }
+                while (locked->stdin_offset < locked->stdin_data.size()) {
+                    auto const n = ::write(locked->stdin_fd,
+                                           locked->stdin_data.data() + locked->stdin_offset,
+                                           locked->stdin_data.size() - locked->stdin_offset);
+                    if (n > 0) {
+                        locked->stdin_offset += static_cast<std::size_t>(n);
+                        continue;
+                    }
+                    if (n < 0 && errno == EINTR) {
+                        continue;
+                    }
+                    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                        return;
+                    }
+                    locked->stop_stdin();
+                    return;
+                }
+                locked->stop_stdin();
+            });
+        }
+
+        void finish_wait(std::shared_ptr<process_state> const& state, int const status) {
+            state->exit_code = state->timed_out ? -1 : decode_status(status);
+            state->waited    = true;
+            state->stop_timers();
+            state->cancel_sub.reset();
+            state->stop_stdin();
+        }
+
+        std::optional<std::string> read_blocking_state(std::shared_ptr<process_state> const& state, bool const err) {
+            int& fd = err ? state->err_fd : state->out_fd;
+            if (fd < 0) {
+                return std::nullopt;
+            }
+            return read_blocking(fd);
+        }
+
+    } // namespace
+
+    process_handle::process_handle() = default;
+
+    process_handle::process_handle(process_handle&& other) noexcept : m_state(std::move(other.m_state)) {}
 
     process_handle& process_handle::operator=(process_handle&& other) noexcept {
         if (this != &other) {
-            release();
-            m_executor      = std::exchange(other.m_executor, nullptr);
-            m_pid           = std::exchange(other.m_pid, -1);
-            m_stdin_fd      = std::exchange(other.m_stdin_fd, -1);
-            m_out_fd        = std::exchange(other.m_out_fd, -1);
-            m_err_fd        = std::exchange(other.m_err_fd, -1);
-            m_exit_code     = std::exchange(other.m_exit_code, 0);
-            m_waited        = std::exchange(other.m_waited, true);
-            m_timed_out     = std::exchange(other.m_timed_out, false);
-            m_timeout       = std::exchange(other.m_timeout, std::chrono::milliseconds{0});
-            m_timeout_timer = std::exchange(other.m_timeout_timer, 0);
-            m_cancel_sub    = std::move(other.m_cancel_sub);
+            m_state = std::move(other.m_state);
         }
         return *this;
     }
 
     process_handle::~process_handle() {
-        release();
-    }
-
-    void process_handle::release() {
-        close_fd(m_stdin_fd);
-        close_fd(m_out_fd);
-        close_fd(m_err_fd);
-        if (m_executor != nullptr && m_timeout_timer != 0) {
-            m_executor->cancel_timer(m_timeout_timer);
-            m_timeout_timer = 0;
+        if (!m_state) {
+            return;
         }
-        m_cancel_sub.reset();
-        if (m_pid > 0 && !m_waited) {
-            ::kill(m_pid, SIGKILL);
+        auto state     = std::move(m_state);
+        state->stopped = true;
+        state->stop_timers();
+        state->cancel_sub.reset();
+        state->close_all();
+        if (state->pid > 0 && !state->waited) {
+            ::kill(state->pid, SIGKILL);
             int status = 0;
-            ::waitpid(m_pid, &status, 0);
-            m_waited = true;
+            ::waitpid(state->pid, &status, 0);
+            state->waited = true;
         }
-        m_pid = -1;
+        state->pid = -1;
     }
 
     void process_handle::kill(int const sig) {
-        if (m_pid > 0 && !m_waited) {
-            ::kill(m_pid, sig);
+        if (m_state && m_state->pid > 0 && !m_state->waited) {
+            ::kill(m_state->pid, sig);
         }
     }
 
     void process_handle::close_stdin() {
-        close_fd(m_stdin_fd);
+        if (m_state) {
+            m_state->stop_stdin();
+        }
     }
 
     co_task<void> process_handle::write_stdin(std::string data) {
-        if (m_stdin_fd < 0) {
+        if (!m_state || m_state->stopped || m_state->stdin_fd < 0) {
             co_return;
         }
-        if (m_executor != nullptr && !m_executor->immediate()) {
-            // Small writes fit the pipe buffer; keep the implementation simple
-            // and deterministic by writing synchronously before closing. Larger
-            // callers can write in chunks.
-            (void) write_all_blocking(m_stdin_fd, data);
-            close_stdin();
+        if (m_state->stdin_offset < m_state->stdin_data.size()) {
+            // Preserve any unwritten prefix from the initial stdin_data.
+            m_state->stdin_data += data;
+        } else {
+            m_state->stdin_data   = std::move(data);
+            m_state->stdin_offset = 0;
+        }
+        auto state = m_state;
+        arm_stdin_writer(state);
+        if (state->exec != nullptr && !state->exec->immediate()) {
+            // Let the event loop drive the write; the watcher closes stdin at EOF.
             co_return;
         }
-        (void) write_all_blocking(m_stdin_fd, data);
-        close_stdin();
+        co_return;
     }
 
-    co_task<std::optional<std::string>> process_handle::read_fd(int& fd) {
-        if (fd < 0) {
+    co_task<std::optional<std::string>> process_handle::read_stdout() {
+        auto state = m_state;
+        if (!state || state->stopped) {
             co_return std::nullopt;
         }
-        if (m_executor == nullptr || m_executor->immediate()) {
-            co_return read_blocking(fd);
+        if (state->exec == nullptr || state->exec->immediate()) {
+            co_return read_blocking_state(state, false);
         }
         for (;;) {
+            if (state->out_fd < 0) {
+                co_return std::nullopt;
+            }
             std::array<char, 8192> buffer{};
-            auto const             n = ::read(fd, buffer.data(), buffer.size());
+            auto const             n = ::read(state->out_fd, buffer.data(), buffer.size());
             if (n > 0) {
                 co_return std::string(buffer.data(), static_cast<std::size_t>(n));
             }
             if (n == 0) {
-                close_fd(fd);
+                close_fd(state->out_fd);
                 co_return std::nullopt;
             }
             if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-                close_fd(fd);
+                close_fd(state->out_fd);
                 co_return std::nullopt;
             }
             if (errno == EINTR) {
                 continue;
             }
-            auto const events = co_await wait_fd(*m_executor, fd, EPOLLIN | EPOLLHUP | EPOLLERR);
+            auto const events = co_await wait_fd(*state->exec, state->out_fd, EPOLLIN | EPOLLHUP | EPOLLERR);
             if ((events & (EPOLLERR | EPOLLHUP)) != 0 && (events & EPOLLIN) == 0) {
-                close_fd(fd);
+                close_fd(state->out_fd);
                 co_return std::nullopt;
             }
         }
     }
 
-    co_task<std::optional<std::string>> process_handle::read_stdout() {
-        return read_fd(m_out_fd);
-    }
-
     co_task<std::optional<std::string>> process_handle::read_stderr() {
-        return read_fd(m_err_fd);
-    }
-
-    void process_handle::finish_wait(int const status) {
-        m_exit_code = m_timed_out ? -1 : decode_status(status);
-        m_waited    = true;
-        if (m_executor != nullptr && m_timeout_timer != 0) {
-            m_executor->cancel_timer(m_timeout_timer);
-            m_timeout_timer = 0;
+        auto state = m_state;
+        if (!state || state->stopped) {
+            co_return std::nullopt;
         }
-        m_cancel_sub.reset();
-        close_stdin();
+        if (state->exec == nullptr || state->exec->immediate()) {
+            co_return read_blocking_state(state, true);
+        }
+        for (;;) {
+            if (state->err_fd < 0) {
+                co_return std::nullopt;
+            }
+            std::array<char, 8192> buffer{};
+            auto const             n = ::read(state->err_fd, buffer.data(), buffer.size());
+            if (n > 0) {
+                co_return std::string(buffer.data(), static_cast<std::size_t>(n));
+            }
+            if (n == 0) {
+                close_fd(state->err_fd);
+                co_return std::nullopt;
+            }
+            if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                close_fd(state->err_fd);
+                co_return std::nullopt;
+            }
+            if (errno == EINTR) {
+                continue;
+            }
+            auto const events = co_await wait_fd(*state->exec, state->err_fd, EPOLLIN | EPOLLHUP | EPOLLERR);
+            if ((events & (EPOLLERR | EPOLLHUP)) != 0 && (events & EPOLLIN) == 0) {
+                close_fd(state->err_fd);
+                co_return std::nullopt;
+            }
+        }
     }
 
     co_task<int> process_handle::wait() {
-        if (m_pid <= 0) {
-            co_return m_exit_code;
+        auto state = m_state;
+        if (!state || state->pid <= 0) {
+            co_return state ? state->exit_code : 0;
         }
-        if (m_waited) {
-            co_return m_exit_code;
+        if (state->waited) {
+            co_return state->exit_code;
         }
-        if (m_executor != nullptr && !m_executor->immediate()) {
-            if (m_timeout.count() > 0) {
-                m_timeout_timer = m_executor->schedule_timer(
-                  std::chrono::steady_clock::now() + m_timeout,
-                  [this] {
-                      m_timed_out = true;
-                      kill(SIGKILL);
-                  });
-            }
-            co_await wait_child(*m_executor, m_pid);
+        if (state->exec != nullptr && !state->exec->immediate()) {
+            co_await wait_child(*state->exec, state->pid);
         }
         int status = 0;
-        if (::waitpid(m_pid, &status, 0) < 0) {
+        if (::waitpid(state->pid, &status, 0) < 0) {
             status = -1;
         }
-        finish_wait(status);
-        co_return m_exit_code;
+        finish_wait(state, status);
+        co_return state->exit_code;
     }
 
     co_task<process_handle> spawn_process(executor& exec, process_options options) {
@@ -307,32 +421,91 @@ namespace dana::async {
         close_fd(out_pipe[1]);
         close_fd(err_pipe[1]);
 
-        process_handle handle;
-        handle.m_executor = &exec;
-        handle.m_pid      = pid;
-        handle.m_stdin_fd = in_pipe[1];
-        handle.m_out_fd   = out_pipe[0];
-        handle.m_err_fd   = err_pipe[0];
-        set_nonblocking(handle.m_out_fd);
-        set_nonblocking(handle.m_err_fd);
-        set_nonblocking(handle.m_stdin_fd);
+        auto state      = std::make_shared<process_state>();
+        state->exec     = &exec;
+        state->pid      = pid;
+        state->stdin_fd = in_pipe[1];
+        state->out_fd   = out_pipe[0];
+        state->err_fd   = err_pipe[0];
+        state->timeout  = options.timeout;
+        state->cancel   = options.cancel;
+        set_nonblocking(state->stdin_fd);
+        set_nonblocking(state->out_fd);
+        set_nonblocking(state->err_fd);
 
         if (options.stdin_data.empty()) {
-            handle.close_stdin();
+            state->stop_stdin();
         } else {
-            (void) write_all_blocking(handle.m_stdin_fd, options.stdin_data);
-            handle.close_stdin();
+            state->stdin_data = std::move(options.stdin_data);
+            arm_stdin_writer(state);
         }
 
         if (options.cancel.valid()) {
-            handle.m_cancel_sub = cancel_subscription{
-              options.cancel,
-              [pid] {
-                  ::kill(pid, SIGKILL);
-              }};
+            state->cancel_sub = cancel_subscription{options.cancel, [pid] {
+                                                        ::kill(pid, SIGKILL);
+                                                    }};
         }
-        handle.m_timeout = options.timeout;
+
+        if (!exec.immediate()) {
+            if (state->timeout.count() > 0) {
+                state->timeout_timer = exec.schedule_timer(std::chrono::steady_clock::now() + state->timeout, [state] {
+                    if (state->stopped || state->waited) {
+                        return;
+                    }
+                    state->timed_out = true;
+                    ::kill(state->pid, SIGKILL);
+                });
+            }
+            auto                                 poll_cancel = std::make_shared<std::function<void()>>();
+            std::weak_ptr<std::function<void()>> weak_poll   = poll_cancel;
+            *poll_cancel                                     = [state, weak_poll] {
+                if (state->stopped || state->waited) {
+                    return;
+                }
+                if (state->cancel.cancelled()) {
+                    state->cancelled = true;
+                    ::kill(state->pid, SIGKILL);
+                    return;
+                }
+                if (state->exec != nullptr) {
+                    state->cancel_timer = state->exec->schedule_timer(
+                      std::chrono::steady_clock::now() + std::chrono::milliseconds(25),
+                      [weak_poll] {
+                          if (auto locked = weak_poll.lock()) {
+                              (*locked)();
+                          }
+                      });
+                }
+            };
+            state->cancel_timer =
+              exec.schedule_timer(std::chrono::steady_clock::now() + std::chrono::milliseconds(25), [poll_cancel] {
+                  (*poll_cancel)();
+              });
+        }
+
+        process_handle handle;
+        handle.m_state = std::move(state);
         co_return std::move(handle);
+    }
+
+    pid_t process_handle::pid() const noexcept {
+        return m_state ? m_state->pid : -1;
+    }
+
+    bool process_handle::running() const noexcept {
+        return m_state && m_state->pid > 0 && !m_state->waited;
+    }
+
+    int process_handle::exit_code() const noexcept {
+        return m_state ? m_state->exit_code : 0;
+    }
+
+    bool process_handle::timed_out() const noexcept {
+        return m_state && m_state->timed_out;
+    }
+
+    bool process_handle::cancelled() const noexcept {
+        return m_state && m_state->cancelled;
     }
 
 } // namespace dana::async

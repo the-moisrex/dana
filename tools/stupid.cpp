@@ -8,7 +8,7 @@
 
 namespace dana {
 
-    static void execute_stupid(view const& v, result& r) {
+    static void execute_stupid_impl(basic_context& v) {
         auto const opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Find the stupid mistakes in this code.
@@ -21,12 +21,17 @@ At the end, suggest small git patches.
         std::string error;
         auto const  sources = collect_file_args(v);
         for (auto const& file : sources.files) {
-            output += embed_file_block(file, opts, v.api_mode);
+            output += embed_file_block(file, opts, v.api_mode());
         }
         warn_missing_files(error, sources.missing);
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_stupid(basic_context& ctx) {
+        execute_stupid_impl(ctx);
+        co_return;
     }
 
     static void render_help_stupid(std::ostream& os) {
@@ -42,8 +47,8 @@ Options:
     DANA_TOOL({
       .name           = "stupid",
       .summary        = "Find the stupid mistakes in this code.",
-      .execute_fn     = &execute_stupid,
       .render_help_fn = &render_help_stupid,
+      .step_fn        = &execute_stupid,
       .category       = dana::tool_category::code,
     });
 

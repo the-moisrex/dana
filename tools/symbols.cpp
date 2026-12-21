@@ -7,7 +7,7 @@
 
 namespace dana {
 
-    static void execute_symbols(view const& v, result& r) {
+    static void execute_symbols_impl(basic_context& v) {
         auto opts = file_options_or_throw(v);
 
         std::string output = R"PROMPT(Review the symbols in this code and find bad names that should be renamed.
@@ -19,7 +19,7 @@ Only suggest renames that materially improve readability or maintainability.
         // symbols.sh tests $#, which is the script's whole argument list (bash's
         // parse_arguments shifts the function's own parameters, not the caller's
         // ones) — so even a bare `--head N` selects the "files" wording.
-        if (!v.args.empty()) {
+        if (!v.args().empty()) {
             output += "At the end, provide a git diff that applies the renames in the provided files.\n";
         } else {
             output += "At the end, provide a git diff that applies the renames.\n";
@@ -34,14 +34,19 @@ Only suggest renames that materially improve readability or maintainability.
               infer_lang(file),
               number_lines(trim_context_nl(read_file(file), opts.head_lines), opts.numbered),
               true);
-            output += render_file_block(name, header, body, {}, v.api_mode);
+            output += render_file_block(name, header, body, {}, v.api_mode());
         }
         for (auto const arg : sources.missing) {
             error += std::format("Warning: File not found or is not a regular file: {}\n", std::string(arg));
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_symbols(basic_context& ctx) {
+        execute_symbols_impl(ctx);
+        co_return;
     }
 
     static void render_help_symbols(std::ostream& os) {
@@ -60,8 +65,8 @@ Options:
       .name           = "symbols",
       .summary        = "Builds a prompt that reviews symbol names. If file paths are given, it reads those files; "
                         "otherwise it reads stdin. Example: `prompt symbols $(fzf)`",
-      .execute_fn     = &execute_symbols,
       .render_help_fn = &render_help_symbols,
+      .step_fn        = &execute_symbols,
       .category       = dana::tool_category::code,
     });
 

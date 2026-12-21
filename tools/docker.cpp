@@ -9,7 +9,7 @@
 
 namespace dana {
 
-    static void execute_docker(view const& v, result& r) {
+    static void execute_docker_impl(basic_context& v) {
         auto const opts  = file_options_or_throw(v);
         auto const files = positional_args(v);
 
@@ -29,14 +29,19 @@ namespace dana {
         for (auto const& file : files) {
             std::filesystem::path const path(file);
             if (is_regular_file(path)) {
-                output += embed_file_block(path, opts, v.api_mode);
+                output += embed_file_block(path, opts, v.api_mode());
             } else [[unlikely]] {
                 error += std::format("Warning: File '{}' not found.\n", file);
             }
         }
 
-        r.out = std::move(output);
-        r.err = std::move(error);
+        v.out()               = std::move(output);
+        v.diagnostic_buffer() = std::move(error);
+    }
+
+    static node_task execute_docker(basic_context& ctx) {
+        execute_docker_impl(ctx);
+        co_return;
     }
 
     static void render_help_docker(std::ostream& os) {
@@ -54,8 +59,8 @@ Options:
       .name           = "docker",
       .summary        = "Docker and container review prompt. Analyzes Dockerfiles, docker-compose files, and "
                         "container configurations for best practices.",
-      .execute_fn     = &execute_docker,
       .render_help_fn = &render_help_docker,
+      .step_fn        = &execute_docker,
       .category       = dana::tool_category::code,
     });
 

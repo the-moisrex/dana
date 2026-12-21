@@ -22,11 +22,11 @@
 #include "schema.hpp"
 #include "stage.hpp"
 
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <cstdint>
 
 namespace dana::schema {
 

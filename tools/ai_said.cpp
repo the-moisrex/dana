@@ -7,12 +7,12 @@
 #include <cctype>
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdlib>
 #include <span>
 #include <string>
 #include <thread>
 #include <vector>
-#include <cstdint>
 
 namespace dana {
 
@@ -170,7 +170,7 @@ namespace dana {
 
     } // namespace
 
-    static void execute_ai_said(view const& v, result& r) {
+    static void execute_ai_said_impl(basic_context& v) {
         std::string              interval       = "0.5";
         std::string              clip_timeout   = "3";
         bool                     clear_on_start = true;
@@ -178,30 +178,30 @@ namespace dana {
         std::string              head_str;
         std::vector<std::string> positional;
 
-        for (std::size_t i = 0; i < v.args.size();) {
-            std::string a(v.args[i]);
+        for (std::size_t i = 0; i < v.args().size();) {
+            std::string a(v.args()[i]);
             if (a == "--help" || a == "-h") {
-                r.out = ai_said_help();
+                v.out() = ai_said_help();
                 return;
             }
             if (a == "--head") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{"prompt ai-said: Missing value for --head\n"};
                 }
-                head_str = std::string(v.args[++i]);
+                head_str = std::string(v.args()[++i]);
                 ++i;
                 head_set = true;
             } else if (a == "--interval") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{"prompt ai-said: Missing value for --interval\n"};
                 }
-                interval = std::string(v.args[++i]);
+                interval = std::string(v.args()[++i]);
                 ++i;
             } else if (a == "--timeout") {
-                if (i + 1 >= v.args.size()) {
+                if (i + 1 >= v.args().size()) {
                     throw usage_error{"prompt ai-said: Missing value for --timeout\n"};
                 }
-                clip_timeout = std::string(v.args[++i]);
+                clip_timeout = std::string(v.args()[++i]);
                 ++i;
             } else if (a == "--no-clear") {
                 clear_on_start = false;
@@ -351,6 +351,11 @@ namespace dana {
         throw tool_error{130, std::move(err), std::move(out)};
     }
 
+    static node_task execute_ai_said(basic_context& ctx) {
+        execute_ai_said_impl(ctx);
+        co_return;
+    }
+
     static void render_help_ai_said(std::ostream& os) {
         os << ai_said_help();
     }
@@ -360,8 +365,8 @@ namespace dana {
     DANA_TOOL({
       .name           = "ai-said",
       .summary        = "Collect multiple AI chat outputs via the clipboard and combine them into a single prompt.",
-      .execute_fn     = &execute_ai_said,
       .render_help_fn = &render_help_ai_said,
+      .step_fn        = &execute_ai_said,
       .category       = dana::tool_category::ai,
     });
 

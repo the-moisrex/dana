@@ -9,8 +9,8 @@ namespace dana {
 
     // A standalone checklist that keeps market/TSE analysis and backtests honest.
     // Chain it onto a data prompt (`prompt tse فولاد .tse.rigor`) or run it on its own.
-    static void execute_tse_rigor([[maybe_unused]] view const& v, result& r) {
-        r.out = R"EOF(**When analyzing Tehran Stock Exchange (TSE) data or any market backtest:**
+    static void execute_tse_rigor_impl([[maybe_unused]] basic_context& v) {
+        v.out() = R"EOF(**When analyzing Tehran Stock Exchange (TSE) data or any market backtest:**
 
 1. **Never compute buyer/seller power or ratios manually in prose.**
    First build a clear table (or code output) with: date, closing_rial, last_rial, volume, individual_buy_shares, individual_sell_shares, individual_buyers, individual_sellers, and the computed power. Show the exact arithmetic for any example you cite.
@@ -54,6 +54,11 @@ namespace dana {
 )EOF";
     }
 
+    static node_task execute_tse_rigor(basic_context& ctx) {
+        execute_tse_rigor_impl(ctx);
+        co_return;
+    }
+
     static void render_help_tse_rigor(std::ostream& os) {
         os << R"EOF(Usage: prompt tse.rigor
 
@@ -76,8 +81,8 @@ Examples:
         "look-ahead bias, require baseline/median/win-loss/expectancy statistics, separate tested facts from "
         "discretionary judgment, and give left-tail risk the same prominence as mean returns. Works standalone or "
         "chained onto a data prompt.",
-      .execute_fn     = &execute_tse_rigor,
       .render_help_fn = &render_help_tse_rigor,
+      .step_fn        = &execute_tse_rigor,
       .category       = dana::tool_category::tse,
     });
 

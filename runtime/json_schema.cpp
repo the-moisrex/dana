@@ -212,7 +212,7 @@ namespace dana::json_schema {
         std::size_t utf8_length(std::string_view text) {
             constexpr std::uint8_t continuation_mask = 0xC0U;
             constexpr std::uint8_t continuation_bits = 0x80U;
-            std::size_t             count             = 0;
+            std::size_t            count             = 0;
             for (char const code_unit : text) {
                 if ((static_cast<std::uint8_t>(code_unit) & continuation_mask) != continuation_bits) {
                     ++count;
