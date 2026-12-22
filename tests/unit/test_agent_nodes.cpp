@@ -2,6 +2,7 @@
 // loop, `subagent` runs the same node through a call-local context, and an
 // agent node at the end of a chain returns cleanly when its cursor is past end.
 
+#include "../../agents/agent_flags.hpp"
 #include "../../agents/naming.hpp"
 #include "../../agents/nodes.hpp"
 #include "../../ai/providers/registry.hpp"
@@ -267,6 +268,35 @@ namespace {
         check_contains(plan_ctx.out(), "plan this", "plan --print-prompt carries the task");
     }
 
+    void test_parse_agent_defaults() {
+        fixture f;
+        {
+            auto                ai_ctx = f.make_context("ai.mock", {}, "x\n");
+            dana::dynamic_scope scope{ai_ctx};
+            auto const          flags = dana::agents::parse_agent_flags();
+            check_equal(flags.agent, "build", "a bare .ai provider defaults to build");
+            check_equal(flags.provider, "mock", "a bare .ai provider keeps its provider");
+        }
+        {
+            auto                chat_ctx = f.make_context("chat.mock", {}, "x\n");
+            dana::dynamic_scope scope{chat_ctx};
+            auto const          flags = dana::agents::parse_agent_flags();
+            check_equal(flags.agent, "plain", "a bare .chat provider defaults to plain");
+        }
+        {
+            std::vector<std::string_view> args = {"--agent", "plan"};
+            auto                          ctx  = f.make_context("ai.mock", args, "x\n");
+            dana::dynamic_scope           scope{ctx};
+            bool                          threw = false;
+            try {
+                (void) dana::agents::parse_agent_flags();
+            } catch (dana::usage_error const&) {
+                threw = true;
+            }
+            check(threw, "--agent is rejected");
+        }
+    }
+
     void test_end_of_chain_agent_trace(fake_provider& provider) {
         fixture f;
         f.chain.text = "hello\n";
@@ -345,6 +375,7 @@ int main() {
     test_custom_two_phase_node();
     test_subagent_call_local_context(*provider);
     test_print_prompt_node();
+    test_parse_agent_defaults();
     test_end_of_chain_agent_trace(*provider);
     test_build_tool_execution_under_agent_view(*scripted);
 

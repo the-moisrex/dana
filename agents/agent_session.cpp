@@ -44,14 +44,19 @@ namespace dana::agents {
             return out;
         }
 
+        // The last agent this process reported to the editor. A chain can run
+        // several agent nodes; only a change is worth notifying.
+        std::string& last_selected_agent() {
+            thread_local std::string name;
+            return name;
+        }
+
     } // namespace
 
     agent_session::agent_session(agent_flags flags)
       : ctx_(context.ptr()),
         flags_(std::move(flags)),
-        agent_view_(context.derive(access::all, false)) {
-        agent_changed_ = activate_agent(flags_.agent);
-    }
+        agent_view_(context.derive(access::all, false)) {}
 
     bool agent_session::prepare() {
         dynamic_scope scope{*ctx_};
@@ -73,7 +78,8 @@ namespace dana::agents {
             context.set_output(ai::session_report_text(*setup_.instance, setup_.options));
             return false;
         }
-        if (agent_changed_) {
+        if (last_selected_agent() != flags_.agent) {
+            last_selected_agent() = flags_.agent;
             ask_bridge::agent_selected(flags_.agent);
         }
         provider_info_ = &setup_.instance->info();

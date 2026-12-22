@@ -74,7 +74,7 @@ The execution model is a coroutine middleware pipeline:
   and applied as an output-only `on_output` filter for every invocation. It never
   limits stdin, embedded files or chain context; tools needing an input cap use
   `--input-head`.
-- **Agents.** Agents are ordinary node functions (`agents/nodes.*`), not a class
+- **Agents.** Agents are ordinary node functions (`agents/<name>.cpp`, table/dispatch in `agents/nodes.*`), not a class
   or framework; shared mechanics are primitives (`agent_session`,
   `run_turn_driver`, `tool_batch_state`, `agent_flags`, `agent_ui`). See the
   `agents` skill.

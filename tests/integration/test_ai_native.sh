@@ -211,17 +211,17 @@ second=$(tail -n 1 "$tmp/bodies.log")
 [[ $second == *'"second turn"'* ]] || fail "-c missed the new turn"
 
 # --- the sink runs in-process and keeps the plain answer -----------------
-sink=$(printf 'note' | "$prompt" .note "say hi" .ai.openai --base-url "$base" --api-key test -m stub-model --no-thinking 2>/dev/null)
+sink=$(printf 'note' | "$prompt" .note "say hi" .ai.openai.plain --base-url "$base" --api-key test -m stub-model --no-thinking 2>/dev/null)
 [[ $sink == *"hello from stub"* ]] || fail "sink answer: $sink"
 [[ $sink != *$'\x1b'* ]] || fail "sink emitted ANSI escapes when piped"
 
 # The sink's chain context is the plain answer, so a following .note sees it.
-chained=$(printf 'x' | "$prompt" .note "say hi" .ai.openai --base-url "$base" --api-key test -m stub-model --no-thinking .note "after" 2>/dev/null)
+chained=$(printf 'x' | "$prompt" .note "say hi" .ai.openai.plain --base-url "$base" --api-key test -m stub-model --no-thinking .note "after" 2>/dev/null)
 [[ $chained == *"hello from stub"* ]] || fail "chained sink lost the answer"
 [[ $chained == *"after"* ]] || fail "chained sink lost the trailing note"
 
 # --- the sink's --print-prompt is a dry run ------------------------------
-dry=$(printf 'the context' | "$prompt" .ai.openai --print-prompt 2>/dev/null)
+dry=$(printf 'the context' | "$prompt" .ai.openai.plain --print-prompt 2>/dev/null)
 [[ $dry == "the context" ]] || fail "sink --print-prompt: $dry"
 
 # --- native tool calls: execute, then feed the result back as a tool message

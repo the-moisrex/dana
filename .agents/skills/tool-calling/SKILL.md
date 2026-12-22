@@ -580,7 +580,7 @@ them as part of tool calling:
 | Transcript / sessions | `ai/transcript.{hpp,cpp}`, `ai/state.cpp`, `ai/sink_session.*` |
 | Compaction | `ai/compaction.{hpp,cpp}` |
 | Native transport | `ai/providers/provider.hpp`, `ai/providers/openai_compat.*`, `ai/cli.hpp` |
-| Agent nodes / turn driver | `agents/nodes.{hpp,cpp}`, `agents/agent_session.{hpp,cpp}`, `agents/turn_driver.{hpp,cpp}`, `agents/tool_batch.{hpp,cpp}`, `tools/ai.cpp` |
+| Agent nodes / turn driver | `agents/nodes.{hpp,cpp}`, `agents/agent_runner.{hpp,cpp}`, `agents/{plain,plan,build,explore}.cpp`, `agents/agent_session.{hpp,cpp}`, `agents/turn_driver.{hpp,cpp}`, `agents/tool_batch.{hpp,cpp}`, `tools/ai.cpp` |
 | Catalog / sink | `tools/tools.cpp`, `tools/tools_run.cpp` |
 | MCP | `mcp/*`, `tools/mcp.cpp` |
 | ACP | `acp/*`, `tools/acp.cpp` |

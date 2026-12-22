@@ -89,8 +89,7 @@ namespace dana {
             if (task.empty()) {
                 return fail(call, tool_status::invalid_arguments, "subagent: `prompt` must be a non-empty string\n");
             }
-            auto const* const child_agent = agents::find_agent_node(agent);
-            if (child_agent == nullptr) {
+            if (agents::find_agent_node(agent) == nullptr) {
                 return fail(call, tool_status::invalid_arguments, "subagent: unknown agent '" + agent + "'\n");
             }
             if (g_subagent_depth >= kMaxSubagentDepth) {
@@ -102,8 +101,6 @@ namespace dana {
                 return fail(call, tool_status::unavailable, "subagent: no chain context to run the child under\n");
             }
             std::vector<std::string> args;
-            args.emplace_back("--agent");
-            args.push_back(agent);
             if (auto const provider = ctx.prior != nullptr ? ctx.prior->get(fact_keys::ai_provider) : std::nullopt;
                 provider && !provider->empty())
             {

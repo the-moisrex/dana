@@ -573,7 +573,6 @@ namespace dana::acp {
           std::string const&                                          stdin_text,
           std::string const&                                          reply_actor,
           std::string const&                                          reply_answer,
-          std::string const&                                          active_agent,
           facts const&                                                facts_in,
           facts&                                                      facts_out,
           std::string const&                                          session_id,
@@ -735,11 +734,6 @@ namespace dana::acp {
                 }
                 if (!answer_path.empty()) {
                     env::set("DANA_REPLY_ANSWER_FILE", answer_path);
-                }
-                if (!active_agent.empty()) {
-                    env::set(agents::kActiveAgentEnv, active_agent);
-                } else {
-                    env::unset(agents::kActiveAgentEnv);
                 }
                 if (!facts_in_path.empty()) {
                     env::set("DANA_CHAIN_FACTS_IN", facts_in_path);
@@ -2132,7 +2126,6 @@ namespace dana::acp {
                   previous,
                   reply_actor,
                   reply_answer,
-                  session.record.agent,
                   session.chain_facts,
                   next_facts,
                   session.record.id,

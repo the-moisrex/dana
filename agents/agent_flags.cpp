@@ -9,7 +9,6 @@
 #include "../runtime/facts.hpp"
 #include "../runtime/signals.hpp"
 #include "../runtime/terminal.hpp"
-#include "nodes.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -85,13 +84,6 @@ namespace dana::agents {
         return forced && *forced != "0";
     }
 
-    bool activate_agent(std::string_view const name) {
-        std::string const previous = env::get(kActiveAgentEnv).value_or(std::string{});
-        std::string const value(name);
-        env::set(kActiveAgentEnv, value);
-        return value != previous;
-    }
-
     agent_flags parse_agent_flags() {
         auto const  parsed = parse_agent_prompt(context.name());
         agent_flags flags;
@@ -162,9 +154,10 @@ namespace dana::agents {
                 flags.tools = std::string(*value);
                 continue;
             }
-            if (auto value = match_value("--agent")) {
-                flags.agent = std::string(*value);
-                continue;
+            if (arg == "--agent" || arg.starts_with("--agent=")) {
+                throw usage_error{
+                  "ai.agent: --agent was removed; name the agent in the prompt "
+                  "(e.g. .ai.<provider>.<agent>)\n"};
             }
             if (auto value = match_value("--provider")) {
                 flags.provider = std::string(*value);
@@ -216,10 +209,8 @@ namespace dana::agents {
         if (flags.agent.empty()) {
             if (parsed.agent_explicit) {
                 flags.agent = std::string(parsed.agent);
-            } else if (auto active = env::get_nonempty(kActiveAgentEnv)) {
-                flags.agent = *active;
             } else {
-                flags.agent = "plain";
+                flags.agent = parsed.mode == agent_mode::chat ? "plain" : "build";
             }
         }
 

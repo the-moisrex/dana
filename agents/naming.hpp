@@ -28,7 +28,7 @@ namespace dana::agents {
         // the lookup key the dispatcher resolves against the provider registry.
         std::string_view provider;
         // The explicit agent name, or empty when the name omitted one. An omitted
-        // agent resolves to the active session agent, then `plain`.
+        // agent resolves to `plain` for `.chat.*` and `build` for `.ai.*`.
         std::string_view agent;
         // True when the name itself selected an agent (`.ai.gap.plan` or
         // `.ai.plan`), false for a bare provider name (`.ai.gap`).

@@ -14,8 +14,6 @@
 
 namespace dana::agents {
 
-    inline constexpr char const kActiveAgentEnv[] = "DANA_ACTIVE_AGENT";
-
     struct [[nodiscard]] agent_flags {
         bool        yes            = false;
         bool        read_only      = false;
@@ -56,11 +54,6 @@ namespace dana::agents {
     };
 
     [[nodiscard]] agent_flags parse_agent_flags();
-
-    // Make `name` the active session agent for the rest of this chain process.
-    // Returns true when it changed from the previous value; the caller decides
-    // when to notify the editor (after prepare succeeds and not for --list).
-    bool activate_agent(std::string_view name);
 
     // `PROMPT_AI_TOOL=1` keeps the legacy external `bin/ai.<provider>` path
     // available for the offline sink/reply tests.

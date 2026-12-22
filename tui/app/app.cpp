@@ -3989,12 +3989,12 @@ namespace dana::tui {
         if (!conversation_empty()) {
             return {};
         }
-        constexpr std::string_view kHint  = "Ctrl+P commands · Ctrl+C clear/cancel";
+        constexpr std::string_view kHint  = "Ctrl+P";
         int const                  hint_w = visible_width(kHint);
         int const                  pad    = std::max(0, (width - hint_w) / 2);
         styled_line                line;
         line.append(std::string(static_cast<std::size_t>(pad), ' '), theme_.base());
-        line.append(std::string(kHint), theme_.dim());
+        line.append(kHint, theme_.dim());
         return {std::move(line)};
     }
 

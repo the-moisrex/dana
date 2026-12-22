@@ -31,7 +31,12 @@ they never register tools. Adding a tool is still one `DANA_TOOL`.
 
 ```text
 agents/
-  nodes.hpp/.cpp          # agent_node_info table + plain/plan/build/explore nodes
+  nodes.hpp/.cpp          # agent_node_info table, dispatch + invoke
+  agent_runner.hpp/.cpp   # shared turn-loop driver for tool-using agents
+  plain.cpp               # plain_node
+  plan.cpp                # plan_node + plan instructions
+  build.cpp               # build_node + build instructions
+  explore.cpp             # explore_node + explore instructions
   agent_session.hpp/.cpp  # opened provider session: transport, fallback, handoff, save
   agent_flags.hpp/.cpp    # plain CLI flag values + provider resolution
   agent_ui.hpp/.cpp       # display helpers writing through the invocation ctx
@@ -57,33 +62,33 @@ namespace dana::agents {
 struct agent_node_info {
     std::string_view name;
     std::string_view description;
-    node_task (*fn)() = nullptr;
+    node_task (*fn)(agent_flags) = nullptr;
 };
 
 std::span<agent_node_info const> agent_nodes() noexcept;
 agent_node_info const*           find_agent_node(std::string_view name) noexcept;
 
-node_task plain_node();
-node_task plan_node();
-node_task build_node();
-node_task explore_node();
+node_task plain_node(agent_flags flags);
+node_task plan_node(agent_flags flags);
+node_task build_node(agent_flags flags);
+node_task explore_node(agent_flags flags);
 node_task dispatch_agent_node();
-node_task invoke_agent_node(std::string_view name);
+node_task invoke_agent_node(agent_flags flags);
 
 } // namespace dana::agents
 ```
 
 - `agent_nodes()` returns the complete built-in table:
   `plain`, `plan`, `build`, `explore`.
-- `invoke_agent_node(name)` looks up the table and awaits its node; an
-  unknown name throws `usage_error`.
-- `dispatch_agent_node()` parses the prompt name/flags and delegates to the
-  selected node. Every generated `.ai.*`/`.chat.*` descriptor and every bare
-  provider sink points at this node.
-- Each built-in node parses its own flags, constructs an `agent_session`,
-  configures its toolset/grant/instructions, optionally answers `--print-prompt`,
-  opens the session, builds a `tool_batch_state`, and awaits
-  `run_turn_driver(...)`.
+- `invoke_agent_node(flags)` looks up the table by `flags.agent` and awaits its
+  node; an unknown name throws `usage_error`.
+- `dispatch_agent_node()` parses the prompt name/flags once and passes them to
+  `invoke_agent_node`. Every generated `.ai.*`/`.chat.*` descriptor and every
+  bare provider sink points at this node.
+- Each built-in node receives the parsed `agent_flags`, constructs an
+  `agent_session`, configures its toolset/grant/instructions, optionally answers
+  `--print-prompt`, and runs the shared `run_agent_loop(session)` (or
+  `run_single_turn()` for `plain`).
 
 `agent_session` is **not** an agent controller. It owns the opened provider
 session and the per-turn mechanics the node drives:
@@ -116,14 +121,13 @@ struct agent_session {
 ```
 
 `agent_flags` is a plain value struct parsed from the invocation's arguments
-(`parse_agent_flags()`): `--agent`, `--provider`,
+(`parse_agent_flags()`): `--provider`,
 `--max-turns`, `--max-calls`, `--tool-head`, `--tool-bytes`, `--context-tokens`,
 `--reserve-tokens`, `--tool-preview`, `--verify`, `--tools`, `--fallback-model`,
 `--mcp`/`--mcp-server`, `--read-only`, `--real-paths`, `--show-tools`,
 `--no-tools`, `--transcript`, `--yes`, `--print-prompt`, `--any`/`--global`,
 plus forwarded provider options. It carries no loop objects, callbacks or
-session state. `activate_agent(name)` updates `DANA_ACTIVE_AGENT` and returns
-whether it changed; `legacy_external_tool_forced()` checks `PROMPT_AI_TOOL`;
+session state. `legacy_external_tool_forced()` checks `PROMPT_AI_TOOL`;
 `last_ai_provider(global)` reads the terminal/global last-provider marker.
 
 ## Coroutines
@@ -238,9 +242,10 @@ These are called by agent nodes and never call back into them:
   `context.write_stderr`) so streaming, filters and `--head` apply uniformly.
 
 `plain` does not use `run_turn_driver`: `run_single_turn()` sends one turn with
-no tools and no instructions. `plan`, `build` and `explore` all construct an
-`agent_session`, call `start()`, build a `tool_batch_state`, and await
-`run_turn_driver(...)` with `standard_policy(session.tools().can_edit())`.
+no tools and no instructions. `plan`, `build` and `explore` each configure their
+own `agent_session` and then await the shared `run_agent_loop(session)`, which
+starts the session, builds a `tool_batch_state`, awaits `run_turn_driver(...)`
+with `standard_policy(session.tools().can_edit())`, and publishes the result.
 
 ## Prompt names and auto-registration
 
@@ -254,15 +259,14 @@ except for the bare provider sinks and the special `.ai.debate`/`.chat.debate`/
   - register `"<mode>.<token>.<agent>"` for every node in `agent_nodes()`. The
     bare `"<mode>.<token>"` name stays with the static sink registration (it
     carries the provider help and completion) and dispatches to the selected
-    agent (`plain` by default).
+    agent (`build` for `.ai.*`, `plain` for `.chat.*` by default).
 - For every agent `A`: register `"ai.<A>"` and `"chat.<A>"` (provider from
   context / last used).
 - Keep the special static names: `.ai.debate`, `.chat.debate`, `.ai.reply`,
   `.chat.reply`.
 
-So `.ai.gap` resolves to the active session agent (`.ai.gap.plain` when none
-is active), `.ai.gap.build`, `.chat.gap.plan`, and providerless `.ai.plan` all
-resolve.
+So `.ai.gap` resolves to `.ai.gap.build` and `.chat.gap` to `.chat.gap.plain`;
+`.ai.gap.build`, `.chat.gap.plan`, and providerless `.ai.plan` all resolve.
 A providerless name reuses the `keys::ai_provider` fact or the last provider of
 the same kind (`.ai.*` prefers an API provider, `.chat.*` a web one); an
 explicit `--provider` overrides that. `.ai.loop` and `.chat.loop` are
@@ -279,9 +283,9 @@ rest is provider -> provider = rest,  agent = "" (resolved by flags/session)
 rest is agent    -> provider = "",    agent = rest (providerless)
 ```
 
-`agent_flags` resolves an omitted agent to `DANA_ACTIVE_AGENT`, then `plain`.
-An explicit `--agent NAME` overrides the name; a node whose `flags.agent` is
-not itself delegates with `co_await invoke_agent_node(flags.agent)`.
+`agent_flags` resolves an omitted agent to `plain` for `.chat.*` and `build`
+for `.ai.*`. The agent is selected only by the prompt name; `--agent` was
+removed and is rejected with a `usage_error`.
 
 Registration mechanics:
 
@@ -302,9 +306,9 @@ A turn is self-describing even if the session agent later changes.
 - `turn_record.agent` and the `turn.agent` column exist.
 - Set it in `begin_turn`/`finish_turn` from the running agent name.
 - Surface it in `.history`, `.last`, and the ACP/TUI status.
-- `DANA_ACTIVE_AGENT` carries the active session agent across chain
-  invocations; `agent_session::prepare()` notifies `ask_bridge::agent_selected`
-  only after `--list`/`--print-session` early returns and successful setup.
+- `agent_session::prepare()` notifies `ask_bridge::agent_selected` (once per
+  changed agent in the process) only after `--list`/`--print-session` early
+  returns and successful setup.
 
 ## Facts
 
@@ -346,18 +350,15 @@ session and survive a resume through the store's facts timeline
 
 ## Adding an agent
 
-1. Add a node function `node_task <name>_node()` (in
-   `agents/nodes.cpp` or a new `agents/<name>.cpp` linked into `dana_lib`).
-2. Parse flags with `parse_agent_flags()`, construct an `agent_session`,
-   call `prepare()`, choose the base `toolset`, capability grant and
-   instructions, call `configure(...)`, handle `print_prompt(...)`, call
-   `start()`, build a `tool_batch_state` and await `run_turn_driver(...)` (or
-   drive `session.turn(...)` yourself).
-3. Write the result to `context` (`context.set_output(...)`), publish the facts
-   (`ai_provider`, `agent`, `path_alias`, `ai_answer`) and map failures to
-   `soft_error`/`tool_error` as the built-ins do.
-4. Add one entry to the `agent_nodes()` table in `agents/nodes.cpp`.
-5. Pick a name that does not collide with a provider token: `naming.cpp`
+1. Add a new `agents/<name>.cpp` with `node_task <name>_node(agent_flags flags)`
+   and declare it in `agents/nodes.hpp`.
+2. Construct an `agent_session`, call `prepare()`, choose the base `toolset`,
+   capability grant and instructions, call `configure(...)`, handle
+   `print_prompt(...)`, then `co_await run_agent_loop(session)` (or drive
+   `session.turn(...)` yourself for a single-turn agent).
+3. Add one entry to the `agent_nodes()` table in `agents/nodes.cpp`; the
+   dispatcher and generated descriptors pick it up automatically.
+4. Pick a name that does not collide with a provider token: `naming.cpp`
    aborts at startup if it does. Add a naming test if it is close.
 
 ## Path aliasing (`runtime/alias.*`, `.paths.hide`, `.paths.reveal`)

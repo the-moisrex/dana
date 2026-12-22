@@ -36,10 +36,9 @@ namespace dana::agents {
             out << "Run an agent: the provider sends the chain context, the agent runs the\n"
                    "tool loop, and its answer becomes the next chain context.\n\n"
                    "Name: .ai.<provider>.<agent> or .chat.<provider>.<agent>. The agent\n"
-                   "defaults to `plain` (one turn, no tools). The bare `.ai.<provider>`\n"
-                   "prompt shows that provider's own options.\n\n"
+                   "defaults to `build` for `.ai.*` and `plain` for `.chat.*`. The bare\n"
+                   "`.ai.<provider>` prompt shows that provider's own options.\n\n"
                    "Agent options:\n"
-                   "  --agent NAME             Override the agent from the name\n"
                    "  --provider NAME          Override the provider from the name\n"
                    "  --max-turns N            Stop after N turns (0 = unlimited)\n"
                    "  --max-calls N            Per-turn tool-call cap\n"
@@ -172,7 +171,7 @@ namespace dana::agents {
                 summary.append(info.label);
                 summary.push_back('.');
 
-                add(std::move(name), std::move(summary), value.fn);
+                add(std::move(name), std::move(summary), &dispatch_agent_node);
             }
         }
         for (auto const& value : agents) {
@@ -181,14 +180,14 @@ namespace dana::agents {
             name.append("ai.").append(value.name);
             summary.clear();
             summary.append(value.description).append(" (API provider).");
-            add(std::move(name), std::move(summary), value.fn);
+            add(std::move(name), std::move(summary), &dispatch_agent_node);
 
             name.clear();
             name.reserve(value.name.size() + 5);
             name.append("chat.").append(value.name);
             summary.clear();
             summary.append(value.description).append(" (web provider).");
-            add(std::move(name), std::move(summary), value.fn);
+            add(std::move(name), std::move(summary), &dispatch_agent_node);
         }
     }
 

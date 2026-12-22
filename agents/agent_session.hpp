@@ -136,7 +136,6 @@ namespace dana::agents {
 
         basic_context* ctx_;
         agent_flags    flags_;
-        bool           agent_changed_ = false;
         basic_context  agent_view_;
         alias::table   aliases_;
 
