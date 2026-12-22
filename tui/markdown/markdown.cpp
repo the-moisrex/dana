@@ -565,15 +565,22 @@ namespace dana::tui {
             out.push_back(std::move(row));
         }
 
-        void push_code_line(std::vector<styled_line>& out, std::string_view raw, int width, style const& st) {
-            int const   inner = std::max(1, width - 2);
+        void push_code_line(
+          std::vector<styled_line>& out,
+          std::string_view          raw,
+          int                       width,
+          style const&              st,
+          bool                      pad_left = true) {
+            int const   inner = std::max(1, width - (pad_left ? 2 : 0));
             std::string chunk;
             int         column = 0;
             auto        flush  = [&] {
                 styled_line row;
-                row.append(" ", st);
+                if (pad_left) {
+                    row.append(" ", st);
+                }
                 row.append(chunk, st);
-                int const used = 1 + column;
+                int const used = (pad_left ? 1 : 0) + column;
                 if (used < width) {
                     row.append(spaces(width - used), st);
                 }
@@ -896,7 +903,9 @@ namespace dana::tui {
         std::vector<styled_line> out;
         int const                w = std::max(1, width);
         for (auto const& raw : split_newlines(text)) {
-            push_code_line(out, raw, w, md.code_block);
+            // Output already sits inside a padded panel, so don't add a second
+            // leading space here; the block inset supplies the padding.
+            push_code_line(out, raw, w, md.code_block, /*pad_left=*/false);
         }
         return out;
     }

@@ -210,9 +210,14 @@ entry.
   column, with no block background.
 - A blank line separates a new `user` turn and an `assistant` reply from the
   user message it answers, so output never reads as part of the input block.
-- Only **input** is boxed: user messages and the composer carry the accent bar
-  and `surface` fill. Assistant replies, chain output, thought/tool/info/error
-  entries use `push_inset` (indented, no bar/background).
+- **Input** is boxed: user messages and the composer carry the accent bar and
+  `surface` fill. Command output renders in its own padded `surface` panel with
+  a muted `┃` bar, blank top/bottom padding rows, and extra margin on both
+  sides inside the panel. Assistant
+  replies, thought/tool/info/error entries use `push_inset` (indented, no
+  bar/background).
+- Response footers (`Build · 1.1s`, …) are separated from the content above by
+  one blank line.
 - The composer is painted as a chat block too: accent `▌` on the **left**, a
   2-cell inset, a `surface` fill, and one blank padding line above and below the
   text (no border/title). Its cursor origin is column 3 and its wrap width is

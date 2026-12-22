@@ -315,10 +315,11 @@ namespace dana::tui {
           int                       width,
           style const&              background,
           style const&              bar,
-          int                       inset) {
+          int                       inset,
+          std::string_view          bar_glyph = "▌") {
             int const   inner = std::max(1, width - 1 - inset);
             styled_line row;
-            row.append("▌", bar);
+            row.append(bar_glyph, bar);
             row.append(std::string(static_cast<std::size_t>(inset), ' '), background);
             int used = 0;
             for (auto const& span : content.spans) {
@@ -347,16 +348,17 @@ namespace dana::tui {
           style const&              background,
           style const&              bar,
           int                       inset,
-          bool                      wrap_content = true) {
+          bool                      wrap_content = true,
+          std::string_view          bar_glyph    = "▌") {
             int const inner = std::max(1, width - 1 - inset);
             if (wrap_content) {
                 content = wrap_lines(content, inner);
             }
-            push_block_line(out, styled_line{}, width, background, bar, inset);
+            push_block_line(out, styled_line{}, width, background, bar, inset, bar_glyph);
             for (auto const& line : content) {
-                push_block_line(out, line, width, background, bar, inset);
+                push_block_line(out, line, width, background, bar, inset, bar_glyph);
             }
-            push_block_line(out, styled_line{}, width, background, bar, inset);
+            push_block_line(out, styled_line{}, width, background, bar, inset, bar_glyph);
         }
 
         // A wrapped line with a plain left inset and no block background. It is
@@ -4141,26 +4143,45 @@ namespace dana::tui {
                     if (auto const footer = response_footer(item.agent, item.model, item.duration_ms, item.usage);
                         !footer.empty())
                     {
+                        out.emplace_back();
                         push_inset(out, {make_line(footer, theme_.dim())}, block_width, theme_.base(), inset);
                     }
                     break;
                 }
                 case entry_kind::output: {
-                    int const            inner    = std::max(1, block_width - inset - 1);
-                    markdown_theme const markdown = make_markdown_theme(theme_, theme_.base());
+                    // One extra cell of margin on each side inside the panel so
+                    // command output never touches the bar or the right edge.
+                    int const output_inset          = inset + 1;
+                    int const inner                 = std::max(1, block_width - 1 - output_inset - 1);
+                    // Command output sits in its own padded panel so the
+                    // background frames the text instead of hugging it. Rebase
+                    // the palette onto the panel background so every span
+                    // (tables, rules, footers, code) paints the same surface.
+                    theme output_theme              = theme_;
+                    output_theme.bg                 = theme_.surface;
+                    output_theme.code_bg            = theme_.surface;
+                    style const          output_bg  = output_theme.base();
+                    style const          output_bar = output_theme.base().with_fg(theme_.muted);
+                    markdown_theme const markdown   = make_markdown_theme(output_theme, output_bg);
                     auto                 rendered =
-                      render_output(text, inner, markdown, theme_, item.expanded, item.plain, item.folded);
+                      render_output(text, inner, markdown, output_theme, item.expanded, item.plain, item.folded);
                     foldable          = rendered.foldable;
-                    fold_header_lines = static_cast<std::size_t>(rendered.header_lines);
-                    push_inset(out,
-                               std::move(rendered.lines),
-                               block_width,
-                               theme_.base(),
-                               inset,
-                               /*wrap_content=*/false);
+                    // +1 for the panel's blank top padding row, so the click
+                    // target still lands on the first real header line.
+                    fold_header_lines = static_cast<std::size_t>(rendered.header_lines) + 1;
+                    push_block(
+                      out,
+                      std::move(rendered.lines),
+                      block_width,
+                      output_bg,
+                      output_bar,
+                      output_inset,
+                      /*wrap_content=*/false,
+                      "┃");
                     if (auto const footer = response_footer(item.agent, item.model, item.duration_ms, item.usage);
                         !footer.empty())
                     {
+                        out.emplace_back();
                         push_inset(out, {make_line(footer, theme_.dim())}, block_width, theme_.base(), inset);
                     }
                     break;
@@ -4225,6 +4246,7 @@ namespace dana::tui {
                     if (auto const footer = response_footer(item.agent, item.model, item.duration_ms, item.usage);
                         !footer.empty())
                     {
+                        out.emplace_back();
                         push_inset(out, {make_line(footer, theme_.dim())}, block_width, theme_.base(), inset);
                     }
                     break;
