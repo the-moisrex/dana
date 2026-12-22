@@ -100,7 +100,7 @@ namespace {
             auto const        end  = text.find('\n', start);
             std::string const line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
             if (line.find("×") != std::string::npos || line.find("‹") != std::string::npos ||
-                line.find("›") != std::string::npos)
+                line.find("›") != std::string::npos || line.find("+") != std::string::npos)
             {
                 return {line, row};
             }
@@ -111,20 +111,18 @@ namespace {
     }
 
     std::string tab_label_before(std::string const& line, std::size_t close_pos) {
-        std::size_t const bar   = line.rfind("│", close_pos);
-        std::size_t       begin = 0;
-        if (bar != std::string::npos) {
-            begin = bar + std::string_view("│").size();
-        } else {
-            std::size_t const left = line.rfind("‹", close_pos);
-            if (left != std::string::npos) {
-                begin = left + std::string_view("‹").size();
-            }
+        std::string const before = line.substr(0, close_pos);
+        auto const        last   = before.find_last_not_of(' ');
+        if (last == std::string::npos) {
+            return {};
         }
-        std::string label = line.substr(begin, close_pos - begin);
-        auto const  first = label.find_first_not_of(' ');
-        auto const  last  = label.find_last_not_of(' ');
-        return first == std::string::npos ? std::string{} : label.substr(first, last - first + 1);
+        auto const        gap   = before.rfind("  ", last);
+        std::size_t const begin = gap == std::string::npos ? 0 : gap + 2;
+        auto const        first = before.find_first_not_of(' ', begin);
+        if (first == std::string::npos || first > last) {
+            return {};
+        }
+        return before.substr(first, last - first + 1);
     }
 
     key_event character(char32_t ch) {
@@ -1534,7 +1532,9 @@ namespace {
         std::string line;
         int         row     = -1;
         std::tie(line, row) = render_tab_line(ui, 80, 24);
-        check(line.find("×") != std::string::npos, "tabs have a close button");
+        check(line.find("×") == std::string::npos, "close buttons stay hidden until hovered");
+        check(line.find("│") == std::string::npos, "tabs are not separated by vertical bars");
+        check(line.find("+") != std::string::npos, "the tab strip has a new-tab button");
         check(line.find("‹") != std::string::npos, "the tab strip shows a left overflow arrow");
         check(line.find("›") != std::string::npos, "the tab strip shows a right overflow arrow");
 
@@ -1543,17 +1543,21 @@ namespace {
         std::tie(line, row) = render_tab_line(ui, 80, 24);
         check(line.find("‹") != std::string::npos, "the scrolled strip still tracks the left edge");
 
+        // Hovering a tab reveals its close button.
+        ui.handle_key(mouse(2, row, false, true, /*button=*/3));
+        std::tie(line, row)          = render_tab_line(ui, 80, 24);
         std::size_t const close_byte = line.find("×");
-        check(close_byte != std::string::npos, "the visible tab has a close button");
+        check(close_byte != std::string::npos, "hovering a tab shows its close button");
         if (close_byte != std::string::npos) {
             int column = 0;
             for (char32_t const cp : decode_utf8(line.substr(0, close_byte))) {
                 column += codepoint_width(cp);
             }
-            std::size_t const before = count_occurrences(line, "×");
+            std::size_t const before = count_occurrences(line, "A very long");
             ui.handle_key(mouse(column, row, true, false));
+            ui.handle_key(mouse(0, row + 1, false, true, /*button=*/3));
             std::tie(line, row) = render_tab_line(ui, 80, 24);
-            check(count_occurrences(line, "×") == before - 1, "clicking a tab's close button closes it");
+            check(count_occurrences(line, "A very long") == before - 1, "clicking a tab's close button closes it");
         }
 
         std::error_code ec;
@@ -1607,9 +1611,22 @@ namespace {
         // The strip must stay on one line: the right overflow arrow is part of
         // the painted bar, not wrapped onto the next row.
         check(line.find("›") != std::string::npos, "the tab strip keeps its overflow arrow on one line");
+        check(line.find("│") == std::string::npos, "tabs are not separated by vertical bars");
+        check(line.find("+") != std::string::npos, "the tab strip keeps its new-tab button");
 
+        // Hover the last visible tab to reveal its close button.
+        std::size_t const last_label = line.rfind("Tab session alpha");
+        check(last_label != std::string::npos, "the last visible tab label is painted");
+        int hover_column = 0;
+        if (last_label != std::string::npos) {
+            for (char32_t const cp : decode_utf8(line.substr(0, last_label))) {
+                hover_column += codepoint_width(cp);
+            }
+        }
+        ui.handle_key(mouse(hover_column + 1, row, false, true, /*button=*/3));
+        std::tie(line, row)          = render_tab_line(ui, 120, 24);
         std::size_t const close_byte = line.rfind("×");
-        check(close_byte != std::string::npos, "the last visible tab has a close button");
+        check(close_byte != std::string::npos, "the hovered tab shows its close button");
         if (close_byte != std::string::npos) {
             int column = 0;
             for (char32_t const cp : decode_utf8(line.substr(0, close_byte))) {
@@ -1626,6 +1643,7 @@ namespace {
             check(line.find(label) != std::string::npos, "dragging over a close button does not close the tab");
 
             ui.handle_key(mouse(column, row, true, false));
+            ui.handle_key(mouse(0, row + 1, false, true, /*button=*/3));
             std::tie(line, row) = render_tab_line(ui, 120, 24);
             check(!label.empty() && line.find(label) == std::string::npos,
                   "closing the last visible tab works after scrolling");
@@ -1666,18 +1684,29 @@ namespace {
             ui.handle_key(special(key_kind::enter));
         }
 
-        auto const [line, row]        = render_tab_line(ui, 80, 24);
-        std::size_t const first_close = line.find("×");
-        std::size_t const second_close =
-          first_close == std::string::npos ? std::string::npos : line.find("×", first_close + 1);
-        check(first_close != std::string::npos && second_close != std::string::npos, "two tabs expose close buttons");
+        auto const [line, row] = render_tab_line(ui, 80, 24);
+        check(line.find("Alpha tab") != std::string::npos && line.find("Bravo tab") != std::string::npos &&
+                line.find("Charlie tab") != std::string::npos,
+              "the open tabs are painted");
+        ui.handle_key(mouse(2, row, false, true, /*button=*/3));
+        auto const [hovered, hovered_row] = render_tab_line(ui, 80, 24);
+        (void) hovered_row;
+        std::size_t const first_close = hovered.find("×");
+        check(first_close != std::string::npos, "hovering a tab exposes its close button");
 
-        if (first_close != std::string::npos && second_close != std::string::npos) {
-            std::string const first_label  = tab_label_before(line, first_close);
-            std::string const second_label = tab_label_before(line, second_close);
+        if (first_close != std::string::npos) {
+            std::string const first_label = tab_label_before(hovered, first_close);
+            check(!first_label.empty(), "the hovered tab's label is found");
+            std::string other_label;
+            for (char const* title : {"Alpha tab", "Bravo tab", "Charlie tab"}) {
+                if (first_label != title && hovered.find(title) != std::string::npos) {
+                    other_label = title;
+                    break;
+                }
+            }
 
             int column = 0;
-            for (char32_t const cp : decode_utf8(line.substr(0, first_close))) {
+            for (char32_t const cp : decode_utf8(hovered.substr(0, first_close))) {
                 column += codepoint_width(cp);
             }
 
@@ -1685,10 +1714,11 @@ namespace {
             ui.handle_key(mouse(column, row, true, false));
             ui.handle_key(mouse(column, row, true, false));
 
+            ui.handle_key(mouse(0, row + 1, false, true, /*button=*/3));
             auto const [after, after_row] = render_tab_line(ui, 80, 24);
             (void) after_row;
             check(!first_label.empty() && after.find(first_label) == std::string::npos, "the clicked tab is closed");
-            check(!second_label.empty() && after.find(second_label) != std::string::npos,
+            check(!other_label.empty() && after.find(other_label) != std::string::npos,
                   "a double press closes only one tab");
         }
 

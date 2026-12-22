@@ -212,8 +212,8 @@ entry.
   user message it answers, so output never reads as part of the input block.
 - **Input** is boxed: user messages and the composer carry the accent bar and
   `surface` fill. Command output renders in its own padded `surface` panel with
-  a muted `┃` bar, blank top/bottom padding rows, and extra margin on both
-  sides inside the panel. Assistant
+  a muted `┃` bar, blank top/bottom padding rows, inner padding, and a 2-cell
+  outer margin on each side so the box does not span the full width. Assistant
   replies, thought/tool/info/error entries use `push_inset` (indented, no
   bar/background).
 - Response footers (`Build · 1.1s`, …) are separated from the content above by
@@ -334,17 +334,20 @@ title, its rendered transcript and scroll offset. `Ctrl+T`/`Ctrl+N` opens a new
 session tab, `Ctrl+W` closes the active tab (on the last tab it resets the
 session and clears the transcript instead of quitting), `Ctrl+Tab`/`Ctrl+Shift+Tab`
 cycle (both kitty `CSI 9;5u`/`CSI 9;6u` and modifyOtherKeys sequences decode),
-and the header draws a tab bar when more than one is open. The strip is a
-sliding window: `tab_first_` tracks the first visible tab, `‹`/`›` mark hidden
-tabs, and the mouse wheel over the strip scrolls it. Each tab carries a `×`
-close button; clicks are mapped through `tab_hits_` (filled by `header_lines`)
-to activate or close the tab under the cursor. Only a real button press acts on
-the strip (motion while dragging is ignored), and the hit boxes are cleared after
-an action so a double-click in one read cannot close a second tab. The window's
-`fits` check counts the `│` separators as well as the arrows, and the header text
-is painted with `wrap = false`, so the strip always stays on one row and the hit
-boxes match the painted cells. The model line is omitted when no model is set, so
-the tab strip sits directly at the top. Only the active tab is
+and the header draws a tab bar whenever tabs are open (the model line above it
+was removed). The strip is a sliding window: `tab_first_` tracks the first
+visible tab, `‹`/`›` mark hidden tabs, and the mouse wheel over the strip
+scrolls it. Tabs are separated by spacing rather than `│`; the active tab uses a
+`surface` pill. Each tab reserves a close slot that shows `×` only while the
+pointer is over the tab (mouse reporting uses `?1003h` for hover motion), and a
+trailing `+` button opens a new tab. Clicks are mapped through `tab_hits_` plus
+`plus_begin_`/`plus_end_` (filled by `header_lines`) to activate, close, or add
+a tab. Only a real button press acts on the strip (motion while dragging is
+ignored), and the hit boxes are cleared after an action so a double-click in one
+read cannot close a second tab. The window's `fits` check reserves room for the
+overflow arrows and the `+` button, and the header text is painted with
+`wrap = false`, so the strip always stays on one row and the hit boxes match the
+painted cells. Only the active tab is
 live in the agent; switching snapshots the current view and restores the target
 (marking `needs_resume_` so the next tool calls `session/resume`). The open
 tab ids and the active one are stored per directory in `workspace` and restored

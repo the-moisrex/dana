@@ -330,6 +330,10 @@ namespace dana::tui {
 
         std::vector<tab>     tabs_;
         std::vector<tab_hit> tab_hits_;
+        int                  plus_begin_ = -1;
+        int                  plus_end_   = -1;
+        int                  mouse_x_    = -1;
+        int                  mouse_y_    = -1;
 
         std::vector<completion_item> completions_;
         std::vector<std::string>     files_;

@@ -2155,6 +2155,8 @@ namespace dana::tui {
         // mouse event, so consume it here.
         if (event.kind == key_kind::mouse) {
             auto const& mouse = event.mouse;
+            mouse_x_          = mouse.x;
+            mouse_y_          = mouse.y;
             if (tab_bar_y_ >= 0 && mouse.y == tab_bar_y_) {
                 if (mouse.wheel) {
                     int const max_first = std::max(0, static_cast<int>(tabs_.size()) - 1);
@@ -2162,6 +2164,11 @@ namespace dana::tui {
                     return true;
                 }
                 if (mouse.button == 0 && mouse.press && !mouse.motion) {
+                    if (plus_begin_ >= 0 && mouse.x >= plus_begin_ && mouse.x < plus_end_) {
+                        tab_hits_.clear();
+                        new_session();
+                        return true;
+                    }
                     for (auto const& hit : tab_hits_) {
                         if (mouse.x >= hit.close_begin && mouse.x < hit.close_end) {
                             // Consume the strip geometry: a double-click arrives
@@ -3754,20 +3761,11 @@ namespace dana::tui {
 
     std::vector<styled_line> app::header_lines(int width) {
         std::vector<styled_line> out;
-        if (!model_.empty()) {
-            styled_line line;
-            style const dim = theme_.dim().with_bg(theme_.panel);
-            line.append("  ", dim);
-            // The agent badge is painted in the agent's own color so the
-            // active controller is obvious at a glance.
-            line.append(agent_label(), style{.fg = agent_color(), .bg = theme_.panel, .attrs = attr_bold});
-            line.append("  /" + model_, dim);
-            out.push_back(std::move(line));
-        }
-
         tab_hits_.clear();
-        tab_bar_y_ = -1;
-        if (tabs_.size() <= 1) {
+        tab_bar_y_  = -1;
+        plus_begin_ = -1;
+        plus_end_   = -1;
+        if (tabs_.empty()) {
             tab_first_ = 0;
             return out;
         }
@@ -3791,9 +3789,9 @@ namespace dana::tui {
                 label           = tab_title(live);
             }
             label                = clip_to_width(label, label_cap);
-            // " label × " — one leading space, the label, a space, the close
-            // glyph and a trailing space.
-            int const item_width = visible_width(label) + 4;
+            // " label  " or " label ×": leading space, label, a space, and the
+            // close slot (hidden until the tab is hovered).
+            int const item_width = visible_width(label) + 3;
             items.push_back({.index = static_cast<int>(i), .label = std::move(label), .width = item_width});
         }
 
@@ -3801,16 +3799,13 @@ namespace dana::tui {
         int const active     = std::clamp(active_tab_, 0, last_index);
         tab_first_           = std::clamp(tab_first_, 0, last_index);
 
-        // A window is feasible when its tabs, the `│` separators between them,
-        // and the overflow arrows fit on one line. The separators must be
-        // counted here: otherwise the painted strip overflows `width`, the
-        // header text wraps, and the hit boxes no longer match the screen.
-        auto const fits = [&](int first, int last) {
-            int used = (first > 0 ? 2 : 0) + (last < last_index ? 2 : 0);
+        // Reserve room for the overflow arrows and the trailing `+` button.
+        int const  plus_width = 2;
+        auto const fits       = [&](int first, int last) {
+            int used = (first > 0 ? 2 : 0) + (last < last_index ? 2 : 0) + plus_width;
             for (int i = first; i <= last; ++i) {
                 used += items.at(static_cast<std::size_t>(i)).width;
             }
-            used += std::max(0, last - first);
             return used <= width;
         };
 
@@ -3828,15 +3823,16 @@ namespace dana::tui {
         }
         // A very narrow terminal still gets one tab: shrink its label.
         if (!fits(first, first)) {
-            int const room = std::max(4, width - (first > 0 ? 2 : 0) - (first < last_index ? 2 : 0));
-            items.at(static_cast<std::size_t>(first)).label =
-              clip_to_width(items.at(static_cast<std::size_t>(first)).label, std::max(1, room - 4));
-            items.at(static_cast<std::size_t>(first)).width =
-              visible_width(items.at(static_cast<std::size_t>(first)).label) + 4;
+            int const arrows = (first > 0 ? 2 : 0) + (first < last_index ? 2 : 0);
+            int const room   = std::max(4, width - arrows - plus_width);
+            auto&     item   = items.at(static_cast<std::size_t>(first));
+            item.label       = clip_to_width(item.label, std::max(1, room - 3));
+            item.width       = visible_width(item.label) + 3;
         }
         tab_first_ = first;
 
-        style const dim = theme_.dim().with_bg(theme_.panel);
+        int const   bar_row = static_cast<int>(out.size());
+        style const dim     = theme_.dim().with_bg(theme_.panel);
         styled_line bar;
         int         pos_x = 0;
         if (first > 0) {
@@ -3844,35 +3840,51 @@ namespace dana::tui {
             pos_x += 2;
         }
         for (int i = first; i <= last; ++i) {
-            bool const        is_active  = i == active_tab_;
-            style const       text_style = is_active ? theme_.accent_style().with_bg(theme_.panel) : dim;
-            std::string const text       = " " + items.at(static_cast<std::size_t>(i)).label + " ";
-            int const         begin      = pos_x;
-            bar.append(text, text_style);
-            pos_x                 += visible_width(text);
-            int const close_begin  = pos_x;
-            bar.append("×", is_active ? theme_.base().with_fg(theme_.error).with_bg(theme_.panel) : dim);
-            pos_x               += 1;
-            int const close_end  = pos_x;
-            bar.append(" ", text_style);
-            pos_x += 1;
+            auto const& item          = items.at(static_cast<std::size_t>(i));
+            bool const  is_active     = i == active_tab_;
+            int const   begin         = pos_x;
+            int const   close_begin   = begin + 1 + visible_width(item.label) + 1;
+            int const   close_end     = close_begin + 1;
+            int const   end           = close_end;
+            bool const  hovered       = mouse_y_ == bar_row && mouse_x_ >= begin && mouse_x_ < end;
+            bool const  close_hovered = hovered && mouse_x_ >= close_begin && mouse_x_ < close_end;
+            color const tab_bg        = is_active ? theme_.surface : theme_.panel;
+            style       text_style    = is_active ? theme_.accent_style().with_bg(tab_bg) : dim;
+            if (!is_active && hovered) {
+                text_style = theme_.base().with_fg(theme_.fg).with_bg(tab_bg);
+            }
+            bar.append(" " + item.label + " ", text_style);
+            style close_style = text_style;
+            if (hovered) {
+                close_style = theme_.base().with_fg(theme_.error).with_bg(tab_bg);
+                if (close_hovered) {
+                    close_style = close_style.with_attrs(attr_bold);
+                }
+            }
+            bar.append(hovered ? "×" : " ", close_style);
+            pos_x = end;
             tab_hits_.push_back({
-              .index       = items.at(static_cast<std::size_t>(i)).index,
+              .index       = item.index,
               .begin       = begin,
-              .end         = close_end,
+              .end         = end,
               .close_begin = close_begin,
               .close_end   = close_end,
             });
-            if (i < last) {
-                bar.append("│", dim);
-                pos_x += 1;
-            }
         }
         if (last < last_index) {
             bar.append(" ›", dim);
+            pos_x += 2;
         }
+        plus_begin_             = pos_x;
+        bool const plus_hovered = mouse_y_ == bar_row && mouse_x_ >= pos_x && mouse_x_ < pos_x + plus_width;
+        bar.append(" ", dim);
+        bar.append("+",
+                   plus_hovered ? theme_.accent_style().with_bg(theme_.surface).with_attrs(attr_bold)
+                                : theme_.accent_style().with_bg(theme_.panel));
+        pos_x     += plus_width;
+        plus_end_  = pos_x;
         out.push_back(std::move(bar));
-        tab_bar_y_ = static_cast<int>(out.size()) - 1;
+        tab_bar_y_ = bar_row;
         return out;
     }
 
@@ -4149,10 +4161,12 @@ namespace dana::tui {
                     break;
                 }
                 case entry_kind::output: {
-                    // One extra cell of margin on each side inside the panel so
-                    // command output never touches the bar or the right edge.
-                    int const output_inset          = inset + 1;
-                    int const inner                 = std::max(1, block_width - 1 - output_inset - 1);
+                    // Margin lives outside the panel: keep two cells of page
+                    // background on each side so the box does not span the whole
+                    // width, and keep the original inset as inner padding.
+                    int const margin                = block_width >= 8 ? 2 : 0;
+                    int const box_width             = std::max(1, block_width - margin * 2);
+                    int const inner                 = std::max(1, box_width - 1 - inset);
                     // Command output sits in its own padded panel so the
                     // background frames the text instead of hugging it. Rebase
                     // the palette onto the panel background so every span
@@ -4169,15 +4183,25 @@ namespace dana::tui {
                     // +1 for the panel's blank top padding row, so the click
                     // target still lands on the first real header line.
                     fold_header_lines = static_cast<std::size_t>(rendered.header_lines) + 1;
+                    std::vector<styled_line> block;
                     push_block(
-                      out,
+                      block,
                       std::move(rendered.lines),
-                      block_width,
+                      box_width,
                       output_bg,
                       output_bar,
-                      output_inset,
+                      inset,
                       /*wrap_content=*/false,
                       "┃");
+                    for (auto const& line : block) {
+                        styled_line row;
+                        row.append(std::string(static_cast<std::size_t>(margin), ' '), theme_.base());
+                        for (auto const& span : line.spans) {
+                            row.append(span.text, span.st);
+                        }
+                        row.append(std::string(static_cast<std::size_t>(margin), ' '), theme_.base());
+                        out.push_back(std::move(row));
+                    }
                     if (auto const footer = response_footer(item.agent, item.model, item.duration_ms, item.usage);
                         !footer.empty())
                     {
