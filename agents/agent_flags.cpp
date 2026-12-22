@@ -1,6 +1,7 @@
 #include "agent_flags.hpp"
 
 #include "../ai/providers/registry.hpp"
+#include "../core/env.hpp"
 #include "../core/state.hpp"
 #include "../runtime/ask_bridge.hpp"
 #include "../runtime/basic_context.hpp"
@@ -12,7 +13,6 @@
 
 #include <algorithm>
 #include <charconv>
-#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -81,17 +81,14 @@ namespace dana::agents {
     }
 
     bool legacy_external_tool_forced() {
-        char const* const forced = std::getenv("PROMPT_AI_TOOL");
-        return forced != nullptr && *forced != '\0' && std::string_view(forced) != "0";
+        auto const forced = env::get_nonempty("PROMPT_AI_TOOL");
+        return forced && *forced != "0";
     }
 
     bool activate_agent(std::string_view const name) {
-        std::string previous;
-        if (char const* active = std::getenv(kActiveAgentEnv); active != nullptr) {
-            previous = active;
-        }
+        std::string const previous = env::get(kActiveAgentEnv).value_or(std::string{});
         std::string const value(name);
-        ::setenv(kActiveAgentEnv, value.c_str(), 1);
+        env::set(kActiveAgentEnv, value);
         return value != previous;
     }
 
@@ -219,8 +216,8 @@ namespace dana::agents {
         if (flags.agent.empty()) {
             if (parsed.agent_explicit) {
                 flags.agent = std::string(parsed.agent);
-            } else if (char const* active = std::getenv(kActiveAgentEnv); active != nullptr && *active != '\0') {
-                flags.agent = active;
+            } else if (auto active = env::get_nonempty(kActiveAgentEnv)) {
+                flags.agent = *active;
             } else {
                 flags.agent = "plain";
             }

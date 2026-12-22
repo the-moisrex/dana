@@ -1,3 +1,4 @@
+#include "../core/env.hpp"
 #include "../core/process.hpp"
 #include "../extract/render.hpp"
 #include "../runtime/agent.hpp"
@@ -13,7 +14,6 @@
 #include <cctype>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <format>
 #include <ostream>
 #include <string>
@@ -114,8 +114,7 @@ namespace dana {
         }
 
         [[nodiscard]] std::string child_depth() {
-            char const* depth = std::getenv("PROMPT_INNER_DEPTH");
-            return depth == nullptr ? std::string("0") : std::string(depth);
+            return env::get("PROMPT_INNER_DEPTH").value_or(std::string("0"));
         }
 
         void append_command_output(std::string& out, std::string_view text) {
@@ -203,9 +202,8 @@ namespace dana {
                 policy_engine.require_chain(tokens);
                 argv.front() = context.env().exe_path.string();
                 extra_env    = {"PROMPT_INNER=1", "PROMPT_INNER_DEPTH=" + child_depth()};
-                if (char const* current = std::getenv("PROMPT_HISTORY_CURRENT"); current != nullptr && *current != '\0')
-                {
-                    extra_env.push_back(std::format("PROMPT_HISTORY_PARENT={}", current));
+                if (auto current = env::get_nonempty("PROMPT_HISTORY_CURRENT")) {
+                    extra_env.push_back(std::format("PROMPT_HISTORY_PARENT={}", *current));
                 }
             } else {
                 policy_engine.require(argv);

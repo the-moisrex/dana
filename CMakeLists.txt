@@ -101,6 +101,7 @@ add_custom_command(
 # dropped by `--as-needed`.
 add_library(dana_lib SHARED
         core/clipboard.cpp
+        core/env.cpp
         core/fs.cpp
         core/fuzzy.cpp
         core/git.cpp

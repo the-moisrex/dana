@@ -1,10 +1,10 @@
 #include "prompt_file.hpp"
 
 #include "completion.hpp"
+#include "core/env.hpp"
 
 #include <algorithm>
 #include <cerrno>
-#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <optional>
@@ -103,11 +103,8 @@ namespace dana {
         }
 
         std::optional<std::filesystem::path> config_prompt_dir() {
-            if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
-                return std::filesystem::path(xdg) / "prompt" / "prompts";
-            }
-            if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-                return std::filesystem::path(home) / ".config" / "prompt" / "prompts";
+            if (auto dir = env::config_home()) {
+                return *dir / "prompt" / "prompts";
             }
             return std::nullopt;
         }

@@ -4,6 +4,7 @@
 #include "../models.hpp"
 #include "../sse.hpp"
 #include "../uuid.hpp"
+#include "core/env.hpp"
 #include "core/strings.hpp"
 #include "provider.hpp"
 #include "registry.hpp"
@@ -38,9 +39,8 @@ namespace dana::ai {
         using dana::text::replace_all;
 
         std::string timezone_name() {
-            char const* zone = std::getenv("TZ");
-            if (zone != nullptr && *zone != '\0') {
-                return zone;
+            if (auto zone = env::get_nonempty("TZ")) {
+                return *zone;
             }
             std::error_code ec;
             auto const      target = std::filesystem::read_symlink("/etc/localtime", ec);

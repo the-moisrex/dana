@@ -1,6 +1,7 @@
 #include "debate.hpp"
 
 #include "cli.hpp"
+#include "core/env.hpp"
 #include "core/strings.hpp"
 #include "diagnostics.hpp"
 #include "providers/registry.hpp"
@@ -76,8 +77,8 @@ namespace dana::ai {
 
         std::string expand_user(std::string_view path) {
             if (path.size() >= 2 && path[0] == '~' && path[1] == '/') {
-                if (char const* home = std::getenv("HOME"); home != nullptr) {
-                    return std::string(home) + path.substr(1);
+                if (auto home = env::home_dir()) {
+                    return home->string() + std::string(path.substr(1));
                 }
             }
             return std::string(path);

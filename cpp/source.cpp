@@ -1,11 +1,11 @@
 #include "source.hpp"
 
 #include "../ai/http.hpp"
+#include "../core/env.hpp"
 #include "../core/hash.hpp"
 #include "../runtime/errors.hpp"
 #include "io.hpp"
 
-#include <cstdlib>
 #include <exception>
 #include <format>
 #include <fstream>
@@ -19,15 +19,6 @@ namespace dana::cpp_core {
 
         constexpr std::string_view kDefaultUrl =
           "https://raw.githubusercontent.com/isocpp/CppCoreGuidelines/master/CppCoreGuidelines.md";
-
-        // todo: we do have duplicate version of this, and we should generalize this, and put in `core` directory.
-        [[nodiscard]] std::optional<std::string> env_value(char const* name) {
-            char const* value = std::getenv(name);
-            if (value == nullptr || *value == '\0') {
-                return std::nullopt;
-            }
-            return std::string(value);
-        }
 
         [[nodiscard]] std::optional<source_file> read_source(std::filesystem::path const& path) noexcept try {
             if (std::error_code err; !is_regular_file(path, err) || err) [[unlikely]] {
@@ -59,7 +50,7 @@ namespace dana::cpp_core {
         }
 
         [[nodiscard]] source_file download(std::filesystem::path const& destination) {
-            auto const url = env_value("PROMPT_CPP_GUIDELINES_URL").value_or(std::string(kDefaultUrl));
+            auto const url = env::get_nonempty("PROMPT_CPP_GUIDELINES_URL").value_or(std::string(kDefaultUrl));
 
             std::string body;
             try {
@@ -115,14 +106,11 @@ namespace dana::cpp_core {
 
     std::filesystem::path cache_dir(environment const& env) {
         (void) env;
-        if (auto override_dir = env_value("PROMPT_CPP_CACHE_DIR")) {
+        if (auto override_dir = env::get_nonempty("PROMPT_CPP_CACHE_DIR")) {
             return {*override_dir};
         }
-        if (auto xdg = env_value("XDG_CACHE_HOME")) {
-            return std::filesystem::path(*xdg) / "prompt" / "cpp";
-        }
-        if (auto home = env_value("HOME")) {
-            return std::filesystem::path(*home) / ".cache" / "prompt" / "cpp";
+        if (auto base = env::cache_home()) {
+            return *base / "prompt" / "cpp";
         }
         return std::filesystem::temp_directory_path() / "prompt-cpp";
     }
@@ -133,7 +121,7 @@ namespace dana::cpp_core {
     }
 
     std::optional<source_file> try_load_guidelines(environment const& env) {
-        if (auto explicit_path = env_value("PROMPT_CPP_GUIDELINES")) {
+        if (auto explicit_path = env::get_nonempty("PROMPT_CPP_GUIDELINES")) {
             return read_source(*explicit_path);
         }
 
@@ -151,7 +139,7 @@ namespace dana::cpp_core {
     }
 
     source_file load_guidelines(environment const& env, bool const refresh) {
-        if (auto explicit_path = env_value("PROMPT_CPP_GUIDELINES")) {
+        if (auto explicit_path = env::get_nonempty("PROMPT_CPP_GUIDELINES")) {
             if (auto source = read_source(*explicit_path)) {
                 return std::move(*source);
             }

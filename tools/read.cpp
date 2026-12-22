@@ -1,4 +1,5 @@
 #include "../ai/http.hpp"
+#include "../core/env.hpp"
 #include "../core/fs.hpp"
 #include "../core/hash.hpp"
 #include "../runtime/args.hpp"
@@ -67,14 +68,10 @@ namespace dana {
 
         [[nodiscard]] std::filesystem::path download_cache_path(std::string_view url) {
             std::filesystem::path root;
-            if (char const* override_dir = std::getenv("PROMPT_READ_CACHE_DIR");
-                override_dir != nullptr && *override_dir != '\0')
-            {
-                root = override_dir;
-            } else if (char const* xdg = std::getenv("XDG_CACHE_HOME"); xdg != nullptr && *xdg != '\0') {
-                root = std::filesystem::path(xdg) / "prompt" / "read";
-            } else if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-                root = std::filesystem::path(home) / ".cache" / "prompt" / "read";
+            if (auto override_dir = env::get_nonempty("PROMPT_READ_CACHE_DIR")) {
+                root = *override_dir;
+            } else if (auto base = env::cache_home()) {
+                root = *base / "prompt" / "read";
             } else {
                 root = std::filesystem::temp_directory_path() / "prompt-read-cache";
             }

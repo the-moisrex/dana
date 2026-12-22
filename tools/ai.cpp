@@ -6,6 +6,7 @@
 #include "../ai/providers/registry.hpp"
 #include "../ai/sink_session.hpp"
 #include "../ai/state.hpp"
+#include "../core/env.hpp"
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
 #include "../core/state.hpp"
@@ -467,13 +468,13 @@ namespace {
     // A direct `.reply`/`.ai.reply` in a TUI session carries the last actor in
     // `DANA_REPLY_ACTOR`; use it to infer the provider when no chain fact does.
     std::optional<std::string> provider_from_reply_actor() {
-        char const* const raw = std::getenv("DANA_REPLY_ACTOR");
-        if (raw == nullptr || *raw == '\0') {
+        auto const actor = env::get_nonempty("DANA_REPLY_ACTOR");
+        if (!actor) {
             return std::nullopt;
         }
-        std::string_view const actor(raw);
-        if (actor.starts_with("ai.") || actor.starts_with("chat.")) {
-            auto const parsed = agents::parse_agent_prompt(actor);
+        std::string_view const actor_view(*actor);
+        if (actor_view.starts_with("ai.") || actor_view.starts_with("chat.")) {
+            auto const parsed = agents::parse_agent_prompt(actor_view);
             if (!parsed.provider.empty()) {
                 std::string const qualified =
                   std::string(agents::to_string(parsed.mode)) + "." + std::string(parsed.provider);
@@ -482,20 +483,20 @@ namespace {
                 }
             }
         }
-        return canonical_provider(actor);
+        return canonical_provider(actor_view);
     }
 
     std::optional<std::string> reply_answer_from_env() {
         std::string answer;
-        if (char const* const path = std::getenv("DANA_REPLY_ANSWER_FILE"); path != nullptr && *path != '\0') {
-            std::ifstream stream(path, std::ios::binary);
+        if (auto const path = env::get_nonempty("DANA_REPLY_ANSWER_FILE")) {
+            std::ifstream stream(*path, std::ios::binary);
             if (stream) {
                 answer.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
             }
         }
         if (answer.empty()) {
-            if (char const* const raw = std::getenv("DANA_REPLY_ANSWER"); raw != nullptr && *raw != '\0') {
-                answer = raw;
+            if (auto const raw = env::get_nonempty("DANA_REPLY_ANSWER")) {
+                answer = *raw;
             }
         }
         if (answer.empty()) {

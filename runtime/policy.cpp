@@ -1,6 +1,7 @@
 #include "policy.hpp"
 
 #include "ask_bridge.hpp"
+#include "core/env.hpp"
 #include "core/strings.hpp"
 #include "errors.hpp"
 
@@ -9,7 +10,6 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -656,10 +656,8 @@ namespace dana::policy {
         }
         add(action::ask, "**", {}, 0);
 
-        if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
-            user_policy_ = std::filesystem::path(xdg) / "prompt" / "policy";
-        } else if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-            user_policy_ = std::filesystem::path(home) / ".config" / "prompt" / "policy";
+        if (auto dir = env::config_home()) {
+            user_policy_ = *dir / "prompt" / "policy";
         }
         if (!user_policy_.empty()) {
             load_file(user_policy_, source_user);
@@ -749,11 +747,11 @@ namespace dana::policy {
     }
 
     void engine::parse_env(std::string_view name, action verdict, int source) {
-        char const* value = std::getenv(std::string(name).c_str());
-        if (value == nullptr) {
+        auto const value = env::get(name);
+        if (!value) {
             return;
         }
-        std::string_view text(value);
+        std::string_view text(*value);
         while (!text.empty()) {
             auto const       comma = text.find(',');
             std::string_view part  = text.substr(0, comma);
@@ -926,7 +924,7 @@ namespace dana::policy {
         if (verdict.verdict == action::deny) {
             deny_command(display, deny_detail(verdict));
         }
-        if (yes_ || std::getenv("PROMPT_INNER_YES") != nullptr || std::getenv("DANA_YES") != nullptr) {
+        if (yes_ || env::exists("PROMPT_INNER_YES") || env::exists("DANA_YES")) {
             return;
         }
 

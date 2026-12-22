@@ -3,6 +3,7 @@
 #include "../diagnostics.hpp"
 #include "../http.hpp"
 #include "../models.hpp"
+#include "core/env.hpp"
 #include "core/strings.hpp"
 #include "openai_compat.hpp"
 #include "registry.hpp"
@@ -11,7 +12,6 @@
 #include <array>
 #include <cctype>
 #include <chrono>
-#include <cstdlib>
 #include <fstream>
 #include <future>
 #include <iterator>
@@ -39,25 +39,11 @@ namespace dana::ai {
         constexpr std::size_t                     kInlineLimit      = 16UL * kBytesPerMiB;
         constexpr std::string_view                kCacheName        = "lms-endpoint";
 
-        // todo: make this a general function, optimize it and make it safe, and put it in the `core` directory, and replace every `std::getenv` function call with it.
-        std::string env_value(std::string_view const name) {
-            std::string const key(name);
-            // Concurrent environment reads are safe provided no thread modifies the environment.
-            // NOLINTNEXTLINE(concurrency-mt-unsafe)
-            char const* const raw = std::getenv(key.c_str());
-            return raw == nullptr ? std::string{} : std::string(raw);
-        }
-
         // The probed endpoint is a regenerable cache, so it lives under the
         // cache dir, not the durable state store.
         std::filesystem::path cache_path() {
-            std::string const xdg = env_value("XDG_CACHE_HOME");
-            if (!xdg.empty()) {
-                return std::filesystem::path(xdg) / "prompt" / (std::string(kCacheName) + ".json");
-            }
-            std::string const home = env_value("HOME");
-            return std::filesystem::path(home.empty() ? "/" : home) / ".cache" / "prompt" /
-                   (std::string(kCacheName) + ".json");
+            auto const base = env::cache_home().value_or(std::filesystem::path("/.cache"));
+            return base / "prompt" / (std::string(kCacheName) + ".json");
         }
 
         // todo: move this into `core/url`
@@ -132,7 +118,7 @@ namespace dana::ai {
             std::string base_url(std::string_view requested) override {
                 std::string explicit_url = trim(requested);
                 if (explicit_url.empty()) {
-                    explicit_url = trim(env_value(m_info.base_url_env));
+                    explicit_url = trim(env::value(m_info.base_url_env));
                 }
                 if (!explicit_url.empty()) {
                     return normalise_base(explicit_url);
@@ -209,7 +195,7 @@ namespace dana::ai {
             std::string resolve_model(std::string_view requested, std::string_view base) override {
                 std::string wanted = trim(requested);
                 if (wanted.empty()) {
-                    wanted = trim(env_value(m_info.model_env));
+                    wanted = trim(env::value(m_info.model_env));
                 }
                 if (!wanted.empty()) {
                     return wanted;

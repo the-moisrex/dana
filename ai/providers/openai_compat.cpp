@@ -5,13 +5,13 @@
 #include "../http.hpp"
 #include "../keys.hpp"
 #include "../promptfile.hpp"
+#include "core/env.hpp"
 #include "core/strings.hpp"
 #include "tool_accumulator.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cstdlib>
 #include <format>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -27,18 +27,6 @@ namespace dana::ai {
 
         constexpr std::size_t kMaxReplay = 40;
         constexpr std::size_t kMaxInline = 16UL * 1024UL * 1024UL;
-
-        /**
-         * @brief Retrieves the value of an environment variable.
-         *
-         * @param name Name of the environment variable to look up.
-         * @return std::string The value of the environment variable, or an empty string if unset.
-         */
-        std::string env_value(std::string_view name) {
-            std::string const key(name);
-            char const*       raw = std::getenv(key.c_str());
-            return raw == nullptr ? std::string{} : std::string(raw);
-        }
 
         /**
          * @brief Converts an ASCII string view to lowercase.
@@ -576,7 +564,7 @@ namespace dana::ai {
     std::string openai_compat::base_url(std::string_view requested) {
         std::string explicit_url = trim(requested);
         if (explicit_url.empty() && !m_info.base_url_env.empty()) {
-            explicit_url = trim(env_value(m_info.base_url_env));
+            explicit_url = trim(env::value(m_info.base_url_env));
         }
         std::string const url = explicit_url.empty() ? m_info.default_base_url : explicit_url;
         if (url.empty()) [[unlikely]] {
@@ -677,7 +665,7 @@ namespace dana::ai {
     std::string openai_compat::resolve_model(std::string_view requested, std::string_view /*base*/) {
         std::string wanted = trim(requested);
         if (wanted.empty() && !m_info.model_env.empty()) {
-            wanted = trim(env_value(m_info.model_env));
+            wanted = trim(env::value(m_info.model_env));
         }
         if (wanted.empty()) {
             wanted = trim(m_info.default_model);

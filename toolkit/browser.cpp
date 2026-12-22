@@ -1,5 +1,6 @@
 #include "browser.hpp"
 
+#include "../core/env.hpp"
 #include "../core/process.hpp"
 #include "core/strings.hpp"
 
@@ -8,7 +9,6 @@
 #include <cctype>
 #include <charconv>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -70,29 +70,20 @@ namespace dana::toolkit {
         }
 
         [[nodiscard]] std::string home_dir() {
-            if (char const* home = std::getenv("HOME")) { // NOLINT(concurrency-mt-unsafe): read once at startup; no
-                                                          // concurrent env mutation.
-                return home;
-            }
-            return {};
+            return env::value("HOME");
         }
 
         [[nodiscard]] fs::path xdg_config() {
-            char const* xdg = std::getenv("XDG_CONFIG_HOME"); // NOLINT(concurrency-mt-unsafe): read once at startup.
-            if (xdg != nullptr && *xdg != '\0') {
-                return xdg;
-            }
-            return fs::path(home_dir()) / ".config";
+            return env::config_home().value_or(fs::path("/") / ".config");
         }
 
         [[nodiscard]] std::string first_which(std::vector<std::string> const& names) {
-            char const* path_env = std::getenv("PATH"); // NOLINT(concurrency-mt-unsafe): read once at startup; no
-                                                        // concurrent env mutation.
-            if (path_env == nullptr) {
+            auto const path_env = env::get("PATH");
+            if (!path_env) {
                 return {};
             }
             std::vector<std::string_view> dirs;
-            std::string_view              path(path_env);
+            std::string_view              path(*path_env);
             std::size_t                   start = 0;
             while (start <= path.size()) {
                 auto const colon = path.find(':', start);

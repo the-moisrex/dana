@@ -1,3 +1,4 @@
+#include "../core/env.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
@@ -8,7 +9,6 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fcntl.h>
@@ -108,13 +108,7 @@ namespace dana {
         }
 
         std::string xdg_data_home() {
-            if (char const* xdg = std::getenv("XDG_DATA_HOME"); xdg != nullptr && *xdg != '\0') {
-                return xdg;
-            }
-            if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-                return std::string(home) + "/.local/share";
-            }
-            return {};
+            return env::data_home().value_or(std::filesystem::path{}).string();
         }
 
         // The directory a `.skill.gen` chain saves into: the same layout the `skill`

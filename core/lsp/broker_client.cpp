@@ -2,12 +2,12 @@
 
 #include "../fs.hpp"
 #include "../hash.hpp"
+#include "core/env.hpp"
 
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <format>
@@ -27,8 +27,8 @@ namespace dana::lsp {
     namespace {
 
         [[nodiscard]] std::filesystem::path runtime_base() {
-            if (char const* xdg = std::getenv("XDG_RUNTIME_DIR"); xdg != nullptr && *xdg != '\0') {
-                return std::filesystem::path(xdg) / "dana" / "lsp";
+            if (auto dir = env::runtime_dir()) {
+                return *dir / "dana" / "lsp";
             }
             auto const uid = std::to_string(static_cast<long>(::getuid()));
             return std::filesystem::temp_directory_path() / ("dana-lsp-" + uid);

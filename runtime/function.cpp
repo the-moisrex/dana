@@ -1,12 +1,12 @@
 #include "function.hpp"
 
+#include "core/env.hpp"
 #include "tool_registry.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <optional>
@@ -402,11 +402,8 @@ namespace dana {
         }
 
         std::optional<std::filesystem::path> config_funcs_path() {
-            if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
-                return std::filesystem::path(xdg) / "prompt" / "funcs";
-            }
-            if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-                return std::filesystem::path(home) / ".config" / "prompt" / "funcs";
+            if (auto dir = env::config_home()) {
+                return *dir / "prompt" / "funcs";
             }
             return std::nullopt;
         }
@@ -530,11 +527,11 @@ namespace dana {
 
     bool load_function_files(function_table& table, std::filesystem::path const& git_root, std::string& error) {
         string_list files;
-        if (char const* env = std::getenv("PROMPT_FUNCS"); env != nullptr) {
-            if (*env == '\0') {
+        if (auto funcs_env = env::get("PROMPT_FUNCS")) {
+            if (funcs_env->empty()) {
                 return true;
             }
-            std::string_view const list(env);
+            std::string_view const list(*funcs_env);
             std::size_t            start = 0;
             while (true) {
                 auto const colon = list.find(':', start);

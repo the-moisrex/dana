@@ -1,6 +1,7 @@
 #include "cli.hpp"
 
 #include "../core/clipboard.hpp"
+#include "core/env.hpp"
 #include "core/strings.hpp"
 #include "diagnostics.hpp"
 #include "files.hpp"
@@ -313,8 +314,8 @@ namespace dana::ai {
         }
 
         std::optional<std::filesystem::path> home_directory() {
-            if (char const* home = std::getenv("HOME"); home != nullptr) [[unlikely]] {
-                return std::filesystem::path(home);
+            if (auto home = env::home_dir()) {
+                return home;
             }
 
             passwd  password_entry{};

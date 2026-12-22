@@ -1,24 +1,14 @@
 #include "provider.hpp"
 
+#include "../../core/env.hpp"
 #include "../compaction.hpp"
 #include "../keys.hpp"
 
 #include <array>
-#include <cstdlib>
 #include <string>
 #include <utility>
 
 namespace dana::ai {
-
-    namespace {
-
-        std::string env_value(std::string_view name) {
-            std::string key(name);
-            char const* raw = std::getenv(key.c_str());
-            return raw == nullptr ? std::string{} : std::string(raw);
-        }
-
-    } // namespace
 
     std::string provider::base_url(std::string_view requested) {
         return std::string(requested);
@@ -62,7 +52,7 @@ namespace dana::ai {
             return std::string(requested);
         }
         if (!info().model_env.empty()) {
-            std::string const value = env_value(info().model_env);
+            std::string const value = env::value(info().model_env);
             if (!value.empty()) {
                 return value;
             }

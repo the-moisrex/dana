@@ -1,4 +1,5 @@
 #include "../ai/http.hpp"
+#include "../core/env.hpp"
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
 #include "../core/strings.hpp"
@@ -11,7 +12,6 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
-#include <cstdlib>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <regex>
@@ -26,27 +26,18 @@ namespace dana {
 
     namespace {
 
-        std::string_view env_or(std::string_view const key, std::string_view const fallback) {
-            if (char const* v = std::getenv(key.data())) {
-                return v;
-            }
-            return fallback;
-        }
-
-        std::string_view home_dir() {
-            return env_or("HOME", "");
+        std::string home_dir() {
+            return env::value("HOME");
         }
 
         std::string skills_dir() {
-            std::string xdg = std::string(env_or("XDG_DATA_HOME", ""));
-            if (xdg.empty()) {
-                xdg = std::string(home_dir()) + "/.local/share";
-            }
-            return xdg + "/agents/skills";
+            auto const base = env::data_home().value_or(std::filesystem::path("/") / ".local" / "share");
+            return (base / "agents" / "skills").string();
         }
 
         std::vector<std::string> legacy_dirs() {
-            return {std::string(home_dir()) + "/.agents/skills", std::string(home_dir()) + "/.claude/skills"};
+            auto const home = home_dir();
+            return {home + "/.agents/skills", home + "/.claude/skills"};
         }
 
         std::vector<std::string> cache_dirs() {

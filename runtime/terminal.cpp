@@ -1,10 +1,11 @@
 #include "terminal.hpp"
 
+#include "core/env.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <fcntl.h>
 #include <format>
 #include <string>
@@ -15,13 +16,8 @@ namespace dana::terminal {
 
     namespace {
 
-        std::string env_value(char const* name) {
-            char const* raw = std::getenv(name);
-            return raw == nullptr ? std::string{} : std::string(raw);
-        }
-
         std::int64_t sid_from_env() {
-            std::string const raw = env_value("PROMPT_TERMINAL_SID");
+            std::string const raw = env::value("PROMPT_TERMINAL_SID");
             if (raw.empty()) {
                 return 0;
             }
@@ -65,7 +61,7 @@ namespace dana::terminal {
 
     id current() {
         id value;
-        value.key = env_value("PROMPT_TERMINAL_KEY");
+        value.key = env::value("PROMPT_TERMINAL_KEY");
         if (!value.key.empty()) {
             return value;
         }
@@ -76,7 +72,7 @@ namespace dana::terminal {
         }
         value.sid = std::max<std::int64_t>(value.sid, 0LL);
 
-        value.tty = env_value("PROMPT_TERMINAL_TTY");
+        value.tty = env::value("PROMPT_TERMINAL_TTY");
         if (value.tty.empty()) {
             value.tty = controlling_tty();
         }

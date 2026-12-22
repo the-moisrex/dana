@@ -1,10 +1,10 @@
 #include "render.hpp"
 
+#include "../core/env.hpp"
 #include "../core/process.hpp"
 #include "core/strings.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -72,11 +72,11 @@ namespace dana::extract {
         }
 
         std::optional<std::filesystem::path> which(std::string_view program) {
-            char const* path_env = std::getenv("PATH");
-            if (path_env == nullptr) {
+            auto const path_env = env::get("PATH");
+            if (!path_env) {
                 return std::nullopt;
             }
-            std::string_view paths(path_env);
+            std::string_view paths(*path_env);
             std::size_t      begin = 0;
             while (begin <= paths.size()) {
                 auto const end = paths.find(':', begin);

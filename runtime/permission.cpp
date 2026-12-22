@@ -2,13 +2,13 @@
 
 #include "access.hpp"
 #include "ask_bridge.hpp"
+#include "core/env.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -106,12 +106,11 @@ namespace dana::permission {
             } else {
                 return std::string(pattern);
             }
-            // NOLINTNEXTLINE(concurrency-mt-unsafe) -- config load is single-threaded.
-            char const* home = std::getenv("HOME");
-            if (home == nullptr || *home == '\0') {
+            auto const home = env::home_dir();
+            if (!home) {
                 return std::string(pattern);
             }
-            std::filesystem::path out{home};
+            std::filesystem::path out{*home};
             if (!rest.empty()) {
                 out /= std::string(rest);
             }
@@ -641,13 +640,8 @@ namespace dana::permission {
     }
 
     std::filesystem::path user_permissions_path() {
-        // NOLINTNEXTLINE(concurrency-mt-unsafe) -- config load is single-threaded.
-        if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
-            return std::filesystem::path(xdg) / "prompt" / "permissions.json";
-        }
-        // NOLINTNEXTLINE(concurrency-mt-unsafe) -- config load is single-threaded.
-        if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-            return std::filesystem::path(home) / ".config" / "prompt" / "permissions.json";
+        if (auto dir = env::config_home()) {
+            return *dir / "prompt" / "permissions.json";
         }
         return {};
     }

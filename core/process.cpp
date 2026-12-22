@@ -1,5 +1,6 @@
 #include "process.hpp"
 
+#include "env.hpp"
 #include "strings.hpp"
 
 #include <algorithm>
@@ -591,7 +592,7 @@ namespace dana::process {
     }
 
     bool picker_available() {
-        return std::getenv("PROMPT_FORCE_PICKER") != nullptr || stdin_is_terminal();
+        return env::exists("PROMPT_FORCE_PICKER") || stdin_is_terminal();
     }
 
     // command_result run_command(
@@ -653,12 +654,12 @@ namespace dana::process {
             return is_executable(name);
         }
 
-        char const* env = std::getenv("PATH");
-        if (env == nullptr) {
+        auto const path_env = env::get("PATH");
+        if (!path_env) {
             return false;
         }
 
-        std::string_view dirs{env};
+        std::string_view dirs{*path_env};
         for (;;) {
             auto const colon = dirs.find(':');
             // An empty PATH entry denotes the current directory.

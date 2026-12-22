@@ -1,11 +1,11 @@
 #include "config.hpp"
 
 #include "../hash.hpp"
+#include "core/env.hpp"
 #include "core/strings.hpp"
 
 #include <algorithm>
 #include <cctype>
-#include <cstdlib>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -216,11 +216,8 @@ namespace dana::lsp {
         }
 
         [[nodiscard]] std::optional<std::filesystem::path> user_config_path() {
-            if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
-                return std::filesystem::path(xdg) / "dana" / "lsp.json";
-            }
-            if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-                return std::filesystem::path(home) / ".config" / "dana" / "lsp.json";
+            if (auto dir = env::config_home()) {
+                return *dir / "dana" / "lsp.json";
             }
             return std::nullopt;
         }
@@ -403,8 +400,8 @@ namespace dana::lsp {
             return load_file(cfg, *explicit_path, error) ? cfg : config{};
         }
 
-        if (char const* env_config = std::getenv("PROMPT_LSP_CONFIG"); env_config != nullptr && *env_config != '\0') {
-            return load_file(cfg, env_config, error) ? cfg : config{};
+        if (auto env_config = env::get_nonempty("PROMPT_LSP_CONFIG")) {
+            return load_file(cfg, *env_config, error) ? cfg : config{};
         }
 
         if (auto const user = user_config_path(); user) {

@@ -1,11 +1,11 @@
 #include "screen.hpp"
 
 #include "../text.hpp"
+#include "core/env.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
-#include <cstdlib>
 #include <poll.h>
 #include <string>
 #include <string_view>
@@ -372,16 +372,14 @@ namespace dana::tui {
     }
 
     color_mode detect_color_mode() {
-        char const* colorterm = std::getenv("COLORTERM");
-        if (colorterm != nullptr) {
-            std::string_view const value(colorterm);
+        if (auto const colorterm = env::get("COLORTERM")) {
+            std::string_view const value(*colorterm);
             if (value.find("truecolor") != std::string_view::npos || value.find("24bit") != std::string_view::npos) {
                 return color_mode::truecolor;
             }
         }
-        char const* term = std::getenv("TERM");
-        if (term != nullptr) {
-            std::string_view const value(term);
+        if (auto const term = env::get("TERM")) {
+            std::string_view const value(*term);
             if (value.find("256") != std::string_view::npos) {
                 return color_mode::ansi256;
             }

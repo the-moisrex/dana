@@ -1,11 +1,11 @@
 #include "state.hpp"
 
+#include "env.hpp"
 #include "strings.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstdlib>
 #include <ctime>
 #include <format>
 #include <mutex>
@@ -27,11 +27,6 @@ namespace dana::state {
         bool                 g_opened = false;
         bool                 g_tx     = false;
         std::string          g_path;
-
-        std::string env_value(char const* name) {
-            char const* raw = std::getenv(name);
-            return raw == nullptr ? std::string{} : std::string{raw};
-        }
 
         std::string sqlite_error() {
             return g_db == nullptr ? std::string{"sqlite: not open"} : std::string{sqlite3_errmsg(g_db)};
@@ -599,17 +594,14 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
     // ---- lifecycle ---------------------------------------------------------
 
     std::filesystem::path root() {
-        if (auto value = env_value("PROMPT_STATE_DIR"); !value.empty()) {
+        if (auto value = env::value("PROMPT_STATE_DIR"); !value.empty()) {
             return value;
         }
-        if (auto value = env_value("PROMPT_HISTORY_DIR"); !value.empty()) {
+        if (auto value = env::value("PROMPT_HISTORY_DIR"); !value.empty()) {
             return value;
         }
-        if (auto value = env_value("XDG_STATE_HOME"); !value.empty()) {
-            return std::filesystem::path(value) / "prompt";
-        }
-        if (auto value = env_value("HOME"); !value.empty()) {
-            return std::filesystem::path(value) / ".local" / "state" / "prompt";
+        if (auto base = env::state_home()) {
+            return *base / "prompt";
         }
         return {};
     }

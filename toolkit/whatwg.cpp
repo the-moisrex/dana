@@ -1,6 +1,7 @@
 #include "whatwg.hpp"
 
 #include "../ai/http.hpp"
+#include "../core/env.hpp"
 #include "../core/process.hpp"
 #include "core/strings.hpp"
 
@@ -8,7 +9,6 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -185,13 +185,8 @@ namespace dana::toolkit {
         }
 
         [[nodiscard]] std::string config_dir() {
-            char const* xdg = std::getenv("XDG_CONFIG_HOME"); // NOLINT(concurrency-mt-unsafe): read once at startup.
-            if (xdg != nullptr && *xdg != '\0') {
-                return std::string(xdg) + "/whatwg-url-spec";
-            }
-            char const* home = std::getenv("HOME"); // NOLINT(concurrency-mt-unsafe): read once at startup.
-            if (home != nullptr) {
-                return std::string(home) + "/.config/whatwg-url-spec";
+            if (auto dir = env::config_home()) {
+                return (*dir / "whatwg-url-spec").string();
             }
             return "/tmp/whatwg-url-spec";
         }

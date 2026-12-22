@@ -1,12 +1,12 @@
 #include "keys.hpp"
 
+#include "../core/env.hpp"
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -23,44 +23,18 @@ namespace dana::ai::keys {
         using nlohmann::json;
         namespace fs = std::filesystem;
 
-        // todo: duplicate code that can be generalized into `core` directory
-        std::string env_value(std::string_view name) {
-            std::string key(name);
-            char const* raw = std::getenv(key.c_str());
-            return raw == nullptr ? std::string{} : std::string(raw);
-        }
-
         bool truthy(std::string_view value) {
             return value == "1" || value == "true" || value == "yes" || value == "on" || value == "TRUE" ||
                    value == "YES" || value == "ON";
         }
 
-        // todo: put this into `core/fs` and generalize
-        fs::path home_dir() {
-            std::string const home = env_value("HOME");
-            return home.empty() ? fs::path("/") : fs::path(home);
-        }
-
-        // todo: put this into `core/fs` and generalize
-        fs::path xdg(std::string_view name, text::string_views fallback) {
-            std::string value = env_value(name);
-            if (!value.empty()) {
-                fs::path resolved(std::move(value));
-                return resolved;
-            }
-            fs::path out = home_dir();
-            for (auto const& part : fallback) {
-                out /= part;
-            }
-            return out;
-        }
-
         fs::path opencode_data_dir() {
-            return xdg("XDG_DATA_HOME", {".local", "share"}) / "opencode";
+            auto const base = env::data_home().value_or(fs::path("/") / ".local" / "share");
+            return base / "opencode";
         }
 
         fs::path opencode_config_dir() {
-            return xdg("XDG_CONFIG_HOME", {".config"}) / "opencode";
+            return env::config_home().value_or(fs::path("/") / ".config") / "opencode";
         }
 
         // todo: put this into `core` and generalize and optimize
@@ -144,13 +118,13 @@ namespace dana::ai::keys {
                 }
             };
 
-            std::string const explicit_path = env_value("AI_ENV_FILE");
-            if (!explicit_path.empty()) {
-                add(fs::path(explicit_path));
+            if (auto explicit_path = env::get_nonempty("AI_ENV_FILE")) {
+                add(fs::path(*explicit_path));
                 return paths;
             }
 
-            fs::path stop = home_dir();
+            auto const home = env::home_dir().value_or(fs::path("/"));
+            fs::path   stop = home;
             if (auto const root = dana::fs::find_git_root()) {
                 stop = *root;
             }
@@ -171,7 +145,7 @@ namespace dana::ai::keys {
                 here = here.parent_path();
             }
             add(opencode_config_dir().parent_path() / "ai" / ".env");
-            add(home_dir() / ".env");
+            add(home / ".env");
             return paths;
         }
 
@@ -276,7 +250,7 @@ namespace dana::ai::keys {
                 if (value.compare(i, 5, "{env:") == 0) {
                     auto const end = value.find('}', i + 5);
                     if (end != std::string::npos) {
-                        out += env_value(value.substr(i + 5, end - (i + 5)));
+                        out += env::value(value.substr(i + 5, end - (i + 5)));
                         i    = end + 1;
                         continue;
                     }
@@ -370,7 +344,7 @@ namespace dana::ai::keys {
         }
 
         std::pair<std::map<std::string, std::string>, std::string> opencode_keys() {
-            if (truthy(env_value("AI_KEYS_NO_OPENCODE"))) {
+            if (truthy(env::value("AI_KEYS_NO_OPENCODE"))) {
                 return {};
             }
             auto exported = opencode_export();
@@ -480,7 +454,7 @@ namespace dana::ai::keys {
         }
         auto const names = env_names_for(provider, env_names);
         for (auto const& name : names) {
-            auto value = env_value(name);
+            auto value = env::value(name);
             if (!value.empty()) {
                 auto const start = value.find_first_not_of(" \t");
                 if (start != std::string::npos) {

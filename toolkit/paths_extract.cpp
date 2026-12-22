@@ -1,11 +1,11 @@
 #include "paths_extract.hpp"
 
+#include "core/env.hpp"
 #include "core/strings.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <optional>
 #include <regex>
@@ -55,11 +55,7 @@ namespace dana::toolkit {
         }
 
         [[nodiscard]] std::string home_dir() {
-            if (char const* home = std::getenv("HOME")) { // NOLINT(concurrency-mt-unsafe): read once at startup; no
-                                                          // concurrent env mutation.
-                return home;
-            }
-            return {};
+            return env::value("HOME");
         }
 
         [[nodiscard]] std::string collapse_path(std::string path) {

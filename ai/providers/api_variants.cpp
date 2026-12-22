@@ -10,11 +10,11 @@
 // the work and only the endpoint, key and model catalogue differ.
 
 #include "../models.hpp"
+#include "core/env.hpp"
 #include "core/strings.hpp"
 #include "openai_compat.hpp"
 #include "registry.hpp"
 
-#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -22,13 +22,6 @@
 namespace dana::ai {
 
     namespace {
-
-        // todo: I have a todo to make this general and make use of it; when that happens, this would be a duplicate
-        std::string env_value(std::string_view name) {
-            std::string key(name);
-            char const* raw = std::getenv(key.c_str());
-            return raw == nullptr ? std::string{} : std::string(raw);
-        }
 
         using dana::text::trim;
 
@@ -71,7 +64,7 @@ namespace dana::ai {
             std::string base_url(std::string_view const requested) override {
                 std::string text = trim(requested);
                 if (text.empty() && !m_info.base_url_env.empty()) {
-                    text = trim(env_value(m_info.base_url_env));
+                    text = trim(env::value(m_info.base_url_env));
                 }
                 if (text.empty()) {
                     text = m_info.default_base_url;
@@ -100,7 +93,7 @@ namespace dana::ai {
             std::string resolve_model(std::string_view requested, std::string_view /*base*/) override {
                 std::string wanted = trim(requested);
                 if (wanted.empty() && !m_info.model_env.empty()) {
-                    wanted = trim(env_value(m_info.model_env));
+                    wanted = trim(env::value(m_info.model_env));
                 }
                 if (wanted.empty()) {
                     wanted = m_info.default_model;

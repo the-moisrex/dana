@@ -1,6 +1,7 @@
 #include "acp/agent.hpp"
 #include "agents/naming.hpp"
 #include "core/clipboard.hpp"
+#include "core/env.hpp"
 #include "core/environment.hpp"
 #include "core/fs.hpp"
 #include "core/git.hpp"
@@ -753,7 +754,7 @@ Notes:
 
     // A `.each` body runs as an inner child: the parent owns the clipboard and
     // the redaction legend, so the child does neither.
-    inner_process = std::getenv("PROMPT_INNER") != nullptr;
+    inner_process = dana::env::exists("PROMPT_INNER");
 
     // Initialize clipboard
     if (!inner_process) {
@@ -770,11 +771,11 @@ Notes:
     dana::facts           inherited_facts;
     std::filesystem::path facts_out_path;
     if (!inner_process) {
-        if (char const* path = std::getenv("DANA_CHAIN_FACTS_IN"); path != nullptr && *path != '\0') {
-            inherited_facts = dana::facts::decode(dana::read_file(path));
+        if (auto path = dana::env::get_nonempty("DANA_CHAIN_FACTS_IN")) {
+            inherited_facts = dana::facts::decode(dana::read_file(*path));
         }
-        if (char const* path = std::getenv("DANA_CHAIN_FACTS_OUT"); path != nullptr && *path != '\0') {
-            facts_out_path = path;
+        if (auto path = dana::env::get_nonempty("DANA_CHAIN_FACTS_OUT")) {
+            facts_out_path = *path;
         }
     }
 
@@ -897,17 +898,13 @@ Notes:
                            .terminal = dana::terminal::current(),
                            .tty      = ::isatty(STDOUT_FILENO) != 0,
                            .inner    = inner_process,
-                           .parent =
-          [] {
-              char const* raw = std::getenv("PROMPT_HISTORY_PARENT");
-              return raw == nullptr ? std::string{} : std::string(raw);
-          }(),
+                           .parent   = dana::env::value("PROMPT_HISTORY_PARENT"),
                            }
     };
 
     // `.history.purge` protects the run that is being written right now.
     if (history.enabled() && !history.id().empty()) {
-        ::setenv("PROMPT_HISTORY_CURRENT", history.id().data(), 1);
+        dana::env::set("PROMPT_HISTORY_CURRENT", history.id());
     }
 
     auto record_segment =

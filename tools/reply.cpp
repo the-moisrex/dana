@@ -1,9 +1,9 @@
+#include "../core/env.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/invoke.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <ostream>
@@ -19,8 +19,7 @@ namespace dana {
     // outside a session (or before any actor), it explains what is missing
     // instead of guessing.
     static node_task execute_reply() {
-        char const* const raw   = std::getenv("DANA_REPLY_ACTOR");
-        std::string const actor = (raw != nullptr) ? raw : "";
+        std::string const actor = env::value("DANA_REPLY_ACTOR");
         if (actor.empty()) [[unlikely]] {
             throw soft_error{"reply: no .ai.* or .chat.* has run in this session yet\n"};
         }
@@ -45,17 +44,15 @@ namespace dana {
         facts prior = context.prior();
         if (!prior.get(fact_keys::ai_answer)) {
             std::string answer;
-            if (char const* const path = std::getenv("DANA_REPLY_ANSWER_FILE"); path != nullptr && *path != '\0') {
-                std::ifstream stream(path, std::ios::binary);
+            if (auto const path = env::get_nonempty("DANA_REPLY_ANSWER_FILE")) {
+                std::ifstream stream(*path, std::ios::binary);
                 if (stream) {
                     answer.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
                 }
             }
             if (answer.empty()) {
-                if (char const* const raw_answer = std::getenv("DANA_REPLY_ANSWER");
-                    raw_answer != nullptr && *raw_answer != '\0')
-                {
-                    answer = raw_answer;
+                if (auto const raw_answer = env::get_nonempty("DANA_REPLY_ANSWER")) {
+                    answer = *raw_answer;
                 }
             }
             if (!answer.empty()) {

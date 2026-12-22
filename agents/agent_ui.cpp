@@ -2,6 +2,7 @@
 
 #include "../ai/cli.hpp"
 #include "../ai/render.hpp"
+#include "../core/env.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/ask_bridge.hpp"
 #include "../runtime/basic_context.hpp"
@@ -9,7 +10,6 @@
 #include "../runtime/tool_exec.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -157,8 +157,7 @@ namespace dana::agents {
     } // namespace
 
     bool stderr_wants_color(bool const no_color) {
-        // NOLINTNEXTLINE(concurrency-mt-unsafe): read once per run, no threads.
-        return !no_color && std::getenv("NO_COLOR") == nullptr && ::isatty(STDERR_FILENO) != 0;
+        return !no_color && !env::exists("NO_COLOR") && ::isatty(STDERR_FILENO) != 0;
     }
 
     std::string dimmed(std::string_view const text, bool const color) {

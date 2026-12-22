@@ -1,11 +1,11 @@
 #include "clipboard.hpp"
 
+#include "env.hpp"
 #include "process.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <format>
 #include <optional>
 #include <regex>
@@ -37,27 +37,17 @@ namespace dana::clipboard {
         session_config config;
         std::string    error_text;
 
-        bool env_set(char const* name) {
-            char const* value = std::getenv(name);
-            return value != nullptr && *value != '\0';
-        }
-
-        bool env_equals(char const* name, std::string_view expected) {
-            char const* value = std::getenv(name);
-            return value != nullptr && expected == value;
-        }
-
         family detect_family() {
             // An actual display socket wins over XDG_SESSION_TYPE: a test or a
             // nested session may advertise one type while only the other is
             // reachable, and the clipboard family must follow the socket.
-            if (env_set("WAYLAND_DISPLAY")) {
+            if (env::is_set("WAYLAND_DISPLAY")) {
                 return family::wayland;
             }
-            if (env_set("DISPLAY")) {
+            if (env::is_set("DISPLAY")) {
                 return family::x11;
             }
-            return env_equals("XDG_SESSION_TYPE", "wayland") ? family::wayland : family::x11;
+            return env::equals("XDG_SESSION_TYPE", "wayland") ? family::wayland : family::x11;
         }
 
         void ensure_init() {
@@ -189,13 +179,13 @@ namespace dana::clipboard {
     } // namespace
 
     backend detect_backend() {
-        if (env_set("KDE_SESSION_VERSION")) {
+        if (env::is_set("KDE_SESSION_VERSION")) {
             return backend::kde;
         }
-        if (env_set("WAYLAND_DISPLAY")) {
+        if (env::is_set("WAYLAND_DISPLAY")) {
             return backend::wayland;
         }
-        if (env_set("DISPLAY")) {
+        if (env::is_set("DISPLAY")) {
             return backend::x11;
         }
         return backend::none;
@@ -208,7 +198,7 @@ namespace dana::clipboard {
         }
 
         config.session     = detect_family();
-        config.kde         = env_set("KDE_SESSION_VERSION");
+        config.kde         = env::is_set("KDE_SESSION_VERSION");
         config.initialized = true;
     }
 

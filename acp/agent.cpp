@@ -8,6 +8,7 @@
 #include "../ai/session.hpp"
 #include "../ai/sink_session.hpp"
 #include "../ai/uuid.hpp"
+#include "../core/env.hpp"
 #include "../core/environment.hpp"
 #include "../core/fs.hpp"
 #include "../core/state.hpp"
@@ -726,29 +727,28 @@ namespace dana::acp {
 
                 if (ask_fds[1] >= 0) {
                     ::close(ask_fds[0]);
-                    std::string const fd_text = std::to_string(ask_fds[1]);
-                    ::setenv("DANA_ASK_FD", fd_text.c_str(), 1);
+                    env::set("DANA_ASK_FD", std::to_string(ask_fds[1]));
                 }
 
                 if (!reply_actor.empty()) {
-                    ::setenv("DANA_REPLY_ACTOR", reply_actor.c_str(), 1);
+                    env::set("DANA_REPLY_ACTOR", reply_actor);
                 }
                 if (!answer_path.empty()) {
-                    ::setenv("DANA_REPLY_ANSWER_FILE", answer_path.c_str(), 1);
+                    env::set("DANA_REPLY_ANSWER_FILE", answer_path);
                 }
                 if (!active_agent.empty()) {
-                    ::setenv(agents::kActiveAgentEnv, active_agent.c_str(), 1);
+                    env::set(agents::kActiveAgentEnv, active_agent);
                 } else {
-                    ::unsetenv(agents::kActiveAgentEnv);
+                    env::unset(agents::kActiveAgentEnv);
                 }
                 if (!facts_in_path.empty()) {
-                    ::setenv("DANA_CHAIN_FACTS_IN", facts_in_path.c_str(), 1);
+                    env::set("DANA_CHAIN_FACTS_IN", facts_in_path);
                 }
                 if (!facts_out_path.empty()) {
-                    ::setenv("DANA_CHAIN_FACTS_OUT", facts_out_path.c_str(), 1);
+                    env::set("DANA_CHAIN_FACTS_OUT", facts_out_path);
                 }
                 if (!session_id.empty()) {
-                    ::setenv("PROMPT_SESSION", session_id.c_str(), 1);
+                    env::set("PROMPT_SESSION", session_id);
                 }
 
                 std::vector<std::string> storage;

@@ -1,6 +1,7 @@
 #include "diagnostics.hpp"
 
-#include <cstdlib>
+#include "core/env.hpp"
+
 #include <iostream>
 #include <string>
 
@@ -21,8 +22,8 @@ namespace dana::ai {
     } // namespace
 
     bool debug_enabled() {
-        char const* raw = std::getenv("AI_DEBUG");
-        return raw != nullptr && truthy(raw);
+        auto const raw = env::get("AI_DEBUG");
+        return raw && truthy(*raw);
     }
 
     void warn(std::string_view const message, std::string_view const prefix) {

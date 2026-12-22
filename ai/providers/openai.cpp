@@ -1,5 +1,6 @@
 #include "../keys.hpp"
 #include "../models.hpp"
+#include "core/env.hpp"
 #include "openai_compat.hpp"
 #include "registry.hpp"
 
@@ -37,10 +38,7 @@ namespace dana::ai {
             std::string resolve_model(std::string_view const requested, std::string_view /*base*/) override {
                 std::string wanted = std::string(requested);
                 if (wanted.empty()) {
-                    char const* raw = std::getenv("OPENAI_MODEL");
-                    if (raw != nullptr) {
-                        wanted = raw;
-                    }
+                    wanted = env::value("OPENAI_MODEL");
                 }
                 if (!wanted.empty()) {
                     return wanted;

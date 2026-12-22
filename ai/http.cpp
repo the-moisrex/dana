@@ -1,5 +1,6 @@
 #include "http.hpp"
 
+#include "core/env.hpp"
 #include "core/strings.hpp"
 #include "diagnostics.hpp"
 
@@ -50,18 +51,6 @@ namespace dana::ai {
 
         using dana::text::lower;
 
-        long env_long(char const* name, long fallback) {
-            char const* raw = std::getenv(name);
-            if (raw == nullptr || *raw == '\0') {
-                return fallback;
-            }
-            try {
-                return std::stol(raw);
-            } catch (std::exception const&) {
-                return fallback;
-            }
-        }
-
         // The retry budget is resolved once per request from the environment, so the
         // defaults stay in one place and a caller can still pin its own values.
         struct retry_settings {
@@ -75,15 +64,15 @@ namespace dana::ai {
         retry_settings retry_for(http_request const& request) {
             retry_settings settings;
             settings.attempts =
-              request.retries >= 0 ? request.retries : static_cast<int>(env_long("PROMPT_AI_RETRIES", 3));
+              request.retries >= 0 ? request.retries : static_cast<int>(env::get_long("PROMPT_AI_RETRIES", 3));
             settings.base_ms =
-              request.retry_base_ms >= 0 ? request.retry_base_ms : env_long("PROMPT_AI_RETRY_DELAY_MS", 500);
+              request.retry_base_ms >= 0 ? request.retry_base_ms : env::get_long("PROMPT_AI_RETRY_DELAY_MS", 500);
             settings.max_ms =
-              request.retry_max_ms >= 0 ? request.retry_max_ms : env_long("PROMPT_AI_RETRY_MAX_DELAY_MS", 8000);
-            settings.budget_ms = env_long("PROMPT_AI_RETRY_BUDGET_MS", 180'000);
+              request.retry_max_ms >= 0 ? request.retry_max_ms : env::get_long("PROMPT_AI_RETRY_MAX_DELAY_MS", 8000);
+            settings.budget_ms = env::get_long("PROMPT_AI_RETRY_BUDGET_MS", 180'000);
             // The chat sinks opt into unbounded recovery; PROMPT_AI_RETRY_FOREVER=0
             // restores the bounded budget for debugging.
-            settings.forever   = request.retry_forever && env_long("PROMPT_AI_RETRY_FOREVER", 1) != 0;
+            settings.forever   = request.retry_forever && env::get_long("PROMPT_AI_RETRY_FOREVER", 1) != 0;
             settings.attempts  = std::max(settings.attempts, 1);
             settings.base_ms   = std::max<long>(settings.base_ms, 1);
             settings.max_ms    = std::max(settings.max_ms, settings.base_ms);
@@ -356,16 +345,16 @@ namespace dana::ai {
             long const connect_timeout =
               request.connect_timeout_seconds > 0
                 ? request.connect_timeout_seconds
-                : env_long("PROMPT_AI_CONNECT_TIMEOUT", 15);
+                : env::get_long("PROMPT_AI_CONNECT_TIMEOUT", 15);
             curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, connect_timeout);
             curl_easy_setopt(easy, CURLOPT_TCP_KEEPALIVE, 1L);
-            curl_easy_setopt(easy, CURLOPT_TCP_KEEPIDLE, env_long("PROMPT_AI_KEEPIDLE", 30));
-            curl_easy_setopt(easy, CURLOPT_TCP_KEEPINTVL, env_long("PROMPT_AI_KEEPINTVL", 15));
+            curl_easy_setopt(easy, CURLOPT_TCP_KEEPIDLE, env::get_long("PROMPT_AI_KEEPIDLE", 30));
+            curl_easy_setopt(easy, CURLOPT_TCP_KEEPINTVL, env::get_long("PROMPT_AI_KEEPINTVL", 15));
 #if LIBCURL_VERSION_NUM >= 0x07'2b00
-            curl_easy_setopt(easy, CURLOPT_TCP_KEEPCNT, env_long("PROMPT_AI_KEEPCNT", 4));
+            curl_easy_setopt(easy, CURLOPT_TCP_KEEPCNT, env::get_long("PROMPT_AI_KEEPCNT", 4));
 #endif
             long const stall = request.stall_timeout_seconds > 0 ? request.stall_timeout_seconds
-                                                                 : env_long("PROMPT_AI_STALL_TIMEOUT", 300);
+                                                                 : env::get_long("PROMPT_AI_STALL_TIMEOUT", 300);
             if (stall > 0) {
                 curl_easy_setopt(easy, CURLOPT_LOW_SPEED_LIMIT, 1L);
                 curl_easy_setopt(easy, CURLOPT_LOW_SPEED_TIME, stall);

@@ -1,11 +1,11 @@
 #include "tse_cache.hpp"
 
+#include "core/env.hpp"
 #include "core/strings.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstdlib>
 #include <ctime>
 #include <format>
 #include <fstream>
@@ -20,18 +20,12 @@ namespace dana::toolkit::tse {
 
     namespace {
 
-        [[nodiscard]] std::string env_text(char const* name) {
-            auto const* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): read at call time.
-            return value == nullptr ? std::string{} : std::string(value);
-        }
-
         using dana::text::trim;
 
         [[nodiscard]] std::filesystem::path expand_home(std::string const& text) {
             if (text == "~" || text.starts_with("~/")) {
-                auto const home = env_text("HOME");
-                if (!home.empty()) {
-                    return std::filesystem::path(home) / text.substr(text == "~" ? 1 : 2);
+                if (auto home = env::home_dir()) {
+                    return *home / text.substr(text == "~" ? 1 : 2);
                 }
             }
             return std::filesystem::path(text);
@@ -90,7 +84,7 @@ namespace dana::toolkit::tse {
         }
 
         void prune_old_files(std::filesystem::path const& directory) {
-            auto const raw = trim(env_text("TSE_CACHE_MAX_AGE_DAYS"));
+            auto const raw = trim(env::value("TSE_CACHE_MAX_AGE_DAYS"));
             if (raw.empty()) {
                 return;
             }
@@ -122,17 +116,16 @@ namespace dana::toolkit::tse {
     } // namespace
 
     std::filesystem::path cache_root() {
-        auto const override = trim(env_text("TSE_CACHE_DIR"));
+        auto const override = trim(env::value("TSE_CACHE_DIR"));
         if (!override.empty()) {
             std::error_code ec;
             auto const      absolute = std::filesystem::absolute(expand_home(override), ec);
             return ec ? expand_home(override).lexically_normal() : absolute.lexically_normal();
         }
-        auto base = trim(env_text("XDG_CACHE_HOME"));
-        if (base.empty()) {
-            base = expand_home("~/.cache").string();
+        if (auto base = env::cache_home()) {
+            return *base / "tse";
         }
-        return std::filesystem::path(base) / "tse";
+        return expand_home("~/.cache") / "tse";
     }
 
     std::filesystem::path cache_path(std::string_view kind, std::string_view key) {

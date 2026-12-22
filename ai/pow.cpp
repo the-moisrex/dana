@@ -1,5 +1,6 @@
 #include "pow.hpp"
 
+#include "core/env.hpp"
 #include "crypto/keccak.hpp"
 #include "files.hpp"
 
@@ -8,7 +9,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <thread>
@@ -66,12 +66,8 @@ namespace dana::ai::pow {
         }
 
         int auto_workers() {
-            if (char const* override = std::getenv("AI_POW_WORKERS"); override != nullptr && *override != '\0') {
-                char*      end    = nullptr;
-                long const parsed = std::strtol(override, &end, 10);
-                if (end != override && *end == '\0' && parsed > 0) {
-                    return static_cast<int>(std::min<long>(parsed, kMaxWorkers));
-                }
+            if (auto parsed = env::get_long("AI_POW_WORKERS"); parsed && *parsed > 0) {
+                return static_cast<int>(std::min<long>(*parsed, kMaxWorkers));
             }
             auto const hardware = std::thread::hardware_concurrency();
             return static_cast<int>(std::max(1U, std::min(hardware == 0 ? 1U : hardware, 16U)));

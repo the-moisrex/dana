@@ -1,12 +1,12 @@
 #include "client.hpp"
 
+#include "../core/env.hpp"
 #include "../core/lsp/transport.hpp"
 #include "../runtime/tool_call.hpp"
 #include "protocol.hpp"
 
 #include <algorithm>
 #include <chrono>
-#include <cstdlib>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -91,21 +91,16 @@ namespace dana::acp {
         if (!git_root.empty()) {
             return git_root / ".prompt" / "acp.json";
         }
-        if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
-            return std::filesystem::path(xdg) / "prompt" / "acp.json";
-        }
-        if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-            return std::filesystem::path(home) / ".config" / "prompt" / "acp.json";
+        if (auto dir = env::config_home()) {
+            return *dir / "prompt" / "acp.json";
         }
         return std::filesystem::path(".prompt") / "acp.json";
     }
 
     std::vector<agent_config> load_agents(std::filesystem::path const& git_root, std::string& error) {
         std::vector<agent_config> agents;
-        if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
-            read_agents_file(std::filesystem::path(xdg) / "prompt" / "acp.json", agents, error);
-        } else if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-            read_agents_file(std::filesystem::path(home) / ".config" / "prompt" / "acp.json", agents, error);
+        if (auto dir = env::config_home()) {
+            read_agents_file(*dir / "prompt" / "acp.json", agents, error);
         }
         if (!git_root.empty()) {
             read_agents_file(git_root / ".prompt" / "acp.json", agents, error);

@@ -1,5 +1,6 @@
 #include "tse_resolver.hpp"
 
+#include "core/env.hpp"
 #include "finglish.hpp"
 #include "tse_similarity.hpp"
 
@@ -9,7 +10,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <format>
@@ -873,19 +873,8 @@ namespace dana::toolkit::tse {
     }
 
     std::filesystem::path default_cache_path() {
-        std::string root;
-        auto const* xdg = std::getenv("XDG_CACHE_HOME"); // NOLINT(concurrency-mt-unsafe): read once at startup.
-        if (xdg != nullptr && *xdg != '\0') {
-            root = xdg;
-        } else {
-            auto const* home = std::getenv("HOME"); // NOLINT(concurrency-mt-unsafe): read once at startup.
-            if (home != nullptr && *home != '\0') {
-                root = std::string(home) + "/.cache";
-            } else {
-                root = ".cache";
-            }
-        }
-        return fs::path(root) / "tse" / "instruments.json";
+        auto const root = env::cache_home().value_or(fs::path(".cache"));
+        return root / "tse" / "instruments.json";
     }
 
     std::optional<json> read_cache(std::filesystem::path const& path) {

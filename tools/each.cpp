@@ -1,3 +1,4 @@
+#include "../core/env.hpp"
 #include "../extract/render.hpp"
 #include "../runtime/agent.hpp"
 #include "../runtime/basic_context.hpp"
@@ -21,7 +22,6 @@
 #include <chrono>
 #include <csignal>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
@@ -301,8 +301,8 @@ namespace dana {
                     return;
                 }
                 std::filesystem::path base;
-                if (char const* tmp = std::getenv("TMPDIR"); tmp != nullptr && *tmp != '\0') {
-                    base = tmp;
+                if (auto tmp = env::get_nonempty("TMPDIR")) {
+                    base = *tmp;
                 } else {
                     base = std::filesystem::temp_directory_path();
                 }
@@ -708,19 +708,13 @@ namespace dana {
 
         // Temporarily expose the parent's pre-approvals to in-process body tools
         // through the ordinary policy environment (no child process env).
-        std::optional<std::string> old_policy_allow;
-        if (char const* previous = std::getenv("PROMPT_INNER_ALLOW"); previous != nullptr) {
-            old_policy_allow = previous;
-        }
-        std::optional<std::string> old_yes;
-        if (char const* previous = std::getenv("PROMPT_INNER_YES"); previous != nullptr) {
-            old_yes = previous;
-        }
+        std::optional<std::string> old_policy_allow = env::get("PROMPT_INNER_ALLOW");
+        std::optional<std::string> old_yes          = env::get("PROMPT_INNER_YES");
         if (!grants.empty()) {
-            ::setenv("PROMPT_INNER_ALLOW", join_strings(grants, ",").c_str(), 1);
+            env::set("PROMPT_INNER_ALLOW", join_strings(grants, ","));
         }
         if (opts.yes) {
-            ::setenv("PROMPT_INNER_YES", "1", 1);
+            env::set("PROMPT_INNER_YES", "1");
         }
 
         struct env_restore {
@@ -729,14 +723,14 @@ namespace dana {
 
             ~env_restore() {
                 if (allow) {
-                    ::setenv("PROMPT_INNER_ALLOW", allow->c_str(), 1);
+                    env::set("PROMPT_INNER_ALLOW", *allow);
                 } else {
-                    ::unsetenv("PROMPT_INNER_ALLOW");
+                    env::unset("PROMPT_INNER_ALLOW");
                 }
                 if (yes) {
-                    ::setenv("PROMPT_INNER_YES", yes->c_str(), 1);
+                    env::set("PROMPT_INNER_YES", *yes);
                 } else {
-                    ::unsetenv("PROMPT_INNER_YES");
+                    env::unset("PROMPT_INNER_YES");
                 }
             }
         } restore{std::move(old_policy_allow), std::move(old_yes)};

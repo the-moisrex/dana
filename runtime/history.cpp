@@ -1,5 +1,6 @@
 #include "history.hpp"
 
+#include "../core/env.hpp"
 #include "../core/sanitize.hpp"
 #include "../core/state.hpp"
 #include "../core/strings.hpp"
@@ -10,7 +11,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <ctime>
 #include <format>
 #include <nlohmann/json.hpp>
@@ -182,11 +182,11 @@ namespace dana {
     }
 
     bool enabled() {
-        auto const* raw = std::getenv("PROMPT_HISTORY");
-        if (raw == nullptr) {
+        auto const raw = env::get("PROMPT_HISTORY");
+        if (!raw) {
             return true;
         }
-        std::string value(raw);
+        std::string value(*raw);
         std::ranges::transform(value, value.begin(), [](std::uint8_t c) {
             return static_cast<char>(std::tolower(c));
         });
@@ -194,11 +194,11 @@ namespace dana {
     }
 
     bool record_inner() {
-        auto const* raw = std::getenv("PROMPT_HISTORY_INNER");
-        if (raw == nullptr) {
+        auto const raw = env::get("PROMPT_HISTORY_INNER");
+        if (!raw) {
             return true;
         }
-        std::string value(raw);
+        std::string value(*raw);
         std::ranges::transform(value, value.begin(), [](std::uint8_t c) {
             return static_cast<char>(std::tolower(c));
         });
@@ -409,9 +409,9 @@ namespace dana {
     }
 
     std::size_t keep_runs() {
-        if (char const* raw = std::getenv("PROMPT_HISTORY_KEEP"); raw != nullptr && *raw != '\0') {
+        if (auto raw = env::get_nonempty("PROMPT_HISTORY_KEEP")) {
             try {
-                return static_cast<std::size_t>(std::stoull(raw));
+                return static_cast<std::size_t>(std::stoull(*raw));
             } catch (...) { // NOLINT(bugprone-empty-catch) — a bad override keeps the default
             }
         }
@@ -419,8 +419,8 @@ namespace dana {
     }
 
     std::uintmax_t keep_bytes() {
-        if (char const* raw = std::getenv("PROMPT_HISTORY_SIZE"); raw != nullptr && *raw != '\0') {
-            if (auto size = parse_size(raw)) {
+        if (auto raw = env::get_nonempty("PROMPT_HISTORY_SIZE")) {
+            if (auto size = parse_size(*raw)) {
                 return *size;
             }
         }
@@ -428,11 +428,11 @@ namespace dana {
     }
 
     bool auto_prune() {
-        char const* raw = std::getenv("PROMPT_HISTORY_PRUNE");
-        if (raw == nullptr) {
+        auto const raw = env::get("PROMPT_HISTORY_PRUNE");
+        if (!raw) {
             return true;
         }
-        std::string value(raw);
+        std::string value(*raw);
         std::ranges::transform(value, value.begin(), [](std::uint8_t c) {
             return static_cast<char>(std::tolower(c));
         });
@@ -517,9 +517,9 @@ namespace dana {
         // exports PROMPT_SESSION) instead of starting a one-turn session.
         std::string session_id = id_;
         bool        joined     = false;
-        if (char const* raw = std::getenv("PROMPT_SESSION"); raw != nullptr && *raw != '\0') {
+        if (auto raw = env::get_nonempty("PROMPT_SESSION")) {
             std::string probe;
-            if (auto existing = state::load_session(raw, probe)) {
+            if (auto existing = state::load_session(*raw, probe)) {
                 session_id = existing->id;
                 joined     = true;
             }
@@ -607,8 +607,8 @@ namespace dana {
         std::string body      = std::move(record.text);
         record.original_bytes = body.size();
         std::size_t const cap = [] {
-            if (char const* raw = std::getenv("PROMPT_HISTORY_MAX_BYTES"); raw != nullptr && *raw != '\0') {
-                if (auto size = parse_size(raw)) {
+            if (auto raw = env::get_nonempty("PROMPT_HISTORY_MAX_BYTES")) {
+                if (auto size = parse_size(*raw)) {
                     return *size;
                 }
             }

@@ -1,11 +1,11 @@
 #include "../runtime/executor.hpp"
+#include "core/env.hpp"
 #include "http.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <chrono>
-#include <cstdlib>
 #include <curl/curl.h>
 #include <format>
 #include <memory>
@@ -30,18 +30,6 @@ namespace dana::ai {
             std::call_once(g_async_curl_init, [] {
                 curl_global_init(CURL_GLOBAL_DEFAULT);
             });
-        }
-
-        long env_long(char const* name, long fallback) {
-            char const* raw = std::getenv(name);
-            if (raw == nullptr || *raw == '\0') {
-                return fallback;
-            }
-            try {
-                return std::stol(raw);
-            } catch (std::exception const&) {
-                return fallback;
-            }
         }
 
         std::string lower(std::string_view value) {
@@ -223,11 +211,11 @@ namespace dana::ai {
             long const connect_timeout =
               request.connect_timeout_seconds > 0
                 ? request.connect_timeout_seconds
-                : env_long("PROMPT_AI_CONNECT_TIMEOUT", 15);
+                : env::get_long("PROMPT_AI_CONNECT_TIMEOUT", 15);
             curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, connect_timeout);
             curl_easy_setopt(easy, CURLOPT_TCP_KEEPALIVE, 1L);
             long const stall = request.stall_timeout_seconds > 0 ? request.stall_timeout_seconds
-                                                                 : env_long("PROMPT_AI_STALL_TIMEOUT", 300);
+                                                                 : env::get_long("PROMPT_AI_STALL_TIMEOUT", 300);
             if (stall > 0) {
                 curl_easy_setopt(easy, CURLOPT_LOW_SPEED_LIMIT, 1L);
                 curl_easy_setopt(easy, CURLOPT_LOW_SPEED_TIME, stall);
@@ -559,12 +547,12 @@ namespace dana::ai {
 
         co_task<http_response>
         run_async(executor& exec, http_request const& request, async_transfer_state& state, cancel_token cancel) {
-            int const attempts =
-              request.retries >= 0 ? std::max(request.retries, 1) : static_cast<int>(env_long("PROMPT_AI_RETRIES", 3));
+            int const  attempts = request.retries >= 0 ? std::max(request.retries, 1)
+                                                       : static_cast<int>(env::get_long("PROMPT_AI_RETRIES", 3));
             long const base_ms =
-              request.retry_base_ms >= 0 ? request.retry_base_ms : env_long("PROMPT_AI_RETRY_DELAY_MS", 500);
+              request.retry_base_ms >= 0 ? request.retry_base_ms : env::get_long("PROMPT_AI_RETRY_DELAY_MS", 500);
             long const max_ms =
-              request.retry_max_ms >= 0 ? request.retry_max_ms : env_long("PROMPT_AI_RETRY_MAX_DELAY_MS", 8000);
+              request.retry_max_ms >= 0 ? request.retry_max_ms : env::get_long("PROMPT_AI_RETRY_MAX_DELAY_MS", 8000);
             long delay = std::max<long>(base_ms, 1);
             for (int attempt = 0; attempt < std::max(attempts, 1); ++attempt) {
                 cancel.throw_if_cancelled();

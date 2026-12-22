@@ -1,8 +1,8 @@
 #include "../models.hpp"
+#include "core/env.hpp"
 #include "openai_compat.hpp"
 #include "registry.hpp"
 
-#include <cstdlib>
 #include <string>
 
 namespace dana::ai {
@@ -35,13 +35,13 @@ namespace dana::ai {
 
             std::string resolve_model(std::string_view requested, std::string_view /*base*/) override {
                 std::string_view wanted = requested;
-                char const*      model  = std::getenv("OPENROUTER_MODEL");
-                if (wanted.empty() && model != nullptr) {
+                std::string      model  = env::value("OPENROUTER_MODEL");
+                if (wanted.empty() && !model.empty()) {
                     wanted = model;
                 }
                 if (wanted.empty()) {
-                    char const* fallback = std::getenv("OPENAI_MODEL");
-                    if (fallback != nullptr) {
+                    std::string fallback = env::value("OPENAI_MODEL");
+                    if (!fallback.empty()) {
                         wanted = fallback;
                     }
                 }

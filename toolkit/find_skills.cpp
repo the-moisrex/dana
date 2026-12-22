@@ -1,6 +1,7 @@
 #include "find_skills.hpp"
 
 #include "../ai/http.hpp"
+#include "../core/env.hpp"
 #include "../core/process.hpp"
 #include "core/strings.hpp"
 
@@ -9,7 +10,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <nlohmann/json.hpp>
@@ -78,14 +78,11 @@ namespace dana::toolkit {
 
         [[nodiscard]] std::vector<std::string> installed_skills() {
             std::vector<std::string> names;
-            char const* home = std::getenv("HOME"); // NOLINT(concurrency-mt-unsafe): read once at startup; no
-                                                    // concurrent env mutation.
-            if (home == nullptr) {
+            auto const               home = env::get_nonempty("HOME");
+            if (!home) {
                 return names;
             }
-            for (
-              std::string const& dir : {std::string(home) + "/.agents/skills", std::string(home) + "/.claude/skills"})
-            {
+            for (std::string const& dir : {*home + "/.agents/skills", *home + "/.claude/skills"}) {
                 std::error_code ec;
                 for (auto const& entry : std::filesystem::directory_iterator(dir, ec)) {
                     if (ec) {

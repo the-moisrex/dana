@@ -1,5 +1,6 @@
 #include "render.hpp"
 
+#include "core/env.hpp"
 #include "core/strings.hpp"
 
 #include <cctype>
@@ -201,7 +202,7 @@ namespace dana::ai {
         m_err(std::move(err)) {
         m_tty     = m_options.force_tty || stdout_is_tty();
         m_err_tty = m_options.force_tty || stderr_is_tty();
-        if (std::getenv("NO_COLOR") != nullptr) {
+        if (env::exists("NO_COLOR")) {
             m_options.color = false;
         }
         m_options.color = m_options.color && m_tty;

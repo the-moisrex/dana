@@ -1,5 +1,6 @@
 #include "../runtime/stash.hpp"
 
+#include "../core/env.hpp"
 #include "../core/sanitize.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/args.hpp"
@@ -11,7 +12,6 @@
 #include "../runtime/tool_registry.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <map>
@@ -313,8 +313,8 @@ Options:
             }
             rec.git_root = context.env().git_root.string();
             rec.terminal = terminal::current();
-            if (char const* run = std::getenv("PROMPT_HISTORY_CURRENT"); run != nullptr) {
-                rec.source_run = run;
+            if (auto run = env::get("PROMPT_HISTORY_CURRENT")) {
+                rec.source_run = *run;
             }
             rec.redacted   = context.chain()->redacted;
             rec.incomplete = context.chain()->incomplete;

@@ -1,5 +1,6 @@
 #include "tse_codal.hpp"
 
+#include "core/env.hpp"
 #include "core/strings.hpp"
 #include "tse_common.hpp"
 #include "tse_resolver.hpp"
@@ -12,7 +13,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <format>
@@ -90,14 +90,8 @@ namespace dana::toolkit::tse {
 
         using dana::text::lower;
 
-        [[nodiscard]] std::string env_text(std::string const& name) {
-            auto const* raw = std::getenv(name.c_str()); // NOLINT(concurrency-mt-unsafe): read once at startup; no
-                                                         // concurrent env mutation.
-            return raw != nullptr ? std::string(raw) : std::string{};
-        }
-
         [[nodiscard]] double env_number(std::string const& name, double fallback) {
-            auto const raw = trim(env_text(name));
+            auto const raw = trim(env::value(name));
             if (raw.empty()) {
                 return fallback;
             }
@@ -110,7 +104,7 @@ namespace dana::toolkit::tse {
         }
 
         [[nodiscard]] int env_int(std::string const& name, int fallback) {
-            auto const raw = trim(env_text(name));
+            auto const raw = trim(env::value(name));
             if (raw.empty()) {
                 return fallback;
             }
@@ -143,7 +137,7 @@ namespace dana::toolkit::tse {
         }
 
         [[nodiscard]] double env_max_age() {
-            auto const parsed = parse_duration(trim(env_text("CODAL_MAX_AGE")));
+            auto const parsed = parse_duration(trim(env::value("CODAL_MAX_AGE")));
             return parsed ? *parsed : default_max_age;
         }
 
@@ -479,26 +473,24 @@ namespace dana::toolkit::tse {
 
         [[nodiscard]] std::filesystem::path expand_home(std::string const& text) {
             if (text == "~" || text.starts_with("~/")) {
-                auto const home = env_text("HOME");
-                if (!home.empty()) {
-                    return std::filesystem::path(home) / text.substr(text == "~" ? 1 : 2);
+                if (auto home = env::home_dir()) {
+                    return *home / text.substr(text == "~" ? 1 : 2);
                 }
             }
             return std::filesystem::path(text);
         }
 
         [[nodiscard]] std::filesystem::path cache_root() {
-            auto const override = trim(env_text("CODAL_CACHE_DIR"));
+            auto const override = trim(env::value("CODAL_CACHE_DIR"));
             if (!override.empty()) {
                 std::error_code ec;
                 auto const      absolute = std::filesystem::absolute(expand_home(override), ec);
                 return ec ? expand_home(override) : absolute.lexically_normal();
             }
-            auto base = env_text("XDG_CACHE_HOME");
-            if (base.empty()) {
-                base = (expand_home("~/.cache")).string();
+            if (auto base = env::cache_home()) {
+                return *base / "tse" / "codal";
             }
-            return std::filesystem::path(base) / "tse" / "codal";
+            return expand_home("~/.cache") / "tse" / "codal";
         }
 
         [[nodiscard]] std::filesystem::path cache_path(std::string_view kind, json const& key) {

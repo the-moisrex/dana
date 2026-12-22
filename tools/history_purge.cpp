@@ -1,3 +1,4 @@
+#include "../core/env.hpp"
 #include "../core/state.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/errors.hpp"
@@ -8,7 +9,6 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <format>
@@ -94,8 +94,8 @@ namespace dana {
             // never a candidate.
             std::size_t const protect_count = opts.keep.value_or(0);
             std::string       current_id;
-            if (char const* id = std::getenv("PROMPT_HISTORY_CURRENT"); id != nullptr && *id != '\0') {
-                current_id = id;
+            if (auto id = env::get_nonempty("PROMPT_HISTORY_CURRENT")) {
+                current_id = *id;
             }
 
             std::vector<std::uintmax_t> sizes(runs.size(), 0);

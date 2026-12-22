@@ -1,8 +1,9 @@
 #include "ask_bridge.hpp"
 
+#include "core/env.hpp"
+
 #include <cerrno>
 #include <charconv>
-#include <cstdlib>
 #include <exception>
 #include <nlohmann/json.hpp>
 #include <string_view>
@@ -15,13 +16,13 @@ namespace dana::ask_bridge {
         // The descriptor is inherited from the ACP chain runner. A malformed
         // value is treated as "no bridge" so the caller keeps the TTY fallback.
         int bridge_fd() {
-            char const* const raw = std::getenv("DANA_ASK_FD");
-            if (raw == nullptr || *raw == '\0') {
+            auto const raw = env::get_nonempty("DANA_ASK_FD");
+            if (!raw) {
                 return -1;
             }
             int channel          = -1;
-            auto const [ptr, ec] = std::from_chars(raw, raw + std::char_traits<char>::length(raw), channel);
-            if (ec != std::errc{} || ptr == raw || channel < 0) {
+            auto const [ptr, ec] = std::from_chars(raw->data(), raw->data() + raw->size(), channel);
+            if (ec != std::errc{} || ptr != raw->data() + raw->size() || channel < 0) {
                 return -1;
             }
             return channel;

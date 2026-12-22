@@ -1,5 +1,6 @@
 #include "mcp_client.hpp"
 
+#include "../core/env.hpp"
 #include "../core/lsp/transport.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/tool_call.hpp"
@@ -8,7 +9,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstdlib>
 #include <fstream>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -37,11 +37,8 @@ namespace dana::mcp {
             if (!git_root.empty()) {
                 return (git_root / ".prompt" / "mcp.json").string();
             }
-            if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
-                return (std::filesystem::path(xdg) / "prompt" / "mcp.json").string();
-            }
-            if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-                return (std::filesystem::path(home) / ".config" / "prompt" / "mcp.json").string();
+            if (auto dir = env::config_home()) {
+                return (*dir / "prompt" / "mcp.json").string();
             }
             return {};
         }
@@ -109,10 +106,8 @@ namespace dana::mcp {
     std::vector<server_config> load_servers(std::filesystem::path const& git_root, std::string& error) {
         std::vector<server_config> servers;
         // User first, project second: the project wins a name clash.
-        if (char const* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
-            read_servers_file(std::filesystem::path(xdg) / "prompt" / "mcp.json", servers, error);
-        } else if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-            read_servers_file(std::filesystem::path(home) / ".config" / "prompt" / "mcp.json", servers, error);
+        if (auto dir = env::config_home()) {
+            read_servers_file(*dir / "prompt" / "mcp.json", servers, error);
         }
         if (!git_root.empty()) {
             read_servers_file(git_root / ".prompt" / "mcp.json", servers, error);

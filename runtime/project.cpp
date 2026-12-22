@@ -1,12 +1,12 @@
 #include "project.hpp"
 
+#include "../core/env.hpp"
 #include "../core/fs.hpp"
 #include "../core/git.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -57,11 +57,11 @@ namespace dana::project {
         // A PATH lookup without spawning a process (detection runs on every `.compress`
         // and must stay cheap).
         std::optional<path> find_on_path(std::string_view const name) {
-            char const* env = std::getenv("PATH");
-            if (env == nullptr) {
+            auto const path_env = env::get("PATH");
+            if (!path_env) {
                 return std::nullopt;
             }
-            std::string_view const all(env);
+            std::string_view const all(*path_env);
             std::size_t            start = 0;
             while (start <= all.size()) {
                 auto const end = all.find(':', start);

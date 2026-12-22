@@ -1,9 +1,9 @@
 #include "sanitize.hpp"
 
+#include "env.hpp"
 #include "strings.hpp"
 
 #include <array>
-#include <cstdlib>
 #include <regex>
 #include <string>
 #include <string_view>
@@ -60,25 +60,22 @@ namespace dana::sanitize {
                     return text::regex_escape(raw);
                 };
 
-                char const* user   = std::getenv("USER");
-                char const* home   = std::getenv("HOME");
-                char const* tmpdir = std::getenv("TMPDIR");
-                if (tmpdir == nullptr) {
-                    tmpdir = "/tmp";
-                }
+                auto const            user   = env::get("USER");
+                auto const            home   = env::get("HOME");
+                auto const            tmpdir = env::get("TMPDIR").value_or(std::string("/tmp"));
                 std::array<char, 256> hostname{};
                 gethostname(hostname.data(), hostname.size());
 
-                if (std::string(tmpdir) != "/tmp") {
+                if (tmpdir != "/tmp") {
                     add(quote(tmpdir) + "/", "/tmp/", false);
                     add(quote(tmpdir), "/tmp", false);
                 }
-                if (home != nullptr) {
-                    add(quote(home) + "/Projects/", "", false);
-                    add(quote(home), "HOME");
+                if (home) {
+                    add(quote(*home) + "/Projects/", "", false);
+                    add(quote(*home), "HOME");
                 }
-                if (user != nullptr) {
-                    add(quote(user), "USER");
+                if (user) {
+                    add(quote(*user), "USER");
                 }
                 add(quote(hostname.data()), "HOSTNAME");
 

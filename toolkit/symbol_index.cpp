@@ -1,6 +1,7 @@
 #include "symbol_index.hpp"
 
 #include "../compress/cpp_scan.hpp"
+#include "../core/env.hpp"
 #include "../core/fuzzy.hpp"
 #include "../core/git.hpp"
 #include "../core/hash.hpp"
@@ -12,7 +13,6 @@
 #include <cctype>
 #include <charconv>
 #include <cstdint>
-#include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <format>
@@ -120,16 +120,11 @@ namespace dana::toolkit {
         }
 
         [[nodiscard]] std::filesystem::path cache_directory() {
-            if (char const* explicit_dir = std::getenv("PROMPT_SYMBOL_CACHE_DIR");
-                explicit_dir != nullptr && *explicit_dir != '\0')
-            {
-                return explicit_dir;
+            if (auto explicit_dir = env::get_nonempty("PROMPT_SYMBOL_CACHE_DIR")) {
+                return *explicit_dir;
             }
-            if (char const* xdg = std::getenv("XDG_CACHE_HOME"); xdg != nullptr && *xdg != '\0') {
-                return std::filesystem::path(xdg) / "prompt" / "symbols";
-            }
-            if (char const* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-                return std::filesystem::path(home) / ".cache" / "prompt" / "symbols";
+            if (auto base = env::cache_home()) {
+                return *base / "prompt" / "symbols";
             }
             return {};
         }

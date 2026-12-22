@@ -1,10 +1,10 @@
 #include "fs.hpp"
 
+#include "env.hpp"
 #include "strings.hpp"
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -201,8 +201,8 @@ namespace dana::fs {
         // Fall back to PATH, resolved to an absolute path: callers may invoke the
         // tool through an interpreter (`python3 <tool>`), where a bare name would
         // be opened relative to the cwd instead of searched on PATH.
-        if (char const* path_env = std::getenv("PATH")) {
-            std::string const path_str(path_env);
+        if (auto path_env = env::get("PATH")) {
+            std::string const path_str(*path_env);
             std::size_t       start = 0;
             while (start <= path_str.size()) {
                 auto const        end = path_str.find(':', start);
@@ -230,20 +230,17 @@ namespace dana::fs {
         std::string_view get_home_dir() noexcept {
             static std::string const home = []() -> std::string {
 #if defined(_WIN32)
-                if (char const* userprofile = std::getenv("USERPROFILE"); userprofile && *userprofile) {
-                    return userprofile;
+                if (auto userprofile = env::get_nonempty("USERPROFILE")) {
+                    return *userprofile;
                 }
-                char const* drive = std::getenv("HOMEDRIVE");
-                char const* path  = std::getenv("HOMEPATH");
+                auto drive = env::get_nonempty("HOMEDRIVE");
+                auto path  = env::get_nonempty("HOMEPATH");
                 if (drive && path) {
-                    return std::string(drive) + path;
+                    return *drive + *path;
                 }
                 return {};
 #else
-                if (char const* home_env = std::getenv("HOME"); home_env && *home_env) {
-                    return home_env;
-                }
-                return {};
+                return env::value("HOME");
 #endif
             }();
 

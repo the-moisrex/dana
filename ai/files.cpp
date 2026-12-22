@@ -1,5 +1,6 @@
 #include "files.hpp"
 
+#include "../core/env.hpp"
 #include "../core/fs.hpp"
 #include "../core/strings.hpp"
 
@@ -16,8 +17,8 @@ namespace dana::ai {
     attachment read_attachment(std::string_view path) {
         std::filesystem::path full(path);
         if (full.string().starts_with("~/")) {
-            if (char const* home = std::getenv("HOME"); home != nullptr) {
-                full = std::filesystem::path(home) / full.string().substr(2);
+            if (auto home = env::home_dir()) {
+                full = *home / full.string().substr(2);
             }
         }
         std::error_code ec;
