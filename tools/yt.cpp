@@ -1,5 +1,6 @@
 #include "../core/fs.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/basic_context.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/srt2text.hpp"
 #include "../toolkit/subtitle.hpp"
 #include "../toolkit/yt_links.hpp"

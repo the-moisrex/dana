@@ -4,6 +4,7 @@
 // only rely on the built-in scanner and never on a particular ctags version.
 #include "../../core/strings.hpp"
 #include "../../runtime/completion.hpp"
+#include "../../runtime/stage.hpp"
 #include "../../runtime/tool_registry.hpp"
 #include "../../toolkit/symbol_index.hpp"
 

@@ -2,6 +2,8 @@
 
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
+#include "../runtime/basic_context.hpp"
+#include "../runtime/catalog_context.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/tool_registry.hpp"
 

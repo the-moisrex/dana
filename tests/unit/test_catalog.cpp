@@ -3,6 +3,8 @@
 // only rejects a tool that was advertised and then changed or disappeared.
 // Catalog omission is not authorization: a direct call to a hidden tool still
 // goes through the executor and policy.
+#include "../../runtime/basic_context.hpp"
+#include "../../runtime/catalog_context.hpp"
 #include "../../runtime/catalog_snapshot.hpp"
 #include "../../runtime/facts.hpp"
 #include "../../runtime/stage.hpp"

@@ -1,4 +1,4 @@
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 constexpr std::string_view prompt = R"PROMPT(Review this code like a strong practical reviewer.
 Prioritize bugs, behavioral regressions, risky assumptions, edge cases, maintainability problems, and missing tests.

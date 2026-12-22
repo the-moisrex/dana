@@ -1,4 +1,4 @@
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 constexpr std::string_view prompt = R"PROMPT(Refactor this while preserving behavior.
 Focus on clarity, structure, duplication removal, naming, cohesion, and simplifying control flow without changing the intended behavior.

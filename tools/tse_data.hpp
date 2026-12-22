@@ -8,9 +8,10 @@
 
 #include "../core/fs.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/completion.hpp"
 #include "../runtime/embed.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/tse_common.hpp"
 #include "../toolkit/tse_market.hpp"
 #include "../toolkit/tse_resolver.hpp"

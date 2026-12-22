@@ -4,11 +4,13 @@
 #include "../compress/cpp_scan.hpp"
 #include "../compress/cpp_symbols.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/completion.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/project.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/stage.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/symbol_index.hpp"
 
 #include <algorithm>

@@ -1,4 +1,4 @@
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 constexpr std::string_view prompt = R"PROMPT(Review this C++ code and identify easy fixes to reduce compile time.
 Look for:

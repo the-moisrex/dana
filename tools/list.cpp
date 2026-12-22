@@ -1,4 +1,5 @@
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/tool_registry.hpp"
 
 #include <algorithm>

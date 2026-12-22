@@ -2,8 +2,9 @@
 
 #include "../core/fs.hpp"
 #include "../core/strings.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/tse_find.hpp"
 #include "../toolkit/tse_screen_review.hpp"
 

@@ -2,6 +2,7 @@
 // deduplicated, and fold the first non-zero exit code. The hooks are attached to
 // test-only prompts so the real catalog is untouched.
 #include "../../runtime/finalize.hpp"
+#include "../../runtime/stage.hpp"
 #include "../../runtime/tool_registry.hpp"
 
 #include <cstdio>

@@ -12,7 +12,7 @@
 // rejected here. Catalog omission is not authorization, so a direct call to a
 // hidden tool still goes through the policy engine.
 
-#include "tool_registry.hpp"
+#include "tool_descriptor.hpp"
 
 #include <string>
 #include <string_view>

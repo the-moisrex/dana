@@ -1955,12 +1955,66 @@ namespace dana::acp {
                 std::string const previous = session.chain_context;
                 std::string       output;
                 std::string       errors;
-                std::string const message_id = "msg_" + ai::uuid4();
-                std::string const thought_id = "thought_" + ai::uuid4();
-                auto const        on_stdout  = [&](std::string_view chunk) {
+                std::string const message_id           = "msg_" + ai::uuid4();
+                std::string const thought_id           = "thought_" + ai::uuid4();
+                std::string const output_id            = "msg_" + ai::uuid4();
+                bool const        stream_chain_output  = !acted && first_name != "note";
+                std::size_t       sent                 = 0;
+                bool              prefix_resolved      = previous.empty();
+                bool              starts_with_previous = false;
+                bool              output_started       = false;
+                bool              folded_sent          = false;
+                bool              step_folded          = false;
+
+                // Forward a non-actor chain step's output as it arrives, using
+                // the same delta rule as the final update: drop the prior
+                // context prefix once it resolves, then leading newlines.
+                auto flush_chain_output = [&](bool const final) {
+                    if (!stream_chain_output) {
+                        return;
+                    }
+                    if (!prefix_resolved) {
+                        std::size_t const common = std::min(output.size(), previous.size());
+                        if (output.compare(0, common, previous, 0, common) != 0) {
+                            prefix_resolved      = true;
+                            starts_with_previous = false;
+                        } else if (output.size() >= previous.size()) {
+                            prefix_resolved      = true;
+                            starts_with_previous = true;
+                        } else if (final) {
+                            prefix_resolved      = true;
+                            starts_with_previous = false;
+                        } else {
+                            return;
+                        }
+                    }
+                    std::size_t start = starts_with_previous ? previous.size() : 0;
+                    while (start < output.size() && (output.at(start) == '\n' || output.at(start) == '\r')) {
+                        ++start;
+                    }
+                    if (sent < start) {
+                        sent = start;
+                    }
+                    if (output.size() <= sent) {
+                        return;
+                    }
+                    std::string_view const piece(output.data() + sent, output.size() - sent);
+                    sent           = output.size();
+                    output_started = true;
+                    if (step_folded) {
+                        folded_sent = true;
+                    }
+                    m_connection.write(
+                      session_update(session.record.id,
+                                     chain_output_update(piece, plain_output, output_id, step_folded)));
+                };
+
+                auto const on_stdout = [&](std::string_view chunk) {
                     output.append(chunk);
                     if (acted) {
                         m_connection.write(session_update(session.record.id, agent_message_update(chunk, message_id)));
+                    } else {
+                        flush_chain_output(false);
                     }
                 };
 
@@ -1975,10 +2029,20 @@ namespace dana::acp {
                 std::unordered_map<std::string, std::chrono::steady_clock::time_point> tool_starts;
                 ai::token_usage                                                        step_usage;
                 std::string                                                            step_model;
-                bool                                                                   step_folded = false;
                 auto const                                                             on_progress =
-                  [this, &session, &tool_ids, &tool_starts, &step_usage, &step_model, &step_folded, thought_id](
-                    nlohmann::json const& event) {
+                  [this,
+                   &session,
+                   &tool_ids,
+                   &tool_starts,
+                   &step_usage,
+                   &step_model,
+                   &step_folded,
+                   &stream_chain_output,
+                   &output_started,
+                   &folded_sent,
+                   &output_id,
+                   plain_output,
+                   thought_id](nlohmann::json const& event) {
                       std::string const event_kind = event.value("event", std::string{});
                       std::string const child_id   = event.value("id", std::string{});
                       std::string const name       = event.value("name", std::string{});
@@ -2052,6 +2116,12 @@ namespace dana::acp {
                           persist(session);
                       } else if (event_kind == "folded") {
                           step_folded = step_folded || event.value("folded", false);
+                          if (step_folded && stream_chain_output && output_started && !folded_sent) {
+                              folded_sent = true;
+                              m_connection.write(
+                                session_update(session.record.id,
+                                               chain_output_update({}, plain_output, output_id, true)));
+                          }
                       }
                   };
 
@@ -2107,7 +2177,7 @@ namespace dana::acp {
                 while (!delta.empty() && (delta.front() == '\n' || delta.front() == '\r')) {
                     delta.erase(0, 1);
                 }
-                std::string const output_id = "msg_" + ai::uuid4();
+                flush_chain_output(true);
                 if (!acted && !delta.empty()) {
                     // A note's delta is just the text the user typed, so it stays
                     // silent. Any other non-actor prompt (`.cli`, `.list`, ...)
@@ -2115,9 +2185,11 @@ namespace dana::acp {
                     if (first_name == "note") {
                         m_connection.write(session_update(session.record.id, chain_context_update(delta)));
                     } else {
-                        m_connection.write(
-                          session_update(session.record.id,
-                                         chain_output_update(delta, plain_output, output_id, step_folded)));
+                        if (stream_chain_output && output_started && step_folded && !folded_sent) {
+                            folded_sent = true;
+                            m_connection.write(session_update(session.record.id,
+                                                              chain_output_update({}, plain_output, output_id, true)));
+                        }
                         m_connection.write(session_update(
                           session.record.id,
                           message_meta_update(output_id,

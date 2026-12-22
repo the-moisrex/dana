@@ -1,7 +1,7 @@
 #include "catalog_snapshot.hpp"
 
 #include "tool_call.hpp"
-#include "tool_registry.hpp"
+#include "tool_descriptor.hpp"
 
 namespace dana {
 

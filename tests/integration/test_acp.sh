@@ -191,22 +191,48 @@ assert scripts and scripts[-1] == '.note "hello context"\n.note second\n', scrip
 assert contexts and contexts[-1] == "second\n", contexts
 
 message, updates = prompt(5, '.cli "printf hello-cli"')
-outputs = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_output"]
-assert outputs and outputs[-1] == "hello-cli\n", outputs
-assert [u for u in updates if u["sessionUpdate"] == "chain_output"][-1].get("plain") is True
-assert [u for u in updates if u["sessionUpdate"] == "chain_output"][-1].get("folded") is True
+chunks = [u for u in updates if u["sessionUpdate"] == "chain_output"]
+assert chunks and "".join(u["content"]["text"] for u in chunks) == "hello-cli\n", chunks
+assert chunks[-1].get("plain") is True
+assert chunks[-1].get("folded") is True
 
 # A writer command stays expanded; a read-only command asks the client to fold.
 message, updates = prompt(13, '.cli "cp --version"')
 assert message["result"]["stopReason"] == "end_turn", message
-outputs = [u for u in updates if u["sessionUpdate"] == "chain_output"]
-assert outputs and outputs[-1].get("plain") is True, outputs
-assert not outputs[-1].get("folded", False), outputs[-1]
+chunks = [u for u in updates if u["sessionUpdate"] == "chain_output"]
+assert chunks and "".join(u["content"]["text"] for u in chunks), chunks
+assert chunks[-1].get("plain") is True, chunks
+assert not chunks[-1].get("folded", False), chunks[-1]
 
 message, updates = prompt(14, ".read long.txt")
 assert message["result"]["stopReason"] == "end_turn", message
-outputs = [u for u in updates if u["sessionUpdate"] == "chain_output"]
-assert outputs and outputs[-1].get("folded") is True, outputs
+chunks = [u for u in updates if u["sessionUpdate"] == "chain_output"]
+assert chunks and "".join(u["content"]["text"] for u in chunks), chunks
+assert chunks[-1].get("folded") is True, chunks
+
+# Output streams as it is produced: the first chunk must arrive well before the
+# command exits, not in one buffered update at the end.
+send({"jsonrpc": "2.0", "id": 15, "method": "session/prompt",
+      "params": {"sessionId": session_id,
+                 "prompt": [{"type": "text", "text": ".cli seq 1 2; sleep 1; seq 3 4"}]}})
+first_chunk_at = None
+response_at = None
+streamed = []
+while True:
+    message = recv()
+    now = time.monotonic()
+    if message.get("id") == 15:
+        response_at = now
+        break
+    if message.get("method") == "session/update":
+        update = message["params"]["update"]
+        if update["sessionUpdate"] == "chain_output":
+            streamed.append(update["content"]["text"])
+            if first_chunk_at is None and update["content"]["text"]:
+                first_chunk_at = now
+assert response_at is not None and first_chunk_at is not None
+assert "".join(streamed) == "1\n2\n3\n4\n", streamed
+assert response_at - first_chunk_at >= 0.5, f"output was buffered: {response_at - first_chunk_at:.2f}s"
 
 # A modifier-only `.spp` continues the symbols from an earlier submission, and
 # the carried facts survive a session reload.
@@ -218,7 +244,7 @@ response_for(10)
 message, updates = prompt(11, ".spp +deps.all")
 assert message["result"]["stopReason"] == "end_turn", message
 outputs = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_output"]
-assert outputs and "Dependencies" in outputs[-1], outputs
+assert outputs and "Dependencies" in "".join(outputs), outputs
 
 message, _ = prompt(6, ".reply")
 assert "error" in message, message

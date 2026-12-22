@@ -24,6 +24,7 @@ endif()
 option(DANA_ENABLE_ASAN "Build with AddressSanitizer" OFF)
 option(DANA_BUILD_TESTS "Build unit and integration tests" OFF)
 option(DANA_UNITY_BUILD "Compile dana_lib with unity (batch) builds" OFF)
+option(DANA_FULL_PCH "Include project headers in the precompiled header (faster clean builds, slower incremental)" OFF)
 option(DANA_USE_CCACHE "Use ccache as the compiler launcher when available" ON)
 
 if (DANA_USE_CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
@@ -240,9 +241,16 @@ target_precompile_headers(dana_lib PRIVATE
         <utility>
         <vector>
         <nlohmann/json.hpp>
-        "runtime/tool_registry.hpp"
-        "runtime/tool_call.hpp"
 )
+
+# Project headers change frequently; including them in the PCH makes every edit
+# rebuild the whole engine. Enable this only for clean/CI builds.
+if (DANA_FULL_PCH)
+    target_precompile_headers(dana_lib PRIVATE
+            "runtime/tool_descriptor.hpp"
+            "runtime/tool_call.hpp"
+    )
+endif()
 
 target_compile_features(dana_lib PUBLIC cxx_std_26)
 target_include_directories(dana_lib PUBLIC

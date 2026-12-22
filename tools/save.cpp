@@ -1,8 +1,9 @@
 #include "../core/env.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <atomic>
 #include <cctype>

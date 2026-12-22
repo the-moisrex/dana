@@ -1,8 +1,9 @@
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <filesystem>
 #include <string>

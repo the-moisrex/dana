@@ -2,6 +2,7 @@
 
 #include "../ai/providers/registry.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/terminal.hpp"
 #include "../runtime/tool_registry.hpp"

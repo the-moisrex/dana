@@ -1,7 +1,8 @@
 #include "../core/process.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/stage.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "core/git.hpp"
 
 #include <algorithm>

@@ -1,4 +1,5 @@
 #include "../core/process.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/schema.hpp"

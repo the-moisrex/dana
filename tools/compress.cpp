@@ -3,6 +3,7 @@
 #include "../core/fs.hpp"
 #include "../extract/langs.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
@@ -11,7 +12,7 @@
 #include "../runtime/project.hpp"
 #include "../runtime/signals.hpp"
 #include "../runtime/stage.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <array>
 #include <filesystem>

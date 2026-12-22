@@ -1,5 +1,6 @@
 #include "../core/clipboard.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/basic_context.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "core/strings.hpp"
 
 #include <algorithm>

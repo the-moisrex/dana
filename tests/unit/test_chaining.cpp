@@ -1,5 +1,7 @@
 #include "../../runtime/agent.hpp"
+#include "../../runtime/basic_context.hpp"
 #include "../../runtime/chaining.hpp"
+#include "../../runtime/stage.hpp"
 #include "../../runtime/tool_registry.hpp"
 #include "../../tools/tse_data.hpp"
 

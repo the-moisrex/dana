@@ -1,7 +1,8 @@
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/stage.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <ostream>
 #include <string>

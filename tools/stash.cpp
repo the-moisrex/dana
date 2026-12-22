@@ -4,12 +4,13 @@
 #include "../core/sanitize.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/completion.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/terminal.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
 #include <filesystem>

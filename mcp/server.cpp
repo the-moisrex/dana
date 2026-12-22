@@ -2,6 +2,7 @@
 
 #include "../core/environment.hpp"
 #include "../runtime/basic_context.hpp"
+#include "../runtime/catalog_context.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/policy.hpp"
 #include "../runtime/schema.hpp"

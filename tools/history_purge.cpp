@@ -1,9 +1,10 @@
 #include "../core/env.hpp"
 #include "../core/state.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/history.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
 #include <array>

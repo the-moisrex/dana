@@ -1,9 +1,11 @@
 #include "../mcp/mcp_client.hpp"
+#include "../runtime/basic_context.hpp"
+#include "../runtime/catalog_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_call.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "../runtime/tool_exec.hpp"
-#include "../runtime/tool_registry.hpp"
 
 #include <cstddef>
 #include <cstdint>

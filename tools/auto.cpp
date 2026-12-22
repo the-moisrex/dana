@@ -1,6 +1,7 @@
 #include "../core/clipboard.hpp"
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/tool_registry.hpp"
 

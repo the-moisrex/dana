@@ -2,6 +2,7 @@
 
 #include "../core/env.hpp"
 #include "../core/lsp/transport.hpp"
+#include "../runtime/catalog_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_registry.hpp"

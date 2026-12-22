@@ -1,5 +1,6 @@
 #include "stage.hpp"
 
+#include "./basic_context.hpp"
 #include "invoke.hpp"
 #include "tool_registry.hpp"
 #include "tool_result.hpp"

@@ -1,10 +1,12 @@
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/ask_bridge.hpp"
 #include "../runtime/basic_context.hpp"
+#include "../runtime/catalog_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/permission.hpp"
 #include "../runtime/tool_call.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <array>
 #include <chrono>
@@ -29,56 +31,6 @@ Options:
 
     namespace {
         constexpr auto kCliTimeout = std::chrono::seconds{30};
-
-        // Streaming equivalent of trim_context_nl: hold trailing newlines until
-        // more content proves they are interior, then end with exactly one.
-        class output_normalizer {
-          public:
-            template <typename Emit>
-            void feed(std::string_view chunk, Emit const& emit) {
-                if (chunk.empty()) {
-                    return;
-                }
-                m_seen          = true;
-                std::size_t pos = 0;
-                while (pos < chunk.size()) {
-                    if (chunk.at(pos) == '\n') {
-                        m_pending_newlines += '\n';
-                        ++pos;
-                        continue;
-                    }
-                    if (!m_pending_newlines.empty()) {
-                        emit(m_pending_newlines);
-                        m_pending_newlines.clear();
-                    }
-                    std::size_t end = pos;
-                    while (end < chunk.size() && chunk.at(end) != '\n') {
-                        ++end;
-                    }
-                    emit(chunk.substr(pos, end - pos));
-                    pos = end;
-                }
-            }
-
-            template <typename Emit>
-            void finish(Emit const& emit) {
-                if (!m_seen) {
-                    return;
-                }
-                while (!m_pending_newlines.empty() && m_pending_newlines.back() == '\n') {
-                    m_pending_newlines.pop_back();
-                }
-                if (!m_pending_newlines.empty()) {
-                    emit(m_pending_newlines);
-                    m_pending_newlines.clear();
-                }
-                emit("\n");
-            }
-
-          private:
-            std::string m_pending_newlines;
-            bool        m_seen = false;
-        };
     } // namespace
 
     static node_task execute_cli() {
@@ -116,29 +68,26 @@ Options:
         context.set_folded(permission::shell_input_is_read_only(nlohmann::json{
           {"command", command},
         }));
+        // Report the fold state before the first output chunk so a streaming
+        // client tags every chunk with the final value (the dispatcher's
+        // post-segment report arrives after the output).
+        ask_bridge::output_folded(context.folded());
 
         std::vector<std::string> const argv{"bash", "-c", "eval \"$0\" 2>&1", command};
         process::process_stream        stream(argv, std::string(context.input().text()), kCliTimeout);
 
-        output_normalizer normalizer;
+        // Stream the raw chunks as they arrive. Normalizing trailing newlines
+        // here would hold each line's terminator until the next line starts,
+        // stalling the live writer (which flushes per newline). The captured
+        // result is normalized once the command finishes instead.
         while (auto chunk = stream.read_stdout()) {
-            std::vector<std::string> parts;
-            normalizer.feed(*chunk, [&](std::string_view text) {
-                parts.emplace_back(text);
-            });
-            for (auto const& part : parts) {
-                co_yield std::string_view(part);
-            }
-        }
-        std::vector<std::string> tail;
-        normalizer.finish([&](std::string_view text) {
-            tail.emplace_back(text);
-        });
-        for (auto const& part : tail) {
-            co_yield std::string_view(part);
+            co_yield std::move(*chunk);
         }
 
         auto const res = stream.wait();
+        if (!context.out().empty()) {
+            context.set_output(trim_context_nl(context.out(), std::nullopt));
+        }
         if (res.exit_code != 0) {
             if (!context.out().empty() && !context.out().ends_with('\n')) {
                 co_yield std::string_view("\n");

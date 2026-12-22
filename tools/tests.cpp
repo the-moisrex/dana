@@ -1,4 +1,4 @@
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 constexpr std::string_view prompt = R"PROMPT(Review this code and identify the highest-value missing tests.
 Focus on edge cases, regressions, error handling, boundary conditions, invalid input, and behavior that looks easy to break.

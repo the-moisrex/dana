@@ -37,6 +37,7 @@ cmake --preset default && cmake --build --preset default -j 8                 # 
 cmake --preset dev && cmake --build --preset dev -j 8                         # Debug (no tests)
 cmake --preset dev-tests && cmake --build --preset dev-tests -j 8
 ctest --preset dev                                                            # Debug + tests
+cmake --preset dev-clean && cmake --build --preset dev-clean -j 8            # Debug + full project PCH (clean/CI)
 cmake --preset dev-asan && cmake --build --preset dev-asan -j 8
 ctest --preset dev-asan                                                       # ASan + tests
 clang-format -i $(git ls-files '*.cpp' '*.hpp')
@@ -53,7 +54,11 @@ warning-free under **both GCC and clang**. AddressSanitizer is opt-in via
 `-DDANA_ENABLE_ASAN=ON` (the `dev-asan` preset), and tests are opt-in via
 `-DDANA_BUILD_TESTS=ON` (the `dev-tests` and `dev-asan` presets). `dana_lib`
 uses a precompiled header for the standard library and nlohmann; set
-`-DDANA_UNITY_BUILD=ON` to also batch its translation units. `.clang-tidy` is
+`-DDANA_FULL_PCH=ON` (the `dev-clean` preset) to also precompile the stable
+project tool headers for faster clean builds, and `-DDANA_UNITY_BUILD=ON` to
+batch its translation units. Tools declare descriptors via
+`runtime/tool_descriptor.hpp`; `runtime/tool_registry.hpp` is for registry
+queries and internals, so keep it out of frequently-included headers. `.clang-tidy` is
 warnings-as-errors; the whole tree must stay clang-format clean.
 
 See `tool-development` for the full workflow and the tool-registration

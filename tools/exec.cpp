@@ -2,6 +2,7 @@
 #include "../core/process.hpp"
 #include "../extract/render.hpp"
 #include "../runtime/agent.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/chaining.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/extract.hpp"

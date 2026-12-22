@@ -1,4 +1,4 @@
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "tse_find_impl.hpp"
 
 namespace dana {

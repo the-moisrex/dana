@@ -1,5 +1,7 @@
 #include "tool_exec.hpp"
 
+#include "./basic_context.hpp"
+#include "./catalog_context.hpp"
 #include "background.hpp"
 #include "co_task.hpp"
 #include "errors.hpp"

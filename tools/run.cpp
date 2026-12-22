@@ -1,10 +1,12 @@
 #include "../core/fs.hpp"
 #include "../core/sanitize.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/signals.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/stage.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/run_tool.hpp"
 
 #include <array>

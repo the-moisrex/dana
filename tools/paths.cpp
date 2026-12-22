@@ -2,9 +2,10 @@
 #include "../core/git.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/paths_extract.hpp"
 
 #include <algorithm>

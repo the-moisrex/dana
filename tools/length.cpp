@@ -1,6 +1,7 @@
 #include "../core/strings.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/completion.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
 #include <cctype>

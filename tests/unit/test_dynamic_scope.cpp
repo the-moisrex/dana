@@ -6,7 +6,7 @@
 #include "../../runtime/dynamic_scope.hpp"
 #include "../../runtime/invoke.hpp"
 #include "../../runtime/stage.hpp"
-#include "../../runtime/tool_registry.hpp"
+#include "../../runtime/tool_descriptor.hpp"
 
 #include <csignal>
 #include <fcntl.h>

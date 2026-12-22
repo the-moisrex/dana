@@ -1,6 +1,7 @@
 #include "naming.hpp"
 
 #include "../ai/providers/registry.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/tool_registry.hpp"
 #include "nodes.hpp"
 

@@ -1,10 +1,11 @@
 #include "../core/strings.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/completion.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/stash.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
 #include <format>

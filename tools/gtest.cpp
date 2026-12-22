@@ -1,4 +1,4 @@
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 constexpr std::string_view prompt =
   R"PROMPT(Write comprehensive unit tests for the following C++ code using Google Test (gtest).

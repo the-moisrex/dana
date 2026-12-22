@@ -12,11 +12,12 @@
 #include "../core/lsp/session.hpp"
 #include "../core/lsp/uri.hpp"
 #include "../core/strings.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
 #include "../runtime/stage.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <chrono>
 #include <cstddef>

@@ -1,6 +1,6 @@
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 #include <fstream>
 #include <iterator>

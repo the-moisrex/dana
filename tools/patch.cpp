@@ -9,10 +9,11 @@
 // action, so a project that allows `edit` allows `patch` too, and the same
 // resource paths are what the policy sees.
 
+#include "../runtime/basic_context.hpp"
 #include "../runtime/catalog_context.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_call.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "../runtime/tool_result.hpp"
 
 #include <algorithm>

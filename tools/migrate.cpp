@@ -1,4 +1,5 @@
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/basic_context.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 constexpr std::string_view prompt = R"PROMPT(You are a code migration expert.
 Help migrate the provided code from its current state to the target framework, API, or language version.

@@ -1,3 +1,5 @@
+#include "../runtime/basic_context.hpp"
+#include "../runtime/catalog_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/schema.hpp"
 #include "../runtime/schema_normalize.hpp"

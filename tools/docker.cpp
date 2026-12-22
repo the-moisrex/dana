@@ -1,4 +1,4 @@
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 constexpr std::string_view prompt = R"PROMPT(You are a Docker and container infrastructure expert.
 Review the provided Dockerfiles, docker-compose files, or container configurations.

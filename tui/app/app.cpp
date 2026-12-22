@@ -2558,23 +2558,17 @@ namespace dana::tui {
         }
         if (update.kind == "chain_output") {
             // `.cli`, `.list` and friends produce real output, not just context.
-            if (!update.text.empty()) {
-                if (!update.message_id.empty()) {
-                    if (auto* existing = find_entry(update.message_id); existing != nullptr) {
-                        existing->text   += update.text;
-                        existing->folded  = existing->folded || update.folded;
-                    } else {
-                        add_entry(entry_kind::output,
-                                  update.text,
-                                  {},
-                                  {},
-                                  update.message_id,
-                                  update.plain,
-                                  update.folded);
-                    }
-                } else {
-                    add_entry(entry_kind::output, update.text, {}, {}, {}, update.plain, update.folded);
+            // A folded-only update (empty text) still applies to an entry that
+            // was already streamed.
+            if (!update.message_id.empty()) {
+                if (auto* existing = find_entry(update.message_id); existing != nullptr) {
+                    existing->text   += update.text;
+                    existing->folded  = existing->folded || update.folded;
+                    return;
                 }
+            }
+            if (!update.text.empty()) {
+                add_entry(entry_kind::output, update.text, {}, {}, update.message_id, update.plain, update.folded);
             }
             return;
         }

@@ -1,6 +1,6 @@
 #include "chaining.hpp"
 
-#include "tool_registry.hpp"
+#include "tool_descriptor.hpp"
 
 #include <algorithm>
 #include <cctype>

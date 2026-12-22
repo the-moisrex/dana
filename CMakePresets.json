@@ -31,6 +31,14 @@
       }
     },
     {
+      "name": "dev-clean",
+      "inherits": "dev",
+      "binaryDir": "${sourceDir}/build-debug-clean",
+      "cacheVariables": {
+        "DANA_FULL_PCH": "ON"
+      }
+    },
+    {
       "name": "dev-asan",
       "inherits": "dev",
       "binaryDir": "${sourceDir}/build-debug-asan",
@@ -68,6 +76,10 @@
     {
       "name": "dev-tests",
       "configurePreset": "dev-tests"
+    },
+    {
+      "name": "dev-clean",
+      "configurePreset": "dev-clean"
     },
     {
       "name": "dev-asan",

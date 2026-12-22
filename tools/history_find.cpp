@@ -1,4 +1,5 @@
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/history.hpp"
 #include "../runtime/terminal.hpp"

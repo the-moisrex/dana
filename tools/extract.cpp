@@ -1,11 +1,12 @@
 #include "../runtime/extract.hpp"
 
 #include "../extract/render.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "core/strings.hpp"
 
 #include <algorithm>

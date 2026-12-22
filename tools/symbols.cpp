@@ -1,4 +1,4 @@
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 constexpr std::string_view prompt = R"PROMPT(Review the symbols in this code and find bad names that should be renamed.
 Focus on unclear, misleading, overly abbreviated, inconsistent, or non-idiomatic symbol names.

@@ -1,5 +1,6 @@
 // The single per-call executor: typed errors for an unknown tool, bad arguments
 // and a deferred background request, plus the happy path and content bounding.
+#include "../../runtime/basic_context.hpp"
 #include "../../runtime/catalog_context.hpp"
 #include "../../runtime/facts.hpp"
 #include "../../runtime/stage.hpp"

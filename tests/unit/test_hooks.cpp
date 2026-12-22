@@ -4,7 +4,7 @@
 #include "../../runtime/basic_context.hpp"
 #include "../../runtime/hook_registry.hpp"
 #include "../../runtime/invoke.hpp"
-#include "../../runtime/tool_registry.hpp"
+#include "../../runtime/tool_descriptor.hpp"
 
 #include <iostream>
 #include <memory>

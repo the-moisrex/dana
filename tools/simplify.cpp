@@ -1,5 +1,5 @@
 #include "../runtime/args.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 constexpr std::string_view prompt = R"PROMPT(Simplify the code while preserving its existing behavior.
 Look for unnecessary complexity, duplication, and opportunities to make the code easier to read and maintain.

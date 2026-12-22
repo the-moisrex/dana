@@ -4,8 +4,9 @@
 #include "../core/process.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/find_skills.hpp"
 
 #include <algorithm>

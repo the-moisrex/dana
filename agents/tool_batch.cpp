@@ -3,6 +3,7 @@
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
 #include "../runtime/ask_bridge.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/tool_call.hpp"

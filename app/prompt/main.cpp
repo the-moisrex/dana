@@ -1,3 +1,4 @@
+#include "../../runtime/basic_context.hpp"
 #include "acp/agent.hpp"
 #include "agents/naming.hpp"
 #include "core/clipboard.hpp"

@@ -6,7 +6,7 @@
 // tool-specific post-chain work.
 
 #include "stage.hpp"
-#include "tool_registry.hpp"
+#include "tool_descriptor.hpp"
 
 #include <span>
 #include <string_view>

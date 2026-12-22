@@ -2,11 +2,12 @@
 #include "../cpp/guidelines.hpp"
 #include "../cpp/snippet.hpp"
 #include "../cpp/source.hpp"
+#include "../runtime/basic_context.hpp"
 #include "../runtime/completion.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/stage.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "core/strings.hpp"
 
 #include <algorithm>

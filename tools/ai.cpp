@@ -28,8 +28,8 @@
 #include "../runtime/stage.hpp"
 #include "../runtime/terminal.hpp"
 #include "../runtime/tool_call.hpp"
+#include "../runtime/tool_descriptor.hpp"
 #include "../runtime/tool_exec.hpp"
-#include "../runtime/tool_registry.hpp"
 
 #include <algorithm>
 #include <array>

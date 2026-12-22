@@ -1,4 +1,4 @@
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
 
 constexpr std::string_view prompt =
   R"PROMPT(Add comprehensive docstrings to all functions, classes, and methods in the code in the prompt.

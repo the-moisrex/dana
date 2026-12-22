@@ -1,6 +1,7 @@
 #include "tool_call.hpp"
 
 #include "../extract/document.hpp"
+#include "./basic_context.hpp"
 #include "core/strings.hpp"
 #include "errors.hpp"
 #include "schema_normalize.hpp"

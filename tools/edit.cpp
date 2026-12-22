@@ -1,12 +1,15 @@
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
+#include "../runtime/basic_context.hpp"
+#include "../runtime/catalog_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/schema.hpp"
 #include "../runtime/signals.hpp"
 #include "../runtime/tool_call.hpp"
-#include "../runtime/tool_registry.hpp"
+#include "../runtime/tool_descriptor.hpp"
+#include "../runtime/tool_hooks.hpp"
 #include "core/strings.hpp"
 
 #include <algorithm>
