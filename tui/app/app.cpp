@@ -1379,7 +1379,13 @@ namespace dana::tui {
     void app::clear_active_session() {
         if (!busy_ && !session_id_.empty()) {
             std::string error;
-            if (!client_->reset_session(session_id_, error)) {
+            if (client_->reset_session(session_id_, error)) {
+                // The agent kept the session live and reset it in place, so the
+                // next prompt must not try to resume it from the store: reset
+                // dropped the stored row (empty record), which would make
+                // `session/resume` fail with "session not found".
+                needs_resume_ = false;
+            } else {
                 // The agent may not hold this session yet (a restored tab that
                 // was never resumed). Drop the stored row directly and start a
                 // fresh session so the next prompt does not replay old history.
@@ -2996,7 +3002,7 @@ namespace dana::tui {
             }
             return text;
         }
-        return value.session_id.empty() ? std::string("new") : value.session_id.substr(0, kShortIdLength);
+        return "New session";
     }
 
     void app::load_session_entries(std::vector<entry>& out, std::string_view identifier, bool chain_mode) {

@@ -47,8 +47,7 @@ namespace dana::agents {
     // name (the catalog treats those as absent).
     [[nodiscard]] tool_ref find_tool(std::string_view name);
 
-    class [[nodiscard]] toolset {
-      public:
+    struct [[nodiscard]] toolset {
         // `only` is a whitelist: once set (even empty), a tool outside it is not
         // visible. An unset whitelist means "every registered tool".
         void include(tool_ref tool);

@@ -305,6 +305,7 @@ Produce a structured plan with these sections:
 
     node_task plain_node() {
         auto flags = parse_agent_flags();
+        // todo: why is this check necessary?
         if (flags.agent != "plain") {
             co_await invoke_agent_node(flags.agent);
             co_return;
