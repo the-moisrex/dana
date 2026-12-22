@@ -14,6 +14,7 @@
 #include "../../runtime/stage.hpp"
 
 #include <iostream>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 

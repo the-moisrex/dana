@@ -15,6 +15,7 @@
 #include <exception>
 #include <filesystem>
 #include <format>
+#include <nlohmann/json.hpp>
 #include <print>
 #include <string>
 #include <thread>

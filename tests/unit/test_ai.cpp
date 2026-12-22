@@ -19,6 +19,7 @@
 #include <fstream>
 #include <iostream>
 #include <netinet/in.h>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <sys/socket.h>
 #include <thread>

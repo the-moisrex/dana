@@ -5,7 +5,7 @@
 // A faithful port of `bin/ai/sentinel.py`; self-contained (base64 and the hash
 // live here, so the gate is a plain function of the challenge bytes).
 
-#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
 #include <optional>
 #include <stdexcept>
 #include <string>

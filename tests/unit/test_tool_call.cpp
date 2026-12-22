@@ -5,6 +5,7 @@
 #include "../../runtime/tool_call.hpp"
 
 #include <cstdio>
+#include <nlohmann/json.hpp>
 #include <print>
 #include <string>
 #include <string_view>

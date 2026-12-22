@@ -4,6 +4,7 @@
 #include "../../ai/compaction.hpp"
 
 #include <cstdio>
+#include <nlohmann/json.hpp>
 #include <print>
 #include <string>
 #include <unordered_set>

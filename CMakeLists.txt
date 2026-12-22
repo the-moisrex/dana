@@ -9,6 +9,10 @@ set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS ON)
 
+# The project does not use C++ modules; scanning every TU for module
+# dependencies adds compile overhead and disables unity builds.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     set(IS_GCC TRUE)
     set(IS_CLANG FALSE)
@@ -17,16 +21,30 @@ elseif (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     set(IS_CLANG TRUE)
 endif()
 
+option(DANA_ENABLE_ASAN "Build with AddressSanitizer" OFF)
+option(DANA_BUILD_TESTS "Build unit and integration tests" OFF)
+option(DANA_UNITY_BUILD "Compile dana_lib with unity (batch) builds" OFF)
+option(DANA_USE_CCACHE "Use ccache as the compiler launcher when available" ON)
+
+if (DANA_USE_CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+    find_program(DANA_CCACHE_PROGRAM NAMES ccache sccache)
+    if (DANA_CCACHE_PROGRAM)
+        set(CMAKE_CXX_COMPILER_LAUNCHER "${DANA_CCACHE_PROGRAM}")
+        message(STATUS "Using compiler launcher: ${DANA_CCACHE_PROGRAM}")
+    endif()
+endif()
+
 if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     if (IS_GCC)
-        set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -g3 -Wall -Wpedantic -Wextra -Wconversion -Wshadow -fsanitize=address")
-        set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} -fsanitize=address")
-        set(CMAKE_SHARED_LINKER_FLAGS_DEBUG "${CMAKE_SHARED_LINKER_FLAGS_DEBUG} -fsanitize=address")
+        set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -g -Wall -Wpedantic -Wextra -Wconversion -Wshadow")
     elseif (IS_CLANG)
-        set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -g3 -Wall -Wpedantic -Wextra -Wconversion -Wshadow -fsanitize=address -fno-omit-frame-pointer")
-        set(CMAKE_EXE_LINKER_FLAGS_DEBUG "${CMAKE_EXE_LINKER_FLAGS_DEBUG} -fsanitize=address")
-        set(CMAKE_SHARED_LINKER_FLAGS_DEBUG "${CMAKE_SHARED_LINKER_FLAGS_DEBUG} -fsanitize=address")
+        set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -g -Wall -Wpedantic -Wextra -Wconversion -Wshadow -fno-omit-frame-pointer")
     endif()
+endif()
+
+if (DANA_ENABLE_ASAN)
+    add_compile_options(-fsanitize=address)
+    add_link_options(-fsanitize=address)
 endif()
 
 include(GNUInstallDirs)
@@ -180,6 +198,52 @@ add_library(dana_lib SHARED
 target_sources(dana_lib PRIVATE ${TOOL_ASSET_HPP})
 set_target_properties(dana_lib PROPERTIES OUTPUT_NAME dana)
 
+if (DANA_UNITY_BUILD)
+    # tools/, ai/, toolkit/ and core/lsp/ define file-local helpers in anonymous
+    # namespaces that collide when concatenated; keep them as separate TUs and
+    # batch the rest of the engine.
+    file(GLOB_RECURSE DANA_UNITY_EXCLUDE_SRCS CONFIGURE_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/core/lsp/*.cpp")
+    list(APPEND DANA_UNITY_EXCLUDE_SRCS ${TOOL_SRCS} ${AI_SRCS} ${TOOLKIT_SRCS})
+    set_source_files_properties(${DANA_UNITY_EXCLUDE_SRCS}
+            PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+    set_target_properties(dana_lib PROPERTIES
+            UNITY_BUILD ON
+            UNITY_BUILD_BATCH_SIZE 8)
+endif()
+
+# The standard library and nlohmann headers are the dominant parse cost; every
+# translation unit in the engine shares them, so precompile them once per build.
+target_precompile_headers(dana_lib PRIVATE
+        <algorithm>
+        <array>
+        <chrono>
+        <cstddef>
+        <cstdint>
+        <filesystem>
+        <format>
+        <fstream>
+        <functional>
+        <iostream>
+        <map>
+        <memory>
+        <optional>
+        <print>
+        <ranges>
+        <set>
+        <span>
+        <sstream>
+        <string>
+        <string_view>
+        <unordered_map>
+        <unordered_set>
+        <utility>
+        <vector>
+        <nlohmann/json.hpp>
+        "runtime/tool_registry.hpp"
+        "runtime/tool_call.hpp"
+)
+
 target_compile_features(dana_lib PUBLIC cxx_std_26)
 target_include_directories(dana_lib PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
@@ -253,7 +317,7 @@ target_link_libraries(md.extract PRIVATE dana_lib)
 add_executable(ai.cli app/ai/main.cpp)
 target_link_libraries(ai.cli PRIVATE dana_lib)
 
-if (CMAKE_BUILD_TYPE STREQUAL "Debug")
+if (DANA_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()

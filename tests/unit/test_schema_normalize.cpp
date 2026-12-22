@@ -4,6 +4,7 @@
 #include "../../runtime/schema_normalize.hpp"
 
 #include <iostream>
+#include <nlohmann/json.hpp>
 #include <string_view>
 
 namespace {

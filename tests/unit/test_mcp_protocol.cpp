@@ -3,6 +3,7 @@
 #include "../../mcp/protocol.hpp"
 
 #include <cstdio>
+#include <nlohmann/json.hpp>
 #include <print>
 #include <string>
 

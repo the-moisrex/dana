@@ -14,7 +14,7 @@
 // answered so a resumed turn never re-executes them.
 
 #include <cstddef>
-#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <vector>
 

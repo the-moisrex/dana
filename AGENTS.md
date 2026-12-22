@@ -33,9 +33,12 @@ location for OpenCode and other agent tools, so no config file is needed.
 ## Quick start
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 8   # Release
-cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
-cmake --build build-debug -j 8 && ctest --test-dir build-debug               # Debug + tests
+cmake --preset default && cmake --build --preset default -j 8                 # Release (Ninja + ccache)
+cmake --preset dev && cmake --build --preset dev -j 8                         # Debug (no tests)
+cmake --preset dev-tests && cmake --build --preset dev-tests -j 8
+ctest --preset dev                                                            # Debug + tests
+cmake --preset dev-asan && cmake --build --preset dev-asan -j 8
+ctest --preset dev-asan                                                       # ASan + tests
 clang-format -i $(git ls-files '*.cpp' '*.hpp')
 clang-format --dry-run -Werror $(git ls-files '*.cpp' '*.hpp')
 clang-tidy -p build $(git ls-files '*.cpp' ':!tests')                        # zero findings
@@ -45,11 +48,13 @@ cmake --install build --prefix "$HOME/.local" --component prompt              # 
 
 The build type is **not** defaulted (only the `Debug` branch adds the warning
 flags), so pass `-DCMAKE_BUILD_TYPE=Release` for the installed binary. `Debug`
-adds `-g3 -Wall -Wpedantic -Wextra -Wconversion -Wshadow -fsanitize=address`
-and must stay warning-free under **both GCC and clang**. `enable_testing()` and
-`add_subdirectory(tests)` only run in a `Debug` build, so use `build-debug` for
-`ctest`. `.clang-tidy` is warnings-as-errors; the whole tree must stay
-clang-format clean.
+adds `-g -Wall -Wpedantic -Wextra -Wconversion -Wshadow` and must stay
+warning-free under **both GCC and clang**. AddressSanitizer is opt-in via
+`-DDANA_ENABLE_ASAN=ON` (the `dev-asan` preset), and tests are opt-in via
+`-DDANA_BUILD_TESTS=ON` (the `dev-tests` and `dev-asan` presets). `dana_lib`
+uses a precompiled header for the standard library and nlohmann; set
+`-DDANA_UNITY_BUILD=ON` to also batch its translation units. `.clang-tidy` is
+warnings-as-errors; the whole tree must stay clang-format clean.
 
 See `tool-development` for the full workflow and the tool-registration
 contract.

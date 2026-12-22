@@ -8,6 +8,7 @@
     {
       "name": "default",
       "binaryDir": "${sourceDir}/build",
+      "generator": "Ninja",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
@@ -17,18 +18,42 @@
       "inherits": "default",
       "binaryDir": "${sourceDir}/build-debug",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "DANA_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "dev-tests",
+      "inherits": "dev",
+      "binaryDir": "${sourceDir}/build-debug-tests",
+      "cacheVariables": {
+        "DANA_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "dev-asan",
+      "inherits": "dev",
+      "binaryDir": "${sourceDir}/build-debug-asan",
+      "cacheVariables": {
+        "DANA_BUILD_TESTS": "ON",
+        "DANA_ENABLE_ASAN": "ON"
       }
     },
     {
       "name": "dev-clang",
       "inherits": "dev",
-      "binaryDir": "${sourceDir}/build-clang-debug"
+      "binaryDir": "${sourceDir}/build-clang-debug",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
     },
     {
       "name": "clang",
       "inherits": "default",
-      "binaryDir": "${sourceDir}/build-clang"
+      "binaryDir": "${sourceDir}/build-clang",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
     }
   ],
   "buildPresets": [
@@ -39,12 +64,27 @@
     {
       "name": "dev",
       "configurePreset": "dev"
+    },
+    {
+      "name": "dev-tests",
+      "configurePreset": "dev-tests"
+    },
+    {
+      "name": "dev-asan",
+      "configurePreset": "dev-asan"
     }
   ],
   "testPresets": [
     {
       "name": "dev",
-      "configurePreset": "dev",
+      "configurePreset": "dev-tests",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "dev-asan",
+      "configurePreset": "dev-asan",
       "output": {
         "outputOnFailure": true
       }
