@@ -382,8 +382,8 @@ namespace dana {
 
         // Flags first (they are what an empty prefix mostly wants), then whatever
         // the prompt knows about its own operands.
-        auto const        rendered = desc.render_help_fn();
-        std::string_view const help = rendered.view();
+        auto const             rendered = desc.render_help_fn();
+        std::string_view const help     = rendered.view();
         if (!after_flag) {
             completion::write_help_flags(out, prefix, help);
         }

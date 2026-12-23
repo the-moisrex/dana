@@ -37,7 +37,7 @@ namespace dana {
         for (auto const* desc : sorted) {
             output += std::format("=== {} ===\n", std::string(desc->name));
 
-            std::string body = desc->render_help_fn();
+            std::string body(desc->render_help_fn().view());
             if (body.empty()) {
                 body = "(no help)";
             }

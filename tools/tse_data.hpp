@@ -335,7 +335,7 @@ namespace dana::tse_data {
             if (cfg.inputs.empty()) {
                 cfg.failed  = true;
                 cfg.error   = pfx + "no symbol given and no identifier found in the chain or clipboard\n";
-                cfg.error  += help_fn();
+                cfg.error  += help_fn().view();
                 return cfg;
             }
         }

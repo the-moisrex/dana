@@ -156,7 +156,9 @@ namespace dana {
 
         // A `help_text` holding static text is itself the callable stored in
         // `render_help_fn`; calling it yields a copy of the view, not an allocation.
-        [[nodiscard]] help_text operator()() const { return *this; }
+        [[nodiscard]] help_text operator()() const {
+            return *this;
+        }
 
         // Factory form: `as_help(text)`.
         [[nodiscard]] constexpr help_text operator()(std::string_view const text) const noexcept {
@@ -192,7 +194,7 @@ namespace dana {
         std::copyable_function<help_text() const> render_help_fn = noop_help;
         // Middleware entry (D10): every tool is a node function over the merged
         // invocation context.
-        node_fn step_fn                                            = noop;
+        node_fn step_fn                                          = noop;
 
         chain_role role = chain_role::normal;
 
