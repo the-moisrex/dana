@@ -260,7 +260,7 @@ namespace dana {
                 return *desc.input;
             }
             auto const help = desc.render_help_fn();
-            return schema::from_help(help);
+            return schema::from_help(help.view());
         }
 
         // The model-facing description: the context-dependent summary when a

@@ -26,8 +26,7 @@ namespace dana::tui {
     [[nodiscard]] double history_score(history_entry const& entry, std::int64_t now_ms);
 
     // Highest score first; ties break by last_used, uses, then text.
-    [[nodiscard]] std::vector<history_entry>
-    rank_history(std::vector<history_entry> entries, std::int64_t now_ms);
+    [[nodiscard]] std::vector<history_entry> rank_history(std::vector<history_entry> entries, std::int64_t now_ms);
 
     // Add one use of `text`, updating its count and last-used timestamp.
     void record_history_use(std::vector<history_entry>& entries, std::string_view text, std::int64_t now_ms);

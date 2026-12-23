@@ -84,6 +84,17 @@ namespace {
         check(editor.history_active(), "history_jump enters history browsing");
     }
 
+    void test_history_set_replaces_order() {
+        input editor;
+        editor.history_add("ignored");
+        editor.history_set({"older", "preferred"});
+        check(editor.history().size() == 2, "history_set replaces the list");
+        check(editor.history_prev(), "history_prev works after history_set");
+        check(editor.text() == "preferred", "history_set keeps back() as the first recalled entry");
+        editor.history_prev();
+        check(editor.text() == "older", "history_set preserves the supplied order");
+    }
+
     void test_history_keeps_draft() {
         input editor;
         editor.history_add("old command");
@@ -122,6 +133,7 @@ int main() {
     test_multiline_and_motion();
     test_cursor_row_col();
     test_history();
+    test_history_set_replaces_order();
     test_history_keeps_draft();
     test_row_count();
     test_utf8_motion();

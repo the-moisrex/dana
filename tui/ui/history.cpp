@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <utility>
@@ -137,8 +139,8 @@ namespace dana::tui {
         json array = json::array();
         for (auto const& entry : entries) {
             array.push_back(json{
-              {"text", entry.text},
-              {"uses", entry.uses},
+              {     "text",      entry.text},
+              {     "uses",      entry.uses},
               {"last_used", entry.last_used},
             });
         }
@@ -159,17 +161,37 @@ namespace dana::tui {
             if (text == item.end() || !text->is_string() || text->get<std::string>().empty()) {
                 return std::nullopt;
             }
-            auto const uses       = item.find("uses");
-            auto const last_used  = item.find("last_used");
-            if (uses == item.end() || !uses->is_number_unsigned() || last_used == item.end() ||
+            auto const uses      = item.find("uses");
+            auto const last_used = item.find("last_used");
+            if (uses == item.end() || !uses->is_number_integer() || last_used == item.end() ||
                 !last_used->is_number_integer())
             {
                 return std::nullopt;
             }
+            std::uint64_t use_count = 0;
+            if (uses->is_number_unsigned()) {
+                use_count = uses->get<std::uint64_t>();
+            } else {
+                auto const signed_uses = uses->get<std::int64_t>();
+                if (signed_uses < 0) {
+                    return std::nullopt;
+                }
+                use_count = static_cast<std::uint64_t>(signed_uses);
+            }
+            std::int64_t timestamp = 0;
+            if (last_used->is_number_unsigned()) {
+                auto const unsigned_time = last_used->get<std::uint64_t>();
+                if (unsigned_time > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+                    return std::nullopt;
+                }
+                timestamp = static_cast<std::int64_t>(unsigned_time);
+            } else {
+                timestamp = last_used->get<std::int64_t>();
+            }
             entries.push_back(history_entry{
               .text      = text->get<std::string>(),
-              .uses      = uses->get<std::uint64_t>(),
-              .last_used = last_used->get<std::int64_t>(),
+              .uses      = use_count,
+              .last_used = timestamp,
             });
         }
         return entries;
@@ -179,8 +201,8 @@ namespace dana::tui {
         // FNV-1a, fixed here rather than `std::hash` so the key is stable
         // across runs and standard libraries.
         std::uint64_t hash = 14'695'981'039'346'656'037ULL;
-        for (unsigned char const byte : directory) {
-            hash ^= static_cast<std::uint64_t>(byte);
+        for (char const value : directory) {
+            hash ^= static_cast<std::uint64_t>(static_cast<unsigned char>(value));
             hash *= 1'099'511'628'211ULL;
         }
         char buffer[17];

@@ -393,15 +393,19 @@ and falls back to the first user line.
 
 ### History
 
-`input` keeps the composer history in memory. `app::start` derives it from the
-stored user messages of the current directory's sessions (`state::list_sessions`
-plus `state::session_messages`, newest 500, oldest-first). Messages are used
-because chain submissions are stored as session messages, not turn rows, so
-reading turns left Ctrl+R empty in the default chain mode. `record_history` only
-adds the just-submitted text in memory. The `Ctrl+R` overlay fuzzy-searches the
-entries (`fuzzy_match`), collapsing repeated commands to their newest
-occurrence, Up/Down move, Enter inserts the selected entry into the composer,
-Esc closes, and Ctrl+R again cycles to the next match.
+Command history is a per-directory frecency table in `tui/ui/history.*`:
+`history_entry{text, uses, last_used}` (epoch ms), ranked by
+`uses * 0.5^(age / 7d)`. It is persisted in the unified state store's `kv` table
+under `history_storage_key(cwd)` (`tui.history.v1.<fnv64>`). On first load for a
+directory (or a corrupt payload), `app::load_history` seeds usage counts from
+the stored user messages of that directory's sessions, then persists them;
+after that the kv record is authoritative, so usage survives the session window.
+`record_history` increments `uses`, updates `last_used`, prunes to 500 entries,
+persists, and rebuilds the composer order. Both Up/Down and the `Ctrl+R` overlay
+use the same ranking: the composer list is ascending score so `back()` is the
+most preferred, while the overlay fuzzy-searches with match quality first and
+frecency as the tie-break. Up/Down move, Enter inserts, Esc closes, and Ctrl+R
+again cycles to the next match.
 
 ### Reloaded sessions
 

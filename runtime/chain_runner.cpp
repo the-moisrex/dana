@@ -407,7 +407,7 @@ namespace dana {
 
         dana::segment_outcome render_help_result(dana::tool_descriptor const& desc) {
             dana::segment_outcome outcome;
-            auto                  clean = dana::sanitize::sanitize(desc.render_help_fn());
+            auto                  clean = dana::sanitize::sanitize(desc.render_help_fn().view());
             outcome.out                 = std::move(clean.text);
             outcome.redacted            = clean.redacted;
             return outcome;

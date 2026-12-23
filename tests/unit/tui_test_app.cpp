@@ -1240,6 +1240,28 @@ namespace {
         check(applied.find("git commit -m fix") != std::string::npos, "Enter inserts the match into the composer");
     }
 
+    void test_history_ranks_by_usage_count() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = scratch().string();
+
+        app ui(term, client, options);
+        for (std::string_view const message : {"old command", "frequent", "old command", "frequent", "frequent"}) {
+            type_text(ui, message);
+            ui.handle_key(special(key_kind::enter));
+        }
+
+        ui.handle_key(ctrl_key(U'l'));
+        ui.handle_key(ctrl_key(U'r'));
+        std::string const rendered     = render_text(ui);
+        int const         frequent_row = row_of(rendered, "frequent");
+        int const         old_row      = row_of(rendered, "old command");
+        check(frequent_row >= 0 && old_row >= 0, "both history entries are shown");
+        check(frequent_row < old_row, "the more frequently used command ranks above the older one");
+    }
+
     void test_history_search_hides_duplicates() {
         terminal_session term;
         term.set_size(80, 24);
@@ -2305,6 +2327,7 @@ int main() {
     test_up_recalls_history_with_a_draft();
     test_word_backspace_in_composer();
     test_ctrl_r_searches_history_fuzzily();
+    test_history_ranks_by_usage_count();
     test_history_search_hides_duplicates();
     test_scrolling_requests_full_redraw();
     test_user_message_renders_inline_markdown();

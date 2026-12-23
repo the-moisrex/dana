@@ -8,6 +8,7 @@
 #include "../markdown/markdown.hpp"
 #include "../text.hpp"
 #include "../ui/fuzzy.hpp"
+#include "../ui/history.hpp"
 
 #include <algorithm>
 #include <array>
@@ -22,7 +23,7 @@
 #include <ranges>
 #include <string>
 #include <string_view>
-#include <unordered_set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,12 @@ namespace dana::tui {
     namespace {
 
         using dana::text::trim_view;
+
+        std::int64_t history_now_ms() {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(
+                     std::chrono::system_clock::now().time_since_epoch())
+              .count();
+        }
 
         constexpr double      kSecondsPerMinute = 60.0;
         constexpr double      kSecondsPerHour   = 3600.0;
@@ -2472,29 +2479,48 @@ namespace dana::tui {
     }
 
     void app::record_history(std::string const& text) {
-        // The durable copy is the turn the agent stores; this only keeps the
-        // in-session completion list current.
-        composer_.history_add(text);
+        if (text.empty()) {
+            return;
+        }
+        // Monotonic within a millisecond so two submissions in the same tick
+        // still keep a deterministic newest-first order.
+        std::int64_t now = history_now_ms();
+        for (auto const& item : history_entries_) {
+            now = std::max(now, item.last_used + 1);
+        }
+        record_history_use(history_entries_, text, now);
+        prune_history(history_entries_, static_cast<std::size_t>(kHistoryLimit), now);
+        persist_history();
+        sync_composer_history();
     }
 
     void app::load_history() {
+        history_entries_.clear();
         if (options_.cwd.empty()) {
+            sync_composer_history();
             return;
         }
-        // Chain submissions are stored as session messages, not turn rows (only
-        // provider-mode chat writes a turn), so read the user messages of every
-        // stored session in this directory. This is what makes Ctrl+R useful
-        // after a restart in the default chain mode.
+
+        std::string error;
+        auto const  raw = state::kv_get(history_storage_key(options_.cwd), error);
+        if (raw) {
+            if (auto parsed = deserialize_history(*raw)) {
+                history_entries_ = std::move(*parsed);
+                auto const now   = history_now_ms();
+                prune_history(history_entries_, static_cast<std::size_t>(kHistoryLimit), now);
+                sync_composer_history();
+                return;
+            }
+        }
+
+        // First run for this directory (or a corrupt payload): seed usage from
+        // the stored user messages, which carry their own timestamps.
         state::session_filter filter;
         filter.directory = options_.cwd;
         filter.kind      = "tui";
         filter.limit     = static_cast<std::size_t>(kHistorySessionLimit);
-        std::string error;
-        auto        sessions = state::list_sessions(filter, error);
+        auto sessions    = state::list_sessions(filter, error);
 
-        std::vector<std::string> inputs;
-        // Newest first from the store; walk oldest first so the composer sees
-        // the same order it would have built live.
         for (auto const& session : std::views::reverse(sessions)) {
             for (auto const& message : state::session_messages(session.id, error)) {
                 if (message.role != "user") {
@@ -2503,16 +2529,34 @@ namespace dana::tui {
                 auto const  data = nlohmann::json::parse(message.data, nullptr, false);
                 std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
                 if (!text.empty()) {
-                    inputs.push_back(std::move(text));
+                    seed_history_use(history_entries_, text, message.time_created * 1000);
                 }
             }
         }
-        if (inputs.size() > static_cast<std::size_t>(kHistoryLimit)) {
-            inputs.erase(inputs.begin(), inputs.end() - kHistoryLimit);
+        auto const now = history_now_ms();
+        prune_history(history_entries_, static_cast<std::size_t>(kHistoryLimit), now);
+        persist_history();
+        sync_composer_history();
+    }
+
+    void app::persist_history() {
+        if (options_.cwd.empty()) {
+            return;
         }
-        for (auto const& text : inputs) {
-            composer_.history_add(text);
+        std::string error;
+        (void) state::kv_set(history_storage_key(options_.cwd), serialize_history(history_entries_), error);
+    }
+
+    void app::sync_composer_history() {
+        auto const               now    = history_now_ms();
+        auto const               ranked = rank_history(history_entries_, now);
+        std::vector<std::string> ordered;
+        ordered.reserve(ranked.size());
+        // The composer walks history from back() as the most preferred entry.
+        for (auto it = ranked.rbegin(); it != ranked.rend(); ++it) {
+            ordered.push_back(it->text);
         }
+        composer_.history_set(std::move(ordered));
     }
 
     void app::open_history_search() {
@@ -2524,34 +2568,8 @@ namespace dana::tui {
     }
 
     void app::refresh_history_matches() {
-        history_matches_.clear();
-        auto const&                              entries = composer_.history();
-        std::vector<std::pair<int, std::size_t>> scored;
-        scored.reserve(entries.size());
-        // Walk newest to oldest and keep only the first (newest) occurrence of
-        // each distinct entry, so repeated commands appear once in the box.
-        std::unordered_set<std::string_view> seen;
-        for (std::size_t offset = entries.size(); offset > 0; --offset) {
-            std::size_t const index = offset - 1;
-            if (!seen.insert(entries.at(index)).second) {
-                continue;
-            }
-            auto const result = fuzzy_match(entries.at(index), history_query_);
-            if (result.matched) {
-                scored.emplace_back(result.score, index);
-            }
-        }
-        std::ranges::sort(scored, [](auto const& lhs, auto const& rhs) {
-            if (lhs.first != rhs.first) {
-                return lhs.first > rhs.first;
-            }
-            return lhs.second > rhs.second;
-        });
-        history_matches_.reserve(scored.size());
-        for (auto const& match : scored) {
-            history_matches_.push_back(match.second);
-        }
-        history_cursor_ = std::clamp(history_cursor_, 0, std::max(0, static_cast<int>(history_matches_.size()) - 1));
+        history_matches_ = search_history(history_entries_, history_query_, history_now_ms());
+        history_cursor_  = std::clamp(history_cursor_, 0, std::max(0, static_cast<int>(history_matches_.size()) - 1));
     }
 
     void app::apply_history_match() {
@@ -2559,8 +2577,15 @@ namespace dana::tui {
             overlay_ = overlay::none;
             return;
         }
-        std::size_t const index = history_matches_.at(static_cast<std::size_t>(history_cursor_));
-        composer_.history_jump(index);
+        std::size_t const entry_index = history_matches_.at(static_cast<std::size_t>(history_cursor_));
+        std::string const text        = history_entries_.at(entry_index).text;
+        auto const&       entries     = composer_.history();
+        auto const        found       = std::ranges::find(entries, text);
+        if (found != entries.end()) {
+            composer_.history_jump(static_cast<std::size_t>(std::distance(entries.begin(), found)));
+        } else {
+            composer_.set_text(text);
+        }
         dismiss_completions();
         overlay_ = overlay::none;
     }
@@ -4589,11 +4614,10 @@ namespace dana::tui {
         query.append(history_query_.empty() ? "search history" : history_query_,
                      history_query_.empty() ? theme_.dim().with_bg(theme_.panel) : theme_.base().with_bg(theme_.panel));
 
-        auto const&              entries = composer_.history();
         std::vector<std::string> labels;
         labels.reserve(history_matches_.size());
         for (std::size_t const index : history_matches_) {
-            labels.push_back(history_label(entries.at(index)));
+            labels.push_back(history_label(history_entries_.at(index).text));
         }
 
         int const max_rows = 10;

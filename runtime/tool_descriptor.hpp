@@ -132,6 +132,40 @@ namespace dana {
         none,
     };
 
+    // Help text returned by a tool's `render_help_fn`: either a borrowed
+    // compile-time string (no allocation) or an owned string built at runtime.
+    struct [[nodiscard]] help_text {
+        std::string_view static_text{};
+        std::string      owned{};
+
+        help_text() = default;
+
+        constexpr explicit(false) help_text(std::string_view const text) noexcept : static_text(text) {}
+
+        explicit(false) help_text(std::string text) : owned(std::move(text)) {}
+
+        help_text(help_text const&)                = default;
+        help_text(help_text&&) noexcept            = default;
+        help_text& operator=(help_text const&)     = default;
+        help_text& operator=(help_text&&) noexcept = default;
+        ~help_text() noexcept                      = default;
+
+        [[nodiscard]] std::string_view view() const noexcept {
+            return owned.empty() ? static_text : std::string_view(owned);
+        }
+
+        // A `help_text` holding static text is itself the callable stored in
+        // `render_help_fn`; calling it yields a copy of the view, not an allocation.
+        [[nodiscard]] help_text operator()() const { return *this; }
+
+        // Factory form: `as_help(text)`.
+        [[nodiscard]] constexpr help_text operator()(std::string_view const text) const noexcept {
+            return help_text{text};
+        }
+    };
+
+    constexpr help_text as_help{};
+
     constexpr struct [[nodiscard]] basic_noop {
         [[nodiscard]] node_task operator()() const {
             throw usage_error("You're calling noop node function");
@@ -139,7 +173,7 @@ namespace dana {
     } noop;
 
     constexpr struct [[nodiscard]] basic_noop_help {
-        [[nodiscard]] std::string operator()() const {
+        [[nodiscard]] help_text operator()() const {
             throw usage_error("You're calling noop help function");
         }
     } noop_help;
@@ -155,7 +189,7 @@ namespace dana {
 
         // Core callbacks. Every segment, sinks included, has the same signature: a
         // sink is a role in the descriptor, not a different function type.
-        std::copyable_function<std::string() const> render_help_fn = noop_help;
+        std::copyable_function<help_text() const> render_help_fn = noop_help;
         // Middleware entry (D10): every tool is a node function over the merged
         // invocation context.
         node_fn step_fn                                            = noop;
@@ -272,11 +306,8 @@ namespace dana {
         [[maybe_unused]] bool const DANA_CAT(dana_reg_, __LINE__) = ::dana::register_tool(__VA_ARGS__); \
     }
 
-    // Wraps static help text in the callable `render_help_fn` expects.
-    [[nodiscard]] inline auto as_help(std::string_view text) {
-        return [text]() -> std::string {
-            return std::string(text);
-        };
+    consteval help_text operator|(std::string_view const text, help_text) noexcept {
+        return help_text{text};
     }
 
     constexpr struct [[nodiscard]] prompt_text {

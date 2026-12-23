@@ -9,6 +9,7 @@
 #include "../screen/screen.hpp"
 #include "../terminal/terminal.hpp"
 #include "../ui/element.hpp"
+#include "../ui/history.hpp"
 #include "../ui/input.hpp"
 #include "../ui/theme.hpp"
 
@@ -277,10 +278,13 @@ namespace dana::tui {
         void                                                    build_context(screen& target, int width, int height);
         [[nodiscard]] std::vector<std::pair<std::string, bool>> context_items() const;
 
-        // Composer history: derived from the stored turns for this directory and
-        // searched fuzzily from the Ctrl+R overlay.
+        // Composer history: persisted per directory with usage counts and
+        // last-used times, ranked by frecency and searched fuzzily from the
+        // Ctrl+R overlay.
         void record_history(std::string const& text);
         void load_history();
+        void sync_composer_history();
+        void persist_history();
         void open_history_search();
         void refresh_history_matches();
         void apply_history_match();
@@ -345,9 +349,10 @@ namespace dana::tui {
         std::vector<acp::agent_entry>          agents_;
         std::unordered_map<std::string, color> agent_colors_;
 
-        std::vector<styled_line> last_transcript_;
-        std::vector<line_hit>    last_line_hits_;
-        std::vector<std::size_t> history_matches_;
+        std::vector<styled_line>   last_transcript_;
+        std::vector<line_hit>      last_line_hits_;
+        std::vector<std::size_t>   history_matches_;
+        std::vector<history_entry> history_entries_;
 
         std::string preview_id_;
         std::string preview_title_;
