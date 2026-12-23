@@ -79,12 +79,16 @@ Running the command: `gdb -q --nh -batch -ex "help" -ex "help data" -ex "help br
         context.diagnostic_buffer() = std::move(error);
     }
 
-    static void render_help_gdb(std::ostream& os) {
-        os << file_usage_help("gdb") << R"EOF(
+    static std::string render_help_gdb() {
+        std::string out;
+        out += file_usage_help("gdb");
+        out += R"EOF(
 Generates a prompt asking the LLM to write a GDB script that helps debug the specified code (e.g., tracking variables in loops, pretty-printing).
 
 Options:
-)EOF" << file_options_help("the embedded context");
+)EOF";
+        out += file_options_help("the embedded context");
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

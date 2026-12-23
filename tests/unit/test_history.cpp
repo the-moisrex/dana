@@ -131,11 +131,6 @@ namespace {
         ::unsetenv("PROMPT_HISTORY");
         check(enabled(), "an unset PROMPT_HISTORY records");
 
-        ::setenv("PROMPT_HISTORY_INNER", "0", 1);
-        check(!record_inner(), "PROMPT_HISTORY_INNER=0 silences inner runs");
-        ::unsetenv("PROMPT_HISTORY_INNER");
-        check(record_inner(), "inner runs record by default");
-
         ::setenv("PROMPT_HISTORY_PRUNE", "0", 1);
         check(!auto_prune(), "PROMPT_HISTORY_PRUNE=0 disables the automatic pass");
         ::unsetenv("PROMPT_HISTORY_PRUNE");

@@ -22,7 +22,7 @@
 
 namespace dana {
 
-    static void render_help_write(std::ostream& os);
+    static std::string render_help_write();
 
     namespace {
 
@@ -69,7 +69,7 @@ namespace dana {
             }
 
             if (positional.size() != 1) {
-                throw usage_error{"prompt write: expected exactly one FILE argument\n" + help_text(render_help_write)};
+                throw usage_error{"prompt write: expected exactly one FILE argument\n" + render_help_write()};
             }
             if (positional.front().empty()) {
                 throw usage_error{"prompt write: the target path is empty\n"};
@@ -135,8 +135,9 @@ namespace dana {
         co_return;
     }
 
-    static void render_help_write(std::ostream& os) {
-        os << R"EOF(Usage: prompt <other prompts...> .write [--content TEXT] FILE
+    static std::string render_help_write() {
+        std::string out;
+        out += R"EOF(Usage: prompt <other prompts...> .write [--content TEXT] FILE
 
 Write the accumulated chain context to FILE, overwriting it if it exists.
 
@@ -162,7 +163,8 @@ Examples:
   prompt .write --content "hello" /tmp/hello.txt
 
 )EOF";
-        render_sink_help(os);
+        out += render_sink_help();
+        return out;
     }
 
     namespace {

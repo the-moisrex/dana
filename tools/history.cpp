@@ -902,7 +902,7 @@ Options:
     DANA_TOOL({
       .name    = "history",
       .summary = "Print a recorded prompt run: the answer/text a previous invocation produced, by id, rank or segment.",
-      .render_help_fn = help_history | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_history),
       .step_fn        = &execute_history,
       .complete_fn    = &complete_history,
       .record         = false,
@@ -912,7 +912,7 @@ Options:
     DANA_TOOL({
       .name           = "history.last",
       .summary        = "Print the newest recorded run from this terminal, to chain into a later invocation.",
-      .render_help_fn = help_history_last | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_history_last),
       .step_fn        = &execute_history,
       .complete_fn    = &complete_history,
       .record         = false,
@@ -922,7 +922,7 @@ Options:
     DANA_TOOL({
       .name           = "last",
       .summary        = "Print the newest recorded run from this terminal, to chain into a later invocation.",
-      .render_help_fn = help_history_last | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_history_last),
       .step_fn        = &execute_history,
       .complete_fn    = &complete_history,
       .record         = false,
@@ -932,7 +932,7 @@ Options:
     DANA_TOOL({
       .name           = "history.list",
       .summary        = "List recorded prompt runs, newest first: id, start time, exit status, segments, size.",
-      .render_help_fn = help_history_list | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_history_list),
       .step_fn        = &execute_history_list,
       .complete_fn    = &complete_list,
       .record         = false,
@@ -942,7 +942,7 @@ Options:
     DANA_TOOL({
       .name           = "history.dir",
       .summary        = "Print the directory that holds the recorded prompt runs.",
-      .render_help_fn = help_history_dir | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_history_dir),
       .step_fn        = &execute_history_dir,
       .record         = false,
       .category       = dana::tool_category::history,
@@ -951,7 +951,7 @@ Options:
     DANA_TOOL({
       .name           = "last.ai",
       .summary        = "Print the newest AI answer from this terminal, to chain into a later invocation.",
-      .render_help_fn = help_last_ai | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_last_ai),
       .step_fn        = &execute_last_ai,
       .complete_fn    = &complete_last_ai,
       .record         = false,
@@ -961,7 +961,7 @@ Options:
     DANA_TOOL({
       .name           = "history.ai",
       .summary        = "Print the newest AI answer from this terminal, to chain into a later invocation.",
-      .render_help_fn = help_last_ai | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_last_ai),
       .step_fn        = &execute_last_ai,
       .complete_fn    = &complete_last_ai,
       .record         = false,

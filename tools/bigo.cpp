@@ -25,7 +25,7 @@ Asks the AI to calculate the Big O time and space complexity of the algorithms i
       .summary        = "Asks the AI to calculate the Big O time and space complexity of the algorithms in "
                         "the prompt. This prompt carries no data and takes no arguments: chain it after a "
                         "file prompt, e.g. `prompt .files a.cpp .bigo`.",
-      .render_help_fn = help_bigo | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_bigo),
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });

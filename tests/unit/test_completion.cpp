@@ -231,9 +231,7 @@ namespace {
 
         auto const* metadata = find_tool("metadata");
         if (metadata != nullptr) {
-            std::string help  = render([&](std::ostream& os) {
-                metadata->render_help_fn(os);
-            });
+            std::string help  = metadata->render_help_fn();
             std::string flags = render([&](std::ostream& os) {
                 completion::write_help_flags(os, "--", help);
             });
@@ -242,9 +240,7 @@ namespace {
 
         auto const* clang_tidy = find_tool("clang-tidy");
         if (clang_tidy != nullptr) {
-            std::string help  = render([&](std::ostream& os) {
-                clang_tidy->render_help_fn(os);
-            });
+            std::string help  = clang_tidy->render_help_fn();
             std::string flags = render([&](std::ostream& os) {
                 completion::write_help_flags(os, "+", help);
             });

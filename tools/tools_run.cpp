@@ -97,8 +97,9 @@ namespace dana {
         co_yield opts.json ? outcome.json_report : tool_call::replace_calls(context.text(), outcome.blocks);
     }
 
-    static void render_help_tools_run(std::ostream& os) {
-        os << R"EOF(Usage: prompt <prompts...> .tools.run [--print] [--list] [--json]
+    static std::string render_help_tools_run() {
+        std::string out;
+        out += R"EOF(Usage: prompt <prompts...> .tools.run [--print] [--list] [--json]
                                           [--on-call-error abort|continue] [--yes]
 
 Run the tool calls in the accumulated context and replace it with their results.
@@ -134,8 +135,8 @@ No calls in the context is not an error: the sink leaves the context unchanged
 and notes it on stderr, so a plain answer still flows to the next segment.
 
 )EOF";
-        render_sink_help(os);
-        os << R"EOF(
+        out += render_sink_help();
+        out += R"EOF(
 Tool options:
   --print                  Print the resolved `prompt ...` commands without running
   --list                   List the calls on stderr and keep the context
@@ -151,6 +152,7 @@ Examples:
 See also: `.tools` (the catalog), `.exec` (run an argv command), `.extract`.
 
 )EOF";
+        return out;
     }
 
     DANA_TOOL({

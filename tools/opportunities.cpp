@@ -398,8 +398,10 @@ namespace dana {
         co_yield out;
     }
 
-    static void render_help_opportunities(std::ostream& os) {
-        os << opportunities_help();
+    static std::string render_help_opportunities() {
+        std::string out;
+        out += opportunities_help();
+        return out;
     }
 
     // The categories opportunities.sh lists in its help, completed as the first

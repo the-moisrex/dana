@@ -24,7 +24,7 @@ Prefer high-signal findings over speculation; say plainly when no likely regress
     DANA_TOOL({
       .name           = "regression",
       .summary        = summary,
-      .render_help_fn = summary | dana::as_prompt,
+      .render_help_fn = dana::as_help(summary),
       .step_fn        = prompt | dana::as_prompt,
       .declare        = &declare_regression,
       .category       = dana::tool_category::code,

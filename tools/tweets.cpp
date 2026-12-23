@@ -40,7 +40,7 @@ No hashtags or weird emojis.
       .name           = "tweets",
       .summary        = "Generate tweet ideas from the provided content. Produce a table showing each tweet, why "
                         "it works, and its expected impact. No hashtags or weird emojis.",
-      .render_help_fn = help_tweets | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_tweets),
       .step_fn        = &execute_tweets,
       .category       = dana::tool_category::other,
     });

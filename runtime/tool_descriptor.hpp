@@ -15,9 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <ostream>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -138,11 +136,13 @@ namespace dana {
         [[nodiscard]] node_task operator()() const {
             throw usage_error("You're calling noop node function");
         }
+    } noop;
 
-        void operator()(std::ostream&) const {
+    constexpr struct [[nodiscard]] basic_noop_help {
+        [[nodiscard]] std::string operator()() const {
             throw usage_error("You're calling noop help function");
         }
-    } noop;
+    } noop_help;
 
     struct [[nodiscard]] tool_descriptor {
         // Identity & documentation. `summary` is what `prompt list` and the help
@@ -155,10 +155,10 @@ namespace dana {
 
         // Core callbacks. Every segment, sinks included, has the same signature: a
         // sink is a role in the descriptor, not a different function type.
-        std::copyable_function<void(std::ostream&) const> render_help_fn = noop;
+        std::copyable_function<std::string() const> render_help_fn = noop_help;
         // Middleware entry (D10): every tool is a node function over the merged
         // invocation context.
-        node_fn step_fn                                                  = noop;
+        node_fn step_fn                                            = noop;
 
         chain_role role = chain_role::normal;
 
@@ -253,7 +253,6 @@ namespace dana {
                (descriptor.required_for_call_fn != nullptr ? descriptor.required_for_call_fn(call) : access::none);
     }
 
-
     // Every tool registers itself: each tools/<name>.cpp ends with one
     // `DANA_TOOL({ .name = ..., ... });` call, which runs at static-init time,
     // before main. Nothing centralizes the list, so adding a tool means editing
@@ -273,19 +272,11 @@ namespace dana {
         [[maybe_unused]] bool const DANA_CAT(dana_reg_, __LINE__) = ::dana::register_tool(__VA_ARGS__); \
     }
 
-
-
-
-
-    // Captures a tool's own `render_help_*` output into a string, for tools
-    // that append it to a failure message (cli, man, tse.analyze, tse.intraday)
-    // instead of printing it directly (`help_text(render_help_cli)` instead of the
-    // ostringstream dance).
-    template <typename RenderFn>
-    std::string help_text(RenderFn render) {
-        std::ostringstream oss;
-        render(oss);
-        return oss.str();
+    // Wraps static help text in the callable `render_help_fn` expects.
+    [[nodiscard]] inline auto as_help(std::string_view text) {
+        return [text]() -> std::string {
+            return std::string(text);
+        };
     }
 
     constexpr struct [[nodiscard]] prompt_text {
@@ -305,10 +296,6 @@ namespace dana {
 
         [[nodiscard]] node_task operator()() const noexcept {
             co_yield str;
-        }
-
-        void operator()(std::ostream& out) const {
-            out << str;
         }
     } as_prompt;
 

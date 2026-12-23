@@ -155,7 +155,7 @@ Options:
       .name           = "fs8.mod",
       .summary        = "Builds a prompt for writing a new pipeline mod for the foresight project. Must be run from "
                         "inside the foresight git repo (or a subdirectory of it).",
-      .render_help_fn = help_fs8_mod | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_fs8_mod),
       .step_fn        = &execute_fs8_mod,
       .category       = dana::tool_category::code,
     });

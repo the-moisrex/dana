@@ -32,8 +32,8 @@ namespace dana::agents {
         // no instance data), so every one shares this summary of the agent
         // options. The bare `.ai.<provider>` name still shows the provider's own
         // options.
-        void render_agent_help(std::ostream& out) {
-            out << "Run an agent: the provider sends the chain context, the agent runs the\n"
+        std::string render_agent_help() {
+            return "Run an agent: the provider sends the chain context, the agent runs the\n"
                    "tool loop, and its answer becomes the next chain context.\n\n"
                    "Name: .ai.<provider>.<agent> or .chat.<provider>.<agent>. The agent\n"
                    "defaults to `build` for `.ai.*` and `plain` for `.chat.*`. The bare\n"

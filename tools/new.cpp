@@ -63,7 +63,7 @@ Create a complete, ready-to-use implementation in `tools/<name>.cpp` that genera
 The dispatcher in `tools/` implements one file per tool; match the style, structure, and helpers of the tools already there.
 
 Requirements for the generated tool:
-- Implement `static dana::node_task execute_<name>()` (a `node_task` that emits typed output events) and `static void render_help_<name>(std::ostream&)`, then register the tool at the end of the file:
+- Implement `static dana::node_task execute_<name>()` (a `node_task` that emits typed output events) and `static std::string render_help_<name>()`, then register the tool at the end of the file:
     DANA_TOOL({
         .name = "<name>",
         .summary = "<summary>",
@@ -120,8 +120,10 @@ Return:
         co_yield output;
     }
 
-    void render_help_new(std::ostream& os) {
-        os << dana::file_usage_help("new", "[FILE...]", "echo \"what the tool should do\"") << R"EOF(
+    std::string render_help_new() {
+        std::string out;
+        out += dana::file_usage_help("new", "[FILE...]", "echo \"what the tool should do\"");
+        out += R"EOF(
 Builds a prompt that asks an AI to write a new native (C++) tool for the `tools/` dispatcher following its conventions.
 
 Always embeds the SDK headers and an example tool so the AI has enough
@@ -131,7 +133,9 @@ Provide the desired tool behavior on stdin and/or extra reference
 files as arguments.
 
 Options:
-)EOF" << dana::file_options_help("each embedded context file");
+)EOF";
+        out += dana::file_options_help("each embedded context file");
+        return out;
     }
 
     // This file is the tool: it implements it and registers it at static-init time

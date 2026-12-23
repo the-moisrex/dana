@@ -1,74 +1,98 @@
 #!/usr/bin/env bash
-# End-to-end `.ai.*` sink rendering. Stub providers (no network) prove that:
-#   * a piped sink stays plain (no ANSI) and never gets --tty;
-#   * a sink on a terminal gets --tty plus the real --width/--height;
-#   * the styled stream goes to the terminal while the chain gets the plain
-#     answer from --context-file.
+# End-to-end `.ai.*` sink rendering with an in-process API provider and a local
+# HTTP stub (no network, no external child tool):
+#   * a piped sink stays plain (no ANSI);
+#   * a sink on a terminal renders styled output;
+#   * the chain context gets the plain answer, not the styled stream;
+#   * a dry run (--print-prompt) sends no request.
 set -euo pipefail
 
-prompt=$1
+prompt=$(realpath "$1")
 
 # The dispatcher reads stdin whenever it is not a terminal. These tests
 # never feed the script's own stdin, so detach it: a caller with an open
 # pipe (a harness, `... | bash`) would otherwise block every invocation.
 exec </dev/null
+unset NO_COLOR
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-ai-sink.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+trap 'kill "${server_pid:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 fail() {
     echo "test_ai_sink: $*" >&2
     exit 1
 }
 
-# The binary is copied beside the stubs: `bin_tool` checks the executable's own
-# directory first, so a copy keeps the real providers (network, browser session)
-# out of the test.
-cp "$prompt" "$tmp/prompt"
-prompt=$tmp/prompt
-# Keep the external-tool path so the stubs below are used instead of the
-# in-process providers.
-export PROMPT_AI_TOOL=1
+export PROMPT_STATE_DIR="$tmp/state"
+export PROMPT_HISTORY_DIR="$tmp/history"
 
-# The stub answers with a "styled" line on stdout and the bare answer through
-# --context-file, like bin/ai --tty does: color only when --tty was passed.
-make_stub() {
-    cat >"$tmp/$1" <<'STUB'
-#!/bin/sh
-f=""
-tty=""
-for a in "$@"; do
-    case "$a" in
-        --context-file=*) f="${a#*=}" ;;
-        --tty) tty=1 ;;
-    esac
+cat >"$tmp/server.py" <<'PY'
+import json
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+port_file, log_file = sys.argv[1], sys.argv[2]
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(length) if length else b""
+
+    def do_POST(self):
+        body = self._body()
+        with open(log_file, "a", encoding="utf-8") as handle:
+            handle.write(body.decode("utf-8", "replace") + "\n")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        for event in (
+            {"choices": [{"delta": {"content": "**bold** and `code`\n"}}]},
+            {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+        ):
+            self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+            self.wfile.flush()
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+with open(port_file, "w", encoding="utf-8") as handle:
+    handle.write(str(server.server_address[1]))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+threading.Event().wait()
+PY
+
+python3 "$tmp/server.py" "$tmp/port" "$tmp/log" &
+server_pid=$!
+for _ in $(seq 1 100); do
+    [[ -s "$tmp/port" ]] && break
+    sleep 0.05
 done
-input=$(cat)
-if [ -n "$tty" ]; then
-    printf '\033[1mSTYLED[%s]\033[0m\n' "$input"
-else
-    printf 'STYLED[%s]\n' "$input"
-fi
-[ -n "$f" ] && printf 'PLAIN[%s]\n' "$input" >"$f"
-printf '%s %s\n' "$(basename "$0")" "$*" >>"$AI_SINK_ARGS"
-exit 0
-STUB
-    chmod +x "$tmp/$1"
-}
+[[ -s "$tmp/port" ]] || fail "the stub server did not start"
+base="http://127.0.0.1:$(cat "$tmp/port")"
 
-make_stub ai.dseek
-make_stub ai.grok
-make_stub ai.lms
-make_stub ai.openai
+export OPENAI_BASE_URL="$base" OPENAI_API_KEY=test OPENAI_MODEL=stub-model
 
-# Everything runs from $tmp so the copied binary's own directory holds the stubs.
-run() {
-    (cd "$tmp" && ./prompt .note hi .chat.dseek .chat.grok)
-}
+# --- piped: plain output, no ANSI ---------------------------------------
+piped=$(printf 'note' | "$prompt" .note hi .ai.openai.plain --no-thinking 2>/dev/null)
+[[ $piped == *'bold'* && $piped == *'code'* ]] || fail "piped chain did not get the answer: $piped"
+[[ $piped != *$'\x1b'* ]] || fail "piped chain emitted ANSI escapes"
 
-# Run the chain on a pseudo-terminal of the given size and print its transcript.
-run_tty() {
-    AI_SINK_ARGS="$1" python3 - "$prompt" "$tmp" "$2" "$3" <<'PY'
+# The chain context is the plain answer, so a following .note still sees it.
+chained=$(printf 'note' | "$prompt" .note hi .ai.openai.plain --no-thinking .note after 2>/dev/null)
+[[ $chained == *'bold'* && $chained == *'after'* ]] || fail "chained sink lost context: $chained"
+
+# --- terminal: styled output --------------------------------------------
+tty_out=$(python3 - "$prompt" "$tmp" <<'PY'
 import fcntl
 import os
 import pty
@@ -77,12 +101,15 @@ import subprocess
 import sys
 import termios
 
-prompt, tmp, columns, rows = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+prompt, tmp = sys.argv[1], sys.argv[2]
+env = os.environ.copy()
+env.pop("NO_COLOR", None)
+env["TERM"] = "xterm-256color"
 master, slave = pty.openpty()
-fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
-proc = subprocess.Popen([prompt, ".note", "hi", ".chat.dseek", ".chat.grok"],
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+proc = subprocess.Popen([prompt, ".note", "hi", ".ai.openai.build", "--no-thinking", "--max-turns", "1"],
                         cwd=tmp, stdin=subprocess.DEVNULL, stdout=slave,
-                        stderr=slave)
+                        stderr=slave, env=env)
 os.close(slave)
 chunks = []
 while True:
@@ -97,39 +124,15 @@ proc.wait()
 os.close(master)
 sys.stdout.write(b"".join(chunks).decode(errors="replace"))
 PY
-}
-
-# --- piped: plain output, no terminal flags ------------------------------
-export AI_SINK_ARGS="$tmp/piped.args"
-piped=$(run 2>/dev/null)
-[[ $piped == *'STYLED[PLAIN[hi]]'* ]] || fail "piped chain did not get the plain answer: $piped"
-[[ $piped != *$'\x1b'* ]] || fail "piped chain emitted ANSI escapes"
-[[ $piped != *'STYLED[STYLED'* ]] || fail "piped chain got the styled stream as context"
-grep -q 'ai.dseek .*--tty' "$AI_SINK_ARGS" && fail "piped sink was given --tty"
-grep -q -- '--context-file=' "$AI_SINK_ARGS" || fail "piped sink got no --context-file"
-
-# --- terminal: --tty, real size, styled terminal, plain chain -----------
-tty_out=$(run_tty "$tmp/tty.args" 120 40)
+)
 [[ $tty_out == *$'\x1b'* ]] || fail "terminal sink did not style its output"
-[[ $tty_out == *'STYLED[PLAIN[hi]]'* ]] || fail "terminal chain did not get the plain answer"
-[[ $tty_out != *'STYLED[STYLED'* ]] || fail "terminal chain got the styled stream as context"
-grep -q 'ai.dseek .*--tty' "$tmp/tty.args" || fail "terminal sink got no --tty"
-grep -q -- '--width=120' "$tmp/tty.args" || fail "terminal sink got no --width"
-grep -q -- '--height=40' "$tmp/tty.args" || fail "terminal sink got no --height"
+[[ $tty_out == *'bold'* ]] || fail "terminal sink lost the answer"
 
-# --- dry runs take no side channel --------------------------------------
-AI_SINK_ARGS="$tmp/dry.args" bash -c 'cd "$1" && ./prompt .note hi .chat.dseek --print-prompt' _ "$tmp" >/dev/null 2>&1
-grep -q -- '--context-file=' "$tmp/dry.args" && fail "--print-prompt was given --context-file"
-
-# --- the API providers run in-process -----------------------------------
-# `.ai.lms`/`.ai.openai`/`.ai.openrouter` no longer launch a child tool, so the
-# stub files above must stay untouched. Their transport is covered by
-# `test_ai_native.sh` (a local HTTP stub) and `test_ai.cpp`.
-unset PROMPT_AI_TOOL
-for provider in ai.lms ai.openai; do
-    rm -f "$tmp/$provider.args"
-    AI_SINK_ARGS="$tmp/$provider.args" bash -c 'cd "$1" && ./prompt .note hi ".$2" --print-prompt' _ "$tmp" "$provider" >/dev/null 2>&1 || true
-    [[ -e "$tmp/$provider.args" ]] && fail ".$provider still launched the external tool"
-done
+# --- dry runs send no request -------------------------------------------
+before=$(wc -l <"$tmp/log" 2>/dev/null || echo 0)
+dry=$(printf 'the context' | "$prompt" .ai.openai.plain --print-prompt --no-thinking 2>/dev/null)
+[[ $dry == *'the context'* ]] || fail "sink --print-prompt: $dry"
+after=$(wc -l <"$tmp/log" 2>/dev/null || echo 0)
+[[ $before -eq $after ]] || fail "--print-prompt made a request"
 
 echo "test_ai_sink: ok"

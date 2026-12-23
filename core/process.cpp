@@ -366,8 +366,10 @@ namespace dana::process {
       std::vector<std::string>        argv,
       std::string                     stdin_data,
       std::chrono::milliseconds const timeout,
-      stderr_mode const               stderr)
-      : m_timeout(timeout) {
+      stderr_mode const               stderr,
+      std::function<bool()>           should_cancel)
+      : m_timeout(timeout),
+        m_should_cancel(std::move(should_cancel)) {
         if (timeout.count() > 0) {
             m_deadline = std::chrono::steady_clock::now() + timeout;
         }
@@ -458,10 +460,15 @@ namespace dana::process {
     }
 
     std::optional<std::string> process_stream::read_stdout() {
-        if (m_out_fd < 0 || m_timed_out) {
+        if (m_out_fd < 0 || m_timed_out || m_cancelled) {
             return std::nullopt;
         }
         for (;;) {
+            if (m_should_cancel && m_should_cancel()) {
+                m_cancelled = true;
+                kill();
+                return std::nullopt;
+            }
             int wait_ms = -1;
             if (m_timeout.count() > 0) {
                 auto const remaining =
@@ -474,6 +481,9 @@ namespace dana::process {
                 }
                 wait_ms = remaining > 2'147'483'647LL ? 2'147'483'647 : static_cast<int>(remaining);
             }
+            if (m_should_cancel && (wait_ms < 0 || wait_ms > 50)) {
+                wait_ms = 50;
+            }
             pollfd    fd{.fd = m_out_fd, .events = POLLIN, .revents = 0};
             int const ready = ::poll(&fd, 1, wait_ms);
             if (ready < 0) {
@@ -483,9 +493,17 @@ namespace dana::process {
                 return std::nullopt;
             }
             if (ready == 0) {
-                m_timed_out = true;
-                kill();
-                return std::nullopt;
+                if (m_should_cancel && m_should_cancel()) {
+                    m_cancelled = true;
+                    kill();
+                    return std::nullopt;
+                }
+                if (m_timeout.count() > 0 && std::chrono::steady_clock::now() >= m_deadline) {
+                    m_timed_out = true;
+                    kill();
+                    return std::nullopt;
+                }
+                continue;
             }
             std::array<char, 8192> buffer{};
             auto const             n = ::read(m_out_fd, buffer.data(), buffer.size());
@@ -511,7 +529,7 @@ namespace dana::process {
             result.exit_code = m_timed_out ? -1 : 0;
             return result;
         }
-        if (m_timed_out) {
+        if (m_timed_out || m_cancelled) {
             kill();
         }
         if (m_writer.joinable()) {
@@ -542,7 +560,7 @@ namespace dana::process {
         }
         m_waited         = true;
         result.timed_out = m_timed_out;
-        if (m_timed_out) {
+        if (m_timed_out || m_cancelled) {
             result.exit_code = -1;
         } else if (status > 0) {
             result.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;

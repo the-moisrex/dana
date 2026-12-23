@@ -1,8 +1,8 @@
 #pragma once
 
-// Batch execution seam. Production keeps the existing fork-based parallel
-// executor as the default; tests can use the deterministic inline executor to
-// prove argv-order merging and filter-first ordering without processes.
+// Batch execution seam. Jobs run in-process in argv order; the seam remains so
+// tests can substitute another executor without changing dispatcher ordering or
+// merge rules.
 
 #include "wire.hpp"
 
@@ -33,12 +33,6 @@ namespace dana {
 
     // Runs jobs one by one in argv order.
     struct [[nodiscard]] inline_batch_executor final : batch_executor {
-        [[nodiscard]] std::vector<segment_outcome> run(std::span<batch_job const> jobs) override;
-    };
-
-    // Existing production behavior: one forked child per job, outcomes decoded
-    // in argv order.
-    struct [[nodiscard]] fork_batch_executor final : batch_executor {
         [[nodiscard]] std::vector<segment_outcome> run(std::span<batch_job const> jobs) override;
     };
 

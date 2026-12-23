@@ -17,11 +17,9 @@ through the ambient context directly. The current context is accessed through
 the dynamically scoped `dana::context` proxy with `.` syntax
 (`context.args()`, `context.out()`, `context.emit(...)`); the dispatcher binds
 it at each synchronous resume boundary via `runtime/dynamic_scope.hpp`. Never
-store a `dynamic_scope` across a real coroutine suspension. Today independent
-segments without piped stdin still run in forked parallel batches on independent
-per-segment contexts and never share mutable chain state; the middleware target
-is sequential execution by default, with any parallel batch opt-in behind the
-executor seam.
+store a `dynamic_scope` across a real coroutine suspension. Independent
+segments run through the inline batch executor on independent per-segment
+contexts and never share mutable chain state.
 
 - **Reading** (`context.`): `context.name()`, `context.args()` (a span — `.empty()`,
   `.size()`, indexed), `context.text()` (the accumulated chain context, which a

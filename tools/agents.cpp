@@ -173,7 +173,7 @@ Options:
       .summary        = "Find and embed agent instruction files (AGENTS.md, CLAUDE.md, etc.) from the current Git "
                         "repository root. This gives the AI project conventions, coding standards, and architectural "
                         "context before it answers a question.",
-      .render_help_fn = help_agents | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_agents),
       .step_fn        = &execute_agents,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::core,

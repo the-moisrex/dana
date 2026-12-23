@@ -144,8 +144,8 @@ add_library(dana_lib SHARED
         runtime/agent.cpp
         runtime/alias.cpp
         runtime/args.cpp
-        runtime/ask_bridge.cpp
         runtime/catalog_snapshot.cpp
+        runtime/chain_runner.cpp
         runtime/chain_state.cpp
         runtime/chaining.cpp
         runtime/background.cpp

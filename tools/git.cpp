@@ -97,13 +97,17 @@ Common scenarios you can help with:
         co_yield output;
     }
 
-    static void render_help_git(std::ostream& os) {
-        os << file_usage_help("git", "[FILE...]", "echo \"task description\"") << R"EOF(
+    static std::string render_help_git() {
+        std::string out;
+        out += file_usage_help("git", "[FILE...]", "echo \"task description\"");
+        out += R"EOF(
 Git workflow assistance prompt.
 Helps with branching strategies, merge conflicts, rebasing, bisecting, and other git operations.
 
 Options:
-)EOF" << file_options_help("the embedded context");
+)EOF";
+        out += file_options_help("the embedded context");
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

@@ -29,7 +29,7 @@ Pipe something into this prompt to include it in the AI context.
       .name           = "stdin",
       .summary        = "Read from stdin and embed the content as context for the AI. Pipe something into "
                         "this prompt to include it in the AI context.",
-      .render_help_fn = help_stdin | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_stdin),
       .step_fn        = &execute_stdin,
       .category       = dana::tool_category::core,
     });

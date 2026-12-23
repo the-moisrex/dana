@@ -130,6 +130,7 @@ namespace dana::tui {
             std::string        title;
             std::string        agent = "build";
             std::string        model;
+            bool               live = false; // the agent currently holds this session
             std::vector<entry> transcript;
             int                scroll         = 0;
             std::int64_t       input_tokens   = 0;

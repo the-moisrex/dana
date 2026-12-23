@@ -1,6 +1,5 @@
 #include "policy.hpp"
 
-#include "ask_bridge.hpp"
 #include "core/env.hpp"
 #include "core/strings.hpp"
 #include "errors.hpp"
@@ -668,8 +667,14 @@ namespace dana::policy {
 
         parse_env("PROMPT_POLICY_ALLOW", action::allow, source_environment);
         parse_env("PROMPT_POLICY_DENY", action::deny, source_environment);
-        // Grants passed by a parent `.each`: static programs it approved once.
-        parse_env("PROMPT_INNER_ALLOW", action::allow, source_inner);
+    }
+
+    void engine::add_grants(std::span<std::string const> programs) {
+        for (auto const& program : programs) {
+            if (!program.empty()) {
+                add(action::allow, program, {}, source_inner);
+            }
+        }
     }
 
     void engine::add(
@@ -924,19 +929,19 @@ namespace dana::policy {
         if (verdict.verdict == action::deny) {
             deny_command(display, deny_detail(verdict));
         }
-        if (yes_ || env::exists("PROMPT_INNER_YES") || env::exists("DANA_YES")) {
+        if (yes_) {
             return;
         }
 
-        // A chain child talks to the editor through its parent instead of the
-        // terminal the TUI owns.
-        if (ask_bridge::available()) {
+        // A transport (ACP) installs an approval callback; the CLI falls back
+        // to the controlling terminal.
+        if (ask_) {
             permission::request req;
             req.action        = "shell";
             req.resources     = {display};
             req.save          = {agent::program_name(argv[0])};
             req.message       = "run this command?\n  " + display;
-            auto const answer = ask_bridge::ask_permission(req);
+            auto const answer = ask_(req);
             if (answer.kind == permission::reply_kind::once) {
                 return;
             }

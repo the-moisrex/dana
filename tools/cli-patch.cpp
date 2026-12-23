@@ -21,7 +21,7 @@ If the supplied context is insufficient to specify a safe edit, say exactly what
     DANA_TOOL({
       .name           = "cli.patch",
       .summary        = summary,
-      .render_help_fn = summary | dana::as_prompt,
+      .render_help_fn = dana::as_help(summary),
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });

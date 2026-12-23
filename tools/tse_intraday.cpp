@@ -265,7 +265,7 @@ Options:
         "(e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite `فولاد-IRO1FOLD0001` "
         "token — all resolved through `tse.resolve`; with no argument the other `.tse*` data prompts in the chain are "
         "searched, then the clipboard.",
-      .render_help_fn = help_tse_intraday | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_tse_intraday),
       .step_fn        = &execute_tse_intraday,
       .complete_fn    = &tse_data::complete_instrument,
       .declare        = &tse_data::declare_identifier,
@@ -281,7 +281,7 @@ Options:
         "lines, the order-book summaries and the estimated flow, then end in exactly one `VERDICT: LONG` or "
         "`VERDICT: NO-TRADE` with a numeric rial plan. Carries no data and takes no arguments: chain it after the data "
         "prompt (`prompt .tse.intraday فولاد .tse.intraday.analysis`).",
-      .render_help_fn = help_tse_intraday_analysis | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_tse_intraday_analysis),
       .step_fn        = analysis_prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });

@@ -352,8 +352,10 @@ namespace dana {
         throw tool_error{130, std::move(err), std::move(out)};
     }
 
-    static void render_help_ai_said(std::ostream& os) {
-        os << ai_said_help();
+    static std::string render_help_ai_said() {
+        std::string out;
+        out += ai_said_help();
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

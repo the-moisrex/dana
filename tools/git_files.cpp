@@ -98,14 +98,18 @@ namespace dana {
         context.published().set(fact_keys::files, scope.fact());
     }
 
-    static void render_help_git_files(std::ostream& os) {
-        os << file_usage_help("git.files") << R"EOF(
+    static std::string render_help_git_files() {
+        std::string out;
+        out += file_usage_help("git.files");
+        out += R"EOF(
 Embeds the given files as Markdown code blocks.
 File headings are printed relative to the Git repository root.
 If no files are provided, `fzf -m` is used to choose from tracked files.
 
 Options:
-)EOF" << file_options_help("each embedded file");
+)EOF";
+        out += file_options_help("each embedded file");
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

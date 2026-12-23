@@ -115,21 +115,10 @@ before=$(run_count)
 PROMPT_HISTORY=0 "$prompt" .note ignored >/dev/null 2>&1
 [ "$(run_count)" -eq "$before" ] || fail "PROMPT_HISTORY=0 still recorded"
 
-# 7. Inner runs record, tagged with their parent, and can be silenced.
-parent=$(newest_id)
-PROMPT_INNER=1 PROMPT_HISTORY_PARENT="$parent" "$prompt" .note child >/dev/null 2>&1
-q "SELECT parent_id FROM turn WHERE parent_id IS NOT NULL;" | grep -qx "$parent" || fail "an inner run was not tagged with its parent"
-before=$(run_count)
-PROMPT_INNER=1 PROMPT_HISTORY_PARENT="$parent" PROMPT_HISTORY_INNER=0 "$prompt" .note quiet >/dev/null 2>&1
-[ "$(run_count)" -eq "$before" ] || fail "PROMPT_HISTORY_INNER=0 still recorded"
-
-# `.each` tags its children with the loop run's own id.
-"$prompt" .note '| symbol |
-| --- |
-| a |
-| b |' .each .length 10 .end >/dev/null 2>&1
+# 7. A nested `.exec -- prompt` run records, tagged with the outer run's id.
+"$prompt" .note parent .exec -- prompt .note child >/dev/null 2>&1
 parents=$(q "SELECT DISTINCT parent_id FROM turn WHERE parent_id IS NOT NULL;")
-[ -n "$parents" ] || fail ".each did not tag its children"
+[ -n "$parents" ] || fail "an inner .exec prompt run was not tagged with its parent"
 for parent in $parents; do
     [ "$(q "SELECT count(*) FROM turn WHERE id = '$parent';")" -ge 1 ] || fail "a parent id has no run: $parent"
 done

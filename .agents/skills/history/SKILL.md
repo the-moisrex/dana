@@ -12,18 +12,19 @@ The storage layer is the unified `dana.db` session store described in the
 
 The dispatcher records **every invocation** as a turn in the unified `dana.db`
 session store (see the `session` skill), so an answer (e.g. from
-`prompt .verify .chat.dseek`) can be retrieved later. `main.cpp` owns the
-lifecycle: it builds a `recorder` (with the effective argv, cwd, git root, tty
-flag and the terminal identity from `terminal::current()`), sets
-`PROMPT_HISTORY_CURRENT` to the turn id, calls `record_segment(...)` for each
-segment (in the no-sink accumulator loop and in `run_normal_batch`, and for
-skipped sinks and `update_from_sink` merges) and finishes with
+`prompt .verify .chat.dseek`) can be retrieved later. `runtime/chain_runner.cpp`
+owns the lifecycle: it builds a `recorder` (with the effective argv, cwd, git
+root, tty flag, terminal identity from `terminal::current()`, plus
+`scope->history_parent`/`scope->session_id`), stores the turn id in
+`scope->history_current`, calls `record_segment(...)` for each segment (in the
+no-sink accumulator loop and in `run_normal_batch`, and for skipped sinks and
+`update_from_sink` merges) and finishes with
 `history.finish(exit_code, incomplete)`. Recording is best-effort: a write
 failure is swallowed and can never fail a tool run.
 
 - **One turn per invocation.** A CLI run is a one-turn session; a chain child
-  run joins the active session when `PROMPT_SESSION` names one (the TUI/ACP
-  agent exports it), otherwise it starts its own session. `turn` carries the
+  run joins the active session when `scope->session_id` names one (the ACP
+  agent sets it), otherwise it starts its own session. `turn` carries the
   argv, cwd, git root, terminal identity, exit code and finished flag;
   `segment` rows hang off it with a `(turn_id, idx)` key.
 - **Deltas, not the whole context.** A segment stores its own output
@@ -68,20 +69,19 @@ failure is swallowed and can never fail a tool run.
   `--json`, `--here`; exit 1 via `soft_error` on no match);
   `tools/history_purge.cpp` registers `.history.purge` (`--older-than`,
   `--keep`, `--max-size`, `--all`, `--dry-run`; protects `--keep` newest runs and
-  `PROMPT_HISTORY_CURRENT`; `no_clipboard`). All register with `record = false`.
-- **Child runs.** An `.each` item (and a `.exec` child `prompt` chain) records its
-  own turn; `each.cpp`/`exec.cpp` pass `PROMPT_HISTORY_PARENT=<current turn id>` so
-  the child is tagged `parent`. `PROMPT_SESSION=<session id>` joins an existing
-  session instead of starting a one-turn one. `PROMPT_HISTORY_INNER=0` silences
-  children.
+  `scope->history_current`; `no_clipboard`). All register with `record = false`.
+- **Child runs.** An `.each` item and a nested `.exec` prompt chain run
+  in-process with `scope->child()`, which sets `history_parent` to the parent's
+  current turn id; the child records its own turn tagged `parent` and joins the
+  session when `scope->session_id` is set.
 - **Knobs.** `PROMPT_HISTORY` (0/off disables recording), `PROMPT_STATE_DIR`
-  (the store root; `PROMPT_HISTORY_DIR` is a legacy alias), `PROMPT_SESSION`,
+  (the store root; `PROMPT_HISTORY_DIR` is a legacy alias),
   `PROMPT_HISTORY_MAX_BYTES` (4 MiB per segment, over-long writes are truncated),
   `PROMPT_HISTORY_KEEP` (1000 sessions), `PROMPT_HISTORY_SIZE` (256M),
-  `PROMPT_HISTORY_INNER`, `PROMPT_HISTORY_PRUNE` (0 = no automatic pass),
-  `PROMPT_HISTORY_CURRENT`, plus the terminal identity overrides
-  `PROMPT_TERMINAL_SID`/`PROMPT_TERMINAL_TTY`/`PROMPT_TERMINAL_KEY` (see
-  `runtime-helpers`).
+  `PROMPT_HISTORY_PRUNE` (0 = no automatic pass), plus the terminal identity
+  overrides `PROMPT_TERMINAL_SID`/`PROMPT_TERMINAL_TTY`/`PROMPT_TERMINAL_KEY`
+  (see `runtime-helpers`). Session identity and child parenting are
+  `chain_scope` fields, not environment variables.
 - **Tests.** `tests/unit/test_history.cpp` (segment storage, replay, ordering/
   ranks, the terminal identity and scoping, prune) and
   `tests/integration/test_history.sh` (end-to-end: `.history` == stdout for plain and sink

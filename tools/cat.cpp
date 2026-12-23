@@ -34,15 +34,19 @@ namespace dana {
         co_yield number_lines(trim_context(content, opts.head_lines), opts.numbered);
     }
 
-    static void render_help_cat(std::ostream& os) {
-        os << file_usage_help("cat", " FILE") << R"EOF(
+    static std::string render_help_cat() {
+        std::string out;
+        out += file_usage_help("cat", " FILE");
+        out += R"EOF(
 Append one file's contents as plain prompt text.
 
 The file has no heading or code fence. Available piped stdin is placed before
 the file and consumed. The file is unchanged unless --head or --num is used.
 
 Options:
-)EOF" << file_options_help("the file", true);
+)EOF";
+        out += file_options_help("the file", true);
+        return out;
     }
 
     DANA_TOOL({

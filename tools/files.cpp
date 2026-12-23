@@ -145,8 +145,10 @@ namespace dana {
         context.published().set(fact_keys::files, scope.fact());
     }
 
-    static void render_help_files(std::ostream& os) {
-        os << file_usage_help("files [path...]") << R"EOF(
+    static std::string render_help_files() {
+        std::string out;
+        out += file_usage_help("files [path...]");
+        out += R"EOF(
 Appends the given fuzzily found files or directory contents as Markdown code blocks.
 If a directory is passed, it is recursively traversed for regular files.
 If you're inside a Git repository, file headings are printed relative to the
@@ -156,7 +158,9 @@ Files excluded by `.files.exclude` (or outside `.files.only`) are skipped, and a
 against `.files.scope` first when that step set one.
 
 Options:
-)EOF" << file_options_help("each embedded file");
+)EOF";
+        out += file_options_help("each embedded file");
+        return out;
     }
 
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.

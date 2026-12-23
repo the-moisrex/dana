@@ -115,7 +115,7 @@ namespace dana::agents {
         session.start();
         resolved_permission resolved = session.resolve(permission_gate{});
         tool_batch_state    runner   = [&] {
-            dynamic_scope scope{session.agent_view()};
+            dynamic_scope const scope{session.agent_view()};
             return tool_batch_state(
               session.aliases(),
               session.flags(),
@@ -125,11 +125,10 @@ namespace dana::agents {
               session.tools());
         }();
         std::string recent;
-        loop_io     io     = make_loop_io(session, runner, recent);
-        auto        result = co_await run_turn_driver(
+        auto const  result = co_await run_turn_driver(
           session.initial_prompt(),
           session.make_loop_options(),
-          std::move(io),
+          make_loop_io(session, runner, recent),
           standard_policy(session.tools().can_edit()));
         finish_agent_run(session, result);
     }

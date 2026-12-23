@@ -104,7 +104,7 @@ Examples:
     DANA_TOOL({
       .name           = "files.exclude",
       .summary        = kSummary,
-      .render_help_fn = help_files_exclude | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_files_exclude),
       .step_fn        = &execute_files_exclude,
       .files          = file_effect::filters,
       .category       = dana::tool_category::core,

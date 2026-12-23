@@ -174,32 +174,36 @@ namespace dana {
             context.diagnostic_buffer() += found.stderr_data;
         }
 
-        void render_matching_help(std::ostream& os, std::string_view name, std::string_view summary, bool read) {
-            os << summary << "\n\n"
-               << file_usage_help(name, "[search-options] [--] PATTERN [PATH]")
-               << "\nSearch file contents under PATH (default: the current directory).\n"
-                  "Prefer rg on PATH; otherwise use GNU grep. Explicit choices never fall back.\n"
-                  "Embed each matching file once, sorted by path, rather than matching lines.\n"
-                  "rg respects its default ignore and hidden-file rules. grep searches hidden\n"
-                  "and ignored files too, excluding .git directories. Both skip binary files.\n"
-                  "Regex and include-glob syntax follow the selected engine (grep uses ERE\n"
-                  "and basename globs; rg uses Rust regexes and gitignore-style globs).\n"
-                  "No matches is an error; no file picker is opened.\n"
-                  "File options and rendering are delegated to files/read unchanged.\n"
-                  "Piped stdin is left available for later chain segments.\n\n"
-                  "Options:\n"
-                  "  --rg               Require ripgrep\n"
-                  "  --grep             Require GNU grep\n"
-                  "  -i, --ignore-case  Search case-insensitively\n"
-                  "  --include GLOB     Restrict searched files (repeatable)\n"
-                  "  --                 End options (allows dash-leading patterns)\n";
+        std::string render_matching_help(std::string_view name, std::string_view summary, bool read) {
+            std::string out;
+            out += summary;
+            out += "\n\n";
+            out += file_usage_help(name, "[search-options] [--] PATTERN [PATH]");
+            out +=
+              "\nSearch file contents under PATH (default: the current directory).\n"
+              "Prefer rg on PATH; otherwise use GNU grep. Explicit choices never fall back.\n"
+              "Embed each matching file once, sorted by path, rather than matching lines.\n"
+              "rg respects its default ignore and hidden-file rules. grep searches hidden\n"
+              "and ignored files too, excluding .git directories. Both skip binary files.\n"
+              "Regex and include-glob syntax follow the selected engine (grep uses ERE\n"
+              "and basename globs; rg uses Rust regexes and gitignore-style globs).\n"
+              "No matches is an error; no file picker is opened.\n"
+              "File options and rendering are delegated to files/read unchanged.\n"
+              "Piped stdin is left available for later chain segments.\n\n"
+              "Options:\n"
+              "  --rg               Require ripgrep\n"
+              "  --grep             Require GNU grep\n"
+              "  -i, --ignore-case  Search case-insensitively\n"
+              "  --include GLOB     Restrict searched files (repeatable)\n"
+              "  --                 End options (allows dash-leading patterns)\n";
             if (read) {
-                os << "  --offset N         Start reading each file at line N (1-based)\n";
+                out += "  --offset N         Start reading each file at line N (1-based)\n";
             }
-            os << file_options_help("each matching file", true);
+            out += file_options_help("each matching file", true);
             if (read) {
-                os << "\nLike read, output is always numbered and defaults to 2000 lines per file.\n";
+                out += "\nLike read, output is always numbered and defaults to 2000 lines per file.\n";
             }
+            return out;
         }
 
     } // namespace
@@ -216,12 +220,12 @@ namespace dana {
         co_return;
     }
 
-    static void render_help_files_grep(std::ostream& os) {
-        render_matching_help(os, "files.grep", kFilesGrepSummary, false);
+    static std::string render_help_files_grep() {
+        return render_matching_help("files.grep", kFilesGrepSummary, false);
     }
 
-    static void render_help_read_grep(std::ostream& os) {
-        render_matching_help(os, "read.grep", kReadGrepSummary, true);
+    static std::string render_help_read_grep() {
+        return render_matching_help("read.grep", kReadGrepSummary, true);
     }
 
     DANA_TOOL({

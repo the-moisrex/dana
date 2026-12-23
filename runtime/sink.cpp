@@ -101,8 +101,8 @@ namespace dana {
         return parsed;
     }
 
-    void render_sink_help(std::ostream& out) {
-        out << "Options:\n"
+    std::string render_sink_help() {
+        return "Options:\n"
                "  --on-error MODE   abort (default), continue, or skip if the batch feeding this sink failed\n"
                "  --with-context    keep the pre-sink context for later prompts as well as this answer\n"
                "  --show-context    also print the source prompts in the final output\n"
@@ -123,18 +123,5 @@ namespace dana {
         return text.substr(0, start);
     }
 
-    process::command_result
-    run_sink_tool(std::vector<std::string> argv, std::string stdin_data, std::chrono::milliseconds timeout) {
-        process::command cmd{std::move(argv)};
-        cmd.stdin_data(std::move(stdin_data));
-        cmd.timeout(timeout);
-        cmd.on_stdout([](std::string_view chunk) {
-            context.write_stdout(chunk);
-        });
-        cmd.on_stderr([](std::string_view chunk) {
-            context.write_stderr(chunk);
-        });
-        return cmd.run();
-    }
 
 } // namespace dana

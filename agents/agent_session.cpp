@@ -4,7 +4,6 @@
 #include "../core/state.hpp"
 #include "../core/strings.hpp"
 #include "../mcp/mcp_client.hpp"
-#include "../runtime/ask_bridge.hpp"
 #include "../runtime/background.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
@@ -44,13 +43,6 @@ namespace dana::agents {
             return out;
         }
 
-        // The last agent this process reported to the editor. A chain can run
-        // several agent nodes; only a change is worth notifying.
-        std::string& last_selected_agent() {
-            thread_local std::string name;
-            return name;
-        }
-
     } // namespace
 
     agent_session::agent_session(agent_flags flags)
@@ -78,9 +70,18 @@ namespace dana::agents {
             context.set_output(ai::session_report_text(*setup_.instance, setup_.options));
             return false;
         }
-        if (last_selected_agent() != flags_.agent) {
-            last_selected_agent() = flags_.agent;
-            ask_bridge::agent_selected(flags_.agent);
+        chain_scope* const chain = context.scope();
+        if (chain != nullptr) {
+            if (chain->yes) {
+                flags_.yes = true;
+            }
+            if (chain->active_agent.empty()) {
+                chain->active_agent = flags_.agent;
+            }
+            if (chain->published_agent != flags_.agent) {
+                chain->published_agent = flags_.agent;
+                chain->emit_progress(agent_selected_event{flags_.agent});
+            }
         }
         provider_info_ = &setup_.instance->info();
 
@@ -106,15 +107,21 @@ namespace dana::agents {
         raw_      = setup_.options.raw;
         ui_       = make_agent_ui(no_color_, json_, raw_, flags_.no_tools);
 
-        transport_policy_.ask          = &permission::tty_ask;
-        transport_policy_.ask_question = &question::tty_ask;
-        auto const project             = context.env().working_dir.string();
-        transport_policy_.on_always    = [project](permission::request const& request) {
-            std::string error;
-            for (auto const& resource : request.save) {
-                (void) state::permission_save(project, request.action, resource, error);
-            }
-        };
+        transport_policy_.ask =
+          chain != nullptr && chain->permission_ask ? chain->permission_ask : permission::ask_fn{&permission::tty_ask};
+        transport_policy_.ask_question =
+          chain != nullptr && chain->question_ask ? chain->question_ask : question::ask_fn{&question::tty_ask};
+        if (chain != nullptr && chain->on_always) {
+            transport_policy_.on_always = chain->on_always;
+        } else {
+            auto const project          = context.env().working_dir.string();
+            transport_policy_.on_always = [project](permission::request const& request) {
+                std::string error;
+                for (auto const& resource : request.save) {
+                    (void) state::permission_save(project, request.action, resource, error);
+                }
+            };
+        }
         return true;
     }
 
@@ -215,8 +222,11 @@ namespace dana::agents {
             prepared.options.context_tokens      = flags_.context_tokens;
             prepared.options.reserved_completion = flags_.reserved_completion;
             prepared.options.focus               = flags_.focus;
-            auto session                         = ai::open_sink_session(std::move(prepared));
-            ask_bridge::model(provider_, session.chat->model());
+            auto               session           = ai::open_sink_session(std::move(prepared));
+            chain_scope* const chain             = ctx_ != nullptr ? ctx_->scope() : nullptr;
+            if (chain != nullptr) {
+                chain->emit_progress(model_event{provider_, std::string(session.chat->model())});
+            }
             bridge_io wiring;
             wiring.out = [this](std::string_view chunk) {
                 if (json_) {
@@ -226,11 +236,14 @@ namespace dana::agents {
             wiring.err = [this](std::string_view chunk) {
                 ui_.handle_stderr(chunk);
             };
-            wiring.on_event = [](ai::stream_event const& event) {
+            wiring.on_event = [chain](ai::stream_event const& event) {
+                if (chain == nullptr) {
+                    return;
+                }
                 if (event.kind == ai::event_kind::thinking) {
-                    ask_bridge::thinking(event.text);
+                    chain->emit_progress(thinking_event{event.text});
                 } else if (event.kind == ai::event_kind::usage) {
-                    ask_bridge::usage(event.data);
+                    chain->emit_progress(usage_event{event.data});
                 }
             };
             return make_transport(std::move(session), std::move(wiring));

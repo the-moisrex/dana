@@ -150,7 +150,7 @@ Options:
     DANA_TOOL({
       .name           = "lsp.servers",
       .summary        = "List the configured language servers and stop their reusable brokers.",
-      .render_help_fn = help_lsp_servers | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_lsp_servers),
       .step_fn        = &execute_lsp_servers,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

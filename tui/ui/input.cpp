@@ -158,6 +158,12 @@ namespace dana::tui {
         draft_.clear();
     }
 
+    void input::history_set(std::vector<std::string> values) {
+        history_       = std::move(values);
+        history_index_ = -1;
+        draft_.clear();
+    }
+
     bool input::history_prev() {
         if (history_.empty()) {
             return false;

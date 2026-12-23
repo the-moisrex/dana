@@ -21,7 +21,7 @@ constexpr std::string_view summary = R"PROMPT(Review C++ code for opportunities 
 DANA_TOOL({
   .name           = "compile-time",
   .summary        = summary,
-  .render_help_fn = summary | dana::as_prompt,
+  .render_help_fn = dana::as_help(summary),
   .step_fn        = prompt | dana::as_prompt,
   .category       = dana::tool_category::code,
 });

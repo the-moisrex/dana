@@ -99,7 +99,8 @@ namespace dana {
         m_chain(chain),
         m_cursor(options.cursor),
         m_cancel(std::move(options.cancel)),
-        m_executor(options.exec) {
+        m_executor(options.exec),
+        m_scope(options.scope) {
         auto parsed    = parse_presentation(args);
         m_presentation = parsed.options;
         if (!m_presentation.head_lines && options.head_lines) {
@@ -139,7 +140,8 @@ namespace dana {
         m_chain(chain),
         m_cursor(options.cursor),
         m_cancel(std::move(options.cancel)),
-        m_executor(options.exec) {
+        m_executor(options.exec),
+        m_scope(options.scope) {
         m_prior        = &*m_owned_prior;
         m_env          = &*m_owned_env;
         m_in           = &*m_owned_in;
@@ -170,6 +172,7 @@ namespace dana {
         m_cursor(source.m_cursor),
         m_cancel(source.m_cancel),
         m_executor(source.m_executor),
+        m_scope(source.m_scope),
         m_presentation(source.m_presentation),
         m_args(source.m_args) {
         {
@@ -219,6 +222,7 @@ namespace dana {
         m_cursor          = other.m_cursor;
         m_cancel          = std::move(other.m_cancel);
         m_executor        = other.m_executor;
+        m_scope           = other.m_scope;
         m_presentation    = other.m_presentation;
         m_args            = std::move(other.m_args);
         m_hooks           = std::move(other.m_hooks);

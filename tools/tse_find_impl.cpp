@@ -230,7 +230,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             // else survives into this prompt's own loop.
             for (std::size_t i = 0; i < context.args().size();) {
                 if (context.args().at(i) == "--help" || context.args().at(i) == "-h") {
-                    std::string help  = help_text(render_help_tse_find_impl);
+                    std::string help  = render_help_tse_find_impl();
                     parsed.wants_help = true;
                     parsed.help_text  = help;
                     return parsed;
@@ -363,7 +363,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
 
             auto const no_query = [] {
                 return std::format("prompt tse.find: no query given (pass it as arguments or pipe it on stdin)\n{}",
-                                   help_text(render_help_tse_find_impl));
+                                   render_help_tse_find_impl());
             };
 
             if (!screen_files.empty()) {
@@ -665,8 +665,8 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
         co_yield output;
     }
 
-    void render_help_tse_find_impl(std::ostream& os) {
-        os << kHelpText;
+    std::string render_help_tse_find_impl() {
+        return std::string(kHelpText);
     }
 
 } // namespace dana

@@ -17,7 +17,7 @@
 
 namespace dana {
 
-    static void render_help_stashed(std::ostream& os);
+    static std::string render_help_stashed();
 
     namespace {
 
@@ -82,7 +82,7 @@ namespace dana {
                 }
                 if (options && arg.starts_with('-')) {
                     throw usage_error{
-                      std::format("prompt stashed: unknown option: {}\n{}", arg, help_text(&render_help_stashed))};
+                      std::format("prompt stashed: unknown option: {}\n{}", arg, render_help_stashed())};
                 }
                 cfg.names.emplace_back(arg);
             }
@@ -179,9 +179,10 @@ namespace dana {
 
     } // namespace
 
-    static void render_help_stashed(std::ostream& os) {
-        os
-          << R"EOF(Usage: prompt <other prompts...> .stashed [NAME...] [--merge] [--text-only] [--clean] [--here|--global] [--quiet]
+    static std::string render_help_stashed() {
+        std::string out;
+        out +=
+          R"EOF(Usage: prompt <other prompts...> .stashed [NAME...] [--merge] [--text-only] [--clean] [--here|--global] [--quiet]
 
 Restore a saved chain snapshot: its context becomes the chain context, its facts
 become the effective facts, and its redaction/failure flags are restored too, so
@@ -195,8 +196,8 @@ By default the restored context replaces the current one and is printed. The
 sink is therefore also a source: `.stashed` alone prints the saved context.
 
 )EOF";
-        render_sink_help(os);
-        os << R"EOF(
+        out += render_sink_help();
+        out += R"EOF(
 Restore options:
   --merge       Append the restored context to the current one instead of
                 replacing it (the current context is kept first)
@@ -223,6 +224,7 @@ See also: `.stash` saves, `.stash.list`/`.stash.show`/`.stash.drop` manage the
 store.
 
 )EOF";
+        return out;
     }
 
     DANA_TOOL({

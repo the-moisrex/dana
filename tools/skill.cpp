@@ -658,9 +658,10 @@ namespace dana {
         co_yield out;
     }
 
-    static void render_help_skill(std::ostream& os) {
-        os << file_usage_help("skill", "[FILE...]", "some-command", "<name>")
-           << R"EOF(       prompt skill list [--remote <query>]
+    static std::string render_help_skill() {
+        std::string out;
+        out += file_usage_help("skill", "[FILE...]", "some-command", "<name>");
+        out += R"EOF(       prompt skill list [--remote <query>]
        prompt skill install <name>
        prompt skill uninstall <name>
 
@@ -679,14 +680,16 @@ Subcommands:
   uninstall <name>  Remove a cached skill
 
 Options:
-)EOF" << file_options_help("the embedded context", true)
-           << R"EOF(
+)EOF";
+        out += file_options_help("the embedded context", true);
+        out += R"EOF(
 Examples:
   prompt skill docker                      # load cached docker skill
   cat file.cpp | prompt skill cpp-testing  # load skill + embed file
   prompt skill list                        # show cached skills
   prompt skill install docker              # download docker skill
 )EOF";
+        return out;
     }
 
     // Subcommands and cached skill names for `prompt skill <TAB>` /

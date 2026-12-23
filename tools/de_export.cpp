@@ -120,14 +120,18 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_de_export(std::ostream& os) {
-        os << file_usage_help("de-export") << R"EOF(
+    static std::string render_help_de_export() {
+        std::string out;
+        out += file_usage_help("de-export");
+        out += R"EOF(
 Reduce unnecessary exports from C++20 modules and move implementations out of headers.
 
 Only applies de-export advice if the project uses C++20 modules and contains `export`s.
 
 Options:
-)EOF" << file_options_help("the embedded context");
+)EOF";
+        out += file_options_help("the embedded context");
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

@@ -119,14 +119,18 @@ Searched for: GitHub Actions, GitLab CI, Jenkins, Docker, CircleCI, Travis CI.
         context.published().set(fact_keys::files, scope.fact());
     }
 
-    static void render_help_ci(std::ostream& os) {
-        os << file_usage_help("ci", "", "echo \"task description\"") << R"EOF(
+    static std::string render_help_ci() {
+        std::string out;
+        out += file_usage_help("ci", "", "echo \"task description\"");
+        out += R"EOF(
 CI/CD pipeline review prompt.
 Automatically finds and embeds all CI/CD configuration files from the repository
 (GitHub Actions, GitLab CI, Jenkins, Docker, etc.).
 
 Options:
-)EOF" << file_options_help("each embedded context");
+)EOF";
+        out += file_options_help("each embedded context");
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

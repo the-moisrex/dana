@@ -82,7 +82,7 @@ Options:
     DANA_TOOL({
       .name           = "list",
       .summary        = "List all available prompts with a short description.",
-      .render_help_fn = help_list | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_list),
       .step_fn        = &execute_list,
       .category       = dana::tool_category::catalog,
     });

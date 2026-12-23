@@ -24,6 +24,18 @@ add_test(NAME ai_native
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ai_native.sh
         $<TARGET_FILE:prompt> $<TARGET_FILE:ai.cli>)
 
+add_test(NAME ai_sink
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ai_sink.sh
+        $<TARGET_FILE:prompt>)
+
+add_test(NAME ai_reply
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ai_reply.sh
+        $<TARGET_FILE:prompt>)
+
+add_test(NAME ai_debate_sink
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ai_debate_sink.sh
+        $<TARGET_FILE:prompt>)
+
 add_test(NAME mcp
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_mcp.sh
         $<TARGET_FILE:prompt>)

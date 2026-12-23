@@ -95,8 +95,8 @@ namespace dana {
             // never a candidate.
             std::size_t const protect_count = opts.keep.value_or(0);
             std::string       current_id;
-            if (auto id = env::get_nonempty("PROMPT_HISTORY_CURRENT")) {
-                current_id = *id;
+            if (context.scope() != nullptr) {
+                current_id = context.scope()->history_current;
             }
 
             std::vector<std::uintmax_t> sizes(runs.size(), 0);
@@ -226,7 +226,7 @@ Examples:
     DANA_TOOL({
       .name           = "history.purge",
       .summary        = "Delete recorded prompt runs by age, count or total size (with --dry-run).",
-      .render_help_fn = help_history_purge | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_history_purge),
       .step_fn        = &execute_history_purge,
       .complete_fn    = &complete_purge,
       .record         = false,

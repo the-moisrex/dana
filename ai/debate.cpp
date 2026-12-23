@@ -559,7 +559,35 @@ namespace dana::ai {
             return text;
         }
 
-        void print_plan(text::string_views names, std::string_view const question, std::string_view const instruction) {
+        // Where the debate writes its display output. The CLI defaults to
+        // stdout/stderr; a chain run routes it through the active context.
+        struct [[nodiscard]] debate_io {
+            std::function<void(std::string_view)> out;
+            std::function<void(std::string_view)> err;
+
+            void write_out(std::string_view text) const {
+                if (out) {
+                    out(text);
+                } else {
+                    std::cout.write(text.data(), static_cast<std::streamsize>(text.size()));
+                    std::cout.flush();
+                }
+            }
+
+            void write_err(std::string_view text) const {
+                if (err) {
+                    err(text);
+                } else {
+                    std::cerr.write(text.data(), static_cast<std::streamsize>(text.size()));
+                    std::cerr.flush();
+                }
+            }
+        };
+
+        void print_plan(text::string_views     names,
+                        std::string_view const question,
+                        std::string_view const instruction,
+                        debate_io const&       io) {
             std::vector<std::string> parts;
             parts.emplace_back("# turn 1 → " + std::string(names.front()));
             parts.emplace_back(trim(question));
@@ -569,92 +597,81 @@ namespace dana::ai {
             if (!instruction.empty()) {
                 parts.push_back(trim(instruction));
             }
-            std::cout << join(parts, "\n\n") << '\n';
+            io.write_out(join(parts, "\n\n") + '\n');
         }
 
-        void print_usage(std::ostream& out) {
-            out << "usage: ai.debate [-h] [--rounds N] [--until-agree] [--instruction TEXT]\n"
-                   "                  [--no-instruction] [--context {last,all}] [--transcript]\n"
-                   "                  [-c] [--new] [-s SYSTEM] [-m PROVIDER=MODEL] [-f PATH]\n"
-                   "                  [--prompt-file | --no-prompt-file] [--prompt-limit BYTES]\n"
-                   "                  [--show-thinking | --no-thinking] [--json] [--raw] [--tty]\n"
-                   "                  [--copy] [--no-color] [--debug] [--timeout SECONDS]\n"
-                   "                  [--base-url URL] [--api-key KEY] [--param KEY=VALUE]\n"
-                   "                  [--browser BROWSER] [--profile PROFILE]\n"
-                   "                  [--family {chromium,firefox}] [--open-only] [--exact]\n"
-                   "                  [--print-session] [--print-prompt] [--list]\n"
-                   "                  [--context-file PATH] [--width COLS] [--height ROWS]\n"
-                   "                  [PROVIDER|QUESTION ...]\n";
-        }
-
-        void render_help(std::ostream& out, std::map<std::string, provider*> const& providers) {
+        std::string render_help(std::map<std::string, provider*> const& providers) {
+            std::string              out;
             std::vector<std::string> names;
             names.reserve(providers.size());
             for (auto const& [name, instance] : providers) {
                 (void) instance;
                 names.push_back(name);
             }
-            out << "Usage: ai.debate [OPTIONS] PROVIDER PROVIDER [PROVIDER...] [QUESTION...]\n"
-                << "\n"
-                << "Ask two or more AIs the same question, then let each verify the other's answer,\n"
-                << "round after round (replays the signed-in web sessions, or calls the local/hosted\n"
-                << "OpenAI-compatible API providers without a browser).\n"
-                << "\n"
-                << "positional arguments:\n"
-                << "  PROVIDER|QUESTION          providers first (two or more), then the question;\n"
-                << "                             with no question the prompt is read from stdin\n"
-                << "\n"
-                << "options:\n"
-                << "  -h, --help                 show this help message and exit\n"
-                << "  --rounds N                 full passes through the providers (default: 2)\n"
-                << "  --until-agree              stop after a pass in which every AI's VERDICT is AGREE\n"
-                << "  --instruction TEXT         verification request appended to each turn (default: built in)\n"
-                << "  --no-instruction           relay the other answer with no verification request\n"
-                << "  --context {last,all}       what --context-file and --copy receive: the last answer\n"
-                << "                             (default) or the labelled transcript\n"
-                << "  --transcript               same as --context all\n"
-                << "  -c, --continue             continue each provider's chat from the last debate\n"
-                << "                             between these providers\n"
-                << "  --new                      start fresh chats and forget the saved debate\n"
-                << "  -s, --system TEXT          system / custom instructions for every provider\n"
-                << "  -m, --model PROVIDER=MODEL pick one provider's model (repeatable), e.g.\n"
-                << "                             -m grok=expert -m deepseek=deepseek-reasoner\n"
-                << "  -f, --file PATH            upload and attach a local file to each provider's first\n"
-                << "                             turn (repeatable)\n"
-                << "  --prompt-file              upload a prompt as a text file: automatic when it is too\n"
-                << "                             large for one message (the default)\n"
-                << "  --no-prompt-file           always send the prompt inline\n"
-                << "  --prompt-limit BYTES       override each provider's automatic prompt-file threshold\n"
-                << "  --show-thinking            show the models' reasoning (default on a TTY)\n"
-                << "  --no-thinking              hide the models' reasoning\n"
-                << "  --json                     emit one JSON event per line, tagged with provider/round\n"
-                << "  --raw                      print only the answer text\n"
-                << "  --tty                      render as if stdout/stderr were terminals, even through a pipe\n"
-                << "  --copy                     copy the chosen context to the clipboard\n"
-                << "  --no-color                 disable colors\n"
-                << "  --debug                    print raw stream lines to stderr\n"
-                << "  --timeout SECONDS          per-request timeout in seconds (default: 600)\n"
-                << "  --base-url URL             API root for the API providers (lms/openai); overrides\n"
-                << "                             their environment variable\n"
-                << "  --api-key KEY              API key for the API providers\n"
-                << "  --param KEY=VALUE          extra request parameter for the API providers (repeatable)\n"
-                << "  --browser BROWSER          restrict the sessions to a browser id (repeatable)\n"
-                << "  --profile PROFILE          restrict the sessions to a profile\n"
-                << "  --family {chromium,firefox}\n"
-                << "  --open-only                only use browsers/profiles that are currently running\n"
-                << "  --exact                    match the session hosts exactly\n"
-                << "  --print-session            show the session each provider would use and exit\n"
-                << "  --print-prompt             print the first turn and the verification template and exit\n"
-                << "  --list                     list the available providers and exit\n"
-                << "  --context-file PATH        write the chosen context here (used by the .ai.debate sink)\n"
-                << "  --width COLS               render width (used by the .ai.debate sink)\n"
-                << "  --height ROWS              render height (used by the .ai.debate sink)\n"
-                << "\n"
-                << "providers: " << join(names, ", ")
-                << " (dseek = deepseek, lmstudio = lms, oai = openai, pplx = perplexity)\n";
+            out += "Usage: ai.debate [OPTIONS] PROVIDER PROVIDER [PROVIDER...] [QUESTION...]\n";
+            out += "\n";
+            out += "Ask two or more AIs the same question, then let each verify the other's answer,\n";
+            out += "round after round (replays the signed-in web sessions, or calls the local/hosted\n";
+            out += "OpenAI-compatible API providers without a browser).\n";
+            out += "\n";
+            out += "positional arguments:\n";
+            out += "  PROVIDER|QUESTION          providers first (two or more), then the question;\n";
+            out += "                             with no question the prompt is read from stdin\n";
+            out += "\n";
+            out += "options:\n";
+            out += "  -h, --help                 show this help message and exit\n";
+            out += "  --rounds N                 full passes through the providers (default: 2)\n";
+            out += "  --until-agree              stop after a pass in which every AI's VERDICT is AGREE\n";
+            out += "  --instruction TEXT         verification request appended to each turn (default: built in)\n";
+            out += "  --no-instruction           relay the other answer with no verification request\n";
+            out += "  --context {last,all}       what --context-file and --copy receive: the last answer\n";
+            out += "                             (default) or the labelled transcript\n";
+            out += "  --transcript               same as --context all\n";
+            out += "  -c, --continue             continue each provider's chat from the last debate\n";
+            out += "                             between these providers\n";
+            out += "  --new                      start fresh chats and forget the saved debate\n";
+            out += "  -s, --system TEXT          system / custom instructions for every provider\n";
+            out += "  -m, --model PROVIDER=MODEL pick one provider's model (repeatable), e.g.\n";
+            out += "                             -m grok=expert -m deepseek=deepseek-reasoner\n";
+            out += "  -f, --file PATH            upload and attach a local file to each provider's first\n";
+            out += "                             turn (repeatable)\n";
+            out += "  --prompt-file              upload a prompt as a text file: automatic when it is too\n";
+            out += "                             large for one message (the default)\n";
+            out += "  --no-prompt-file           always send the prompt inline\n";
+            out += "  --prompt-limit BYTES       override each provider's automatic prompt-file threshold\n";
+            out += "  --show-thinking            show the models' reasoning (default on a TTY)\n";
+            out += "  --no-thinking              hide the models' reasoning\n";
+            out += "  --json                     emit one JSON event per line, tagged with provider/round\n";
+            out += "  --raw                      print only the answer text\n";
+            out += "  --tty                      render as if stdout/stderr were terminals, even through a pipe\n";
+            out += "  --copy                     copy the chosen context to the clipboard\n";
+            out += "  --no-color                 disable colors\n";
+            out += "  --debug                    print raw stream lines to stderr\n";
+            out += "  --timeout SECONDS          per-request timeout in seconds (default: 600)\n";
+            out += "  --base-url URL             API root for the API providers (lms/openai); overrides\n";
+            out += "                             their environment variable\n";
+            out += "  --api-key KEY              API key for the API providers\n";
+            out += "  --param KEY=VALUE          extra request parameter for the API providers (repeatable)\n";
+            out += "  --browser BROWSER          restrict the sessions to a browser id (repeatable)\n";
+            out += "  --profile PROFILE          restrict the sessions to a profile\n";
+            out += "  --family {chromium,firefox}\n";
+            out += "  --open-only                only use browsers/profiles that are currently running\n";
+            out += "  --exact                    match the session hosts exactly\n";
+            out += "  --print-session            show the session each provider would use and exit\n";
+            out += "  --print-prompt             print the first turn and the verification template and exit\n";
+            out += "  --list                     list the available providers and exit\n";
+            out += "  --context-file PATH        write the chosen context here (used by the .ai.debate sink)\n";
+            out += "  --width COLS               render width (used by the .ai.debate sink)\n";
+            out += "  --height ROWS              render height (used by the .ai.debate sink)\n";
+            out += "\n";
+            out += "providers: ";
+            out += join(names, ", ");
+            out += " (dseek = deepseek, lmstudio = lms, oai = openai, pplx = perplexity)\n";
+            return out;
         }
 
-        void print_provider_list(std::map<std::string, provider*> const& providers) {
+        void print_provider_list(std::map<std::string, provider*> const& providers, debate_io const& io) {
+            std::string out;
             for (auto const& [name, instance] : providers) {
                 std::string line = name;
                 if (line.size() < 10) {
@@ -672,8 +689,10 @@ namespace dana::ai {
                 } else {
                     line += join(instance->info().models, ", ");
                 }
-                std::cout << line << '\n';
+                out += line;
+                out += '\n';
             }
+            io.write_out(out);
         }
 
         std::map<std::string, session::match> load_sessions(
@@ -788,12 +807,14 @@ namespace dana::ai {
               provider&                     instance,
               std::unique_ptr<conversation> chat,
               cli_options                   args,
-              std::function<void()>         saver)
+              std::function<void()>         saver,
+              debate_io                     io)
               : name_(std::move(name)),
                 instance_(&instance),
                 chat_(std::move(chat)),
                 args_(std::move(args)),
-                saver_(std::move(saver)) {}
+                saver_(std::move(saver)),
+                io_(std::move(io)) {}
 
             [[nodiscard]] std::string_view name() const {
                 return name_;
@@ -824,13 +845,11 @@ namespace dana::ai {
                 turn.width           = args_.width;
                 turn.height          = args_.height;
                 turn.json_fields     = fields;
-                renderer::writer out = [](std::string_view chunk) {
-                    std::cout.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                    std::cout.flush();
+                renderer::writer out = [this](std::string_view chunk) {
+                    io_.write_out(chunk);
                 };
-                renderer::writer err = [](std::string_view chunk) {
-                    std::cerr.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-                    std::cerr.flush();
+                renderer::writer err = [this](std::string_view chunk) {
+                    io_.write_err(chunk);
                 };
                 auto result = run_turn(*chat_, *instance_, prompt, turn, out, err);
                 if (result.status == 0 && !trim(result.answer).empty() && saver_) {
@@ -853,6 +872,7 @@ namespace dana::ai {
             std::unique_ptr<conversation> chat_;
             cli_options                   args_;
             std::function<void()>         saver_;
+            debate_io                     io_;
         };
 
         void open_participants(
@@ -862,8 +882,9 @@ namespace dana::ai {
           std::map<std::string, session::match> const&                            matches,
           std::map<std::string, std::string> const&                               models,
           debate_options const&                                                   options,
-          std::optional<std::map<std::string, state::conversation_record>> const& saved) {
-            std::function<void()> save_all = [&names, &participants] {
+          std::optional<std::map<std::string, state::conversation_record>> const& saved,
+          debate_io const&                                                        io) {
+            std::function<void()> save_all = [names, &participants] {
                 std::map<std::string, state::conversation_record> records;
                 for (auto const& participant : participants) {
                     // todo: too many string copying
@@ -936,7 +957,7 @@ namespace dana::ai {
                         value.height       = options.height;
                         return value;
                     }();
-                    participants.emplace_back(name_str, *instance, std::move(chat), std::move(args), save_all);
+                    participants.emplace_back(name_str, *instance, std::move(chat), std::move(args), save_all, io);
                 }
             } catch (...) {
                 for (auto& participant : participants) {
@@ -947,22 +968,222 @@ namespace dana::ai {
             }
         }
 
-        debate_turn_observer header_printer(debate_options const& options) {
-            return [&options](int                               turn_no,
-                              int                               total,
-                              int                               round_no,
-                              std::string_view                  name,
-                              std::optional<std::string> const& previous) {
+        debate_turn_observer header_printer(debate_options const& options, debate_io const& io) {
+            return [&options, &io](int                               turn_no,
+                                   int                               total,
+                                   int                               round_no,
+                                   std::string_view                  name,
+                                   std::optional<std::string> const& previous) {
                 if (turn_no > 1 && !options.json) {
-                    std::cout << '\n';
+                    io.write_out("\n");
                 }
                 std::string arrow;
                 if (previous) {
                     arrow = " ← " + *previous;
                 }
-                std::cerr << "[ai.debate] turn " << turn_no << '/' << total << " · " << name << " · round " << round_no
-                          << '/' << options.rounds << arrow << '\n';
+                io.write_err("[ai.debate] turn " + std::to_string(turn_no) + '/' + std::to_string(total) + " · " +
+                             std::string(name) + " · round " + std::to_string(round_no) + '/' +
+                             std::to_string(options.rounds) + arrow + '\n');
             };
+        }
+
+        int run_debate_impl(text::string_views         argv,
+                            std::optional<std::string> injected_question,
+                            std::string*               answer_out,
+                            debate_io const&           io) {
+            debate_options options;
+            try {
+                options = parse_options(argv);
+            } catch (debate_usage_error const& failure) {
+                io.write_err(std::string("ai.debate: ") + failure.what() + '\n');
+                return 2;
+            }
+
+            std::map<std::string, provider*> providers;
+            for (auto* instance : all_providers()) {
+                providers[instance->info().name] = instance;
+            }
+
+            if (options.help) {
+                io.write_out(render_help(providers));
+                return 0;
+            }
+            if (options.list) {
+                print_provider_list(providers, io);
+                return 0;
+            }
+
+            std::vector<std::string>           names;
+            std::string                        question;
+            std::string                        instruction;
+            std::map<std::string, std::string> models;
+            try {
+                auto split                           = split_providers(options.words);
+                names                                = std::move(split.first);
+                std::vector<std::string> const words = std::move(split.second);
+                if (names.size() < 2) {
+                    std::vector<std::string> known;
+                    known.reserve(providers.size());
+                    for (auto const& [name, instance] : providers) {
+                        (void) instance;
+                        known.push_back(name);
+                    }
+                    throw debate_usage_error(
+                      "name at least two providers, e.g. `ai.debate grok dseek` (one of: " + join(known, ", ") + ")");
+                }
+                {
+                    std::set<std::string> seen;
+                    for (auto const& name : names) {
+                        if (!seen.insert(name).second) {
+                            throw debate_usage_error("each provider may appear only once");
+                        }
+                    }
+                }
+                if (options.rounds < 1) {
+                    throw debate_usage_error("--rounds must be at least 1");
+                }
+                if (injected_question) {
+                    question = trim(*injected_question);
+                } else {
+                    question = join_words(words);
+                    if (options.stdin_only && !question.empty()) {
+                        throw debate_usage_error(
+                          "positional prompt text is not supported in a chain; put the question in a "
+                          "`.note \"...\"` before the sink or pipe it on stdin");
+                    }
+                    if (question.empty() && ::isatty(STDIN_FILENO) == 0) {
+                        question = read_prompt({});
+                    }
+                }
+                if (question.empty()) {
+                    throw debate_usage_error("no question given; pass it after the providers or pipe it on stdin");
+                }
+                models      = parse_models(options.model_specs, names);
+                instruction = instruction_for(options);
+                if (options.continue_ && options.new_) {
+                    throw debate_usage_error("-c/--continue and --new are mutually exclusive");
+                }
+            } catch (debate_usage_error const& failure) {
+                io.write_err(std::string("ai.debate: ") + failure.what() + '\n');
+                return 2;
+            }
+
+            if (options.print_prompt) {
+                print_plan(names, question, instruction, io);
+                return 0;
+            }
+
+            std::map<std::string, session::match> matches;
+            try {
+                matches = load_sessions(names, providers, options);
+            } catch (debate_error const& failure) {
+                io.write_err(std::string("ai.debate: ") + failure.what() + '\n');
+                return 1;
+            }
+
+            if (options.print_session) {
+                nlohmann::ordered_json reports = nlohmann::ordered_json::object();
+                for (auto const& name : names) {
+                    provider*    instance = providers.at(name);
+                    open_options open;
+                    open.base_url = options.base_url;
+                    open.api_key  = options.api_key;
+                    open.params   = options.params;
+                    if (instance->info().api) {
+                        reports[name] = instance->session_descriptor(open);
+                    } else {
+                        reports[name] = session_summary(matches.at(name));
+                    }
+                }
+                io.write_out(reports.dump(2) + '\n');
+                return 0;
+            }
+
+            try {
+                check_files(options.files);
+            } catch (debate_error const& failure) {
+                io.write_err(std::string("ai.debate: ") + failure.what() + '\n');
+                return 1;
+            }
+
+            auto saved = saved_debate(names, options);
+
+            // The debate writes --context-file itself, once per completed turn.
+            debate_options turn_options = options;
+            turn_options.context_file.clear();
+
+            std::string const context_file = answer_out != nullptr ? std::string{} : options.context_file;
+            context_writer    writer(context_file, options.transcript ? "all" : options.context, question);
+            if (writer.has_error()) {
+                io.write_err("ai.debate: --context-file " + options.context_file + ": " + writer.error() + '\n');
+                return 2;
+            }
+
+            int                           status = 0;
+            std::vector<participant_impl> participants;
+            try {
+                open_participants(participants, names, providers, matches, models, turn_options, saved, io);
+            } catch (debate_error const& failure) {
+                io.write_err(std::string("ai.debate: ") + failure.what() + '\n');
+                return 1;
+            }
+
+            try {
+                std::vector<debate_participant> panel;
+                panel.reserve(participants.size());
+                for (auto& participant : participants) {
+                    participant_impl* entry = &participant;
+                    panel.push_back({
+                      .name = std::string(participant.name()),
+                      .ask =
+                        [entry](std::string_view prompt, json const& fields) {
+                            return entry->ask(prompt, fields);
+                        },
+                    });
+                }
+                auto const result = run_panel(
+                  panel,
+                  question,
+                  options.rounds,
+                  options.until_agree,
+                  instruction,
+                  [&writer](std::string_view name, int round_no, std::string_view answer) {
+                      writer.add(name, round_no, answer);
+                  },
+                  header_printer(options, io));
+                status = result.status;
+                if (status == 0) {
+                    std::string note_text;
+                    if (result.stop_reason == "agreement") {
+                        note_text = "agreement after " + std::to_string(result.transcript.size()) + " turns";
+                    } else if (options.until_agree) {
+                        note_text = "no agreement after " + std::to_string(result.transcript.size()) + " turns";
+                    } else {
+                        note_text = "done after " + std::to_string(result.transcript.size()) + " turns";
+                    }
+                    io.write_err("[ai.debate] " + note_text + '\n');
+                } else {
+                    io.write_err("[ai.debate] " + result.failed_provider + " failed; stopping\n");
+                }
+            } catch (std::exception const& failure) {
+                io.write_err(std::string("ai.debate: ") + failure.what() + '\n');
+                status = 1;
+            }
+
+            for (auto& participant : participants) {
+                participant.close();
+            }
+            if (answer_out != nullptr) {
+                *answer_out = writer.text();
+            }
+            if (options.copy) {
+                std::string const text = writer.text();
+                if (!text.empty() && answer_out == nullptr) {
+                    copy_answer(text);
+                }
+            }
+            writer.close();
+            return status;
         }
 
     } // namespace
@@ -995,193 +1216,23 @@ namespace dana::ai {
     }
 
     int run_debate_cli(text::string_views argv) {
-        debate_options options;
-        try {
-            options = parse_options(argv);
-        } catch (debate_usage_error const& failure) {
-            std::cerr << "ai.debate: " << failure.what() << '\n';
-            print_usage(std::cerr);
-            return 2;
-        }
+        return run_debate_impl(argv, std::nullopt, nullptr, debate_io{});
+    }
 
-        std::map<std::string, provider*> providers;
-        for (auto* instance : all_providers()) {
-            providers[instance->info().name] = instance;
-        }
+    int run_debate_chain(text::string_views argv, std::string_view question, std::string& answer_out) {
+        return run_debate_chain(std::move(argv), question, answer_out, {}, {});
+    }
 
-        if (options.help) {
-            render_help(std::cout, providers);
-            return 0;
-        }
-        if (options.list) {
-            print_provider_list(providers);
-            return 0;
-        }
-
-        std::vector<std::string>           names;
-        std::string                        question;
-        std::string                        instruction;
-        std::map<std::string, std::string> models;
-        try {
-            auto split                           = split_providers(options.words);
-            names                                = std::move(split.first);
-            std::vector<std::string> const words = std::move(split.second);
-            if (names.size() < 2) {
-                std::vector<std::string> known;
-                known.reserve(providers.size());
-                for (auto const& [name, instance] : providers) {
-                    (void) instance;
-                    known.push_back(name);
-                }
-                throw debate_usage_error(
-                  "name at least two providers, e.g. `ai.debate grok dseek` (one of: " + join(known, ", ") + ")");
-            }
-            {
-                std::set<std::string> seen;
-                for (auto const& name : names) {
-                    if (!seen.insert(name).second) {
-                        throw debate_usage_error("each provider may appear only once");
-                    }
-                }
-            }
-            if (options.rounds < 1) {
-                throw debate_usage_error("--rounds must be at least 1");
-            }
-            question = join_words(words);
-            if (options.stdin_only && !question.empty()) {
-                throw debate_usage_error(
-                  "positional prompt text is not supported in a chain; put the question in a "
-                  "`.note \"...\"` before the sink or pipe it on stdin");
-            }
-            if (question.empty() && ::isatty(STDIN_FILENO) == 0) {
-                question = read_prompt({});
-            }
-            if (question.empty()) {
-                throw debate_usage_error("no question given; pass it after the providers or pipe it on stdin");
-            }
-            models      = parse_models(options.model_specs, names);
-            instruction = instruction_for(options);
-            if (options.continue_ && options.new_) {
-                throw debate_usage_error("-c/--continue and --new are mutually exclusive");
-            }
-        } catch (debate_usage_error const& failure) {
-            std::cerr << "ai.debate: " << failure.what() << '\n';
-            print_usage(std::cerr);
-            return 2;
-        }
-
-        if (options.print_prompt) {
-            print_plan(names, question, instruction);
-            return 0;
-        }
-
-        std::map<std::string, session::match> matches;
-        try {
-            matches = load_sessions(names, providers, options);
-        } catch (debate_error const& failure) {
-            std::cerr << "ai.debate: " << failure.what() << '\n';
-            return 1;
-        }
-
-        if (options.print_session) {
-            nlohmann::ordered_json reports = nlohmann::ordered_json::object();
-            for (auto const& name : names) {
-                provider*    instance = providers.at(name);
-                open_options open;
-                open.base_url = options.base_url;
-                open.api_key  = options.api_key;
-                open.params   = options.params;
-                if (instance->info().api) {
-                    reports[name] = instance->session_descriptor(open);
-                } else {
-                    reports[name] = session_summary(matches.at(name));
-                }
-            }
-            std::cout << reports.dump(2) << '\n';
-            return 0;
-        }
-
-        try {
-            check_files(options.files);
-        } catch (debate_error const& failure) {
-            std::cerr << "ai.debate: " << failure.what() << '\n';
-            return 1;
-        }
-
-        auto saved = saved_debate(names, options);
-
-        // The debate writes --context-file itself, once per completed turn.
-        debate_options turn_options = options;
-        turn_options.context_file.clear();
-
-        context_writer writer(options.context_file, options.transcript ? "all" : options.context, question);
-        if (writer.has_error()) {
-            std::cerr << "ai.debate: --context-file " << options.context_file << ": " << writer.error() << '\n';
-            return 2;
-        }
-
-        int                           status = 0;
-        std::vector<participant_impl> participants;
-        try {
-            open_participants(participants, names, providers, matches, models, turn_options, saved);
-        } catch (debate_error const& failure) {
-            std::cerr << "ai.debate: " << failure.what() << '\n';
-            return 1;
-        }
-
-        try {
-            std::vector<debate_participant> panel;
-            panel.reserve(participants.size());
-            for (auto& participant : participants) {
-                participant_impl* entry = &participant;
-                panel.push_back({
-                  .name = std::string(participant.name()),
-                  .ask =
-                    [entry](std::string_view prompt, json const& fields) {
-                        return entry->ask(prompt, fields);
-                    },
-                });
-            }
-            auto const result = run_panel(
-              panel,
-              question,
-              options.rounds,
-              options.until_agree,
-              instruction,
-              [&writer](std::string_view name, int round_no, std::string_view answer) {
-                  writer.add(name, round_no, answer);
-              },
-              header_printer(options));
-            status = result.status;
-            if (status == 0) {
-                std::string note_text;
-                if (result.stop_reason == "agreement") {
-                    note_text = "agreement after " + std::to_string(result.transcript.size()) + " turns";
-                } else if (options.until_agree) {
-                    note_text = "no agreement after " + std::to_string(result.transcript.size()) + " turns";
-                } else {
-                    note_text = "done after " + std::to_string(result.transcript.size()) + " turns";
-                }
-                std::cerr << "[ai.debate] " << note_text << '\n';
-            } else {
-                std::cerr << "[ai.debate] " << result.failed_provider << " failed; stopping\n";
-            }
-        } catch (std::exception const& failure) {
-            std::cerr << "ai.debate: " << failure.what() << '\n';
-            status = 1;
-        }
-
-        for (auto& participant : participants) {
-            participant.close();
-        }
-        if (options.copy) {
-            std::string const text = writer.text();
-            if (!text.empty()) {
-                copy_answer(text);
-            }
-        }
-        writer.close();
-        return status;
+    int run_debate_chain(
+      text::string_views                    argv,
+      std::string_view                      question,
+      std::string&                          answer_out,
+      std::function<void(std::string_view)> out,
+      std::function<void(std::string_view)> err) {
+        debate_io io;
+        io.out = std::move(out);
+        io.err = std::move(err);
+        return run_debate_impl(argv, std::string(question), &answer_out, io);
     }
 
 } // namespace dana::ai

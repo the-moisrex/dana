@@ -129,13 +129,14 @@ entry.
   - Scan tokens in order. `.ai.*`/`.chat.*` set the last actor; `.reply`
     resolves it to the reply variant. `.reply` with no prior actor is a soft
     error.
-  - Run `prompt <tokens>` as a subprocess with the previous context on stdin.
-    Export `DANA_REPLY_ACTOR` and `DANA_REPLY_ANSWER_FILE` so `.reply` can
-    continue the last chat with only the new text. Pass the chain facts through
-    `DANA_CHAIN_FACTS_IN`/`DANA_CHAIN_FACTS_OUT` files so a later submission can
-    continue an earlier step (`.spp +deps` reuses the previous `.spp` symbols).
-    Only the symbol facts (`symbol.names`, `symbol.files`, `symbol.ranges`) are
-    carried; turn-local facts such as `changes.none` must not leak.
+  - Run the chain in-process through `dana::run_chain` with a `chain_scope`
+    carrying the session id, reply actor/answer, active/published agent,
+    policy grants, permission/question callbacks, cancellation and typed
+    progress events. No child `prompt` process or environment variables are
+    used. The previous chain facts are passed as `inherited_facts` and the
+    resulting `effective_facts` are carried to the next submission (only the
+    symbol facts `symbol.names`, `symbol.files`, `symbol.ranges` are persisted;
+    turn-local facts such as `changes.none` must not leak).
   - Append the script line and the full output to session state, emit
     `chain_script` (whole script) and, when nothing acted, either
     `chain_context` (a note's delta, silent) or `chain_output` (`.cli`/`.list`
@@ -150,7 +151,7 @@ entry.
   agent does not hold the session yet (a restored, never-resumed tab), the TUI
   removes the stored row directly and opens a fresh session.
 
-`tools/reply.cpp` is the sink that maps `DANA_REPLY_ACTOR` to
+`tools/reply.cpp` resolves `scope->reply_actor` to
 `ai.reply`/`chat.reply`; see the `sinks` skill.
 
 ## Rendering

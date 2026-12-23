@@ -50,14 +50,11 @@ namespace dana::agents {
 
         std::string provider;
         std::string agent;
-        agent_mode  mode = agent_mode::ai;
+        bool        agent_explicit = false;
+        agent_mode  mode           = agent_mode::ai;
     };
 
     [[nodiscard]] agent_flags parse_agent_flags();
-
-    // `PROMPT_AI_TOOL=1` keeps the legacy external `bin/ai.<provider>` path
-    // available for the offline sink/reply tests.
-    [[nodiscard]] bool legacy_external_tool_forced();
 
     // The provider that talked most recently (this terminal, or globally).
     [[nodiscard]] std::optional<std::string> last_ai_provider(bool global);

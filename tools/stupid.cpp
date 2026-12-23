@@ -15,7 +15,7 @@ constexpr std::string_view help = "Find the stupid mistakes in this code.";
 DANA_TOOL({
   .name           = "stupid",
   .summary        = help,
-  .render_help_fn = help | dana::as_prompt,
+  .render_help_fn = dana::as_help(help),
   .step_fn        = prompt | dana::as_prompt,
   .category       = dana::tool_category::code,
 });

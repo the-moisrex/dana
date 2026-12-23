@@ -88,7 +88,7 @@ Options:
     DANA_TOOL({
       .name           = "project",
       .summary        = "Detects the project shape and publishes the `project.*` facts.",
-      .render_help_fn = help_project | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_project),
       .step_fn        = &execute_project,
       .category       = dana::tool_category::core,
     });

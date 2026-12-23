@@ -34,8 +34,8 @@ namespace dana {
 
     template <typename T>
     struct [[nodiscard]] dynamic_scope {
-        using binding = typename T::binding;
-        using pointer = typename binding::pointer;
+        using binding = T::binding;
+        using pointer = binding::pointer;
 
         explicit dynamic_scope(pointer inp_ptr) noexcept : prev{binding::exchange(inp_ptr)} {}
 

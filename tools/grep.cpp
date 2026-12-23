@@ -223,8 +223,9 @@ namespace {
         co_yield out;
     }
 
-    void render_help_grep(std::ostream& os) {
-        os << R"EOF(Usage: prompt grep [options] PATTERN [PATH]
+    std::string render_help_grep() {
+        std::string out;
+        out += R"EOF(Usage: prompt grep [options] PATTERN [PATH]
 
 Search the contents of files under PATH (default: the current directory) for the
 regular expression PATTERN, printing `path:line:text` per match via ripgrep
@@ -238,7 +239,8 @@ Examples:
   prompt grep --head 30 'class ' | prompt .extract code
 
 )EOF";
-        os << dana::schema::render_options(grep_schema());
+        out += dana::schema::render_options(grep_schema());
+        return out;
     }
 
 } // namespace

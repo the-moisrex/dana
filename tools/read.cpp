@@ -638,8 +638,10 @@ namespace dana {
 
     } // namespace
 
-    static void render_help_read(std::ostream& os) {
-        os << file_usage_help("read", "[--offset N] [FILE...]") << R"EOF(
+    static std::string render_help_read() {
+        std::string out;
+        out += file_usage_help("read", "[--offset N] [FILE...]");
+        out += R"EOF(
 Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line number. Downloads are cached under the user's cache directory.
 
 Directory entries are returned one per line. Use --offset to start at line or entry N and --input-head to limit how many lines or entries are read (default 2000); --head limits the printed output. Files excluded by `.files.exclude` (or outside `.files.only`) are skipped, and a relative path is resolved against `.files.scope` first when that step set one.
@@ -649,7 +651,9 @@ Re-reading an unchanged file (same size and mtime) prints a one-line note instea
 Options:
 --offset N        Start reading from line or entry N (1-based, default 1)
 --force           Re-read the full body even if an unchanged note was shown
-)EOF" << file_options_help("the file or directory content");
+)EOF";
+        out += file_options_help("the file or directory content");
+        return out;
     }
 
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.

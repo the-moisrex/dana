@@ -127,8 +127,8 @@ struct agent_session {
 `--mcp`/`--mcp-server`, `--read-only`, `--real-paths`, `--show-tools`,
 `--no-tools`, `--transcript`, `--yes`, `--print-prompt`, `--any`/`--global`,
 plus forwarded provider options. It carries no loop objects, callbacks or
-session state. `legacy_external_tool_forced()` checks `PROMPT_AI_TOOL`;
-`last_ai_provider(global)` reads the terminal/global last-provider marker.
+session state. `last_ai_provider(global)` reads the terminal/global
+last-provider marker.
 
 ## Coroutines
 
@@ -306,9 +306,10 @@ A turn is self-describing even if the session agent later changes.
 - `turn_record.agent` and the `turn.agent` column exist.
 - Set it in `begin_turn`/`finish_turn` from the running agent name.
 - Surface it in `.history`, `.last`, and the ACP/TUI status.
-- `agent_session::prepare()` notifies `ask_bridge::agent_selected` (once per
-  changed agent in the process) only after `--list`/`--print-session` early
-  returns and successful setup.
+- `agent_session::prepare()` reports an agent change through
+  `chain_scope::emit_progress(agent_selected_event{...})` (once per changed
+  agent in the process) only after `--list`/`--print-session` early returns and
+  successful setup.
 
 ## Facts
 

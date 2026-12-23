@@ -128,13 +128,17 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_git_diff(std::ostream& os) {
-        os << file_usage_help("git.diff", "[FILE...]", "") << R"EOF(
+    static std::string render_help_git_diff() {
+        std::string out;
+        out += file_usage_help("git.diff", "[FILE...]", "");
+        out += R"EOF(
 Shows Git diffs for the specified files.
 If no files are provided, shows all unstaged changes and untracked files.
 
 Options:
-)EOF" << file_options_help("embedded context");
+)EOF";
+        out += file_options_help("embedded context");
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

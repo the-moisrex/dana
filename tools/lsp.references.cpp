@@ -105,7 +105,7 @@ Options:
     DANA_TOOL({
       .name           = "lsp.references",
       .summary        = "Ask the language server for every reference to a symbol.",
-      .render_help_fn = help_lsp_references | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_lsp_references),
       .step_fn        = &execute_lsp_references,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

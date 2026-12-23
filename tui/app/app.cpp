@@ -1278,6 +1278,7 @@ namespace dana::tui {
             value.session_id = *identifier;
             value.agent      = agent_;
             value.model      = model_;
+            value.live       = true;
             tabs_.push_back(std::move(value));
             active_tab_   = 0;
             needs_resume_ = false;
@@ -1385,6 +1386,9 @@ namespace dana::tui {
                 // dropped the stored row (empty record), which would make
                 // `session/resume` fail with "session not found".
                 needs_resume_ = false;
+                if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
+                    tabs_.at(static_cast<std::size_t>(active_tab_)).live = true;
+                }
             } else {
                 // The agent may not hold this session yet (a restored tab that
                 // was never resumed). Drop the stored row directly and start a
@@ -1401,6 +1405,7 @@ namespace dana::tui {
                         if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
                             tabs_.at(static_cast<std::size_t>(active_tab_)).session_id = session_id_;
                             tabs_.at(static_cast<std::size_t>(active_tab_)).model      = model_;
+                            tabs_.at(static_cast<std::size_t>(active_tab_)).live       = true;
                         }
                     }
                 }
@@ -2454,6 +2459,9 @@ namespace dana::tui {
                 return;
             }
             needs_resume_ = false;
+            if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
+                tabs_.at(static_cast<std::size_t>(active_tab_)).live = true;
+            }
         }
         if (!client_->send_prompt(session_id_, text, error)) {
             add_entry(entry_kind::error, error);
@@ -3243,7 +3251,7 @@ namespace dana::tui {
         context_limit_  = tabs_.at(static_cast<std::size_t>(index)).context_limit;
         message_index_.clear();
         thought_index_.clear();
-        needs_resume_ = true;
+        needs_resume_ = !tabs_.at(static_cast<std::size_t>(index)).live;
         persist_workspace();
     }
 
@@ -3322,7 +3330,7 @@ namespace dana::tui {
             context_limit_  = tabs_.at(static_cast<std::size_t>(active_tab_)).context_limit;
             message_index_.clear();
             thought_index_.clear();
-            needs_resume_ = true;
+            needs_resume_ = !tabs_.at(static_cast<std::size_t>(active_tab_)).live;
         }
         persist_workspace();
     }
@@ -3664,6 +3672,7 @@ namespace dana::tui {
         value.session_id = *identifier;
         value.agent      = agent_;
         value.model      = model_;
+        value.live       = true;
         tabs_.push_back(std::move(value));
         active_tab_ = static_cast<int>(tabs_.size()) - 1;
         session_id_ = *identifier;
@@ -3720,6 +3729,7 @@ namespace dana::tui {
         value.session_id = *identifier;
         value.agent      = agent_;
         value.model      = model_;
+        value.live       = true;
         tabs_.push_back(std::move(value));
         active_tab_     = 0;
         needs_resume_   = false;

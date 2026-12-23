@@ -144,16 +144,20 @@ Please review the build setup, dependencies, and target structures.
         co_yield output;
     }
 
-    static void render_help_cmake(std::ostream& os) {
-        os
-          << file_usage_help("cmake", "[--exclude PATTERN] [--strip-lists]", "") << R"EOF(
+    static std::string render_help_cmake() {
+        std::string out;
+        out += file_usage_help("cmake", "[--exclude PATTERN] [--strip-lists]", "");
+        out += R"EOF(
 Gathers all CMakeLists.txt and *.cmake files in the current project to provide full context on the CMake build setup.
 
 Options:
-)EOF" << file_options_help("each file")
-          << R"EOF(  --exclude PATTERN Exclude files or directories matching the pattern (can be specified multiple times)
+)EOF";
+        out += file_options_help("each file");
+        out +=
+          R"EOF(  --exclude PATTERN Exclude files or directories matching the pattern (can be specified multiple times)
   --strip-lists     Replace long lists of source files (.c, .cpp, .h, etc.) with a comment to save context window space
 )EOF";
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

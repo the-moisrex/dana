@@ -155,9 +155,8 @@ Use these instead of re-open-coding the same loops:
   (finding `{"tool": …}` blocks in an answer), `to_argv` and `format_result`.
   JSON lives here so tool translation units do not pay for nlohmann.
 - `sink.hpp` / `sink_types.hpp`: sink support — `parse_sink_args`,
-  `render_sink_help`, `trim_context_lines` and the legacy `run_sink_tool` (a
-  pending cleanup; new code writes through `context.write_stdout`/
-  `context.write_stderr`). See the `sinks` skill.
+  `render_sink_help` and `trim_context_lines`; new code writes through
+  `context.write_stdout`/`context.write_stderr`. See the `sinks` skill.
 - `core/process.hpp`: `process::command` / `run_command(argv, stdin, env,
   timeout)` — fork/exec, no shell, no quoting. `on_stdout`/`on_stderr` tee each
   chunk while still accumulating it, and the poll loop enforces the timeout

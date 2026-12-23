@@ -413,8 +413,9 @@ namespace dana {
         context.published().set(fact_keys::files, scope.fact());
     }
 
-    static void render_help_git_dirty(std::ostream& os) {
-        os << R"EOF(Usage: prompt git-dirty [OPTIONS]
+    static std::string render_help_git_dirty() {
+        std::string out;
+        out += R"EOF(Usage: prompt git-dirty [OPTIONS]
 
 Show uncommitted/changed files in the current Git repository.
 By default it lists all staged and unstaged changes (--all --files);
@@ -442,8 +443,9 @@ OUTPUT OPTIONS (how to show):
   --context N, -U N      Diff context lines (default 3; 0 shows only changed lines)
 
 OTHER:
-)EOF" << file_options_help("embedded context", true)
-           << R"EOF(
+)EOF";
+        out += file_options_help("embedded context", true);
+        out += R"EOF(
 DEFAULTS: --all --files
 
 EXAMPLES:
@@ -453,6 +455,7 @@ EXAMPLES:
   prompt git-dirty --staged --except        # Everything except staged
   prompt git-dirty --full-diff              # Full files with diff markers
 )EOF";
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

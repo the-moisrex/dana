@@ -652,7 +652,7 @@ Options:
       .name    = "gtest-case",
       .summary = "Builds a debugging prompt and embeds the original source for Google Test cases. By default, test "
                  "names are prefix matches.",
-      .render_help_fn = help_gtest_case | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_gtest_case),
       .step_fn        = &execute_gtest_case,
       .category       = dana::tool_category::code,
     });

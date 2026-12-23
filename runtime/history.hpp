@@ -68,10 +68,8 @@ namespace dana {
     // path stays copy-pasteable.
     std::string display_path(std::filesystem::path const& file);
 
-    // PROMPT_HISTORY=0/off/false/no disables recording for one invocation;
-    // PROMPT_HISTORY_INNER=0 also silences `.each` child runs.
+    // PROMPT_HISTORY=0/off/false/no disables recording for one invocation.
     bool enabled();
-    bool record_inner();
 
     // Newest first, from the filenames alone (no parsing): cheap enough for
     // listing, completion and the prune pass.
@@ -131,6 +129,7 @@ namespace dana {
             bool                     tty   = false;
             bool                     inner = false;
             std::string              parent;
+            std::string              session_id; // join this session when non-empty
         };
 
         explicit recorder(info const& run_info);

@@ -93,7 +93,7 @@ Options:
     DANA_TOOL({
       .name           = "lsp.request",
       .summary        = "Send a raw LSP request to the language server and print the JSON result.",
-      .render_help_fn = help_lsp_request | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_lsp_request),
       .step_fn        = &execute_lsp_request,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

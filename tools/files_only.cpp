@@ -121,7 +121,7 @@ Examples:
     DANA_TOOL({
       .name           = "files.only",
       .summary        = kSummary,
-      .render_help_fn = help_files_only | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_files_only),
       .step_fn        = &execute_files_only,
       .complete_fn    = &complete_files_only,
       .files          = file_effect::filters,

@@ -87,10 +87,9 @@ The execution model is a coroutine middleware pipeline:
   cancellation uses `cancel_source`/`cancel_token` (`runtime/cancel.*`), async
   child processes use `runtime/async_process.*`, and structured concurrency
   (`runtime/async.hpp`: `scope`, `when_all`, `when_any`) keeps results
-  deterministic and cancels siblings on failure. Legacy fork-based parallel
-  batches remain behind the executor seam until the fork decision; the target
-  default is sequential execution. No workflow/graph layer is planned; agents
-  have no repo/project awareness in this scope.
+  deterministic and cancels siblings on failure. Batches run on the inline
+  executor; there is no fork-based executor. No workflow/graph layer is planned;
+  agents have no repo/project awareness in this scope.
 
 ### Remaining middleware work
 
@@ -99,11 +98,9 @@ The execution model is a coroutine middleware pipeline:
 - Add streaming/order regression tests for live vs captured output, diagnostic
   buffering, step-boundary stream finishing, argv-order emission and redaction
   placement.
-- Decide fork replacement after shared-state audit, cancellation and ordering
-  tests; wire structured concurrency and parallel `.each` items if kept.
+- Wire structured concurrency and parallel `.each` items if kept.
 - Remove transitional adapters and sink-role marking: drop `chain_role::sink`/
-  barrier partitioning, legacy `run_sink_tool`/`sink.*` hacks, and any leftover
-  adapter paths; keep docs in sync.
+  barrier partitioning and any leftover adapter paths; keep docs in sync.
 - Migrate `.cli`/`.exec` to async process primitives and provider
   streaming/retry/agent turns to libcurl multi async HTTP.
 - `--head` behavior is user-owned; do not change it without direction.
@@ -148,7 +145,7 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
 
 - **One file = one tool.** A tool is `tools/<name>.cpp` implementing
   `static dana::node_task execute_<name>()` (using the ambient `dana::context`)
-  and `static void render_help_<name>(std::ostream&)`, ending with one registration:
+  and `static std::string render_help_<name>()`, ending with one registration:
 
   ```cpp
   DANA_TOOL({
@@ -158,6 +155,9 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
       .step_fn        = &execute_<name>,
   });
   ```
+
+  A tool whose help is static text can register `dana::as_help(help_text)`
+  instead of a function.
 
   `DANA_TOOL` expands to an anonymous-namespace `bool const` whose initializer
   calls `dana::register_tool(tool_descriptor)`, so there is no variable to

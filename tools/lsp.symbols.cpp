@@ -122,7 +122,7 @@ Options:
       .name           = "lsp.symbols",
       .summary        = "Search the language server for symbols, either workspace-wide or inside the "
                         "given files.",
-      .render_help_fn = help_lsp_symbols | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_lsp_symbols),
       .step_fn        = &execute_lsp_symbols,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

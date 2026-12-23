@@ -45,10 +45,7 @@ and let its answer become the context later segments see.
 - **Streaming:** use `context.write_stdout(chunk)` and `context.write_stderr(chunk)`
   (or `co_yield chunk` / `co_yield err(chunk)` in coroutine nodes). They append
   to `context.out()`/`context.err()` and, when the dispatcher enabled streaming, call
-  `context.stream().stdout_writer`/`context.stream().stderr_writer` immediately. The
-  legacy `run_sink_tool(argv, stdin, timeout)` helper (using the ambient context) still wires both to
-  `process::command`'s `on_stdout`/`on_stderr` tee callbacks, but is slated for
-  removal; new code uses the context helpers directly.
+  `context.stream().stdout_writer`/`context.stream().stderr_writer` immediately.
 - **Terminal rendering:** a tool-backed sink's stdout is a pipe, so a tool that
   checks `isatty()` would drop its color/Markdown. Pass its force-terminal flag
   when `isatty(STDOUT_FILENO)`, keep the styled bytes display-only, and take the

@@ -523,7 +523,7 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
     DANA_TOOL({
       .name           = "compress",
       .summary        = "Compress the given files (or the piped input) for AI consumption.",
-      .render_help_fn = help_compress | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_compress),
       .step_fn        = &execute_compress,
       .complete_fn    = &complete_compress,
       .files          = file_effect::embeds,
@@ -533,7 +533,7 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
     DANA_TOOL({
       .name           = "compress.list",
       .summary        = "List the project shape and every registered compressor with its one-line summary.",
-      .render_help_fn = help_compress_list | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_compress_list),
       .step_fn        = &execute_compress_list,
       .category       = dana::tool_category::core,
     });
@@ -541,7 +541,7 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
     DANA_TOOL({
       .name           = "compress.delegate",
       .summary        = "Ask an AI how to compress the given files and emit a ready-to-run `prompt .compress` command.",
-      .render_help_fn = help_compress_delegate | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_compress_delegate),
       .step_fn        = &execute_compress_delegate,
       .complete_fn    = &complete_compress,
       .category       = dana::tool_category::core,

@@ -1,7 +1,6 @@
 #include "permission.hpp"
 
 #include "access.hpp"
-#include "ask_bridge.hpp"
 #include "core/env.hpp"
 
 #include <algorithm>
@@ -804,11 +803,6 @@ namespace dana::permission {
     }
 
     reply tty_ask(request const& req) {
-        // A chain child talks to the editor through the parent instead of the
-        // terminal it shares with the TUI.
-        if (ask_bridge::available()) {
-            return ask_bridge::ask_permission(req);
-        }
         std::FILE* tty = std::fopen("/dev/tty", "r+");
         if (tty == nullptr) {
             return {reply_kind::reject, "tool call needs approval but no terminal is available; pass --yes\n"};

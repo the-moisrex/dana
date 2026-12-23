@@ -14,7 +14,7 @@
 
 namespace dana {
 
-    static void render_help_overengineering(std::ostream& os);
+    static std::string render_help_overengineering();
 
     namespace {
 
@@ -166,7 +166,7 @@ namespace dana {
         for (std::size_t i = 0; i < context.args().size(); ++i) {
             std::string_view arg = context.args()[i];
             if (arg == "--help" || arg == "-h") {
-                std::string help = help_text(render_help_overengineering);
+                std::string help = render_help_overengineering();
                 co_yield help;
                 co_return;
             }
@@ -187,7 +187,7 @@ namespace dana {
                 co_return;
             }
             if (arg.starts_with('-')) {
-                std::string help = help_text(render_help_overengineering);
+                std::string help = render_help_overengineering();
                 throw usage_error{"Unknown option: " + std::string(arg) + "\n", help};
             }
             if (is_known_pattern(arg)) {
@@ -226,9 +226,10 @@ namespace dana {
         context.diagnostic_buffer() = std::move(error);
     }
 
-    static void render_help_overengineering(std::ostream& os) {
-        os << file_usage_help("overengineering", "[FILE...]", "", "[PATTERN...]")
-           << R"EOF(       prompt overengineering list
+    static std::string render_help_overengineering() {
+        std::string out;
+        out += file_usage_help("overengineering", "[FILE...]", "", "[PATTERN...]");
+        out += R"EOF(       prompt overengineering list
 
 Critique code for over-engineering patterns.
 
@@ -247,7 +248,9 @@ Patterns:
   config-over-code        Excessive config files, DSLs, rule engines for simple logic
 
 Options:
-)EOF" << file_options_help("the embedded context");
+)EOF";
+        out += file_options_help("the embedded context");
+        return out;
     }
 
     // The pattern names overengineering.sh accepts (plus its `list` subcommand),

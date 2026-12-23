@@ -8,7 +8,7 @@ namespace dana {
 
     // The chat/agentic command generator, the .tse snapshot review and the piped
     // tse.find output review shown by `prompt tse.find`.
-    node_task execute_tse_find();
-    void      render_help_tse_find_impl(std::ostream& os);
+    node_task   execute_tse_find();
+    std::string render_help_tse_find_impl();
 
 } // namespace dana

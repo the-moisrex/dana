@@ -39,7 +39,7 @@
 
 namespace dana {
 
-    static void render_help_each(std::ostream& os);
+    static std::string render_help_each();
 
     namespace {
 
@@ -120,10 +120,9 @@ namespace dana {
                 } else if (arg.starts_with("--timeout=")) {
                     out.timeout = std::chrono::seconds(positive_number(value_after(arg, "--timeout="), "--timeout"));
                 } else if (!arg.empty() && arg.front() == '-') {
-                    throw usage_error{
-                      std::format("prompt each: unknown option {}\n{}", arg, help_text(render_help_each))};
+                    throw usage_error{std::format("prompt each: unknown option {}\n{}", arg, render_help_each())};
                 } else if (!out.selector.empty()) {
-                    throw usage_error{"prompt each: expected at most one selector\n" + help_text(render_help_each)};
+                    throw usage_error{"prompt each: expected at most one selector\n" + render_help_each()};
                 } else {
                     out.selector = std::string(arg);
                 }
@@ -252,17 +251,6 @@ namespace dana {
             return text.empty() ? std::format("item {}", index) : text;
         }
 
-        [[nodiscard]] std::string join_strings(text::string_views values, std::string_view separator) {
-            std::string out;
-            for (auto const& value : values) {
-                if (!out.empty()) {
-                    out += separator;
-                }
-                out += value;
-            }
-            return out;
-        }
-
         class temp_workspace {
           public:
             temp_workspace()                                 = default;
@@ -342,8 +330,6 @@ namespace dana {
             std::vector<resolved_invocation> body_invocations;
         };
 
-        thread_local int g_each_depth = 0;
-
         [[nodiscard]] resolved_invocation resolve_invocation(
           prompt_invocation const&      source,
           nlohmann::ordered_json const& item,
@@ -390,7 +376,8 @@ namespace dana {
           std::string_view                        stdin_text,
           bool                                    feed_stdin,
           std::chrono::steady_clock::time_point   deadline,
-          item_result&                            result) {
+          item_result&                            result,
+          chain_scope*                            scope) {
             if (invocations.empty()) {
                 return;
             }
@@ -499,7 +486,12 @@ namespace dana {
                   std::nullopt,
                   context.granted(),
                   context.api_mode(),
-                  invocation_options{.chain = &state, .cursor = &cursor});
+                  invocation_options{
+                    .chain  = &state,
+                    .cursor = &cursor,
+                    .cancel = scope != nullptr ? scope->cancel : cancel_token{},
+                    .scope  = scope,
+                  });
                 bool        failed         = false;
                 int         failure_code   = 0;
                 std::size_t applied        = 0;
@@ -592,17 +584,18 @@ namespace dana {
     } // namespace
 
     static node_task execute_each() {
-        auto const opts = parse_each_args(context.args());
-        if (g_each_depth >= 2) {
+        auto const opts  = parse_each_args(context.args());
+        int const  depth = context.scope() != nullptr ? context.scope()->depth : 0;
+        if (depth >= 2) {
             throw usage_error{"prompt each: loops nested more than 2 deep (max 2)\n"};
         }
 
         auto const body_plan = context.body_plan();
         if (context.body().empty() && !opts.list) {
-            throw usage_error{"prompt each: a body is required (end it with .end)\n" + help_text(render_help_each)};
+            throw usage_error{"prompt each: a body is required (end it with .end)\n" + render_help_each()};
         }
         if (context.body().empty() && opts.print_only) {
-            throw usage_error{"prompt each: --print needs a body\n" + help_text(render_help_each)};
+            throw usage_error{"prompt each: --print needs a body\n" + render_help_each()};
         }
 
         std::optional<extract::selection> sel;
@@ -669,7 +662,13 @@ namespace dana {
         std::vector<std::string> grants;
         if (!opts.print_only) {
             policy::engine policy_engine(context.env());
-            policy_engine.set_yes(opts.yes);
+            if (chain_scope const* const scope = context.scope()) {
+                policy_engine.add_grants(scope->grants);
+                policy_engine.set_yes(opts.yes || scope->yes);
+                policy_engine.set_ask(scope->permission_ask);
+            } else {
+                policy_engine.set_yes(opts.yes);
+            }
             for (auto const& command : agent::static_exec_commands(body_tokens)) {
                 if (command.empty() || command.front().contains('{')) {
                     continue;
@@ -706,55 +705,29 @@ namespace dana {
             co_return;
         }
 
-        // Temporarily expose the parent's pre-approvals to in-process body tools
-        // through the ordinary policy environment (no child process env).
-        std::optional<std::string> old_policy_allow = env::get("PROMPT_INNER_ALLOW");
-        std::optional<std::string> old_yes          = env::get("PROMPT_INNER_YES");
-        if (!grants.empty()) {
-            env::set("PROMPT_INNER_ALLOW", join_strings(grants, ","));
+        chain_scope child_scope;
+        if (chain_scope const* const parent = context.scope()) {
+            child_scope = parent->child();
+        } else {
+            child_scope.inner = true;
+            child_scope.depth = 1;
         }
-        if (opts.yes) {
-            env::set("PROMPT_INNER_YES", "1");
-        }
-
-        struct env_restore {
-            std::optional<std::string> allow;
-            std::optional<std::string> yes;
-
-            ~env_restore() {
-                if (allow) {
-                    env::set("PROMPT_INNER_ALLOW", *allow);
-                } else {
-                    env::unset("PROMPT_INNER_ALLOW");
-                }
-                if (yes) {
-                    env::set("PROMPT_INNER_YES", *yes);
-                } else {
-                    env::unset("PROMPT_INNER_YES");
-                }
-            }
-        } restore{std::move(old_policy_allow), std::move(old_yes)};
+        child_scope.grants.insert(child_scope.grants.end(), grants.begin(), grants.end());
+        child_scope.yes = opts.yes || child_scope.yes;
 
         std::vector<item_result> results(total);
         auto const               deadline = std::chrono::steady_clock::now() + opts.timeout;
-        ++g_each_depth;
-        try {
-            for (std::size_t i = 0; i < total; ++i) {
-                std::vector<resolved_invocation> body;
-                body.reserve(body_plan.size());
-                for (auto const& inv : body_plan) {
-                    body.push_back(resolve_invocation(inv, items[i], i + 1, total, files[i]));
-                }
-                run_invocation_list(body, item_text(items[i]), opts.stdin_item, deadline, results[i]);
-                if (results[i].timed_out) {
-                    results[i].exit_code = 124;
-                }
+        for (std::size_t i = 0; i < total; ++i) {
+            std::vector<resolved_invocation> body;
+            body.reserve(body_plan.size());
+            for (auto const& inv : body_plan) {
+                body.push_back(resolve_invocation(inv, items[i], i + 1, total, files[i]));
             }
-        } catch (...) {
-            --g_each_depth;
-            throw;
+            run_invocation_list(body, item_text(items[i]), opts.stdin_item, deadline, results[i], &child_scope);
+            if (results[i].timed_out) {
+                results[i].exit_code = 124;
+            }
         }
-        --g_each_depth;
 
         bool        failed = false;
         std::string failure;
@@ -836,8 +809,9 @@ namespace dana {
         co_await context.next();
     }
 
-    static void render_help_each(std::ostream& os) {
-        os << R"EOF(Usage: prompt <prompts...> .each [SELECTOR] [flags] .prompt ... .end
+    static std::string render_help_each() {
+        std::string out;
+        out += R"EOF(Usage: prompt <prompts...> .each [SELECTOR] [flags] .prompt ... .end
 
 Loop the body over every item of a table, code block or section and run each
 iteration as its own `prompt` child. The body is a normal chain (nested `.each`
@@ -859,8 +833,8 @@ Field placeholders, substituted in every body argument:
   {file}                a temporary file holding the item (for `.files`)
 Item data only ever reaches argv; it can never become a prompt name or `.end`.
 )EOF";
-        render_sink_help(os);
-        os << R"EOF(
+        out += render_sink_help();
+        out += R"EOF(
 Loop options:
   -j, --jobs N            Concurrent children (default min(items, 8))
   --limit N               Only the first N items
@@ -882,6 +856,7 @@ Examples:
   prompt .files a.cpp .expect command:prompt .chat.dseek .each command:prompt .exec -- {command} .end
 
 )EOF";
+        return out;
     }
 
     DANA_TOOL({

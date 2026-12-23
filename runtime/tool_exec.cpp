@@ -155,7 +155,7 @@ namespace dana {
                 return denied(verdict);
             }
 
-            engine.set_yes(opts.yes);
+            engine.set_yes(opts.yes || engine.yes());
             try {
                 engine.require_tool(call.name, argv);
             } catch (tool_error const& err) {
@@ -215,7 +215,12 @@ namespace dana {
         policy::engine& ensure_engine(exec_pipeline& state) {
             if (state.engine == nullptr) {
                 state.owned_engine = std::make_unique<policy::engine>(context.env());
-                state.engine       = state.owned_engine.get();
+                if (chain_scope const* const scope = context.scope()) {
+                    state.owned_engine->add_grants(scope->grants);
+                    state.owned_engine->set_yes(scope->yes);
+                    state.owned_engine->set_ask(scope->permission_ask);
+                }
+                state.engine = state.owned_engine.get();
             }
             return *state.engine;
         }
@@ -535,7 +540,13 @@ namespace dana {
             };
 
             policy::engine engine(context.env());
-            engine.set_yes(opts.yes);
+            if (chain_scope const* const scope = context.scope()) {
+                engine.add_grants(scope->grants);
+                engine.set_yes(opts.yes || scope->yes);
+                engine.set_ask(scope->permission_ask);
+            } else {
+                engine.set_yes(opts.yes);
+            }
 
             nlohmann::ordered_json report = nlohmann::ordered_json::array();
             std::string            blocks;

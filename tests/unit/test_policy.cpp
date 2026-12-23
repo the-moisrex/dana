@@ -62,13 +62,7 @@ namespace {
         std::vector<std::pair<std::string, std::optional<std::string>>> saved;
 
         explicit env_scope(std::filesystem::path const& config) {
-            for (auto const* name :
-                 {"PROMPT_POLICY_ALLOW",
-                  "PROMPT_POLICY_DENY",
-                  "PROMPT_INNER_ALLOW",
-                  "PROMPT_INNER_YES",
-                  "XDG_CONFIG_HOME"})
-            {
+            for (auto const* name : {"PROMPT_POLICY_ALLOW", "PROMPT_POLICY_DENY", "XDG_CONFIG_HOME"}) {
                 char const* value = std::getenv(name);
                 saved.emplace_back(name, value == nullptr ? std::nullopt : std::optional<std::string>(value));
                 ::unsetenv(name);

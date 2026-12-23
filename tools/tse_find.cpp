@@ -3,8 +3,8 @@
 
 namespace dana {
 
-    static void render_help_tse_find(std::ostream& os) {
-        render_help_tse_find_impl(os);
+    static std::string render_help_tse_find() {
+        return render_help_tse_find_impl();
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

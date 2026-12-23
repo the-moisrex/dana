@@ -190,7 +190,7 @@ Options:
       .name           = "lsp.rename",
       .summary        = "Rename a symbol through the language server and apply the edits (or preview "
                         "them with --dry-run).",
-      .render_help_fn = help_lsp_rename | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_lsp_rename),
       .step_fn        = &execute_lsp_rename,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

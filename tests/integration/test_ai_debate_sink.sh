@@ -1,80 +1,148 @@
 #!/usr/bin/env bash
-# End-to-end `.ai.debate` sink. A stub provider (no network) proves that:
-#   * the accumulated chain text reaches ai.debate on stdin;
-#   * the provider names and the debate flags are forwarded untouched;
-#   * the styled stream stays display-only and the chain gets the plain answer
-#     from --context-file (a following stub sink receives it);
-#   * a terminal sink is given --tty plus the real --width/--height;
-#   * --print-prompt takes no side channel.
+# End-to-end `.ai.debate` sink with in-process API providers and a local HTTP
+# stub (no network, no external child tool):
+#   * the accumulated chain text becomes the debate question;
+#   * the provider names and debate flags are forwarded;
+#   * the styled stream stays display-only and the chain gets the plain answer;
+#   * a terminal sink renders styled output;
+#   * --print-prompt is a dry run.
 set -euo pipefail
 
-prompt=$1
+prompt=$(realpath "$1")
 
 # The dispatcher reads stdin whenever it is not a terminal. These tests
 # never feed the script's own stdin, so detach it: a caller with an open
 # pipe (a harness, `... | bash`) would otherwise block every invocation.
 exec </dev/null
+unset NO_COLOR
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-ai-debate.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+trap 'kill "${server_pid:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 fail() {
     echo "test_ai_debate_sink: $*" >&2
     exit 1
 }
 
-# The binary is copied beside the stubs: `bin_tool` checks the executable's own
-# directory first, so a copy keeps the real providers (network, browser session)
-# out of the test.
-cp "$prompt" "$tmp/prompt"
-prompt=$tmp/prompt
-# Keep the external-tool path so the stub providers below are used.
-export PROMPT_AI_TOOL=1
+export PROMPT_STATE_DIR="$tmp/state"
+export PROMPT_HISTORY_DIR="$tmp/history"
 
-# A stub answers with a "styled" line on stdout and the bare answer through
-# --context-file, like bin/ai --tty does: color only when --tty was passed.
-make_stub() {
-    local tool=$1 label=$2
-    cat >"$tmp/$tool" <<'STUB'
-#!/bin/sh
-name=@LABEL@
-f=""
-tty=""
-for a in "$@"; do
-    case "$a" in
-        --context-file=*) f="${a#*=}" ;;
-        --tty) tty=1 ;;
-    esac
+cat >"$tmp/server.py" <<'PY'
+import json
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+port_file, log_file = sys.argv[1], sys.argv[2]
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(length) if length else b""
+
+    def do_GET(self):
+        if self.path.endswith("/models"):
+            body = json.dumps({"data": [{"id": "model-a"}, {"id": "model-b"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_POST(self):
+        body = self._body()
+        text = body.decode("utf-8", "replace")
+        with open(log_file, "a", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+        try:
+            request = json.loads(text or "{}")
+        except Exception:
+            request = {}
+        model = str(request.get("model") or "")
+        if "model-a" in model:
+            content = "**answer-a**"
+        elif "model-b" in model:
+            content = "**answer-b**"
+        else:
+            content = "**answer-?**"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        for event in (
+            {"choices": [{"delta": {"content": content}}]},
+            {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+        ):
+            self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+            self.wfile.flush()
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+with open(port_file, "w", encoding="utf-8") as handle:
+    handle.write(str(server.server_address[1]))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+threading.Event().wait()
+PY
+
+python3 "$tmp/server.py" "$tmp/port" "$tmp/log" &
+server_pid=$!
+for _ in $(seq 1 100); do
+    [[ -s "$tmp/port" ]] && break
+    sleep 0.05
 done
-input=$(cat)
-if [ -n "$tty" ]; then
-    printf '\033[1mSTYLED[%s]\033[0m\n' "$input"
-else
-    printf 'STYLED[%s]\n' "$input"
-fi
-[ -n "$f" ] && printf '%s[%s]\n' "$name" "$input" >"$f"
-printf '%s %s\n' "$(basename "$0")" "$*" >>"$AI_DEBATE_ARGS"
-if [ "$(basename "$0")" = "ai.debate" ]; then
-    printf '%s\n' "$input" >"$AI_DEBATE_STDIN"
-fi
-exit 0
-STUB
-    sed -i "s/@LABEL@/$label/" "$tmp/$tool"
-    chmod +x "$tmp/$tool"
-}
+[[ -s "$tmp/port" ]] || fail "the stub server did not start"
+base="http://127.0.0.1:$(cat "$tmp/port")"
 
-# `.ai.debate` writes DEBATE[...] to its side channel; a following `.chat.grok`
-# sink must receive that (not the styled stream) and render it.
-make_stub ai.debate DEBATE
-make_stub ai.grok FINAL
+debate=(.ai.debate openai gap-api --rounds 1 --new --no-thinking
+    --base-url "$base" --api-key test -m openai=model-a -m gap-api=model-b)
 
-run() {
-    (cd "$tmp" && ./prompt .note question .ai.debate grok dseek --rounds 1 --new .chat.grok)
-}
+# --- piped: plain context, no ANSI --------------------------------------
+piped=$("$prompt" .note question "${debate[@]}" .note after 2>"$tmp/piped.err")
+[[ $piped == *'**answer-b**'* ]] || fail "chain did not get the debate answer: $piped"
+[[ $piped == *'after'* ]] || fail "chain lost the trailing note: $piped"
+[[ $piped != *$'\x1b'* ]] || fail "piped chain emitted ANSI escapes"
+[[ $piped != *'STYLED'* ]] || fail "chain got the styled stream as context"
 
-# Run the chain on a pseudo-terminal of the given size and print its transcript.
-run_tty() {
-    AI_DEBATE_ARGS="$1" AI_DEBATE_STDIN="$2" python3 - "$prompt" "$tmp" "$3" "$4" <<'PY'
+python3 - "$tmp/log" <<'PY' || fail "debate requests are wrong"
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+assert len(records) == 2, len(records)
+
+
+def last_user(body):
+    for message in reversed(body.get("messages") or []):
+        if isinstance(message, dict) and message.get("role") == "user":
+            content = message.get("content")
+            if isinstance(content, list):
+                return "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+            return str(content)
+    return ""
+
+
+assert records[0].get("model") == "model-a", records[0]
+assert records[1].get("model") == "model-b", records[1]
+assert last_user(records[0]).strip() == "question", last_user(records[0])
+assert "Another AI said:" in last_user(records[1]), last_user(records[1])
+assert "**answer-a**" in last_user(records[1]), last_user(records[1])
+PY
+
+# --- terminal: styled output --------------------------------------------
+tty_out=$(python3 - "$prompt" "$tmp" "$base" <<'PY'
 import fcntl
 import os
 import pty
@@ -83,13 +151,17 @@ import subprocess
 import sys
 import termios
 
-prompt, tmp, columns, rows = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+prompt, tmp, base = sys.argv[1], sys.argv[2], sys.argv[3]
+env = os.environ.copy()
+env.pop("NO_COLOR", None)
+env["TERM"] = "xterm-256color"
 master, slave = pty.openpty()
-fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
 proc = subprocess.Popen(
-    [prompt, ".note", "question", ".ai.debate", "grok", "dseek", "--rounds", "1",
-     ".chat.grok"],
-    cwd=tmp, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave)
+    [prompt, ".note", "question", ".ai.debate", "openai", "gap-api",
+     "--rounds", "1", "--new", "--no-thinking", "--base-url", base,
+     "--api-key", "test", "-m", "openai=model-a", "-m", "gap-api=model-b"],
+    cwd=tmp, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave, env=env)
 os.close(slave)
 chunks = []
 while True:
@@ -104,34 +176,15 @@ proc.wait()
 os.close(master)
 sys.stdout.write(b"".join(chunks).decode(errors="replace"))
 PY
-}
-
-# --- piped: plain context, no terminal flags ----------------------------
-export AI_DEBATE_ARGS="$tmp/piped.args"
-export AI_DEBATE_STDIN="$tmp/piped.stdin"
-piped=$(run 2>/dev/null)
-[[ $piped == *'STYLED[DEBATE[question]]'* ]] || fail "chain did not get the context answer: $piped"
-[[ $piped != *$'\x1b'* ]] || fail "piped chain emitted ANSI escapes"
-[[ $piped != *'STYLED[STYLED'* ]] || fail "chain got the styled stream as context"
-grep -q -- '--stdin-only' "$AI_DEBATE_ARGS" || fail "the sink did not ask for stdin-only"
-grep -q -- '--context-file=' "$AI_DEBATE_ARGS" || fail "the sink got no --context-file"
-grep -q -- 'grok dseek' "$AI_DEBATE_ARGS" || fail "the provider names were not forwarded"
-grep -q -- '--rounds 1' "$AI_DEBATE_ARGS" || fail "the debate flags were not forwarded"
-grep -q -- '--new' "$AI_DEBATE_ARGS" || fail "the state flag was not forwarded"
-grep -q -- '--tty' "$AI_DEBATE_ARGS" && fail "piped sink was given --tty"
-grep -qx 'question' "$AI_DEBATE_STDIN" || fail "the question did not reach the tool on stdin"
-
-# --- terminal: --tty and the real size ----------------------------------
-tty_out=$(run_tty "$tmp/tty.args" "$tmp/tty.stdin" 120 40)
+)
 [[ $tty_out == *$'\x1b'* ]] || fail "terminal sink did not style its output"
-[[ $tty_out == *'DEBATE[question]'* ]] || fail "terminal chain did not get the plain answer"
-grep -q -- '--tty' "$tmp/tty.args" || fail "terminal sink got no --tty"
-grep -q -- '--width=120' "$tmp/tty.args" || fail "terminal sink got no --width"
-grep -q -- '--height=40' "$tmp/tty.args" || fail "terminal sink got no --height"
+[[ $tty_out == *'answer-b'* ]] || fail "terminal sink lost the answer"
 
-# --- dry runs take no side channel --------------------------------------
-AI_DEBATE_ARGS="$tmp/dry.args" \
-    bash -c 'cd "$1" && ./prompt .note hi .ai.debate grok dseek --print-prompt' _ "$tmp" >/dev/null 2>&1
-grep -q -- '--context-file=' "$tmp/dry.args" && fail "--print-prompt was given --context-file"
+# --- dry runs send no request -------------------------------------------
+: >"$tmp/log"
+dry=$("$prompt" .note hi .ai.debate openai gap-api --print-prompt 2>/dev/null)
+[[ $dry == *'hi'* ]] || fail "--print-prompt: $dry"
+[[ $dry == *'# turn 1'* ]] || fail "--print-prompt did not print the plan: $dry"
+[[ ! -s "$tmp/log" ]] || fail "--print-prompt made a request"
 
 echo "test_ai_debate_sink: ok"

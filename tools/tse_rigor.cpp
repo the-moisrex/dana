@@ -68,7 +68,7 @@ Examples:
         "look-ahead bias, require baseline/median/win-loss/expectancy statistics, separate tested facts from "
         "discretionary judgment, and give left-tail risk the same prominence as mean returns. Works standalone or "
         "chained onto a data prompt.",
-      .render_help_fn = help_tse_rigor | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_tse_rigor),
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });

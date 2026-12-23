@@ -482,7 +482,7 @@ Examples:
     DANA_TOOL({
       .name             = "cpp.core",
       .summary          = "Look up C++ Core Guidelines sections or append the ones related to a snippet.",
-      .render_help_fn   = help_cpp_core | dana::as_prompt,
+      .render_help_fn   = dana::as_help(help_cpp_core),
       .step_fn          = &execute_cpp_core,
       .role             = chain_role::sink,
       .complete_fn      = &complete_cpp_core,

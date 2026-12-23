@@ -46,6 +46,7 @@ namespace dana::tui {
         void replace_range(std::size_t begin, std::size_t end, std::string_view utf8);
 
         void history_add(std::string value);
+        void history_set(std::vector<std::string> values);
         bool history_prev();
         bool history_next();
         void history_jump(std::size_t index);

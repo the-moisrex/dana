@@ -1,5 +1,5 @@
 // `.each` runs its body in-process from the structured body sub-plan (no child
-// prompt processes or PROMPT_INNER* environment).
+// prompt processes or process-wide environment state).
 
 #include "../../runtime/basic_context.hpp"
 #include "../../runtime/invoke.hpp"

@@ -160,8 +160,9 @@ namespace dana {
         co_yield out;
     }
 
-    static void render_help_glob(std::ostream& os) {
-        os << R"EOF(Usage: prompt glob [--path DIR] [--head N] [PATTERN]
+    static std::string render_help_glob() {
+        std::string out;
+        out += R"EOF(Usage: prompt glob [--path DIR] [--head N] [PATTERN]
 
 List the files matching PATTERN, sorted by path, using ripgrep (`rg --files -g`)
 and falling back to `find`. With no PATTERN every file is listed. Paths are
@@ -174,7 +175,8 @@ Examples:
   prompt glob --head 50
 
 )EOF";
-        os << schema::render_options(glob_schema());
+        out += schema::render_options(glob_schema());
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

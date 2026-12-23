@@ -1445,9 +1445,10 @@ namespace dana {
         context.set_no_clipboard(true);
     }
 
-    static void render_help_edit(std::ostream& os) {
-        os << file_usage_help("edit", "[--old <text> | --line N [--end M]] --new <text> [--all] [--diff] [--dry-run]")
-           << R"EOF(
+    static std::string render_help_edit() {
+        std::string out;
+        out += file_usage_help("edit", "[--old <text> | --line N [--end M]] --new <text> [--all] [--diff] [--dry-run]");
+        out += R"EOF(
 Find text in a file and replace it. The file is edited in place.
 
 Two ways to name the region:
@@ -1480,7 +1481,9 @@ Options:
   --all, --replace-all     Replace every occurrence, not just a unique one.
   --diff                   Also print a unified diff of the change.
   --dry-run                Scan and report, but do not write the file.
-)EOF" << file_options_help("the scan region (--input-head limits how many lines are searched)");
+)EOF";
+        out += file_options_help("the scan region (--input-head limits how many lines are searched)");
+        return out;
     }
 
     namespace {

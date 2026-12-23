@@ -2,6 +2,7 @@
 #include "../agents/naming.hpp"
 #include "../agents/nodes.hpp"
 #include "../ai/cli.hpp"
+#include "../ai/debate.hpp"
 #include "../ai/models.hpp"
 #include "../ai/providers/registry.hpp"
 #include "../ai/sink_session.hpp"
@@ -13,7 +14,6 @@
 #include "../core/strings.hpp"
 #include "../mcp/mcp_client.hpp"
 #include "../runtime/alias.hpp"
-#include "../runtime/ask_bridge.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/catalog_snapshot.hpp"
 #include "../runtime/completion.hpp"
@@ -91,75 +91,6 @@ namespace {
         return std::string(provider.family) + "." + std::string(display_name(provider));
     }
 
-    // The provider writes to a pipe when it runs as a sink, so its stdout is
-    // display-only: rich Markdown frames (or --json events) must never reach the
-    // clipboard or the next prompt. `bin/ai --context-file` carries the plain
-    // answer out of band; the file is removed on every path, success or failure.
-    class answer_file {
-      public:
-        answer_file() : path_(make_path()) {}
-
-        ~answer_file() {
-            remove();
-        }
-
-        answer_file(answer_file const&)            = delete;
-        answer_file& operator=(answer_file const&) = delete;
-
-        [[nodiscard]] std::filesystem::path const& path() const {
-            return path_;
-        }
-
-        // The answer written so far, or `nullopt` when the tool never created the
-        // file (a pre-flight failure, --print-prompt, …). Followed by a best-effort
-        // unlink so no answer is left behind.
-        [[nodiscard]] std::optional<std::string> take() {
-            std::error_code ec;
-            bool const      present = std::filesystem::is_regular_file(path_, ec);
-            std::string     text    = present ? read_file(path_) : std::string{};
-            remove();
-            if (!present) {
-                return std::nullopt;
-            }
-            return text;
-        }
-
-      private:
-        static std::filesystem::path make_path() {
-            static std::atomic<unsigned> counter{0};
-            std::error_code              ec;
-            auto                         dir = std::filesystem::temp_directory_path(ec);
-            if (ec) {
-                dir = std::filesystem::current_path(ec);
-            }
-            std::string const name = "prompt-ai-" + std::to_string(static_cast<std::int64_t>(::getpid())) + "-" +
-                                     std::to_string(counter.fetch_add(1, std::memory_order_relaxed)) + ".txt";
-            return dir / name;
-        }
-
-        void remove() {
-            std::error_code ec;
-            std::filesystem::remove(path_, ec);
-        }
-
-        std::filesystem::path path_;
-    };
-
-    // The child's stdout/stderr are pipes, so a renderer cannot measure the
-    // terminal prompt forwards to. Pass the size read from the real one.
-    void add_terminal_size(std::vector<std::string>& argv) {
-        winsize size{};
-        if (::ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) != 0) {
-            return;
-        }
-        if (size.ws_col != 0) {
-            argv.emplace_back("--width=" + std::to_string(size.ws_col));
-        }
-        if (size.ws_row != 0) {
-            argv.emplace_back("--height=" + std::to_string(size.ws_row));
-        }
-    }
-
     // --print-prompt, --print-session and --list answer on stdout without an
     // assistant turn, so there is no plain answer to read back.
     bool inspect_only(text::string_views args) {
@@ -177,69 +108,71 @@ namespace {
         }
     }
 
-    void render_help_ai_debate(std::ostream& out) {
-        out << "Usage: prompt <other prompts...> .ai.debate PROVIDER PROVIDER [PROVIDER...] [DEBATE-OPTIONS]\n"
-            << "       prompt .ai.debate PROVIDER PROVIDER [PROVIDER...] [DEBATE-OPTIONS]\n"
-            << "\n"
-            << "Ask two or more AIs the same question, then let each verify the previous answer:\n"
-            << "the first answer is passed to the next AI as \"Another AI said: …\" with a\n"
-            << "verification request, and every later turn carries the newest answer around the\n"
-            << "ring. Each AI keeps its own conversation, so later turns only carry the other\n"
-            << "AI's latest answer.\n"
-            << "\n"
-            << "The prompt is a sink: it waits until every prompt before it has run, sends their\n"
-            << "combined text to the panel as the question, and (by default) replaces the\n"
-            << "running context with the last answer. Sinks may appear anywhere in a chain.\n"
-            << "\n"
-            << "Providers: chatgpt, claude, grok, deepseek (dseek), gap, kimi, perplexity (pplx),\n"
-            << "avalai, gemini (browser sessions) — plus their API variants chatgpt-api,\n"
-            << "claude-api, dseek-api, gap-api, gemini-api, grok-api, kimi-api, perplexity-api\n"
-            << "and avalai-api, and the other API providers lms (lmstudio, a local LM Studio\n"
-            << "server), openai (oai, OPENAI_API_KEY) and openrouter (OPENROUTER_API_KEY) — in\n"
-            << "the order they should speak.\n"
-            << "\n";
-        render_sink_help(out);
-        out << "\n"
-            << "Debate options (passed to ai.debate):\n"
-            << "  --rounds N                  Full passes through the providers (default: 2)\n"
-            << "  --until-agree               Stop after a pass in which every AI votes AGREE\n"
-            << "  --instruction TEXT          Verification request appended to every turn\n"
-            << "  --no-instruction            Relay the answer with no verification request\n"
-            << "  --context last|all          Last answer (default) or the labelled transcript\n"
-            << "  --transcript                Same as --context all\n"
-            << "  -c, --continue              Continue each provider's last debate chat\n"
-            << "  --new                       Start fresh chats and forget the saved debate\n"
-            << "  -m, --model PROVIDER=MODEL  Pick one provider's model (repeatable)\n"
-            << "  -s, --system TEXT           System / custom instructions for every provider\n"
-            << "  -f, --file PATH             Attach a local file to each first turn (repeatable)\n"
-            << "  --prompt-file               Force uploading the prompt as a text file\n"
-            << "  --no-prompt-file            Never upload the prompt as a text file\n"
-            << "  --prompt-limit BYTES        Override each provider's prompt-file threshold\n"
-            << "  --base-url URL              API root for the API providers\n"
-            << "  --api-key KEY               API key for the API providers\n"
-            << "  --param KEY=VALUE           Extra request parameter for them (repeatable)\n"
-            << "  --show-thinking             Show the models' reasoning on stderr\n"
-            << "  --no-thinking               Hide the models' reasoning\n"
-            << "  --json                      Emit one JSON event per line (provider/round tags)\n"
-            << "  --raw                       Print only the answers\n"
-            << "  --tty                       Render as if stdout/stderr were terminals\n"
-            << "  --copy                      Copy the chosen context to the clipboard\n"
-            << "  --timeout SECONDS           Per-request timeout (default: 600)\n"
-            << "  --print-prompt              Print the first turn and template, then exit\n"
-            << "  --print-session             Show each provider's session and exit\n"
-            << "  --list                      List the available providers and exit\n"
-            << "  -h, --help                  Show this help message\n"
-            << "\n"
-            << "Notes:\n"
-            << "  - Use a preceding .note (or --system) for instructions; positional prompt text\n"
-            << "    is rejected because stdin carries the question.\n"
-            << "  - Every web provider needs a signed-in browser session; the API providers\n"
-            << "    need their endpoint / API key instead. Sessions are loaded up front, before\n"
-            << "    the first turn.\n"
-            << "  - The final answer (or --context all) becomes the chain context and clipboard.\n"
-            << "    Chain .save after the sink to keep it, or .chat.kimi to summarise the debate.\n"
-            << "  - Every debate saves the panel's chats under $XDG_STATE_HOME/ai/; -c resumes\n"
-            << "    the last debate between the same providers and --new discards it.\n";
+    std::string render_help_ai_debate() {
+        std::string out;
+        out += "Usage: prompt <other prompts...> .ai.debate PROVIDER PROVIDER [PROVIDER...] [DEBATE-OPTIONS]\n";
+        out += "       prompt .ai.debate PROVIDER PROVIDER [PROVIDER...] [DEBATE-OPTIONS]\n";
+        out += "\n";
+        out += "Ask two or more AIs the same question, then let each verify the previous answer:\n";
+        out += "the first answer is passed to the next AI as \"Another AI said: …\" with a\n";
+        out += "verification request, and every later turn carries the newest answer around the\n";
+        out += "ring. Each AI keeps its own conversation, so later turns only carry the other\n";
+        out += "AI's latest answer.\n";
+        out += "\n";
+        out += "The prompt is a sink: it waits until every prompt before it has run, sends their\n";
+        out += "combined text to the panel as the question, and (by default) replaces the\n";
+        out += "running context with the last answer. Sinks may appear anywhere in a chain.\n";
+        out += "\n";
+        out += "Providers: chatgpt, claude, grok, deepseek (dseek), gap, kimi, perplexity (pplx),\n";
+        out += "avalai, gemini (browser sessions) — plus their API variants chatgpt-api,\n";
+        out += "claude-api, dseek-api, gap-api, gemini-api, grok-api, kimi-api, perplexity-api\n";
+        out += "and avalai-api, and the other API providers lms (lmstudio, a local LM Studio\n";
+        out += "server), openai (oai, OPENAI_API_KEY) and openrouter (OPENROUTER_API_KEY) — in\n";
+        out += "the order they should speak.\n";
+        out += "\n";
+        out += render_sink_help();
+        out += "\n";
+        out += "Debate options (passed to ai.debate):\n";
+        out += "  --rounds N                  Full passes through the providers (default: 2)\n";
+        out += "  --until-agree               Stop after a pass in which every AI votes AGREE\n";
+        out += "  --instruction TEXT          Verification request appended to every turn\n";
+        out += "  --no-instruction            Relay the answer with no verification request\n";
+        out += "  --context last|all          Last answer (default) or the labelled transcript\n";
+        out += "  --transcript                Same as --context all\n";
+        out += "  -c, --continue              Continue each provider's last debate chat\n";
+        out += "  --new                       Start fresh chats and forget the saved debate\n";
+        out += "  -m, --model PROVIDER=MODEL  Pick one provider's model (repeatable)\n";
+        out += "  -s, --system TEXT           System / custom instructions for every provider\n";
+        out += "  -f, --file PATH             Attach a local file to each first turn (repeatable)\n";
+        out += "  --prompt-file               Force uploading the prompt as a text file\n";
+        out += "  --no-prompt-file            Never upload the prompt as a text file\n";
+        out += "  --prompt-limit BYTES        Override each provider's prompt-file threshold\n";
+        out += "  --base-url URL              API root for the API providers\n";
+        out += "  --api-key KEY               API key for the API providers\n";
+        out += "  --param KEY=VALUE           Extra request parameter for them (repeatable)\n";
+        out += "  --show-thinking             Show the models' reasoning on stderr\n";
+        out += "  --no-thinking               Hide the models' reasoning\n";
+        out += "  --json                      Emit one JSON event per line (provider/round tags)\n";
+        out += "  --raw                       Print only the answers\n";
+        out += "  --tty                       Render as if stdout/stderr were terminals\n";
+        out += "  --copy                      Copy the chosen context to the clipboard\n";
+        out += "  --timeout SECONDS           Per-request timeout (default: 600)\n";
+        out += "  --print-prompt              Print the first turn and template, then exit\n";
+        out += "  --print-session             Show each provider's session and exit\n";
+        out += "  --list                      List the available providers and exit\n";
+        out += "  -h, --help                  Show this help message\n";
+        out += "\n";
+        out += "Notes:\n";
+        out += "  - Use a preceding .note (or --system) for instructions; positional prompt text\n";
+        out += "    is rejected because stdin carries the question.\n";
+        out += "  - Every web provider needs a signed-in browser session; the API providers\n";
+        out += "    need their endpoint / API key instead. Sessions are loaded up front, before\n";
+        out += "    the first turn.\n";
+        out += "  - The final answer (or --context all) becomes the chain context and clipboard.\n";
+        out += "    Chain .save after the sink to keep it, or .chat.kimi to summarise the debate.\n";
+        out += "  - Every debate saves the panel's chats under $XDG_STATE_HOME/ai/; -c resumes\n";
+        out += "    the last debate between the same providers and --new discards it.\n";
+        return out;
     }
 
     // The model candidates for one provider, offered after `-m`/`--model` (and for
@@ -466,13 +399,13 @@ namespace {
     }
 
     // A direct `.reply`/`.ai.reply` in a TUI session carries the last actor in
-    // `DANA_REPLY_ACTOR`; use it to infer the provider when no chain fact does.
+    // the chain scope; use it to infer the provider when no chain fact does.
     std::optional<std::string> provider_from_reply_actor() {
-        auto const actor = env::get_nonempty("DANA_REPLY_ACTOR");
-        if (!actor) {
+        chain_scope const* const scope = context.scope();
+        if (scope == nullptr || scope->reply_actor.empty()) {
             return std::nullopt;
         }
-        std::string_view const actor_view(*actor);
+        std::string_view const actor_view(scope->reply_actor);
         if (actor_view.starts_with("ai.") || actor_view.starts_with("chat.")) {
             auto const parsed = agents::parse_agent_prompt(actor_view);
             if (!parsed.provider.empty()) {
@@ -486,30 +419,12 @@ namespace {
         return canonical_provider(actor_view);
     }
 
-    std::optional<std::string> reply_answer_from_env() {
-        std::string answer;
-        if (auto const path = env::get_nonempty("DANA_REPLY_ANSWER_FILE")) {
-            std::ifstream stream(*path, std::ios::binary);
-            if (stream) {
-                answer.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
-            }
-        }
-        if (answer.empty()) {
-            if (auto const raw = env::get_nonempty("DANA_REPLY_ANSWER")) {
-                answer = *raw;
-            }
-        }
-        if (answer.empty()) {
+    std::optional<std::string> reply_answer_from_scope() {
+        chain_scope const* const scope = context.scope();
+        if (scope == nullptr || scope->reply_answer.empty()) {
             return std::nullopt;
         }
-        return answer;
-    }
-
-    bool native_ai_provider(std::string_view name) {
-        if (agents::legacy_external_tool_forced()) {
-            return false;
-        }
-        return ai::canonical_provider(name).has_value();
+        return scope->reply_answer;
     }
 
     // The API providers run in-process: no child process, no context-file side
@@ -531,14 +446,20 @@ namespace {
             return;
         }
 
-        auto session = ai::open_sink_session(std::move(setup));
-        ask_bridge::model(session.canonical, session.chat->model());
+        auto               session = ai::open_sink_session(std::move(setup));
+        chain_scope* const scope   = context.scope();
+        if (scope != nullptr) {
+            scope->emit_progress(model_event{session.canonical, std::string(session.chat->model())});
+        }
         ai::turn_options turn = ai::make_turn_options(session.options, *session.chat);
-        turn.on_event         = [](ai::stream_event const& event) {
+        turn.on_event         = [scope](ai::stream_event const& event) {
+            if (scope == nullptr) {
+                return;
+            }
             if (event.kind == ai::event_kind::thinking) {
-                ask_bridge::thinking(event.text);
+                scope->emit_progress(thinking_event{event.text});
             } else if (event.kind == ai::event_kind::usage) {
-                ask_bridge::usage(event.data);
+                scope->emit_progress(usage_event{event.data});
             }
         };
 
@@ -602,94 +523,17 @@ namespace {
             }
         }
 
-        if (native_ai_provider(provider)) {
-            execute_ai_native(provider, args, hidden_context);
-            if (!inspect && !aliases.empty()) {
-                context.out() = aliases.reveal(context.out());
-                if (!context.out().empty()) {
-                    context.published().set(fact_keys::ai_answer, context.out());
-                }
-            }
-            return;
+        auto const canonical = canonical_provider(provider);
+        if (!canonical) {
+            throw soft_error{"ai." + std::string(provider) + ": unknown provider\n"};
         }
-        std::string const tool_name = "ai." + std::string(provider);
-        auto const        tool      = fs::bin_tool(tool_name, context.env().exe_path, context.env().git_root);
-        if (tool.empty() || !std::filesystem::exists(tool)) {
-            throw soft_error{"ai." + std::string(provider) + ": " + tool_name + " not found\n"};
-        }
-
-        std::vector<std::string> argv;
-        argv.reserve(args.size() + 5);
-        argv.push_back(tool.string());
-        // The chain context is stdin. This flag makes bin/ai reject positional
-        // prompt text instead of silently ignoring the context.
-        argv.emplace_back("--stdin-only");
-        // We forward the bytes to the real terminal, so render for one.
-        if (::isatty(STDOUT_FILENO) != 0) {
-            argv.emplace_back("--tty");
-            add_terminal_size(argv);
-        }
-        bool const  chainable = !inspect_only(args);
-        answer_file answer;
-        if (chainable) {
-            argv.emplace_back("--context-file=" + answer.path().string());
-        }
-        // Mirror every prompt-driven chat under its terminal, so `.ai.reply` can
-        // continue exactly the one this terminal used. The debate tool mirrors its
-        // participants itself and has no such flag.
-        if (provider != "debate") {
-            argv.emplace_back("--terminal-scope=" + terminal::scope(terminal::current()));
-        }
-        for (std::string_view const arg : args) {
-            if (arg == "-i" || arg == "--interactive") {
-                throw usage_error{"ai." + std::string(provider) +
-                                  ": -i/--interactive cannot be used in a prompt chain; run it directly\n"};
-            }
-            argv.emplace_back(arg);
-        }
-
-        auto const result = run_sink_tool(std::move(argv), hidden_context, std::chrono::milliseconds{0});
-
-        if (chainable) {
-            // The styled stream already reached the terminal; the chain context and
-            // the clipboard take the plain answer instead. An empty answer still
-            // replaces the (styled) stream, so no frames leak onward.
-            if (auto plain = answer.take()) {
-                context.out() = std::move(*plain);
-            }
-        }
-
-        if (result.exit_code != 0 || result.timed_out) {
-            int code = 1;
-            if (!result.timed_out && result.exit_code > 0) {
-                code = result.exit_code;
-            }
-            std::string message = "ai." + std::string(provider) + ": ";
-            if (result.timed_out) {
-                message += "timed out\n";
-            } else {
-                message += "exited with status " + std::to_string(result.exit_code) + "\n";
-            }
-            throw tool_error{code, std::move(message), context.out(), context.no_clipboard(), context.input().piped()};
-        }
-
-        if (chainable) {
-            // Facts for a later `.ai.reply` in the same chain: which provider just
-            // answered, and the answer it already holds. The answer is revealed so
-            // it matches the (revealed) chain context `.ai.reply` compares against.
-            if (!aliases.empty()) {
-                context.out() = aliases.reveal(context.out());
-            }
-            context.published().set(fact_keys::ai_provider, provider);
-            context.published().set(fact_keys::agent, "plain");
+        execute_ai_native(*canonical, args, hidden_context);
+        if (!inspect && !aliases.empty()) {
+            context.out() = aliases.reveal(context.out());
             if (!context.out().empty()) {
                 context.published().set(fact_keys::ai_answer, context.out());
             }
         }
-    }
-
-    void execute_ai(std::string_view provider) {
-        execute_ai_argv(provider, context.args(), context.text());
     }
 
     // `.ai.reply`: continue the chat this terminal talked to last (or the one the
@@ -734,13 +578,13 @@ namespace {
         }
 
         facts prior = context.prior();
-        // The TUI exports the previous answer when a direct reply token runs in
-        // a fresh child process; use it to drop the duplicated context prefix.
-        std::string env_answer;
+        // The chain scope carries the previous answer when a direct reply token
+        // runs in a fresh child process; use it to drop the duplicated prefix.
+        std::string scope_answer;
         if (!prior.get(fact_keys::ai_answer)) {
-            if (auto const answer = reply_answer_from_env()) {
-                env_answer = *answer;
-                prior.set(fact_keys::ai_answer, env_answer);
+            if (auto const answer = reply_answer_from_scope()) {
+                scope_answer = *answer;
+                prior.set(fact_keys::ai_answer, scope_answer);
             }
         }
         if (provider.empty()) {
@@ -819,103 +663,119 @@ namespace {
     // The API providers speak an OpenAI-compatible HTTP API, so they have no
     // browser session, no upload endpoint and no prompt-file fallback: the flags
     // are the endpoint, the key and the raw inference parameters.
-    void render_api_provider_options(std::ostream& out, ai_provider const& provider) {
-        out << "Provider options (passed to " << prompt_name(provider) << "):\n"
-            << "  -f, --file PATH             Attach a local file to the first message: text is\n"
-            << "                              inlined, images become data URLs (repeatable)\n"
-            << "  -m, --model NAME            Model id (default: $" << provider.model_env;
+    std::string render_api_provider_options(ai_provider const& provider) {
+        std::string out;
+        out += "Provider options (passed to ";
+        out += prompt_name(provider);
+        out += "):\n";
+        out += "  -f, --file PATH             Attach a local file to the first message: text is\n";
+        out += "                              inlined, images become data URLs (repeatable)\n";
+        out += "  -m, --model NAME            Model id (default: $";
+        out += provider.model_env;
         if (!provider.default_model.empty()) {
-            out << ", else " << provider.default_model;
+            out += ", else ";
+            out += provider.default_model;
         }
         if (provider.local) {
-            out << ", else the first chat model the server lists";
+            out += ", else the first chat model the server lists";
         }
-        out << ")\n"
-            << "  -s, --system TEXT           System / custom instructions\n"
-            << "  -c, --continue              Continue the last conversation with this provider\n"
-            << "  --new                       Start a fresh conversation\n"
-            << "  --base-url URL              API root (default: $" << provider.base_url_env;
+        out += ")\n";
+        out += "  -s, --system TEXT           System / custom instructions\n";
+        out += "  -c, --continue              Continue the last conversation with this provider\n";
+        out += "  --new                       Start a fresh conversation\n";
+        out += "  --base-url URL              API root (default: $";
+        out += provider.base_url_env;
         if (provider.local) {
-            out << ", then the cached\n"
-                << "                              endpoint, then the usual local ports)\n";
+            out += ", then the cached\n";
+            out += "                              endpoint, then the usual local ports)\n";
         } else {
-            out << ", then\n"
-                << "                              " << provider.base_url << ")\n";
+            out += ", then\n";
+            out += "                              ";
+            out += provider.base_url;
+            out += ")\n";
         }
-        out << "  --api-key KEY               API key (default: $" << provider.key_env << ")\n"
-            << "  --param KEY=VALUE           Extra request parameter, e.g. temperature=0.2 (repeatable)\n"
-            << "  --show-thinking             Show the model's reasoning on stderr\n"
-            << "  --no-thinking               Hide the model's reasoning\n"
-            << "  --json                      Emit one JSON event per line\n"
-            << "  --raw                       Print only the answer text\n"
-            << "  --tty                       Render as if stdout/stderr were terminals (pipe-friendly)\n"
-            << "  --copy                      Copy the answer to the clipboard\n"
-            << "  --timeout SECONDS           Request timeout (default: 600)\n"
-            << "  --print-prompt              Print the prompt that would be sent and exit\n"
-            << "  --print-session             Show the endpoint, model and reachability, then exit\n"
-            << "  --list                      List the available providers and models, then exit\n"
-            << "  -h, --help                  Show this help message\n"
-            << "\n"
-            << "Notes:\n"
-            << "  - Use a preceding .note (or --system) for instructions; positional prompt text\n"
-            << "    is rejected because stdin carries the chain context.\n"
-            << "  - The model's reasoning stays on stderr and is never part of the chain context.\n"
-            << "  - There is no browser session and no upload endpoint: -f files are inlined\n"
-            << "    into the message, --prompt-file is refused, and an oversized prompt is sent\n"
-            << "    inline (raise the model's context length instead).\n";
+        out += "  --api-key KEY               API key (default: $";
+        out += provider.key_env;
+        out += ")\n";
+        out += "  --param KEY=VALUE           Extra request parameter, e.g. temperature=0.2 (repeatable)\n";
+        out += "  --show-thinking             Show the model's reasoning on stderr\n";
+        out += "  --no-thinking               Hide the model's reasoning\n";
+        out += "  --json                      Emit one JSON event per line\n";
+        out += "  --raw                       Print only the answer text\n";
+        out += "  --tty                       Render as if stdout/stderr were terminals (pipe-friendly)\n";
+        out += "  --copy                      Copy the answer to the clipboard\n";
+        out += "  --timeout SECONDS           Request timeout (default: 600)\n";
+        out += "  --print-prompt              Print the prompt that would be sent and exit\n";
+        out += "  --print-session             Show the endpoint, model and reachability, then exit\n";
+        out += "  --list                      List the available providers and models, then exit\n";
+        out += "  -h, --help                  Show this help message\n";
+        out += "\n";
+        out += "Notes:\n";
+        out += "  - Use a preceding .note (or --system) for instructions; positional prompt text\n";
+        out += "    is rejected because stdin carries the chain context.\n";
+        out += "  - The model's reasoning stays on stderr and is never part of the chain context.\n";
+        out += "  - There is no browser session and no upload endpoint: -f files are inlined\n";
+        out += "    into the message, --prompt-file is refused, and an oversized prompt is sent\n";
+        out += "    inline (raise the model's context length instead).\n";
         if (provider.local) {
-            out << "  - LM Studio must be running its local server (`lms server start`, or\n"
-                << "    Developer → Local Server). The endpoint comes from --base-url, $" << provider.base_url_env
-                << ", the\n"
-                << "    cached one, then the usual local ports, then `lms status`.\n";
+            out += "  - LM Studio must be running its local server (`lms server start`, or\n";
+            out += "    Developer → Local Server). The endpoint comes from --base-url, $";
+            out += provider.base_url_env;
+            out += ", the\n";
+            out += "    cached one, then the usual local ports, then `lms status`.\n";
         } else {
-            out << "  - Any OpenAI-compatible endpoint works (OpenRouter, Groq, vLLM): set $" << provider.base_url_env
-                << "\n"
-                << "    to its API root and $OPENAI_MODEL to its model id.\n";
+            out += "  - Any OpenAI-compatible endpoint works (OpenRouter, Groq, vLLM): set $";
+            out += provider.base_url_env;
+            out += "\n";
+            out += "    to its API root and $OPENAI_MODEL to its model id.\n";
         }
-        out << "  - --show-context prints the source prompts in the final output; --print-prompt\n"
-            << "    prints exactly what this sink receives.\n";
+        out += "  - --show-context prints the source prompts in the final output; --print-prompt\n";
+        out += "    prints exactly what this sink receives.\n";
+        return out;
     }
 
-    void render_help_ai_reply(std::ostream& out) {
-        out << "Usage: prompt <other prompts...> .ai.reply [PROVIDER] [--provider NAME] [--any] [SINK-OPTIONS] "
-               "[PROVIDER-OPTIONS]\n"
-            << "       prompt .ai.reply [PROVIDER] [--provider NAME] [--any] [SINK-OPTIONS] [PROVIDER-OPTIONS]\n"
-            << "\n"
-            << "Reply in the AI chat this terminal talked to last and use its answer as the new\n"
-            << "chain context, e.g. after `.chat.gap`:\n"
-            << "  prompt .note \"implement it; switch to build mode\" .ai.reply\n"
-            << "\n"
-            << "The provider is inferred: an explicit PROVIDER/--provider, else the AI sink\n"
-            << "earlier in the same chain, else the chat this terminal sent last (read from the\n"
-            << "per-terminal state bin/ai keeps). `--any` reads the globally newest chat. Every\n"
-            << "provider option is forwarded as the sink would receive it; the `-c` and\n"
-            << "`--reply` state flags are supplied for you.\n"
-            << "\n";
-        render_sink_help(out);
-        out << "\n"
-            << "Reply options:\n"
-            << "  PROVIDER, --provider NAME  Use this provider: chatgpt, claude, dseek, gap, gemini, grok,\n"
-            << "                             kimi, perplexity, avalai, chatgpt-api, claude-api,\n"
-            << "                             dseek-api, gap-api, gemini-api, grok-api, kimi-api,\n"
-            << "                             perplexity-api, avalai-api, lms, openai, openrouter\n"
-            << "  --any, --global            Use the globally newest chat instead of this terminal's\n"
-            << "  --here                     Require this terminal (the default)\n"
-            << "  -h, --help                 Show this help message\n"
-            << "\n"
-            << "Notes:\n"
-            << "  - Chained right after an AI sink, the previous answer is dropped from the\n"
-            << "    message: only the text appended after it (usually a `.note`) is sent.\n"
-            << "  - All provider options are accepted (`-m`, `-s`, `-f`, `--new`, `--show-thinking`,\n"
-            << "    `--print-session`, …); see the sink's `--help`.\n"
-            << "  - This continues the single-provider chats. When the last chat here was a\n"
-            << "    debate, name a provider (`.ai.reply grok`) to continue its side.\n"
-            << "\n"
-            << "Examples:\n"
-            << "  prompt .note \"implement it\" .ai.reply\n"
-            << "  prompt ... .plan .chat.gap .note \"impl it; switch to build mode\" .ai.reply\n"
-            << "  prompt .note \"continue on a smaller model\" .ai.reply --provider dseek -m deepseek-chat\n"
-            << "  prompt .last.ai .note \"compare with the above\" .ai.reply\n";
+    std::string render_help_ai_reply() {
+        std::string out;
+        out +=
+          "Usage: prompt <other prompts...> .ai.reply [PROVIDER] [--provider NAME] [--any] [SINK-OPTIONS] "
+          "[PROVIDER-OPTIONS]\n";
+        out += "       prompt .ai.reply [PROVIDER] [--provider NAME] [--any] [SINK-OPTIONS] [PROVIDER-OPTIONS]\n";
+        out += "\n";
+        out += "Reply in the AI chat this terminal talked to last and use its answer as the new\n";
+        out += "chain context, e.g. after `.chat.gap`:\n";
+        out += "  prompt .note \"implement it; switch to build mode\" .ai.reply\n";
+        out += "\n";
+        out += "The provider is inferred: an explicit PROVIDER/--provider, else the AI sink\n";
+        out += "earlier in the same chain, else the chat this terminal sent last (read from the\n";
+        out += "per-terminal state bin/ai keeps). `--any` reads the globally newest chat. Every\n";
+        out += "provider option is forwarded as the sink would receive it; the `-c` and\n";
+        out += "`--reply` state flags are supplied for you.\n";
+        out += "\n";
+        out += render_sink_help();
+        out += "\n";
+        out += "Reply options:\n";
+        out += "  PROVIDER, --provider NAME  Use this provider: chatgpt, claude, dseek, gap, gemini, grok,\n";
+        out += "                             kimi, perplexity, avalai, chatgpt-api, claude-api,\n";
+        out += "                             dseek-api, gap-api, gemini-api, grok-api, kimi-api,\n";
+        out += "                             perplexity-api, avalai-api, lms, openai, openrouter\n";
+        out += "  --any, --global            Use the globally newest chat instead of this terminal's\n";
+        out += "  --here                     Require this terminal (the default)\n";
+        out += "  -h, --help                 Show this help message\n";
+        out += "\n";
+        out += "Notes:\n";
+        out += "  - Chained right after an AI sink, the previous answer is dropped from the\n";
+        out += "    message: only the text appended after it (usually a `.note`) is sent.\n";
+        out += "  - All provider options are accepted (`-m`, `-s`, `-f`, `--new`, `--show-thinking`,\n";
+        out += "    `--print-session`, …); see the sink's `--help`.\n";
+        out += "  - This continues the single-provider chats. When the last chat here was a\n";
+        out += "    debate, name a provider (`.ai.reply grok`) to continue its side.\n";
+        out += "\n";
+        out += "Examples:\n";
+        out += "  prompt .note \"implement it\" .ai.reply\n";
+        out += "  prompt ... .plan .chat.gap .note \"impl it; switch to build mode\" .ai.reply\n";
+        out += "  prompt .note \"continue on a smaller model\" .ai.reply --provider dseek -m deepseek-chat\n";
+        out += "  prompt .last.ai .note \"compare with the above\" .ai.reply\n";
+        return out;
     }
 
     // The provider `.ai.reply` will continue, as far as the typed arguments say (an
@@ -989,51 +849,62 @@ namespace {
         dana::completion::write_items(out, request.prefix, kProviders);
     }
 
-    void render_help_ai(std::ostream& out, ai_provider const& provider) {
+    std::string render_help_ai(ai_provider const& provider) {
         std::string const name = prompt_name(provider);
-        out << "Usage: prompt <other prompts...> ." << name << " [SINK-OPTIONS] [PROVIDER-OPTIONS]\n"
-            << "       prompt ." << name << " [SINK-OPTIONS] [PROVIDER-OPTIONS]\n"
-            << "\n"
-            << "Send the accumulated chain context to " << provider.label
-            << " and use the answer as the new chain context.\n"
-            << "\n"
-            << "The prompt is a sink: it waits until every prompt before it has run, sends their\n"
-            << "combined text to " << provider.label << ", and (by default) replaces the running\n"
-            << "context with its answer. Sinks may appear anywhere in a chain.\n"
-            << "\n";
-        render_sink_help(out);
-        out << "\n";
+        std::string       out;
+        out += "Usage: prompt <other prompts...> .";
+        out += name;
+        out += " [SINK-OPTIONS] [PROVIDER-OPTIONS]\n";
+        out += "       prompt .";
+        out += name;
+        out += " [SINK-OPTIONS] [PROVIDER-OPTIONS]\n";
+        out += "\n";
+        out += "Send the accumulated chain context to ";
+        out += provider.label;
+        out += " and use the answer as the new chain context.\n";
+        out += "\n";
+        out += "The prompt is a sink: it waits until every prompt before it has run, sends their\n";
+        out += "combined text to ";
+        out += provider.label;
+        out += ", and (by default) replaces the running\n";
+        out += "context with its answer. Sinks may appear anywhere in a chain.\n";
+        out += "\n";
+        out += render_sink_help();
+        out += "\n";
         if (provider.api) {
-            render_api_provider_options(out, provider);
-            return;
+            out += render_api_provider_options(provider);
+            return out;
         }
-        out << "Provider options (passed to " << name << "):\n"
-            << "  -f, --file PATH             Upload and attach a local file (repeatable)\n"
-            << "  --prompt-file               Force uploading the prompt as a text file\n"
-            << "  --no-prompt-file            Never upload the prompt as a text file\n"
-            << "  --prompt-limit BYTES        Override the automatic prompt-file threshold\n"
-            << "  -m, --model NAME            Provider model\n"
-            << "  -s, --system TEXT           System / custom instructions\n"
-            << "  -c, --continue              Continue the last conversation with this provider\n"
-            << "  --new                       Start a fresh conversation\n"
-            << "  --show-thinking             Show the model's reasoning on stderr\n"
-            << "  --no-thinking               Hide the model's reasoning\n"
-            << "  --json                      Emit one JSON event per line\n"
-            << "  --raw                       Print only the answer text\n"
-            << "  --tty                       Render as if stdout/stderr were terminals (pipe-friendly)\n"
-            << "  --copy                      Copy the answer to the clipboard\n"
-            << "  --timeout SECONDS           Request timeout (default: 600)\n"
-            << "  --print-prompt              Print the prompt that would be sent and exit\n"
-            << "  --list                      List available providers and exit\n"
-            << "  --print-session             Show the browser session that would be used\n"
-            << "  -h, --help                  Show this help message\n"
-            << "\n"
-            << "Notes:\n"
-            << "  - Use a preceding .note (or --system) for instructions; positional prompt text\n"
-            << "    is rejected because stdin carries the chain context.\n"
-            << "  - The model's reasoning stays on stderr and is never part of the chain context.\n"
-            << "  - --show-context prints the source prompts in the final output; --print-prompt\n"
-            << "    prints exactly what this sink receives.\n";
+        out += "Provider options (passed to ";
+        out += name;
+        out += "):\n";
+        out += "  -f, --file PATH             Upload and attach a local file (repeatable)\n";
+        out += "  --prompt-file               Force uploading the prompt as a text file\n";
+        out += "  --no-prompt-file            Never upload the prompt as a text file\n";
+        out += "  --prompt-limit BYTES        Override the automatic prompt-file threshold\n";
+        out += "  -m, --model NAME            Provider model\n";
+        out += "  -s, --system TEXT           System / custom instructions\n";
+        out += "  -c, --continue              Continue the last conversation with this provider\n";
+        out += "  --new                       Start a fresh conversation\n";
+        out += "  --show-thinking             Show the model's reasoning on stderr\n";
+        out += "  --no-thinking               Hide the model's reasoning\n";
+        out += "  --json                      Emit one JSON event per line\n";
+        out += "  --raw                       Print only the answer text\n";
+        out += "  --tty                       Render as if stdout/stderr were terminals (pipe-friendly)\n";
+        out += "  --copy                      Copy the answer to the clipboard\n";
+        out += "  --timeout SECONDS           Request timeout (default: 600)\n";
+        out += "  --print-prompt              Print the prompt that would be sent and exit\n";
+        out += "  --list                      List available providers and exit\n";
+        out += "  --print-session             Show the browser session that would be used\n";
+        out += "  -h, --help                  Show this help message\n";
+        out += "\n";
+        out += "Notes:\n";
+        out += "  - Use a preceding .note (or --system) for instructions; positional prompt text\n";
+        out += "    is rejected because stdin carries the chain context.\n";
+        out += "  - The model's reasoning stays on stderr and is never part of the chain context.\n";
+        out += "  - --show-context prints the source prompts in the final output; --print-prompt\n";
+        out += "    prints exactly what this sink receives.\n";
+        return out;
     }
 
     constexpr ai_provider kChatgpt{.name = "chatgpt", .label = "ChatGPT", .family = "chat"};
@@ -1175,108 +1046,140 @@ namespace {
     constexpr ai_provider kDebate{.name = "debate", .label = "a panel of AIs"};
 
     node_task execute_ai_debate() {
-        execute_ai(kDebate.name);
+        alias::table aliases;
+        if (auto const fact = context.prior().get(fact_keys::path_alias)) {
+            if (auto decoded = alias::decode(*fact)) {
+                aliases = std::move(*decoded);
+            }
+        }
+        bool const        inspect        = inspect_only(context.args());
+        std::string const hidden_context = inspect ? std::string(context.text()) : aliases.hide(context.text());
+        if (!inspect) {
+            refuse_if_no_changes();
+            if (text::strip_newlines(hidden_context).empty()) {
+                throw soft_error{std::string(context.name()) + ": no chain context to send\n"};
+            }
+        }
+
+        std::string answer;
+        auto const  out = [](std::string_view chunk) {
+            context.write_stdout(chunk);
+        };
+        auto const err = [](std::string_view chunk) {
+            context.write_stderr(chunk);
+        };
+        int const status = ai::run_debate_chain(context.args(), hidden_context, answer, out, err);
+        if (status != 0) {
+            throw tool_error{status,
+                             "ai.debate: the debate failed\n",
+                             context.out(),
+                             context.no_clipboard(),
+                             context.input().piped()};
+        }
+        context.out() = std::move(answer);
+        if (!inspect && !aliases.empty()) {
+            context.out() = aliases.reveal(context.out());
+        }
+        context.published().set(fact_keys::ai_provider, std::string(kDebate.name));
+        context.published().set(fact_keys::agent, "plain");
+        if (!context.out().empty()) {
+            context.published().set(fact_keys::ai_answer, context.out());
+        }
 
         co_return;
     }
 
-    void render_help_ai_chatgpt(std::ostream& out) {
-        render_help_ai(out, kChatgpt);
+    std::string render_help_ai_chatgpt() {
+        return render_help_ai(kChatgpt);
     }
 
-    void render_help_ai_claude(std::ostream& out) {
-        render_help_ai(out, kClaude);
+    std::string render_help_ai_claude() {
+        return render_help_ai(kClaude);
     }
 
-    void render_help_ai_dseek(std::ostream& out) {
-        render_help_ai(out, kDseek);
+    std::string render_help_ai_dseek() {
+        return render_help_ai(kDseek);
     }
 
-    void render_help_ai_gap(std::ostream& out) {
-        render_help_ai(out, kGap);
+    std::string render_help_ai_gap() {
+        return render_help_ai(kGap);
     }
 
-    void render_help_ai_gemini(std::ostream& out) {
-        render_help_ai(out, kGemini);
+    std::string render_help_ai_gemini() {
+        return render_help_ai(kGemini);
     }
 
-    void render_help_ai_grok(std::ostream& out) {
-        render_help_ai(out, kGrok);
+    std::string render_help_ai_grok() {
+        return render_help_ai(kGrok);
     }
 
-    void render_help_ai_kimi(std::ostream& out) {
-        render_help_ai(out, kKimi);
+    std::string render_help_ai_kimi() {
+        return render_help_ai(kKimi);
     }
 
-    void render_help_ai_perplexity(std::ostream& out) {
-        render_help_ai(out, kPerplexity);
+    std::string render_help_ai_perplexity() {
+        return render_help_ai(kPerplexity);
     }
 
-    void render_help_ai_avalai(std::ostream& out) {
-        render_help_ai(out, kAvalai);
+    std::string render_help_ai_avalai() {
+        return render_help_ai(kAvalai);
     }
 
-    void render_help_ai_chatgpt_api(std::ostream& out) {
-        render_help_ai(out, kChatgptApi);
+    std::string render_help_ai_chatgpt_api() {
+        return render_help_ai(kChatgptApi);
     }
 
-    void render_help_ai_claude_api(std::ostream& out) {
-        render_help_ai(out, kClaudeApi);
+    std::string render_help_ai_claude_api() {
+        return render_help_ai(kClaudeApi);
     }
 
-    void render_help_ai_dseek_api(std::ostream& out) {
-        render_help_ai(out, kDseekApi);
+    std::string render_help_ai_dseek_api() {
+        return render_help_ai(kDseekApi);
     }
 
-    void render_help_ai_gap_api(std::ostream& out) {
-        render_help_ai(out, kGapApi);
+    std::string render_help_ai_gap_api() {
+        return render_help_ai(kGapApi);
     }
 
-    void render_help_ai_gemini_api(std::ostream& out) {
-        render_help_ai(out, kGeminiApi);
+    std::string render_help_ai_gemini_api() {
+        return render_help_ai(kGeminiApi);
     }
 
-    void render_help_ai_grok_api(std::ostream& out) {
-        render_help_ai(out, kGrokApi);
+    std::string render_help_ai_grok_api() {
+        return render_help_ai(kGrokApi);
     }
 
-    void render_help_ai_kimi_api(std::ostream& out) {
-        render_help_ai(out, kKimiApi);
+    std::string render_help_ai_kimi_api() {
+        return render_help_ai(kKimiApi);
     }
 
-    void render_help_ai_perplexity_api(std::ostream& out) {
-        render_help_ai(out, kPerplexityApi);
+    std::string render_help_ai_perplexity_api() {
+        return render_help_ai(kPerplexityApi);
     }
 
-    void render_help_ai_avalai_api(std::ostream& out) {
-        render_help_ai(out, kAvalaiApi);
+    std::string render_help_ai_avalai_api() {
+        return render_help_ai(kAvalaiApi);
     }
 
-    void render_help_ai_lms(std::ostream& out) {
-        render_help_ai(out, kLms);
+    std::string render_help_ai_lms() {
+        return render_help_ai(kLms);
     }
 
-    void render_help_ai_openai(std::ostream& out) {
-        render_help_ai(out, kOpenai);
+    std::string render_help_ai_openai() {
+        return render_help_ai(kOpenai);
     }
 
-    void render_help_ai_openrouter(std::ostream& out) {
-        render_help_ai(out, kOpenrouter);
+    std::string render_help_ai_openrouter() {
+        return render_help_ai(kOpenrouter);
     }
 
 } // namespace
 
 namespace dana {
 
-    // The entry point behind the bare provider sinks. It preserves the legacy
-    // external `bin/ai.<provider>` path for the offline sink/reply tests; every
-    // other invocation dispatches to the ordinary agent node.
+    // The entry point behind the bare provider sinks: every invocation dispatches
+    // to the ordinary in-process agent node.
     node_task run_agent_prompt_node() {
-        auto const parsed = agents::parse_agent_prompt(context.name());
-        if (agents::legacy_external_tool_forced() && !parsed.agent_explicit && !parsed.provider.empty()) {
-            execute_ai(canonical_for_mode(parsed.mode, parsed.provider));
-            co_return;
-        }
         co_await agents::dispatch_agent_node();
     }
 

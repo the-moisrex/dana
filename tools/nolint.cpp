@@ -255,20 +255,23 @@ namespace dana {
           std::to_string(*opts.line) + "-" + std::to_string(*opts.end) + " in " + wrap + "\n";
     }
 
-    static void render_help_nolint(std::ostream& os) {
-        os << "Usage: prompt nolint <file> --line N [--end M] [--check NAME[,NAME...]] [--dry-run]\n"
-              "\n"
-              "Add the proper clang-tidy suppression comment for a diagnostic without a full\n"
-              "`edit` call: `// NOLINT(check)` at the end of line N, or wrap lines N..M in a\n"
-              "NOLINT block directive when `--end` is given. The line is left untouched if it\n"
-              "already carries a NOLINT comment.\n"
-              "\n"
-              "Options:\n"
-              "  --line N      The 1-based line the diagnostic is reported on (required)\n"
-              "  --end M       Last line of a range; wraps N..M in a NOLINT block directive\n"
-              "  --check NAME  clang-tidy check name(s) to allow, comma-separated (bare NOLINT if omitted)\n"
-              "  --dry-run     Report the placement without writing\n"
-              "  -h, --help    Show this help\n";
+    static std::string render_help_nolint() {
+        std::string out;
+        out +=
+          "Usage: prompt nolint <file> --line N [--end M] [--check NAME[,NAME...]] [--dry-run]\n"
+          "\n"
+          "Add the proper clang-tidy suppression comment for a diagnostic without a full\n"
+          "`edit` call: `// NOLINT(check)` at the end of line N, or wrap lines N..M in a\n"
+          "NOLINT block directive when `--end` is given. The line is left untouched if it\n"
+          "already carries a NOLINT comment.\n"
+          "\n"
+          "Options:\n"
+          "  --line N      The 1-based line the diagnostic is reported on (required)\n"
+          "  --end M       Last line of a range; wraps N..M in a NOLINT block directive\n"
+          "  --check NAME  clang-tidy check name(s) to allow, comma-separated (bare NOLINT if omitted)\n"
+          "  --dry-run     Report the placement without writing\n"
+          "  -h, --help    Show this help\n";
+        return out;
     }
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)

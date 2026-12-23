@@ -259,7 +259,7 @@ namespace dana {
             if (desc.input) {
                 return *desc.input;
             }
-            auto const help = help_text(desc.render_help_fn);
+            auto const help = desc.render_help_fn();
             return schema::from_help(help);
         }
 
@@ -491,7 +491,7 @@ See also: `.list` (short descriptions), `.list.tools` (full help),
     DANA_TOOL({
       .name           = "tools",
       .summary        = "Describe the prompt catalog as tool schemas (markdown, JSON Schema or names).",
-      .render_help_fn = help_tools | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_tools),
       .step_fn        = &execute_tools,
       .category       = dana::tool_category::catalog,
     });

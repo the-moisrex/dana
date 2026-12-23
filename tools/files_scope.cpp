@@ -106,7 +106,7 @@ Examples:
     DANA_TOOL({
       .name           = "files.scope",
       .summary        = kSummary,
-      .render_help_fn = help_files_scope | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_files_scope),
       .step_fn        = &execute_files_scope,
       .files          = file_effect::filters,
       .category       = dana::tool_category::core,

@@ -41,7 +41,7 @@ Examples:
     DANA_TOOL({
       .name    = "clear",
       .summary = "Reset the accumulated chain context so later prompts and sinks start a new, independent section.",
-      .render_help_fn = help_clear | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_clear),
       .step_fn        = &clear_node,
       .role           = chain_role::sink,
       .stream_output  = false,

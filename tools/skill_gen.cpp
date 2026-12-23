@@ -4,7 +4,6 @@
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
-#include <ostream>
 #include <string>
 #include <string_view>
 
@@ -117,7 +116,7 @@ See also: `.skill` (load and manage cached skills), `.delegate` (generate a
       .name           = "skill.gen",
       .summary        = "Generate a reusable skill with an AI and save it into the skills directory "
                         "($XDG_DATA_HOME/agents/skills/<name>/SKILL.md).",
-      .render_help_fn = help_skill_gen | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_skill_gen),
       .step_fn        = &execute_skill_gen,
       .category       = dana::tool_category::core,
     });

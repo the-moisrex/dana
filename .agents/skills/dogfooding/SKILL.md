@@ -71,9 +71,9 @@ yourself.
   sinks, extractors and providers you are editing. A broken chain is a real
   finding, not a hypothetical.
 - **One invocation beats many.** A single chain runs its segments together
-  (independent ones still use forked parallel batches today; the middleware
-  target is sequential-by-default) and keeps the context in-process; separate
-  shell calls re-read files, re-pay startup and lose the accumulated context.
+  (with batch execution inline in-process) and keeps the context in-process;
+  separate shell calls re-read files, re-pay startup and lose the accumulated
+  context.
 
 ## Gather information with deterministic tools
 
@@ -157,9 +157,9 @@ model call the repo's tools across turns (see the `agents` skill). Use
 ## Batch everything into one chain
 
 **Pack as many steps as the task needs into one `prompt` invocation.** The chain
-is the batch: segments before a sink are gathered together (independent ones
-still run in forked parallel batches today; sequential is the middleware target),
-the sink sees the combined context, and later segments see its answer.
+is the batch: segments before a sink are gathered together (batches run inline
+in-process), the sink sees the combined context, and later segments see its
+answer.
 
 ```bash
 # One invocation: gather the registration code, the tests and the diff,

@@ -15,6 +15,7 @@
 #include "../core/strings.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/catalog_context.hpp"
+#include "../runtime/chain_runner.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
@@ -49,9 +50,11 @@
 #include <sys/wait.h>
 #include <system_error>
 #include <thread>
+#include <type_traits>
 #include <unistd.h>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace dana::acp {
@@ -561,361 +564,6 @@ namespace dana::acp {
                 line += quote_token(tokens[index], note_line && index > 0);
             }
             return line;
-        }
-
-        // Run `prompt <tokens>` with `stdin_text` on stdin, streaming stdout to
-        // `on_stdout` and collecting stderr. Returns the child's exit status.
-        // `reply_actor` is exported as `DANA_REPLY_ACTOR` and `reply_answer` as a
-        // `DANA_REPLY_ANSWER_FILE` path, so a `.reply` token can resolve the last
-        // `.ai.*`/`.chat.*` used in this session and drop its old answer.
-        int run_chain_process(
-          std::vector<std::string> const&                             tokens,
-          std::string const&                                          stdin_text,
-          std::string const&                                          reply_actor,
-          std::string const&                                          reply_answer,
-          facts const&                                                facts_in,
-          facts&                                                      facts_out,
-          std::string const&                                          session_id,
-          std::function<nlohmann::json(nlohmann::json const&)> const& on_ask,
-          std::function<void(nlohmann::json const&)> const&           on_progress,
-          std::function<void(std::string_view)> const&                on_stdout,
-          std::function<bool()> const&                                should_cancel,
-          std::string&                                                stderr_text) {
-            // A large context would block a pipe, so stage stdin in an unlinked
-            // temp file and hand the child the fd.
-            char      tmpl[]   = "/tmp/dana-chain-XXXXXX";
-            int const input_fd = ::mkstemp(tmpl);
-            if (input_fd < 0) {
-                stderr_text = "chain: could not create a temporary file";
-                return -1;
-            }
-            ::unlink(tmpl);
-            std::size_t written = 0;
-            while (written < stdin_text.size()) {
-                ssize_t const n = ::write(input_fd, stdin_text.data() + written, stdin_text.size() - written);
-                if (n < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    break;
-                }
-                written += static_cast<std::size_t>(n);
-            }
-            (void) ::lseek(input_fd, 0, SEEK_SET);
-
-            // The previous answer can be large, so stage it in a file as well and
-            // pass the path: an env var would hit the per-string execve limit.
-            std::string answer_path;
-            if (!reply_answer.empty()) {
-                char      atmpl[]   = "/tmp/dana-reply-XXXXXX";
-                int const answer_fd = ::mkstemp(atmpl);
-                if (answer_fd >= 0) {
-                    std::size_t offset = 0;
-                    while (offset < reply_answer.size()) {
-                        ssize_t const n =
-                          ::write(answer_fd, reply_answer.data() + offset, reply_answer.size() - offset);
-                        if (n < 0) {
-                            if (errno == EINTR) {
-                                continue;
-                            }
-                            break;
-                        }
-                        offset += static_cast<std::size_t>(n);
-                    }
-                    ::close(answer_fd);
-                    answer_path = atmpl;
-                }
-            }
-
-            // Facts cross the process boundary through temp files: the child
-            // reads a seed file and writes the effective facts back out.
-            std::string facts_in_path;
-            if (!facts_in.empty()) {
-                char      ftempl[] = "/tmp/dana-facts-in-XXXXXX";
-                int const facts_fd = ::mkstemp(ftempl);
-                if (facts_fd >= 0) {
-                    std::string const blob   = facts_in.encode();
-                    std::size_t       offset = 0;
-                    while (offset < blob.size()) {
-                        ssize_t const n = ::write(facts_fd, blob.data() + offset, blob.size() - offset);
-                        if (n < 0) {
-                            if (errno == EINTR) {
-                                continue;
-                            }
-                            break;
-                        }
-                        offset += static_cast<std::size_t>(n);
-                    }
-                    ::close(facts_fd);
-                    facts_in_path = ftempl;
-                }
-            }
-            std::string facts_out_path;
-            {
-                char      ftempl[] = "/tmp/dana-facts-out-XXXXXX";
-                int const facts_fd = ::mkstemp(ftempl);
-                if (facts_fd >= 0) {
-                    ::close(facts_fd);
-                    facts_out_path = ftempl;
-                }
-            }
-
-            int out_pipe[2] = {-1, -1};
-            int err_pipe[2] = {-1, -1};
-            if (::pipe(out_pipe) != 0 || ::pipe(err_pipe) != 0) {
-                ::close(input_fd);
-                if (!answer_path.empty()) {
-                    ::unlink(answer_path.c_str());
-                }
-                if (!facts_in_path.empty()) {
-                    ::unlink(facts_in_path.c_str());
-                }
-                if (!facts_out_path.empty()) {
-                    ::unlink(facts_out_path.c_str());
-                }
-                stderr_text = std::string("chain: pipe: ") + std::strerror(errno);
-                return -1;
-            }
-
-            // Interactive prompts (permission/question) travel back over a
-            // socketpair: the child sends a JSON line, the parent forwards it to
-            // the editor and writes the answer back. Without a handler the child
-            // keeps its TTY fallback.
-            int ask_fds[2] = {-1, -1};
-            if (on_ask) {
-                if (::socketpair(AF_UNIX, SOCK_STREAM, 0, ask_fds) != 0) {
-                    ask_fds[0] = -1;
-                    ask_fds[1] = -1;
-                }
-            }
-
-            pid_t const pid = ::fork();
-            if (pid < 0) {
-                if (ask_fds[0] >= 0) {
-                    ::close(ask_fds[0]);
-                }
-                if (ask_fds[1] >= 0) {
-                    ::close(ask_fds[1]);
-                }
-                ::close(input_fd);
-                if (!answer_path.empty()) {
-                    ::unlink(answer_path.c_str());
-                }
-                if (!facts_in_path.empty()) {
-                    ::unlink(facts_in_path.c_str());
-                }
-                if (!facts_out_path.empty()) {
-                    ::unlink(facts_out_path.c_str());
-                }
-                ::close(out_pipe[0]);
-                ::close(out_pipe[1]);
-                ::close(err_pipe[0]);
-                ::close(err_pipe[1]);
-                stderr_text = std::string("chain: fork: ") + std::strerror(errno);
-                return -1;
-            }
-            if (pid == 0) {
-                ::dup2(input_fd, STDIN_FILENO);
-                ::dup2(out_pipe[1], STDOUT_FILENO);
-                ::dup2(err_pipe[1], STDERR_FILENO);
-                ::close(input_fd);
-                ::close(out_pipe[0]);
-                ::close(out_pipe[1]);
-                ::close(err_pipe[0]);
-                ::close(err_pipe[1]);
-
-                if (ask_fds[1] >= 0) {
-                    ::close(ask_fds[0]);
-                    env::set("DANA_ASK_FD", std::to_string(ask_fds[1]));
-                }
-
-                if (!reply_actor.empty()) {
-                    env::set("DANA_REPLY_ACTOR", reply_actor);
-                }
-                if (!answer_path.empty()) {
-                    env::set("DANA_REPLY_ANSWER_FILE", answer_path);
-                }
-                if (!facts_in_path.empty()) {
-                    env::set("DANA_CHAIN_FACTS_IN", facts_in_path);
-                }
-                if (!facts_out_path.empty()) {
-                    env::set("DANA_CHAIN_FACTS_OUT", facts_out_path);
-                }
-                if (!session_id.empty()) {
-                    env::set("PROMPT_SESSION", session_id);
-                }
-
-                std::vector<std::string> storage;
-                storage.reserve(tokens.size() + 1);
-                storage.emplace_back(fs::self_binary());
-                storage.insert(storage.end(), tokens.begin(), tokens.end());
-                std::vector<char*> argv;
-                argv.reserve(storage.size() + 1);
-                for (auto& argument : storage) {
-                    argv.push_back(argument.data());
-                }
-                argv.push_back(nullptr);
-                ::execvp(argv.front(), argv.data());
-                // Report why the chain could not start: without this the parent
-                // only sees an opaque "exited with status 127".
-                int const         exec_error = errno;
-                std::string const reason     = std::system_category().message(exec_error);
-                std::string const message =
-                  std::string("prompt: could not exec ") + storage.front() + ": " + reason + "\n";
-                std::string_view remaining(message);
-                while (!remaining.empty()) {
-                    ssize_t const count = ::write(STDERR_FILENO, remaining.data(), remaining.size());
-                    if (count < 0) {
-                        if (errno == EINTR) {
-                            continue;
-                        }
-                        break;
-                    }
-                    remaining.remove_prefix(static_cast<std::size_t>(count));
-                }
-                ::_exit(127);
-            }
-
-            ::close(input_fd);
-            ::close(out_pipe[1]);
-            ::close(err_pipe[1]);
-            if (ask_fds[1] >= 0) {
-                ::close(ask_fds[1]);
-                ask_fds[1] = -1;
-            }
-
-            pollfd fds[3] = {
-              {out_pipe[0], POLLIN, 0},
-              {err_pipe[0], POLLIN, 0},
-              { ask_fds[0], POLLIN, 0}
-            };
-            int         open_count = 2;
-            char        buffer[4096];
-            std::string ask_buffer;
-            // The child's stdout/stderr reaching EOF means it has finished (or is
-            // finishing), so stop watching the ask channel then. Its peer may
-            // outlive the child in a sanitizer helper, and polling it forever
-            // would hang the turn.
-            bool cancelled = false;
-            while (open_count > 0) {
-                if (should_cancel && should_cancel()) {
-                    cancelled = true;
-                    break;
-                }
-                int const ready = ::poll(fds, 3, 50);
-                if (ready < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    break;
-                }
-                if (ready == 0) {
-                    continue;
-                }
-                for (int i = 0; i < 3; ++i) {
-                    if (fds[i].fd < 0 || (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) == 0) {
-                        continue;
-                    }
-                    ssize_t const n = ::read(fds[i].fd, buffer, sizeof(buffer));
-                    if (i == 2) {
-                        // The child's ask channel: answer each complete line.
-                        if (n > 0) {
-                            ask_buffer.append(buffer, static_cast<std::size_t>(n));
-                            std::size_t newline = 0;
-                            while ((newline = ask_buffer.find('\n')) != std::string::npos) {
-                                std::string const line = ask_buffer.substr(0, newline);
-                                ask_buffer.erase(0, newline + 1);
-                                auto const request = nlohmann::json::parse(line, nullptr, false);
-                                if (request.is_discarded() || !request.is_object()) {
-                                    continue;
-                                }
-                                // Progress is one-way: the editor renders it and
-                                // the child never waits for a reply.
-                                if (request.value("kind", std::string{}) == "progress") {
-                                    if (on_progress) {
-                                        on_progress(request);
-                                    }
-                                    continue;
-                                }
-                                nlohmann::json const response = on_ask(request);
-                                std::string          payload  = response.dump();
-                                payload.push_back('\n');
-                                std::size_t sent = 0;
-                                while (sent < payload.size()) {
-                                    ssize_t const count =
-                                      ::write(fds[2].fd, payload.data() + sent, payload.size() - sent);
-                                    if (count < 0) {
-                                        if (errno == EINTR) {
-                                            continue;
-                                        }
-                                        break;
-                                    }
-                                    if (count == 0) {
-                                        break;
-                                    }
-                                    sent += static_cast<std::size_t>(count);
-                                }
-                            }
-                        } else if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
-                            ::close(fds[2].fd);
-                            fds[2].fd = -1;
-                        }
-                        continue;
-                    }
-                    if (n > 0) {
-                        if (i == 0) {
-                            on_stdout(std::string_view(buffer, static_cast<std::size_t>(n)));
-                        } else {
-                            stderr_text.append(buffer, static_cast<std::size_t>(n));
-                        }
-                    } else if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
-                        ::close(fds[i].fd);
-                        fds[i].fd = -1;
-                        --open_count;
-                    }
-                }
-            }
-
-            for (int i = 0; i < 3; ++i) {
-                if (fds[i].fd >= 0) {
-                    ::close(fds[i].fd);
-                    fds[i].fd = -1;
-                }
-            }
-
-            int status = 0;
-            if (cancelled) {
-                ::kill(pid, SIGTERM);
-                bool reaped = false;
-                for (int attempt = 0; attempt < 50; ++attempt) {
-                    pid_t const result = ::waitpid(pid, &status, WNOHANG);
-                    if (result == pid || result < 0) {
-                        reaped = true;
-                        break;
-                    }
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                }
-                if (!reaped) {
-                    ::kill(pid, SIGKILL);
-                    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-                }
-            } else {
-                while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-            }
-            if (!answer_path.empty()) {
-                ::unlink(answer_path.c_str());
-            }
-            if (!facts_out_path.empty()) {
-                facts_out = facts::decode(read_file(facts_out_path));
-                ::unlink(facts_out_path.c_str());
-            }
-            if (!facts_in_path.empty()) {
-                ::unlink(facts_in_path.c_str());
-            }
-            if (WIFEXITED(status)) {
-                return WEXITSTATUS(status);
-            }
-            return -1;
         }
 
         [[nodiscard]] std::vector<std::string> catalog_args(std::string_view mode) {
@@ -1590,73 +1238,6 @@ namespace dana::acp {
                 }
             }
 
-            // A chain child asks through the socketpair; translate its request
-            // into the same editor round-trips the in-process turn uses.
-            nlohmann::json handle_ask(session_state& session, nlohmann::json const& request) {
-                std::string const kind = request.value("kind", "");
-                if (kind == "permission") {
-                    tool_call::call call;
-                    call.id                 = "ask";
-                    call.name               = request.value("action", std::string("tool"));
-                    call.input              = json::object();
-                    call.input["resources"] = request.value("resources", json::array());
-                    json response{
-                      {"kind", "permission"}
-                    };
-                    switch (request_permission(session, call, request.value("message", std::string{}))) {
-                        case permission_result::allow_once: response["reply"] = "once"; break;
-                        case permission_result::allow_always: response["reply"] = "always"; break;
-                        case permission_result::reject:
-                            response["reply"]    = "reject";
-                            response["feedback"] = "rejected by the user";
-                            break;
-                        case permission_result::cancelled:
-                            response["reply"]    = "reject";
-                            response["feedback"] = "cancelled";
-                            break;
-                    }
-                    return response;
-                }
-                if (kind == "question") {
-                    std::vector<question::item> items;
-                    for (auto const& raw : request.value("items", json::array())) {
-                        if (!raw.is_object()) {
-                            continue;
-                        }
-                        question::item item;
-                        item.question = raw.value("question", std::string{});
-                        item.header   = raw.value("header", std::string{});
-                        item.multiple = raw.value("multiple", false);
-                        for (auto const& option : raw.value("options", json::array())) {
-                            item.options.push_back(
-                              {option.value("label", std::string{}), option.value("description", std::string{})});
-                        }
-                        items.push_back(std::move(item));
-                    }
-                    auto const answer = request_question(session, items);
-                    json       response{
-                      {"kind", "question"}
-                    };
-                    if (!answer) {
-                        response["cancelled"] = true;
-                        return response;
-                    }
-                    response["cancelled"] = false;
-                    response["answers"]   = json::array();
-                    for (std::size_t index = 0; index < answer->selected.size(); ++index) {
-                        response["answers"].push_back({
-                          {"selected", answer->selected[index]},
-                          {  "custom",   answer->custom[index]},
-                        });
-                    }
-                    return response;
-                }
-                return json{
-                  {     "kind", kind},
-                  {"cancelled", true}
-                };
-            }
-
             void emit_usage(session_state const& session) {
                 m_connection.write(session_update(
                   session.record.id,
@@ -1888,10 +1469,10 @@ namespace dana::acp {
                 }
 
                 // `.reply` continues the last actor used in this session. It stays
-                // in the chain: the `reply` prompt resolves it from the
-                // `DANA_REPLY_ACTOR` we export to the child and turns it into the
-                // reply variant (`.ai.reply`/`.chat.reply`). Scan in order so a
-                // `.reply` after a new `.ai.*` in the same chain uses that one.
+                // in the chain: the `reply` prompt resolves it from the chain scope
+                // and turns it into the reply variant (`.ai.reply`/`.chat.reply`).
+                // Scan in order so a `.reply` after a new `.ai.*` in the same chain
+                // uses that one.
                 std::string reply_actor  = session.last_actor;
                 std::string reply_answer = session.last_answer;
                 bool        acted        = false;
@@ -2012,10 +1593,6 @@ namespace dana::acp {
                     }
                 };
 
-                auto const on_ask = [this, &session](nlohmann::json const& request) {
-                    return handle_ask(session, request);
-                };
-
                 // The child reports each tool call over the same socketpair. Map
                 // its per-answer ids to editor-unique ids so a later turn's
                 // `call_0` updates its own entry instead of an older one.
@@ -2036,107 +1613,139 @@ namespace dana::acp {
                    &folded_sent,
                    &output_id,
                    plain_output,
-                   thought_id](nlohmann::json const& event) {
-                      std::string const event_kind = event.value("event", std::string{});
-                      std::string const child_id   = event.value("id", std::string{});
-                      std::string const name       = event.value("name", std::string{});
-                      if (event_kind == "thinking") {
-                          std::string const text = event.value("text", std::string{});
-                          if (!text.empty()) {
-                              m_connection.write(
-                                session_update(session.record.id, agent_thought_update(text, thought_id)));
-                              timeline_append_text(session, "thought", thought_id, text);
-                          }
-                      } else if (event_kind == "model") {
-                          std::string const model = event.value("model", std::string{});
-                          if (!model.empty()) {
-                              step_model           = model;
-                              session.record.model = model;
-                              emit_usage(session);
-                              persist(session);
-                          }
-                      } else if (event_kind == "agent") {
-                          std::string const selected = event.value("agent", std::string{});
-                          if (!selected.empty()) {
-                              session.record.agent      = selected;
-                              session.permission_policy = build_session_policy(session.env);
-                              persist(session);
-                              m_connection.write(session_update(session.record.id, agent_changed_update(selected)));
-                          }
-                      } else if (event_kind == "usage") {
-                          auto const usage = ai::parse_token_usage(event.value("data", nlohmann::json::object()));
-                          if (!usage.empty()) {
-                              step_usage.add(usage);
-                              record_usage(session, usage);
-                          }
-                      } else if (event_kind == "tool_start") {
-                          std::string const tool_id = "chain_" + ai::uuid4();
-                          tool_ids[child_id]        = tool_id;
-                          tool_starts[child_id]     = std::chrono::steady_clock::now();
-                          std::string const title   = event.value("title", name);
-                          m_connection.write(session_update(
-                            session.record.id,
-                            tool_call_update(tool_id,
-                                             title,
-                                             name,
-                                             kind_for(name),
-                                             "in_progress",
-                                             event.value("input", nlohmann::json::object()))));
-                          timeline_tool_start(session, tool_id, title, name, "in_progress");
-                          persist(session);
-                      } else if (event_kind == "tool_end") {
-                          auto const        found   = tool_ids.find(child_id);
-                          std::string const tool_id = found != tool_ids.end() ? found->second : "chain_" + ai::uuid4();
-                          std::string const status  = event.value("status", std::string{"completed"});
-                          std::string const content = event.value("content", std::string{});
-                          bool const        folded  = event.value("folded", false);
-                          std::int64_t      duration_ms = 0;
-                          if (auto const start = tool_starts.find(child_id); start != tool_starts.end()) {
-                              duration_ms = elapsed_ms(start->second);
-                              tool_starts.erase(start);
-                          }
-                          m_connection.write(session_update(
-                            session.record.id,
-                            tool_call_status_update(
-                              tool_id,
-                              status,
-                              tool_content(content),
-                              session.record.agent,
-                              duration_ms,
-                              json(),
-                              folded)));
-                          timeline_tool_finish(session, tool_id, status, content, folded);
-                          timeline_set_meta(session, "tool", tool_id, session.record.agent, duration_ms, json());
-                          persist(session);
-                      } else if (event_kind == "folded") {
-                          step_folded = step_folded || event.value("folded", false);
-                          if (step_folded && stream_chain_output && output_started && !folded_sent) {
-                              folded_sent = true;
-                              m_connection.write(
-                                session_update(session.record.id,
-                                               chain_output_update({}, plain_output, output_id, true)));
-                          }
-                      }
+                   thought_id](progress_event const& event) {
+                      std::visit(
+                        [&](auto const& payload) {
+                            using event_type = std::decay_t<decltype(payload)>;
+                            if constexpr (std::is_same_v<event_type, thinking_event>) {
+                                if (!payload.text.empty()) {
+                                    m_connection.write(session_update(session.record.id,
+                                                                      agent_thought_update(payload.text, thought_id)));
+                                    timeline_append_text(session, "thought", thought_id, payload.text);
+                                }
+                            } else if constexpr (std::is_same_v<event_type, model_event>) {
+                                if (!payload.model.empty()) {
+                                    step_model           = payload.model;
+                                    session.record.model = payload.model;
+                                    emit_usage(session);
+                                    persist(session);
+                                }
+                            } else if constexpr (std::is_same_v<event_type, agent_selected_event>) {
+                                if (!payload.name.empty()) {
+                                    session.record.agent      = payload.name;
+                                    session.permission_policy = build_session_policy(session.env);
+                                    persist(session);
+                                    m_connection.write(
+                                      session_update(session.record.id, agent_changed_update(payload.name)));
+                                }
+                            } else if constexpr (std::is_same_v<event_type, usage_event>) {
+                                auto const usage = ai::parse_token_usage(payload.data);
+                                if (!usage.empty()) {
+                                    step_usage.add(usage);
+                                    record_usage(session, usage);
+                                }
+                            } else if constexpr (std::is_same_v<event_type, tool_start_event>) {
+                                std::string const tool_id    = "chain_" + ai::uuid4();
+                                tool_ids[payload.call_id]    = tool_id;
+                                tool_starts[payload.call_id] = std::chrono::steady_clock::now();
+                                std::string const title      = payload.title.empty() ? payload.name : payload.title;
+                                m_connection.write(session_update(
+                                  session.record.id,
+                                  tool_call_update(tool_id,
+                                                   title,
+                                                   payload.name,
+                                                   kind_for(payload.name),
+                                                   "in_progress",
+                                                   payload.input)));
+                                timeline_tool_start(session, tool_id, title, payload.name, "in_progress");
+                                persist(session);
+                            } else if constexpr (std::is_same_v<event_type, tool_end_event>) {
+                                auto const        found = tool_ids.find(payload.call_id);
+                                std::string const tool_id =
+                                  found != tool_ids.end() ? found->second : "chain_" + ai::uuid4();
+                                std::string const status      = payload.succeeded ? "completed" : "failed";
+                                std::int64_t      duration_ms = 0;
+                                if (auto const start = tool_starts.find(payload.call_id); start != tool_starts.end()) {
+                                    duration_ms = elapsed_ms(start->second);
+                                    tool_starts.erase(start);
+                                }
+                                m_connection.write(session_update(
+                                  session.record.id,
+                                  tool_call_status_update(
+                                    tool_id,
+                                    status,
+                                    tool_content(payload.output),
+                                    session.record.agent,
+                                    duration_ms,
+                                    json(),
+                                    payload.folded)));
+                                timeline_tool_finish(session, tool_id, status, payload.output, payload.folded);
+                                timeline_set_meta(session, "tool", tool_id, session.record.agent, duration_ms, json());
+                                persist(session);
+                            } else if constexpr (std::is_same_v<event_type, output_folded_event>) {
+                                step_folded = step_folded || payload.folded;
+                                if (step_folded && stream_chain_output && output_started && !folded_sent) {
+                                    folded_sent = true;
+                                    m_connection.write(
+                                      session_update(session.record.id,
+                                                     chain_output_update({}, plain_output, output_id, true)));
+                                }
+                            }
+                        },
+                        event);
                   };
 
-                auto const step_start = std::chrono::steady_clock::now();
-                facts      next_facts;
-                int const  status = run_chain_process(
-                  tokens,
-                  previous,
-                  reply_actor,
-                  reply_answer,
-                  session.chain_facts,
-                  next_facts,
-                  session.record.id,
-                  on_ask,
-                  on_progress,
-                  on_stdout,
-                  [this, &session] {
-                      return poll_cancel(session);
-                  },
-                  errors);
-                if (session.cancelled) {
+                chain_scope scope;
+                scope.session_id    = session.record.id;
+                scope.reply_actor   = reply_actor;
+                scope.reply_answer  = reply_answer;
+                scope.should_cancel = [this, &session] {
+                    return poll_cancel(session);
+                };
+                scope.permission_ask = [this, &session](permission::request const& req) -> permission::reply {
+                    tool_call::call call;
+                    call.id                 = "ask";
+                    call.name               = req.action.empty() ? "tool" : req.action;
+                    call.input              = json::object();
+                    call.input["resources"] = req.resources;
+                    switch (request_permission(session, call, req.message)) {
+                        case permission_result::allow_once: return {permission::reply_kind::once, {}};
+                        case permission_result::allow_always: return {permission::reply_kind::always, {}};
+                        case permission_result::reject: return {permission::reply_kind::reject, "rejected by the user"};
+                        case permission_result::cancelled: return {permission::reply_kind::reject, "cancelled"};
+                    }
+                    return {permission::reply_kind::reject, "rejected by the user"};
+                };
+                scope.question_ask = [this, &session](std::vector<question::item> const& items) {
+                    return request_question(session, items);
+                };
+                scope.on_always = [&session](permission::request const& granted) {
+                    std::string error;
+                    for (auto const& resource : granted.save) {
+                        (void)
+                          state::permission_save(session.env.working_dir.string(), granted.action, resource, error);
+                    }
+                };
+                scope.on_progress = on_progress;
+
+                auto const    step_start = std::chrono::steady_clock::now();
+                chain_request request;
+                request.program             = fs::self_binary();
+                request.tokens              = tokens;
+                request.stdin_text          = previous;
+                request.has_stdin           = true;
+                request.inherited_facts     = session.chain_facts;
+                request.scope               = &scope;
+                request.output.write_stdout = on_stdout;
+                request.output.write_stderr = [&errors](std::string_view chunk) {
+                    errors.append(chunk);
+                };
+                request.output.copy_clipboard = [](std::string_view) {};
+                auto const result             = dana::run_chain(std::move(request));
+                int const  status             = result.exit_code;
+                facts      next_facts         = result.effective_facts;
+                if (session.cancelled || result.cancelled) {
+                    session.cancelled = true;
                     persist(session);
                     return "cancelled";
                 }

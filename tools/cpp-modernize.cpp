@@ -19,7 +19,7 @@ Answer with the modernized code in full, one fenced block per file, followed by 
     DANA_TOOL({
       .name           = "cpp.modernize",
       .summary        = summary,
-      .render_help_fn = summary | dana::as_prompt,
+      .render_help_fn = dana::as_help(summary),
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });

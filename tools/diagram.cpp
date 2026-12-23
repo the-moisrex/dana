@@ -59,14 +59,18 @@ If the code is complex, produce multiple focused diagrams rather than one overwh
         context.diagnostic_buffer() = std::move(error);
     }
 
-    static void render_help_diagram(std::ostream& os) {
-        os << file_usage_help("diagram", "[--type TYPE] [FILE...]", "echo \"task description\"") << R"EOF(
+    static std::string render_help_diagram() {
+        std::string out;
+        out += file_usage_help("diagram", "[--type TYPE] [FILE...]", "echo \"task description\"");
+        out += R"EOF(
 Generates code diagrams (Mermaid, PlantUML, ASCII) from source code or descriptions.
 
 Options:
-)EOF" << file_options_help("the embedded context")
-           << R"EOF(  --type, -t     Diagram type: mermaid (default), plantuml, ascii, flowchart, sequence, class
 )EOF";
+        out += file_options_help("the embedded context");
+        out += R"EOF(  --type, -t     Diagram type: mermaid (default), plantuml, ascii, flowchart, sequence, class
+)EOF";
+        return out;
     }
 
     // The diagram types diagram.sh accepts, from its own help text.

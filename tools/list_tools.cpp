@@ -37,10 +37,7 @@ namespace dana {
         for (auto const* desc : sorted) {
             output += std::format("=== {} ===\n", std::string(desc->name));
 
-            std::string        body;
-            std::ostringstream oss;
-            desc->render_help_fn(oss);
-            body = oss.str();
+            std::string body = desc->render_help_fn();
             if (body.empty()) {
                 body = "(no help)";
             }
@@ -70,7 +67,7 @@ See also: prompt list (short descriptions, one line per prompt).
       .name           = "list.tools",
       .summary        = "Print the full help text of every available prompt, one after another. Bash prompts are shown "
                         "via their --help output; .txt/.md prompts are printed in full.",
-      .render_help_fn = help_list_tools | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_list_tools),
       .step_fn        = &execute_list_tools,
       .category       = dana::tool_category::catalog,
     });

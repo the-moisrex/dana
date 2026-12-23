@@ -1,26 +1,24 @@
-#include "../core/env.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/invoke.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_registry.hpp"
 
-#include <fstream>
-#include <iterator>
 #include <ostream>
 #include <string>
 #include <string_view>
 
 namespace dana {
 
-    // `.reply` is session-aware: the TUI's ACP agent exports the last
-    // `.ai.*`/`.chat.*` it ran as `DANA_REPLY_ACTOR`, and this prompt forwards
+    // `.reply` is session-aware: the enclosing chain scope carries the last
+    // `.ai.*`/`.chat.*` actor and its previous answer, and this prompt forwards
     // the accumulated chain context to the matching reply variant
     // (`.ai.reply`/`.chat.reply`) so the existing conversation continues. Run
     // outside a session (or before any actor), it explains what is missing
     // instead of guessing.
     static node_task execute_reply() {
-        std::string const actor = env::value("DANA_REPLY_ACTOR");
+        chain_scope const* scope = context.scope();
+        std::string const  actor = scope != nullptr ? scope->reply_actor : std::string{};
         if (actor.empty()) [[unlikely]] {
             throw soft_error{"reply: no .ai.* or .chat.* has run in this session yet\n"};
         }
@@ -44,18 +42,7 @@ namespace dana {
         // in-chain actor (e.g. `.chat.gap … .reply`) already published the fact.
         facts prior = context.prior();
         if (!prior.get(fact_keys::ai_answer)) {
-            std::string answer;
-            if (auto const path = env::get_nonempty("DANA_REPLY_ANSWER_FILE")) {
-                std::ifstream stream(*path, std::ios::binary);
-                if (stream) {
-                    answer.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
-                }
-            }
-            if (answer.empty()) {
-                if (auto const raw_answer = env::get_nonempty("DANA_REPLY_ANSWER")) {
-                    answer = *raw_answer;
-                }
-            }
+            std::string const answer = scope != nullptr ? scope->reply_answer : std::string{};
             if (!answer.empty()) {
                 prior.set(fact_keys::ai_answer, answer);
             }
@@ -64,6 +51,7 @@ namespace dana {
         basic_context
           child(desc->name, context.args(), prior, context.env(), context.input(), context.text(), context.index());
         child.set_stream(context.stream());
+        child.set_scope(context.scope());
         invoke_tool(*desc, child);
         context.adopt_output(std::move(child));
 
@@ -83,7 +71,7 @@ reports that there is nothing to reply to.
     DANA_TOOL({
       .name           = "reply",
       .summary        = "Reply with the last .ai.*/.chat.* used in this session.",
-      .render_help_fn = help_reply | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_reply),
       .step_fn        = &execute_reply,
       .role           = chain_role::sink,
       .category       = dana::tool_category::ai,

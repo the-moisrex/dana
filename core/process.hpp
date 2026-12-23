@@ -92,9 +92,10 @@ namespace dana::process {
     class [[nodiscard]] process_stream {
       public:
         process_stream(std::vector<std::string>  argv,
-                       std::string               stdin_data = {},
-                       std::chrono::milliseconds timeout    = {},
-                       stderr_mode               stderr     = stderr_mode::inherit);
+                       std::string               stdin_data    = {},
+                       std::chrono::milliseconds timeout       = {},
+                       stderr_mode               stderr        = stderr_mode::inherit,
+                       std::function<bool()>     should_cancel = {});
         process_stream(process_stream const&)            = delete;
         process_stream& operator=(process_stream const&) = delete;
         ~process_stream();
@@ -108,13 +109,19 @@ namespace dana::process {
 
         void kill(int sig = 9);
 
+        [[nodiscard]] bool cancelled() const noexcept {
+            return m_cancelled;
+        }
+
       private:
         pid_t                                 m_pid    = -1;
         int                                   m_out_fd = -1;
         std::chrono::milliseconds             m_timeout{};
         std::chrono::steady_clock::time_point m_deadline{};
         bool                                  m_timed_out = false;
+        bool                                  m_cancelled = false;
         bool                                  m_waited    = false;
+        std::function<bool()>                 m_should_cancel;
         std::thread                           m_writer;
     };
 

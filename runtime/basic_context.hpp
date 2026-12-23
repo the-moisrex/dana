@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cancel.hpp"
+#include "chain_scope.hpp"
 #include "chain_state.hpp"
 #include "chaining.hpp"
 #include "dynamic_scope.hpp"
@@ -69,7 +70,8 @@ namespace dana {
         chain_cursor*              cursor     = nullptr;
         std::optional<std::size_t> head_lines = std::nullopt;
         cancel_token               cancel{};
-        executor*                  exec = nullptr;
+        executor*                  exec  = nullptr;
+        chain_scope*               scope = nullptr;
     };
 
     /**
@@ -186,6 +188,14 @@ namespace dana {
 
         void set_executor(executor* value) noexcept {
             m_executor = value;
+        }
+
+        [[nodiscard]] chain_scope* scope() const noexcept {
+            return m_scope;
+        }
+
+        void set_scope(chain_scope* value) noexcept {
+            m_scope = value;
         }
 
         void set_granted(access const value) noexcept {
@@ -448,6 +458,7 @@ namespace dana {
         chain_cursor*                     m_cursor = nullptr;
         cancel_token                      m_cancel{};
         executor*                         m_executor = nullptr;
+        chain_scope*                      m_scope    = nullptr;
         presentation_options              m_presentation;
         std::vector<std::string_view>     m_args;
         std::unique_ptr<invocation_hooks> m_hooks;
@@ -531,6 +542,14 @@ namespace dana {
 
         void set_executor(executor* value) const noexcept {
             ptr()->set_executor(value);
+        }
+
+        [[nodiscard]] chain_scope* scope() const noexcept {
+            return ptr()->scope();
+        }
+
+        void set_scope(chain_scope* value) const noexcept {
+            ptr()->set_scope(value);
         }
 
         void set_granted(access const value) const noexcept {

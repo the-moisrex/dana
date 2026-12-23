@@ -4,7 +4,6 @@
 #include "../ai/render.hpp"
 #include "../core/env.hpp"
 #include "../core/strings.hpp"
-#include "../runtime/ask_bridge.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_exec.hpp"
@@ -223,8 +222,16 @@ namespace dana::agents {
         if (ctx != nullptr) {
             dynamic_scope scope{*ctx};
             context.emit(err_event{dimmed("  ⚙ " + tool_call::describe(call) + "\n", color)});
+            if (chain_scope* const chain = ctx->scope()) {
+                std::string title;
+                try {
+                    title = tool_call::describe(call);
+                } catch (std::exception const&) {
+                    title = call.name;
+                }
+                chain->emit_progress(tool_start_event{call.id, call.name, std::move(title), call.input});
+            }
         }
-        ask_bridge::tool_started(call);
     }
 
     void agent_ui::turn_start(int const number, int const max_turns) {

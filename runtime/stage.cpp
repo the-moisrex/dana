@@ -74,6 +74,8 @@ namespace dana {
         }
         environment env = context.env();
 
+        invocation_options options;
+        options.scope = context.scope();
         basic_context child(
           desc->name,
           args,
@@ -86,7 +88,8 @@ namespace dana {
           nullptr,
           std::nullopt,
           context.granted(),
-          context.api_mode());
+          context.api_mode(),
+          options);
         try {
             invoke_tool(*desc, child);
         } catch (tool_error const& err) {

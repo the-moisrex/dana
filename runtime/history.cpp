@@ -193,18 +193,6 @@ namespace dana {
         return !(value.empty() || value == "0" || value == "off" || value == "false" || value == "no");
     }
 
-    bool record_inner() {
-        auto const raw = env::get("PROMPT_HISTORY_INNER");
-        if (!raw) {
-            return true;
-        }
-        std::string value(*raw);
-        std::ranges::transform(value, value.begin(), [](std::uint8_t c) {
-            return static_cast<char>(std::tolower(c));
-        });
-        return !(value == "0" || value == "off" || value == "false" || value == "no");
-    }
-
     std::vector<std::filesystem::path> run_files() {
         std::vector<std::filesystem::path> files;
         auto const                         dir = runs_dir();
@@ -459,9 +447,6 @@ namespace dana {
         // Qualified: the unqualified `enabled()` inside a member would resolve to
         // the member function of the same name (which just returns `active_`).
         active_ = dana::enabled();
-        if (active_ && run_info.inner && !record_inner()) {
-            active_ = false;
-        }
         if (active_ && root().empty()) {
             active_ = false;
         }
@@ -513,13 +498,13 @@ namespace dana {
         session.time_created = ts;
         session.time_updated = ts;
 
-        // A child run can join an already-open session (the TUI/ACP process
-        // exports PROMPT_SESSION) instead of starting a one-turn session.
+        // A nested run can join an already-open session (ACP passes its session
+        // id through `chain_scope`) instead of starting a one-turn session.
         std::string session_id = id_;
         bool        joined     = false;
-        if (auto raw = env::get_nonempty("PROMPT_SESSION")) {
+        if (!info_.session_id.empty()) {
             std::string probe;
-            if (auto existing = state::load_session(*raw, probe)) {
+            if (auto existing = state::load_session(info_.session_id, probe)) {
                 session_id = existing->id;
                 joined     = true;
             }

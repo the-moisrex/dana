@@ -402,7 +402,7 @@ Options:
                         "easytrader/tsetmc/codal URL) delegates to 'tse' + 'tse.analyze'. Defaults to 'summarize' for English "
                         "and Farsi "
                         "text, or 'english' (translate) for other languages like Arabic.",
-      .render_help_fn = help_auto | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_auto),
       .step_fn        = &execute_auto,
       .category       = dana::tool_category::catalog,
     });

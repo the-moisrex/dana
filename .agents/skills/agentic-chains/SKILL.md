@@ -73,11 +73,11 @@ allowed (it is dynamic, so the child's policy approves the resolved command).
 Each `.each` item runs its body's invocations **in-process** through
 `run_invocation_list` (`chain_cursor`/`step_boundary`/`invoke_tool` over a fresh
 child `basic_context`), not by spawning a child `prompt` process. Nested loops
-are capped at depth 2 via `g_each_depth`. The parent owns the clipboard and
+are capped at depth 2 via `scope->depth`. The parent owns the clipboard and
 prints one redaction legend, so the inner invocations do neither. While a body
-runs, `.each` sets `PROMPT_INNER_ALLOW` (the static-program grants) and
-`PROMPT_INNER_YES` (when `--yes`) in the environment for the policy engine, then
-restores the previous values.
+runs, `.each` gives the child scope the static-program grants
+(`scope->grants`) and `scope->yes` for the policy engine, instead of mutating
+process environment variables.
 
 `policy::engine` (`runtime/policy.*`) decides commands. Built-ins allow `tse*`
 and `md.extract`, the read-only inspection commands an agent needs constantly
@@ -89,16 +89,16 @@ allow to the flags that stay read-only (`find -exec`/`-delete`, `sort -o`,
 `git config KEY VALUE`, …). `sudo`, `su`, `dd`, `mkfs*`, `shutdown`, `reboot`,
 `poweroff` and `halt` are denied; everything else asks. Then
 `$XDG_CONFIG_HOME/prompt/policy` (or `~/.config/prompt/policy`), then
-`<git-root>/.prompt/policy`, then `PROMPT_POLICY_ALLOW`/`PROMPT_POLICY_DENY`
-and `PROMPT_INNER_ALLOW`/`PROMPT_INNER_YES`. Rules are
+`<git-root>/.prompt/policy`, then `PROMPT_POLICY_ALLOW`/`PROMPT_POLICY_DENY`.
+Child scopes inherit `scope->grants` and `scope->yes` directly. Rules are
 `allow|ask|deny PROGRAM [arg-globs…]`; argument patterns are a prefix (`**`
 for the rest). More specific rules win, then the higher source; deny wins a full
 tie, then allow, then ask. `--yes` turns an ask into an allow but never
 overrides a deny. An ask with no `/dev/tty` is a soft failure with the rule
 hint. Tools are trusted code, but a generated `prompt …` chain is displayed
 whole and approved through `require_chain`. `.each` pre-approves the static
-`.exec` programs in its body once and passes the program names as
-`PROMPT_INNER_ALLOW`; a dynamic command asks when it first exists.
+`.exec` programs in its body once and passes the program names in
+`scope->grants`; a dynamic command asks when it first exists.
 
 `.each` flags: `-j/--jobs N` (parsed; items currently run sequentially),
 `--limit N`, `--stdin`, `--print`, `--list`, `--json`, `--no-header`,

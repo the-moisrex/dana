@@ -59,13 +59,17 @@ Guidelines:
         context.diagnostic_buffer() = std::move(error);
     }
 
-    static void render_help_readme(std::ostream& os) {
-        os << file_usage_help("readme", "[FILE...]", "echo \"project description\"") << R"EOF(
+    static std::string render_help_readme() {
+        std::string out;
+        out += file_usage_help("readme", "[FILE...]", "echo \"project description\"");
+        out += R"EOF(
 Generates or improves a README.md for the provided code or project description.
 If code files are provided, analyzes them to generate accurate documentation.
 
 Options:
-)EOF" << file_options_help("the embedded context");
+)EOF";
+        out += file_options_help("the embedded context");
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

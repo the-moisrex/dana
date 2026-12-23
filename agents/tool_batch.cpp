@@ -2,7 +2,6 @@
 
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
-#include "../runtime/ask_bridge.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
@@ -128,13 +127,16 @@ namespace dana::agents {
         };
         exec_options.on_result = [this](tool_call::call const& call, tool_result const& result) {
             if (!flags_->no_tools) {
-                ask_bridge::tool_finished(
-                  call.id,
-                  call.name,
-                  result.content,
-                  to_exit_code(result.status),
-                  ok(result),
-                  result.folded);
+                if (chain_scope* const scope = chain_ != nullptr ? chain_->scope() : nullptr) {
+                    scope->emit_progress(tool_end_event{
+                      call.id,
+                      call.name,
+                      result.content,
+                      to_exit_code(result.status),
+                      ok(result),
+                      result.folded,
+                    });
+                }
             }
         };
         exec_options.permission_policy = permission_.policy.get();

@@ -289,7 +289,7 @@ Options:
     DANA_TOOL({
       .name    = "paths",
       .summary = "Extracts file paths from stdin and/or arguments, resolves each, and embeds only Git-tracked files.",
-      .render_help_fn = help_paths | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_paths),
       .step_fn        = &execute_paths,
       .category       = dana::tool_category::core,
     });

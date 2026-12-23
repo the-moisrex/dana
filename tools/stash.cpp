@@ -26,7 +26,7 @@
 
 namespace dana {
 
-    static void                render_help_stash(std::ostream& os);
+    static std::string         render_help_stash();
     constexpr std::string_view help_stash_list =
       R"HELP(Usage: prompt stash.list [--here|--global] [--long] [--json] [--head N]
 
@@ -128,8 +128,7 @@ Options:
                     continue;
                 }
                 if (options && arg.starts_with('-')) {
-                    throw usage_error{
-                      std::format("prompt stash: unknown option: {}\n{}", arg, help_text(&render_help_stash))};
+                    throw usage_error{std::format("prompt stash: unknown option: {}\n{}", arg, render_help_stash())};
                 }
                 if (cfg.named) {
                     throw usage_error{"prompt stash: provide at most one name\n"};
@@ -314,8 +313,8 @@ Options:
             }
             rec.git_root = context.env().git_root.string();
             rec.terminal = terminal::current();
-            if (auto run = env::get("PROMPT_HISTORY_CURRENT")) {
-                rec.source_run = *run;
+            if (context.scope() != nullptr) {
+                rec.source_run = context.scope()->history_current;
             }
             rec.redacted   = context.chain()->redacted;
             rec.incomplete = context.chain()->incomplete;
@@ -552,9 +551,10 @@ Options:
 
     } // namespace
 
-    static void render_help_stash(std::ostream& os) {
-        os
-          << R"EOF(Usage: prompt <other prompts...> .stash [NAME] [--replace|--no-clobber] [--artifacts-only] [--here|--global] [--quiet]
+    static std::string render_help_stash() {
+        std::string out;
+        out +=
+          R"EOF(Usage: prompt <other prompts...> .stash [NAME] [--replace|--no-clobber] [--artifacts-only] [--here|--global] [--quiet]
 
 Save the whole chain state — the accumulated context, every effective fact, the
 redaction flag and the failure taint — so a later invocation can continue as if
@@ -567,8 +567,8 @@ is global; `--here` stores it for this terminal only, shadowing a global stash o
 the same name when it is restored.
 
 )EOF";
-        render_sink_help(os);
-        os << R"EOF(
+        out += render_sink_help();
+        out += R"EOF(
 Stash options:
   --replace        Overwrite an existing stash instead of appending
   --no-clobber     Refuse to write when the stash already exists
@@ -599,6 +599,7 @@ See also: `.stashed` restores, `.stash.list`/`.stash.show`/`.stash.drop`
 manage the store.
 
 )EOF";
+        return out;
     }
 
     DANA_TOOL({
@@ -617,7 +618,7 @@ manage the store.
     DANA_TOOL({
       .name           = "stash.list",
       .summary        = "List the saved chain snapshots, newest first.",
-      .render_help_fn = help_stash_list | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_stash_list),
       .step_fn        = &execute_stash_list,
       .record         = false,
       .category       = dana::tool_category::core,
@@ -626,7 +627,7 @@ manage the store.
     DANA_TOOL({
       .name           = "stash.show",
       .summary        = "Print one saved chain snapshot's context.",
-      .render_help_fn = help_stash_show | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_stash_show),
       .step_fn        = &execute_stash_show,
       .complete_fn    = &complete_stash_names,
       .record         = false,
@@ -636,7 +637,7 @@ manage the store.
     DANA_TOOL({
       .name           = "stash.drop",
       .summary        = "Remove a saved chain snapshot.",
-      .render_help_fn = help_stash_drop | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_stash_drop),
       .step_fn        = &execute_stash_drop,
       .complete_fn    = &complete_stash_names,
       .record         = false,

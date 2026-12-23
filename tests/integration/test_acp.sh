@@ -11,7 +11,7 @@ prompt=$1
 exec </dev/null
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-acp.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
+trap 'kill "${reply_server_pid:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 export PROMPT_STATE_DIR="$tmp/state"
 export XDG_CONFIG_HOME="$tmp/config"
 
@@ -294,36 +294,81 @@ PY
 python3 "$tmp/chain_peer.py" "$prompt" "$tmp" || fail "chain mode failed"
 
 # Direct `.ai.reply`/`.chat.reply` and `.reply` continue the previous provider
-# across separate submissions, sending only the newly appended text.
-mkdir -p "$tmp/provider"
-cp "$prompt" "$tmp/provider/prompt"
-cat >"$tmp/provider/ai.gap" <<'PY'
-#!/usr/bin/env python3
+# across separate submissions, sending only the newly appended text. The
+# provider speaks the OpenAI-compatible API to a local stub, so no network or
+# external child tool is involved.
+cat >"$tmp/reply_server.py" <<'PY'
 import json
-import os
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-args = sys.argv[1:]
-context_file = None
-for arg in args:
-    if arg.startswith("--context-file="):
-        context_file = arg.split("=", 1)[1]
-text = sys.stdin.read()
-with open(os.environ["REPLY_LOG"], "a", encoding="utf-8") as handle:
-    handle.write(json.dumps({"args": args, "stdin": text}) + "\n")
-plain = "answer-gap"
-if context_file:
-    open(context_file, "w", encoding="utf-8").write(plain)
-print(plain)
+port_file, log_file = sys.argv[1], sys.argv[2]
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(length) if length else b""
+
+    def do_GET(self):
+        if self.path.endswith("/models"):
+            body = json.dumps({"data": [{"id": "stub-model"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_POST(self):
+        body = self._body()
+        with open(log_file, "a", encoding="utf-8") as handle:
+            handle.write(body.decode("utf-8", "replace") + "\n")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        for event in (
+            {"choices": [{"delta": {"content": "answer-gap"}}]},
+            {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+        ):
+            self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+            self.wfile.flush()
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+with open(port_file, "w", encoding="utf-8") as handle:
+    handle.write(str(server.server_address[1]))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+threading.Event().wait()
 PY
-chmod +x "$tmp/provider/ai.gap"
+python3 "$tmp/reply_server.py" "$tmp/reply.port" "$tmp/reply.log" &
+reply_server_pid=$!
+for _ in $(seq 1 100); do
+    [[ -s "$tmp/reply.port" ]] && break
+    sleep 0.05
+done
+[[ -s "$tmp/reply.port" ]] || fail "the reply stub server did not start"
+reply_base="http://127.0.0.1:$(cat "$tmp/reply.port")"
+
 cat >"$tmp/reply_peer.py" <<'PY'
 import json
-import os
 import subprocess
 import sys
 
-prompt, cwd = sys.argv[1], sys.argv[2]
+prompt, cwd, base = sys.argv[1], sys.argv[2], sys.argv[3]
 proc = subprocess.Popen([prompt, "--acp-agent", "--chain"], cwd=cwd,
                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
@@ -354,6 +399,8 @@ send({"jsonrpc": "2.0", "id": 2, "method": "session/new",
       "params": {"cwd": cwd}})
 session_id = response_for(2)["result"]["sessionId"]
 
+flags = f"--base-url {base} --api-key test -m stub-model --no-thinking"
+
 
 def prompt(request_id, text):
     send({"jsonrpc": "2.0", "id": request_id, "method": "session/prompt",
@@ -366,35 +413,59 @@ def prompt(request_id, text):
             return
 
 
-prompt(3, ".note first .chat.gap")
-prompt(4, ".note second .ai.reply")
-prompt(5, ".note third .reply")
-prompt(6, ".note fourth .chat.reply")
+prompt(3, f".note first .ai.gap.plain {flags}")
+prompt(4, f".note second .ai.reply {flags}")
+prompt(5, f".note third .reply {flags}")
+prompt(6, f".note fourth .chat.reply {flags}")
 proc.stdin.close()
 proc.wait(timeout=10)
-
-records = [json.loads(line) for line in open(os.environ["REPLY_LOG"], encoding="utf-8")]
-assert len(records) == 4, records
-assert [record["stdin"].strip() for record in records] == ["first", "second", "third", "fourth"], records
-assert "-c" not in records[0]["args"] and "--reply" not in records[0]["args"], records[0]
-for record in records[1:]:
-    assert "-c" in record["args"] and "--reply" in record["args"], record
 print("reply chain ok")
 PY
-REPLY_LOG="$tmp/reply.log" PROMPT_AI_TOOL=1 python3 "$tmp/reply_peer.py" "$tmp/provider/prompt" "$tmp" || fail "reply chain failed"
+python3 "$tmp/reply_peer.py" "$prompt" "$tmp" "$reply_base" || fail "reply chain failed"
+kill "$reply_server_pid" 2>/dev/null || true
+wait "$reply_server_pid" 2>/dev/null || true
+python3 - "$tmp/reply.log" <<'PY' || fail "reply chain did not continue the conversation"
+import json
+import sys
 
-# `.reply` forwards the accumulated context to the actor named by
-# DANA_REPLY_ACTOR (the agent exports the last `.ai.*`/`.chat.*` this way).
-out=$(printf 'int main() { return 0; }\n' | DANA_REPLY_ACTOR=cpp.core "$prompt" .reply --brief 2>&1)
-echo "$out" | grep -q "C++ Core Guidelines" || fail ".reply did not forward the context to its actor"
+records = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+assert len(records) == 4, records
 
-# The agent exports the last actor (e.g. `chat.gap`); `.reply` maps it to the
-# reply variant (`.chat.reply`/`.ai.reply`) so it continues the existing
-# conversation instead of starting a new one. With no saved terminal chat the
-# reply variant must say so.
-out=$(printf 'ctx\n' | DANA_REPLY_ACTOR=chat.gap "$prompt" .reply 2>&1) &&
-    fail ".reply should have failed without a saved chat"
-echo "$out" | grep -q "no AI chat found" || fail ".reply did not use the reply variant"
+
+def last_user(body):
+    for message in reversed(body.get("messages") or []):
+        if isinstance(message, dict) and message.get("role") == "user":
+            content = message.get("content")
+            if isinstance(content, list):
+                return "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+            return str(content)
+    return ""
+
+
+assert [last_user(record).strip() for record in records] == ["first", "second", "third", "fourth"], [
+    last_user(record) for record in records
+]
+for index, record in enumerate(records):
+    assert record.get("model") == "stub-model", record
+    if index > 0:
+        messages = record.get("messages") or []
+        assert any(
+            isinstance(message, dict)
+            and message.get("role") == "assistant"
+            and "answer-gap" in str(message.get("content") or "")
+            for message in messages
+        ), record
+print("reply chain continuation ok")
+PY
+
+# Outside a session scope, `.reply` explains what is missing instead of
+# guessing from process-wide environment state.
+set +e
+out=$(printf 'ctx\n' | "$prompt" .reply 2>&1)
+status=$?
+set -e
+[ "$status" -ne 0 ] || fail ".reply outside a session succeeded"
+echo "$out" | grep -Fq 'no .ai.* or .chat.*' || fail ".reply outside a session: $out"
 
 # ---- the client side --------------------------------------------------------
 cat >"$tmp/fake_agent.py" <<'PY'

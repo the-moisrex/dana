@@ -156,17 +156,21 @@ namespace dana {
         context.published().set(fact_keys::files, scope.fact());
     }
 
-    static void render_help_git_worktree_files(std::ostream& os) {
-        os << file_usage_help("git.worktree.files", "[FILE...]", "", "[--not <commit>] [--base <branch>]") << R"EOF(
+    static std::string render_help_git_worktree_files() {
+        std::string out;
+        out += file_usage_help("git.worktree.files", "[FILE...]", "", "[--not <commit>] [--base <branch>]");
+        out += R"EOF(
 Embeds files changed since the upstream branch as Markdown code blocks.
 By default, compares against the upstream tracking branch (or origin/main).
 Explicit FILE arguments restrict embedding to only those changed files.
 
 Options:
-)EOF" << file_options_help("each embedded file")
-           << R"EOF(  --not <commit>   Exclude a commit (and its ancestors) from the diff
+)EOF";
+        out += file_options_help("each embedded file");
+        out += R"EOF(  --not <commit>   Exclude a commit (and its ancestors) from the diff
   --base <branch>  Base branch to compare against (default: upstream or origin/main)
 )EOF";
+        return out;
     }
 
     // This file is the prompt: it implements it and registers it at static-init time

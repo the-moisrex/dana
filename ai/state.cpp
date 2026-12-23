@@ -174,10 +174,14 @@ namespace dana::ai::state {
         for (auto const& [name, record] : participants) {
             records[name] = record_to_json(record);
         }
+        json providers = json::array();
+        for (auto const name : names) {
+            providers.push_back(std::string(name));
+        }
         json data{
-          {     "updated",                          now_seconds()},
-          {   "providers", names | std::ranges::to<std::vector>()},
-          {"participants",                     std::move(records)},
+          {     "updated",        now_seconds()},
+          {   "providers", std::move(providers)},
+          {"participants",   std::move(records)},
         };
 
         std::string error;

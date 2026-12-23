@@ -15,17 +15,6 @@ namespace {
 
     int failures = 0;
 
-    std::string streamed_stdout;
-    std::string streamed_stderr;
-
-    void collect_stdout(std::string_view chunk) {
-        streamed_stdout.append(chunk);
-    }
-
-    void collect_stderr(std::string_view chunk) {
-        streamed_stderr.append(chunk);
-    }
-
     void check(bool cond, char const* what) {
         if (!cond) {
             std::println(stderr, "FAIL: {}", what);
@@ -88,35 +77,6 @@ namespace {
         check(trim_context_lines("a\nb", 2) == "a\nb", "sink head: final line without newline");
     }
 
-    void test_sink_tool_streaming() {
-        streamed_stdout.clear();
-        streamed_stderr.clear();
-
-        facts         prior;
-        environment   env;
-        stdin_source  in;
-        basic_context out{"test", {}, prior, env, in};
-        stream_config stream;
-        stream.stream_stdout = true;
-        stream.stream_stderr = true;
-        stream.stdout_writer = &collect_stdout;
-        stream.stderr_writer = &collect_stderr;
-        out.set_stream(std::move(stream));
-        dana::dynamic_scope scope{out};
-        auto const          result = run_sink_tool({"sh", "-c", "printf out; printf err >&2"}, "");
-        check(result.exit_code == 0, "sink tool: exit code");
-        check(out.out() == "out", "sink tool: stdout retained in the result");
-        check(out.err() == "err", "sink tool: stderr retained separately");
-        check(streamed_stdout == "out", "sink tool: stdout streamed");
-        check(streamed_stderr == "err", "sink tool: stderr streamed");
-        check(out.out_streamed(), "sink tool: stdout streamed flag");
-        check(out.err_streamed(), "sink tool: stderr streamed flag");
-
-        constexpr auto kShortTimeout = std::chrono::milliseconds{50};
-        auto const     timed         = run_sink_tool({"sh", "-c", "exec sleep 5"}, "", kShortTimeout);
-        check(timed.timed_out, "sink tool: timeout kills a silent child");
-        check(timed.exit_code == -1, "sink tool: timed-out child has no exit code");
-    }
 
 } // namespace
 
@@ -125,7 +85,6 @@ int main() {
     test_sink_double_dash();
     test_sink_errors();
     test_sink_head_trim();
-    test_sink_tool_streaming();
 
     if (failures == 0) {
         std::printf("all sink tests passed\n");

@@ -3,7 +3,6 @@
 #include "../ai/providers/registry.hpp"
 #include "../core/env.hpp"
 #include "../core/state.hpp"
-#include "../runtime/ask_bridge.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
@@ -77,11 +76,6 @@ namespace dana::agents {
             return std::nullopt;
         }
         return value;
-    }
-
-    bool legacy_external_tool_forced() {
-        auto const forced = env::get_nonempty("PROMPT_AI_TOOL");
-        return forced && *forced != "0";
     }
 
     agent_flags parse_agent_flags() {
@@ -207,8 +201,14 @@ namespace dana::agents {
         });
 
         if (flags.agent.empty()) {
+            flags.agent_explicit = parsed.agent_explicit;
             if (parsed.agent_explicit) {
                 flags.agent = std::string(parsed.agent);
+                if (context.scope() != nullptr) {
+                    context.scope()->active_agent = flags.agent;
+                }
+            } else if (context.scope() != nullptr && !context.scope()->active_agent.empty()) {
+                flags.agent = context.scope()->active_agent;
             } else {
                 flags.agent = parsed.mode == agent_mode::chat ? "plain" : "build";
             }

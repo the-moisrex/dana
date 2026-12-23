@@ -1,6 +1,7 @@
 #pragma once
 
 #include "agent.hpp"
+#include "permission.hpp"
 #include "stage.hpp"
 
 #include <cstdint>
@@ -38,10 +39,10 @@ namespace dana::policy {
     // without needing one rule per flag. `edit`/`write` are allowed when their
     // target path is inside the git root; everything else asks.
     //
-    // A parent `.each` pre-approves its static `.exec` programs by passing them in
-    // PROMPT_INNER_ALLOW; those grants are ordinary allow rules at source 0, so an
-    // explicit deny still wins and a dynamic command (one the AI has not written
-    // yet) still asks when it first exists.
+    // A parent `.each` pre-approves its static `.exec` programs and passes them
+    // through `chain_scope::grants`; `add_grants` turns them into ordinary allow
+    // rules at source 0, so an explicit deny still wins and a dynamic command
+    // (one the AI has not written yet) still asks when it first exists.
     class engine {
       public:
         enum struct [[nodiscard]] action : std::uint8_t {
@@ -53,7 +54,7 @@ namespace dana::policy {
         // Rule origins, ranked: a higher source wins a specificity tie. The
         // hard-restriction tier is separate and wins everything (see `evaluate`).
         static constexpr int source_builtin     = 0;
-        static constexpr int source_inner       = 0; // PROMPT_INNER_ALLOW (parent .each)
+        static constexpr int source_inner       = 0; // parent .each grants via chain_scope
         static constexpr int source_user        = 1; // $XDG_CONFIG_HOME/prompt/policy
         static constexpr int source_project     = 2; // <git-root>/.prompt/policy
         static constexpr int source_environment = 3; // PROMPT_POLICY_ALLOW/DENY
@@ -126,6 +127,14 @@ namespace dana::policy {
             return yes_;
         }
 
+        // Pre-approved programs inherited from a parent `.each` (source_inner).
+        void add_grants(std::span<std::string const> programs);
+
+        // Transport approval callback. Empty means the TTY prompt fallback.
+        void set_ask(permission::ask_fn ask) {
+            ask_ = std::move(ask);
+        }
+
       private:
         // A built-in predicate over the full argv. Returning false makes the rule
         // not match, so the next rule (usually the final `ask **`) decides.
@@ -153,6 +162,7 @@ namespace dana::policy {
         void parse_env(std::string_view name, action verdict, int source);
 
         bool                  yes_ = false;
+        permission::ask_fn    ask_;
         std::filesystem::path git_root_;
         std::filesystem::path working_dir_;
         std::filesystem::path user_policy_;

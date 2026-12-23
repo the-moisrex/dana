@@ -120,7 +120,7 @@ Treat these as descriptive statistics and reconcile them with the table. A null 
         "order books, حقیقی/حقوقی flows, statistics, fundamentals, fund NAV, optional chained Codal filings and a "
         "bullish/bearish/neutral scenario plan. Carries no data and takes no arguments: chain it after the data "
         "prompt (`prompt .tse فولاد .tse.analyze`), adding `.tse.codal` when filings are needed.",
-      .render_help_fn = help_tse_analyze | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_tse_analyze),
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });

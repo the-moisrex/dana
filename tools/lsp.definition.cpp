@@ -98,7 +98,7 @@ Options:
     DANA_TOOL({
       .name           = "lsp.definition",
       .summary        = "Ask the language server where a symbol is defined.",
-      .render_help_fn = help_lsp_definition | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_lsp_definition),
       .step_fn        = &execute_lsp_definition,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

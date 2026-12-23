@@ -121,7 +121,7 @@ Options:
       .summary        = "Shows Git diffs for files changed since the upstream branch. By default, compares against the "
                         "upstream tracking branch (or origin/main). Explicit FILE arguments restrict the diff to only "
                         "those files.",
-      .render_help_fn = help_git_worktree_diff | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_git_worktree_diff),
       .step_fn        = &execute_git_worktree_diff,
       .category       = dana::tool_category::git,
     });

@@ -1,6 +1,5 @@
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
-#include "../runtime/ask_bridge.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/catalog_context.hpp"
 #include "../runtime/embed.hpp"
@@ -71,10 +70,18 @@ Options:
         // Report the fold state before the first output chunk so a streaming
         // client tags every chunk with the final value (the dispatcher's
         // post-segment report arrives after the output).
-        ask_bridge::output_folded(context.folded());
+        if (chain_scope* const scope = context.scope()) {
+            scope->emit_progress(output_folded_event{context.folded()});
+        }
 
         std::vector<std::string> const argv{"bash", "-c", "eval \"$0\" 2>&1", command};
-        process::process_stream        stream(argv, std::string(context.input().text()), kCliTimeout);
+        chain_scope* const             scope         = context.scope();
+        cancel_token const             token         = context.cancellation();
+        auto const                     should_cancel = [scope, token] {
+            return token.cancelled() || (scope != nullptr && scope->is_cancelled());
+        };
+        process::process_stream
+          stream(argv, std::string(context.input().text()), kCliTimeout, process::stderr_mode::inherit, should_cancel);
 
         // Stream the raw chunks as they arrive. Normalizing trailing newlines
         // here would hold each line's terminator until the next line starts,
@@ -82,6 +89,10 @@ Options:
         // result is normalized once the command finishes instead.
         while (auto chunk = stream.read_stdout()) {
             co_yield std::move(*chunk);
+        }
+        if (stream.cancelled()) {
+            (void) stream.wait();
+            throw cancelled_error{};
         }
 
         auto const res = stream.wait();
@@ -119,7 +130,7 @@ Options:
       .name              = "cli",
       .summary           = "Executes the given CLI command and appends its output. Useful for "
                            "appending the output of arbitrary commands to your prompt chain.",
-      .render_help_fn    = help_cli | dana::as_prompt,
+      .render_help_fn    = dana::as_help(help_cli),
       .step_fn           = &execute_cli,
       .permission_action = "shell",
       .input             = schema::make_input(

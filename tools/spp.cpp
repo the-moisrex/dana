@@ -682,7 +682,7 @@ Options:
     DANA_TOOL({
       .name           = "spp",
       .summary        = "Builds a C++ debugging prompt and expands the given symbols through `spp`.",
-      .render_help_fn = help_spp | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_spp),
       .step_fn        = &execute_spp,
       .complete_fn    = &complete_spp,
       // A modifier-only step reads the symbols the previous `.spp` published.

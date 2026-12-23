@@ -34,7 +34,9 @@ namespace {
         co_return;
     }
 
-    void render_help_stub(std::ostream&) {}
+    std::string render_help_stub() {
+        return {};
+    }
 
     void finalize_a(finalize_view const& hook_view) {
         calls().emplace_back("a");

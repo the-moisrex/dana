@@ -10,6 +10,8 @@
 // while `run_debate_cli` wires the real providers, the context-file writer and
 // the saved-debate state around it.
 
+#include "../core/strings.hpp"
+
 #include <functional>
 #include <nlohmann/json_fwd.hpp>
 #include <optional>
@@ -74,6 +76,17 @@ namespace dana::ai {
 
     // Run the relay and return its result.  *writer* receives each completed answer;
     // *on_turn* (optional) is called before each turn.
+    int run_debate_chain(text::string_views argv, std::string_view question, std::string& answer_out);
+
+    /// In-process debate for a chain step: display bytes go to `out`/`err` and
+    /// the chosen answer is returned in `answer_out`.
+    int run_debate_chain(
+      text::string_views                    argv,
+      std::string_view                      question,
+      std::string&                          answer_out,
+      std::function<void(std::string_view)> out,
+      std::function<void(std::string_view)> err);
+
     debate_result run_debate_panel(
       std::vector<debate_participant> const& participants,
       std::string_view                       question,

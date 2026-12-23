@@ -3,6 +3,8 @@
 #include "../extract/render.hpp"
 #include "../runtime/agent.hpp"
 #include "../runtime/basic_context.hpp"
+#include "../runtime/chain_runner.hpp"
+#include "../runtime/chain_scope.hpp"
 #include "../runtime/chaining.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/extract.hpp"
@@ -23,7 +25,7 @@
 
 namespace dana {
 
-    static void render_help_exec(std::ostream& os);
+    static std::string render_help_exec();
 
     namespace {
 
@@ -114,10 +116,6 @@ namespace dana {
             }
         }
 
-        [[nodiscard]] std::string child_depth() {
-            return env::get("PROMPT_INNER_DEPTH").value_or(std::string("0"));
-        }
-
         void append_command_output(std::string& out, std::string_view text) {
             if (text.empty()) {
                 return;
@@ -134,7 +132,13 @@ namespace dana {
         auto spec = agent::parse_exec_args(context.args());
 
         policy::engine policy_engine(context.env());
-        policy_engine.set_yes(spec.yes);
+        if (chain_scope const* const scope = context.scope()) {
+            policy_engine.add_grants(scope->grants);
+            policy_engine.set_yes(spec.yes || scope->yes);
+            policy_engine.set_ask(scope->permission_ask);
+        } else {
+            policy_engine.set_yes(spec.yes);
+        }
 
         std::optional<std::string> const direct =
           spec.selector.empty() ? direct_prompt_command(context.text()) : std::nullopt;
@@ -196,25 +200,48 @@ namespace dana {
                 continue;
             }
 
-            std::vector<std::string> extra_env;
             if (is_prompt_command(argv.front())) {
                 std::vector<std::string> tokens(argv.begin() + 1, argv.end());
                 validate_chain(tokens);
                 policy_engine.require_chain(tokens);
-                argv.front() = context.env().exe_path.string();
-                extra_env    = {"PROMPT_INNER=1", "PROMPT_INNER_DEPTH=" + child_depth()};
-                if (auto current = env::get_nonempty("PROMPT_HISTORY_CURRENT")) {
-                    extra_env.push_back(std::format("PROMPT_HISTORY_PARENT={}", *current));
+
+                chain_scope child;
+                if (chain_scope const* const parent = context.scope()) {
+                    child = parent->child();
+                } else {
+                    child.inner = true;
+                    child.depth = 1;
                 }
-            } else {
-                policy_engine.require(argv);
+                chain_request request;
+                request.program   = argv.front() == "prompt" ? "prompt" : context.env().exe_path.string();
+                request.tokens    = std::move(tokens);
+                request.has_stdin = spec.stdin_data;
+                if (spec.stdin_data) {
+                    request.stdin_text = std::string(context.text());
+                }
+                request.scope = &child;
+                std::string child_out;
+                std::string child_err;
+                request.output.write_stdout = [&child_out](std::string_view chunk) {
+                    child_out.append(chunk);
+                };
+                request.output.write_stderr = [&child_err](std::string_view chunk) {
+                    child_err.append(chunk);
+                };
+                request.output.copy_clipboard = [](std::string_view) {};
+                auto const result             = run_chain(std::move(request));
+                if (result.exit_code != 0) {
+                    throw tool_error{result.exit_code, child_err, output};
+                }
+                context.diagnostic_buffer() += child_err;
+                append_command_output(output, child_out);
+                continue;
             }
+
+            policy_engine.require(argv);
 
             process::command command{argv};
             command.timeout(spec.timeout).capture_stderr();
-            if (!extra_env.empty()) {
-                command.env(extra_env);
-            }
             if (spec.stdin_data) {
                 command.stdin_data(std::string(context.text()));
             }
@@ -235,8 +262,9 @@ namespace dana {
         co_yield output;
     }
 
-    static void render_help_exec(std::ostream& os) {
-        os << R"EOF(Usage: prompt <prompts...> .exec [SELECTOR] [--stdin] [--print] [--yes] [--timeout SEC]
+    static std::string render_help_exec() {
+        std::string out;
+        out += R"EOF(Usage: prompt <prompts...> .exec [SELECTOR] [--stdin] [--print] [--yes] [--timeout SEC]
        prompt <prompts...> .exec [--] COMMAND [ARG...]
 
 Run one command and replace the chain context with its output. With no command
@@ -259,8 +287,8 @@ would parse its prompts as its own:
   prompt .exec -- prompt .tse foolad .tse.analyze
 Extracted and `--print`ed commands do not need it.
 )EOF";
-        render_sink_help(os);
-        os << R"EOF(
+        out += render_sink_help();
+        out += R"EOF(
 Execution options:
   --stdin         Feed the chain context to the command on stdin
   --print         Print the resolved command(s) without running them
@@ -275,6 +303,7 @@ Examples:
   prompt .exec -- prompt .tse foolad .tse.analyze
 
 )EOF";
+        return out;
     }
 
     DANA_TOOL({

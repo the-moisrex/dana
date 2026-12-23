@@ -662,7 +662,7 @@ Options:
       .tool_summary      = "Run clang-tidy on source files and report the diagnostics for those files (included-header "
                            "warnings are dropped unless `headers` is set). `fix` applies clang-tidy's auto-fixes and "
                            "reports what remains; `worklist` and `suppress` change the report shape.",
-      .render_help_fn    = help_clang_tidy | dana::as_prompt,
+      .render_help_fn    = dana::as_help(help_clang_tidy),
       .step_fn           = &execute_clang_tidy,
       .permission_action = "shell",
       .input             = schema::make_input(

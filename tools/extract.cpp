@@ -19,7 +19,7 @@
 
 namespace dana {
 
-    static void render_help_extract(std::ostream& os);
+    static std::string render_help_extract();
 
     namespace {
 
@@ -62,8 +62,7 @@ namespace dana {
                 continue;
             }
             if (options && arg.starts_with('-')) [[unlikely]] {
-                throw usage_error{
-                  std::format("prompt extract: unknown option {}\n{}", arg, help_text(render_help_extract))};
+                throw usage_error{std::format("prompt extract: unknown option {}\n{}", arg, render_help_extract())};
             }
             for (auto& entry : extract::parse_plan(arg)) {
                 entries.push_back(std::move(entry));
@@ -84,8 +83,7 @@ namespace dana {
             return entry.bind.empty();
         });
         if (primaries == 0 && entries.size() > 1) [[unlikely]] {
-            throw usage_error{
-              "prompt extract: the plan needs an unnamed (primary) selector\n" + help_text(render_help_extract)};
+            throw usage_error{"prompt extract: the plan needs an unnamed (primary) selector\n" + render_help_extract()};
         }
 
         if (context.text().empty()) [[unlikely]] {
@@ -151,8 +149,9 @@ namespace dana {
         co_yield extract::render_selection(matches, primary, false, {});
     }
 
-    static void render_help_extract(std::ostream& os) {
-        os << R"EOF(Usage: prompt <prompts...> .extract [[NAME=]SELECTOR...] [--list] [--json] [--pick]
+    static std::string render_help_extract() {
+        std::string out;
+        out += R"EOF(Usage: prompt <prompts...> .extract [[NAME=]SELECTOR...] [--list] [--json] [--pick]
 
 A barrier sink that takes pieces out of the accumulated chain context with
 `bin/md.extract`. With no selector it uses the plan `.expect`/`.delegate`
@@ -168,8 +167,8 @@ SELECTOR is the shared md.extract grammar: table[:col1,col2], code[:lang],
 section[:heading], command[:program], field:label, frontmatter, any, auto, and
 @N for the Nth match. See `md.extract --kinds`.
 )EOF";
-        render_sink_help(os);
-        os << R"EOF(
+        out += render_sink_help();
+        out += R"EOF(
 Extraction options:
   --list   List the primary candidates on stderr and keep the context (default: replace)
   --json   Emit md.extract's JSON block records for the primary instead of rendered text
@@ -181,6 +180,7 @@ Examples:
   prompt .note "make a prompt" .delegate .chat.dseek .extract command:prompt save.stem=field:filename .save
 
 )EOF";
+        return out;
     }
 
     DANA_TOOL({

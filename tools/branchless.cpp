@@ -39,7 +39,7 @@ OUTPUT:
 DANA_TOOL({
   .name           = "branchless",
   .summary        = "Rewrite this C++ code to be branchless.",
-  .render_help_fn = "Rewrite this C++ code to be branchless." | dana::as_prompt,
+  .render_help_fn = dana::as_help("Rewrite this C++ code to be branchless."),
   .step_fn        = prompt | dana::as_prompt,
   .category       = dana::tool_category::code,
 });

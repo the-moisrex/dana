@@ -96,7 +96,7 @@ Options:
     DANA_TOOL({
       .name           = "lsp.hover",
       .summary        = "Ask the language server for the hover text of a symbol.",
-      .render_help_fn = help_lsp_hover | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_lsp_hover),
       .step_fn        = &execute_lsp_hover,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

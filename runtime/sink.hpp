@@ -1,11 +1,8 @@
 #pragma once
 
-#include "../core/process.hpp"
-#include "basic_context.hpp"
 #include "sink_types.hpp"
 #include "stage.hpp"
 
-#include <chrono>
 #include <iosfwd>
 #include <span>
 #include <string>
@@ -13,7 +10,6 @@
 #include <vector>
 
 namespace dana {
-    // todo: remove run_sink_tool; and remove this file and sink.cpp entirely. These are hacks.
 
     // A sink invocation after the shared flags have been removed. `rest` is what
     // the sink's own implementation (or the tool it calls) should see.
@@ -29,19 +25,11 @@ namespace dana {
     sink_args parse_sink_args(text::string_views args);
 
     // The common Options: block every sink appends to its own help.
-    void render_sink_help(std::ostream& out);
+    [[nodiscard]] std::string render_sink_help();
 
     // The `--head N` helper the dispatcher applies to every sink (so the flag is
     // genuinely shared): the first `limit` lines, including their newline; limit 0
     // yields an empty view. It is applied before the redaction legend is prepended.
     [[nodiscard]] std::string_view trim_context_lines(std::string_view text, std::size_t limit);
-
-    // Run a tool-backed sink: stdout goes through context::write_stdout, stderr
-    // through context::write_stderr. The command still returns its captured result
-    // as usual.
-    process::command_result run_sink_tool(
-      std::vector<std::string>  argv,
-      std::string               stdin_data,
-      std::chrono::milliseconds timeout = std::chrono::milliseconds{0});
 
 } // namespace dana

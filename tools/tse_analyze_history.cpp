@@ -114,7 +114,7 @@ Answer directly:
         "structurally, identical per-episode metrics from adjusted closes and daily حقیقی/حقوقی flow, the current "
         "episode compared against them, and an evidence-based accumulation verdict with raw price triggers. Carries "
         "no data and takes no arguments: chain it after the data prompt (`prompt .tse فولاد .tse.analyze.history`).",
-      .render_help_fn = help_tse_analyze_history | dana::as_prompt,
+      .render_help_fn = dana::as_help(help_tse_analyze_history),
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });
