@@ -135,9 +135,11 @@ namespace dana {
     // Help text returned by a tool's `render_help_fn`: either a borrowed
     // compile-time string (no allocation) or an owned string built at runtime.
     struct [[nodiscard]] help_text {
+      private:
         std::string_view static_text{};
         std::string      owned{};
 
+      public:
         help_text() = default;
 
         constexpr explicit(false) help_text(std::string_view const text) noexcept : static_text(text) {}
@@ -308,7 +310,7 @@ namespace dana {
         [[maybe_unused]] bool const DANA_CAT(dana_reg_, __LINE__) = ::dana::register_tool(__VA_ARGS__); \
     }
 
-    consteval help_text operator|(std::string_view const text, help_text) noexcept {
+    constexpr help_text operator|(std::string_view const text, help_text const&) noexcept {
         return help_text{text};
     }
 

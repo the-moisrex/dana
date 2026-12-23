@@ -361,7 +361,7 @@ Arguments:
       .name    = "repo",
       .summary = "Displays the repository's file structure using only git-tracked files. Useful for giving an AI "
                  "a high-level view of the codebase.",
-      .render_help_fn = dana::as_help(help_repo),
+      .render_help_fn = help_repo | dana::as_help,
       .step_fn        = &execute_repo,
       .category       = dana::tool_category::git,
     });

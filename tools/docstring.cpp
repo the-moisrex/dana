@@ -24,7 +24,7 @@ DANA_TOOL({
   .summary        = "Asks the AI to add or improve docstrings for functions, classes, and methods in "
                     "the code in the prompt. This prompt carries no data and takes no arguments: chain "
                     "it after a file prompt, e.g. `prompt .files a.cpp .docstring`.",
-  .render_help_fn = dana::as_help(help_docstring),
+  .render_help_fn = help_docstring | dana::as_help,
   .step_fn        = prompt | dana::as_prompt,
   .category       = dana::tool_category::code,
 });

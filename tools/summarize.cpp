@@ -108,7 +108,7 @@ If stdin is a single URL, it tries to fetch subtitles/text first.
       .name           = "summarize",
       .summary        = "Builds a prompt that summarizes stdin. If stdin is a single URL, it tries to "
                         "fetch subtitles/text first.",
-      .render_help_fn = dana::as_help(help_summarize),
+      .render_help_fn = help_summarize | dana::as_help,
       .step_fn        = &execute_summarize,
       .category       = dana::tool_category::other,
     });

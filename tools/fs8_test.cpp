@@ -155,7 +155,7 @@ Options:
       .name           = "fs8.test",
       .summary        = "Builds a prompt for writing GoogleTest tests for a foresight pipeline mod. Must be run from "
                         "inside the foresight git repo (or a subdirectory of it).",
-      .render_help_fn = dana::as_help(help_fs8_test),
+      .render_help_fn = help_fs8_test | dana::as_help,
       .step_fn        = &execute_fs8_test,
       .category       = dana::tool_category::code,
     });

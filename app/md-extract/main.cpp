@@ -985,7 +985,7 @@ int main(int argc, char** argv) {
         if (message.starts_with(std::string(kProg) + ": ")) {
             std::fputs(what, stderr);
         } else {
-            std::print(stderr, "{:.{}}: {}", kProg.data(), static_cast<int>(kProg.size()), what);
+            std::print(stderr, "{}: {}", kProg, what);
         }
         if (message.empty() || message.back() != '\n') {
             std::fputc('\n', stderr);

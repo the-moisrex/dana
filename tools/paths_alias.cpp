@@ -95,7 +95,7 @@ Examples:
     DANA_TOOL({
       .name           = "paths.hide",
       .summary        = "Replace real workspace paths in the chain context with a stable placeholder directory.",
-      .render_help_fn = dana::as_help(help_paths_hide),
+      .render_help_fn = help_paths_hide | dana::as_help,
       .step_fn        = &execute_paths_hide,
       .role           = chain_role::sink,
       .stream_output  = false,
@@ -105,7 +105,7 @@ Examples:
     DANA_TOOL({
       .name           = "paths.reveal",
       .summary        = "Translate the placeholder workspace paths in the chain context back to real paths.",
-      .render_help_fn = dana::as_help(help_paths_reveal),
+      .render_help_fn = help_paths_reveal | dana::as_help,
       .step_fn        = &execute_paths_reveal,
       .role           = chain_role::sink,
       .stream_output  = false,

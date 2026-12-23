@@ -70,7 +70,7 @@ Options:
       .name           = "man",
       .summary        = "Fetches the manual page for the given command(s) and appends it as a Markdown code "
                         "block. This is essentially a shorthand for `prompt cli man -P cat <page>`.",
-      .render_help_fn = dana::as_help(help_man),
+      .render_help_fn = help_man | dana::as_help,
       .step_fn        = &execute_man,
       .category       = dana::tool_category::code,
     });

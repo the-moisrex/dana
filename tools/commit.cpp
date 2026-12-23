@@ -284,7 +284,7 @@ as well, and shell completion offers only changed files.
       .summary          = "Asks the AI to write a Git commit message based on current changes. It prioritizes staged "
                           "changes (git diff --cached). If no changes are staged, it evaluates all unstaged and untracked "
                           "changes. With +apply it also commits the changes after the AI writes the message.",
-      .render_help_fn   = dana::as_help(help_commit),
+      .render_help_fn   = help_commit | dana::as_help,
       .step_fn          = &execute_commit,
       .complete_fn      = &completion::write_changed_file_values,
       .finalize         = &finalize_commit,

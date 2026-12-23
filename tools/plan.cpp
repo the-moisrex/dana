@@ -83,7 +83,7 @@ This prompt carries no data and takes no arguments: chain it after a file prompt
       .summary        = "Generates a structured plan mode prompt for an AI assistant. The AI is instructed "
                         "to ask clarifying questions, analyze the code in the prompt, and produce a detailed "
                         "implementation plan before writing any code.",
-      .render_help_fn = dana::as_help(help_plan),
+      .render_help_fn = help_plan | dana::as_help,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::code,
     });

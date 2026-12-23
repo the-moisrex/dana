@@ -19,7 +19,7 @@ constexpr std::string_view summary = R"PROMPT(Ask the AI to analyze and improve 
 DANA_TOOL({
   .name           = "optimize-prompt",
   .summary        = summary,
-  .render_help_fn = dana::as_help(summary),
+  .render_help_fn = summary | dana::as_help,
   .step_fn        = prompt | dana::as_prompt,
   .category       = dana::tool_category::code,
 });

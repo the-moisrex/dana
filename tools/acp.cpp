@@ -220,7 +220,7 @@ policy engine, so the remote agent cannot widen what this machine allows.
     DANA_TOOL({
       .name           = "acp",
       .summary        = "Connect to an external ACP agent, run a prompt, and stream its updates.",
-      .render_help_fn = dana::as_help(help_acp),
+      .render_help_fn = help_acp | dana::as_help,
       .step_fn        = &execute_acp,
       .category       = dana::tool_category::ai,
     });

@@ -209,7 +209,7 @@ Options:
       .summary        = "Runs `bin/run` with the provided arguments and builds a debugging prompt from its output. If "
                         "stdin is piped in, it debugs the piped run output instead.",
       .tool_summary   = "Runs `bin/run` with the provided arguments and builds a debugging prompt from its output.",
-      .render_help_fn = dana::as_help(help_run),
+      .render_help_fn = help_run | dana::as_help,
       .step_fn        = &execute_run,
       .complete_fn    = &complete_run,
       .declare        = &declare_run,

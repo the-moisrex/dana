@@ -50,7 +50,7 @@ Builds a prompt for reviewing C++ code from stdin.
     DANA_TOOL({
       .name           = "cpp.review",
       .summary        = "Builds a prompt for reviewing C++ code from stdin.",
-      .render_help_fn = dana::as_help(help_cpp_reviewer),
+      .render_help_fn = help_cpp_reviewer | dana::as_help,
       .step_fn        = &execute_cpp_reviewer,
       .category       = dana::tool_category::code,
     });

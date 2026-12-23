@@ -45,7 +45,7 @@ Examples:
         "The pre-open and continuous-trading session times for every Tehran Stock Exchange (TSE) and Iran Fara Bourse "
         "(IFB) instrument category, plus the Sat–Wed trading week. Reference data for reasoning about trading hours; "
         "works standalone or chained onto a data prompt.",
-      .render_help_fn = dana::as_help(help_tse_times),
+      .render_help_fn = help_tse_times | dana::as_help,
       .step_fn        = prompt | dana::as_prompt,
       .category       = dana::tool_category::tse,
     });

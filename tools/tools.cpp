@@ -491,7 +491,7 @@ See also: `.list` (short descriptions), `.list.tools` (full help),
     DANA_TOOL({
       .name           = "tools",
       .summary        = "Describe the prompt catalog as tool schemas (markdown, JSON Schema or names).",
-      .render_help_fn = dana::as_help(help_tools),
+      .render_help_fn = help_tools | dana::as_help,
       .step_fn        = &execute_tools,
       .category       = dana::tool_category::catalog,
     });

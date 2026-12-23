@@ -627,7 +627,7 @@ Examples:
     DANA_TOOL({
       .name           = "length",
       .summary        = "Set the answer length (or shape) the AI should target, roughly or exactly.",
-      .render_help_fn = dana::as_help(help_length),
+      .render_help_fn = help_length | dana::as_help,
       .step_fn        = &execute_length,
       .complete_fn    = &complete_length,
       .category       = dana::tool_category::core,

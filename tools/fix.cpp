@@ -24,7 +24,7 @@ Prefer minimal, surgical changes over broad rewrites.
     DANA_TOOL({
       .name           = "fix",
       .summary        = summary,
-      .render_help_fn = dana::as_help(summary),
+      .render_help_fn = summary | dana::as_help,
       .step_fn        = prompt | dana::as_prompt,
       .declare        = &declare_fix,
       .category       = dana::tool_category::code,

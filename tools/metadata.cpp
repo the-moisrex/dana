@@ -65,7 +65,7 @@ Options:
       .name           = "metadata",
       .summary        = "Analyze the provided inputs and generate structured metadata representing "
                         "them.",
-      .render_help_fn = dana::as_help(help_metadata),
+      .render_help_fn = help_metadata | dana::as_help,
       .step_fn        = &execute_metadata,
       .complete_fn    = &complete_metadata,
       .category       = dana::tool_category::other,

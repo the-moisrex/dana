@@ -16,7 +16,7 @@ constexpr std::string_view summary = R"PROMPT(Hoist invariant if statements out 
 DANA_TOOL({
   .name           = "hoist-if",
   .summary        = summary,
-  .render_help_fn = dana::as_help(summary),
+  .render_help_fn = summary | dana::as_help,
   .step_fn        = prompt | dana::as_prompt,
   .category       = dana::tool_category::code,
 });

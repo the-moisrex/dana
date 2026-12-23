@@ -618,7 +618,7 @@ manage the store.
     DANA_TOOL({
       .name           = "stash.list",
       .summary        = "List the saved chain snapshots, newest first.",
-      .render_help_fn = dana::as_help(help_stash_list),
+      .render_help_fn = help_stash_list | dana::as_help,
       .step_fn        = &execute_stash_list,
       .record         = false,
       .category       = dana::tool_category::core,
@@ -627,7 +627,7 @@ manage the store.
     DANA_TOOL({
       .name           = "stash.show",
       .summary        = "Print one saved chain snapshot's context.",
-      .render_help_fn = dana::as_help(help_stash_show),
+      .render_help_fn = help_stash_show | dana::as_help,
       .step_fn        = &execute_stash_show,
       .complete_fn    = &complete_stash_names,
       .record         = false,
@@ -637,7 +637,7 @@ manage the store.
     DANA_TOOL({
       .name           = "stash.drop",
       .summary        = "Remove a saved chain snapshot.",
-      .render_help_fn = dana::as_help(help_stash_drop),
+      .render_help_fn = help_stash_drop | dana::as_help,
       .step_fn        = &execute_stash_drop,
       .complete_fn    = &complete_stash_names,
       .record         = false,

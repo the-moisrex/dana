@@ -156,7 +156,7 @@ whole tree must stay clang-format clean. `CMakePresets.json` also provides
   });
   ```
 
-  A tool whose help is static text can register `dana::as_help(help_text)`
+  A tool whose help is static text can register `help_text | dana::as_help`
   instead of a function.
 
   `DANA_TOOL` expands to an anonymous-namespace `bool const` whose initializer

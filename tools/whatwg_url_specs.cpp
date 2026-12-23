@@ -76,7 +76,7 @@ Options:
     DANA_TOOL({
       .name    = "whatwg-url-specs",
       .summary = "Fetches relevant sections of the WHATWG URL specification and adds them to the prompt context.",
-      .render_help_fn = dana::as_help(help_whatwg_url_specs),
+      .render_help_fn = help_whatwg_url_specs | dana::as_help,
       .step_fn        = &execute_whatwg_url_specs,
       .category       = dana::tool_category::code,
     });

@@ -89,7 +89,7 @@ Options:
       .name           = "expect",
       .summary        = "State the exact response shape the AI should return and publish it for the following "
                         "extraction stage.",
-      .render_help_fn = dana::as_help(help_expect),
+      .render_help_fn = help_expect | dana::as_help,
       .step_fn        = &execute_expect,
       .complete_fn    = &extract::complete_selector,
       .category       = dana::tool_category::core,

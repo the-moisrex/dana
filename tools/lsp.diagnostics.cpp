@@ -131,7 +131,7 @@ Options:
     DANA_TOOL({
       .name           = "lsp.diagnostics",
       .summary        = "Print the diagnostics the language server reports for the given files.",
-      .render_help_fn = dana::as_help(help_lsp_diagnostics),
+      .render_help_fn = help_lsp_diagnostics | dana::as_help,
       .step_fn        = &execute_lsp_diagnostics,
       .category       = dana::tool_category::code,
       .required       = access::lsp,

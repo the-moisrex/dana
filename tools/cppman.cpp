@@ -68,7 +68,7 @@ Options:
       .name           = "cppman",
       .summary        = "Fetches C++ documentation for the specified standard library components using `cppman` "
                         "(which pulls from cppreference.com) and appends it to the prompt context.",
-      .render_help_fn = dana::as_help(help_cppman),
+      .render_help_fn = help_cppman | dana::as_help,
       .step_fn        = &execute_cppman,
       .category       = dana::tool_category::code,
     });

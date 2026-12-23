@@ -129,7 +129,7 @@ reads issue context from stdin or produces a generic implementation prompt.
       .summary        = "Fetch a GitHub issue and generate a prompt asking the AI to implement it. Uses `gh issue "
                         "view` to retrieve issue details. If `gh` is unavailable, reads issue context from stdin "
                         "or produces a generic implementation prompt.",
-      .render_help_fn = dana::as_help(help_gh_issue),
+      .render_help_fn = help_gh_issue | dana::as_help,
       .step_fn        = &execute_gh_issue,
       .category       = dana::tool_category::git,
     });

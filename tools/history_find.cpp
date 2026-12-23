@@ -359,7 +359,7 @@ Examples:
     DANA_TOOL({
       .name    = "history.find",
       .summary = "Search recorded prompt runs — segment text and command lines — case-insensitively or by regex.",
-      .render_help_fn = dana::as_help(help_history_find),
+      .render_help_fn = help_history_find | dana::as_help,
       .step_fn        = &execute_history_find,
       .complete_fn    = &complete_find,
       .record         = false,

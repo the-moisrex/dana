@@ -234,7 +234,7 @@ Options:
       .name = "yt",
       .summary =
         "Builds an article-writing prompt from stdin, fetching subtitles from a URL or a downloaded media file.",
-      .render_help_fn = dana::as_help(help_yt),
+      .render_help_fn = help_yt | dana::as_help,
       .step_fn        = &execute_yt,
       .category       = dana::tool_category::other,
     });

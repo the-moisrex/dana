@@ -178,7 +178,7 @@ Options:
         "ISIN (e.g. IRT1DARA0001), a TSETMC insCode, an easytrader/tsetmc/codal URL, or a composite "
         "`فولاد-IRO1FOLD0001` token — all resolved through `tse.resolve`; with no argument the other `.tse*` data "
         "prompts in the chain are searched, then the clipboard.",
-      .render_help_fn = dana::as_help(help_tse_codal),
+      .render_help_fn = help_tse_codal | dana::as_help,
       .step_fn        = &execute_tse_codal,
       .complete_fn    = &tse_data::complete_instrument,
       .declare        = &tse_data::declare_identifier,

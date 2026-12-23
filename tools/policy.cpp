@@ -165,7 +165,7 @@ cannot redirect the reset. Project and environment rules are untouched.
     DANA_TOOL({
       .name           = "policy.list",
       .summary        = "Print the effective command policy with each rule's source and verdict.",
-      .render_help_fn = dana::as_help(help_policy_list),
+      .render_help_fn = help_policy_list | dana::as_help,
       .step_fn        = &execute_policy_list,
       .category       = dana::tool_category::core,
     });
@@ -174,7 +174,7 @@ cannot redirect the reset. Project and environment rules are untouched.
     DANA_TOOL({
       .name           = "policy.reset",
       .summary        = "Clear the user command policy file (atomic, 0600, symlink-safe).",
-      .render_help_fn = dana::as_help(help_policy_reset),
+      .render_help_fn = help_policy_reset | dana::as_help,
       .step_fn        = &execute_policy_reset,
       .category       = dana::tool_category::core,
     });

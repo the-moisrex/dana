@@ -705,7 +705,7 @@ as well, and shell completion offers only changed files.
     DANA_TOOL({
       .name             = "verify",
       .summary          = "Verify uncommitted changes in the current Git repository for correctness.",
-      .render_help_fn   = dana::as_help(help_verify),
+      .render_help_fn   = help_verify | dana::as_help,
       .step_fn          = &execute_verify,
       .complete_fn      = &completion::write_changed_file_values,
       .files            = file_effect::embeds,

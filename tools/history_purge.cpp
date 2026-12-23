@@ -226,7 +226,7 @@ Examples:
     DANA_TOOL({
       .name           = "history.purge",
       .summary        = "Delete recorded prompt runs by age, count or total size (with --dry-run).",
-      .render_help_fn = dana::as_help(help_history_purge),
+      .render_help_fn = help_history_purge | dana::as_help,
       .step_fn        = &execute_history_purge,
       .complete_fn    = &complete_purge,
       .record         = false,

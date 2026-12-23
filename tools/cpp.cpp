@@ -82,7 +82,7 @@ If C++ compiler errors are detected on stdin, it automatically simplifies the pr
       .name           = "cpp",
       .summary        = "Builds a prompt for generating or editing C++ code. If C++ compiler errors are detected on "
                         "stdin, it automatically simplifies the prompt to focus on fixing the compilation issues.",
-      .render_help_fn = dana::as_help(help_cpp),
+      .render_help_fn = help_cpp | dana::as_help,
       .step_fn        = &execute_cpp,
       .category       = dana::tool_category::code,
     });

@@ -11,7 +11,7 @@ constexpr std::string_view help = "Simplify code while preserving its existing b
 DANA_TOOL({
   .name           = "simplify",
   .summary        = help,
-  .render_help_fn = dana::as_help(help),
+  .render_help_fn = help | dana::as_help,
   .step_fn        = prompt | dana::as_prompt,
   .category       = dana::tool_category::code,
 });

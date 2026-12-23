@@ -28,7 +28,7 @@ constexpr std::string_view summary = "Find places where the code violates backwa
 DANA_TOOL({
   .name           = "compat",
   .summary        = summary,
-  .render_help_fn = dana::as_help(summary),
+  .render_help_fn = summary | dana::as_help,
   .step_fn        = prompt | dana::as_prompt,
   .category       = dana::tool_category::code,
 });

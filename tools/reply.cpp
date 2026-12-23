@@ -71,7 +71,7 @@ reports that there is nothing to reply to.
     DANA_TOOL({
       .name           = "reply",
       .summary        = "Reply with the last .ai.*/.chat.* used in this session.",
-      .render_help_fn = dana::as_help(help_reply),
+      .render_help_fn = help_reply | dana::as_help,
       .step_fn        = &execute_reply,
       .role           = chain_role::sink,
       .category       = dana::tool_category::ai,

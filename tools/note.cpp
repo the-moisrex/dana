@@ -68,7 +68,7 @@ Options:
     DANA_TOOL({
       .name           = "note",
       .summary        = "Add a note to the prompt.",
-      .render_help_fn = dana::as_help(help_note),
+      .render_help_fn = help_note | dana::as_help,
       .step_fn        = &note,
       .category       = dana::tool_category::core,
     });

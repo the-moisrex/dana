@@ -130,7 +130,7 @@ Options:
       .name              = "cli",
       .summary           = "Executes the given CLI command and appends its output. Useful for "
                            "appending the output of arbitrary commands to your prompt chain.",
-      .render_help_fn    = dana::as_help(help_cli),
+      .render_help_fn    = help_cli | dana::as_help,
       .step_fn           = &execute_cli,
       .permission_action = "shell",
       .input             = schema::make_input(

@@ -147,7 +147,7 @@ Examples:
     DANA_TOOL({
       .name           = "clipboard",
       .summary        = "Read from the clipboard and embed the content as context for the AI.",
-      .render_help_fn = dana::as_help(help_clipboard),
+      .render_help_fn = help_clipboard | dana::as_help,
       .step_fn        = &execute_clipboard,
       .category       = dana::tool_category::core,
       .required       = access::clipboard_read,
@@ -157,7 +157,7 @@ Examples:
     DANA_TOOL({
       .name           = "c.p",
       .summary        = "Paste alias for `.clipboard`: read the clipboard and embed the content as context.",
-      .render_help_fn = dana::as_help(help_cp),
+      .render_help_fn = help_cp | dana::as_help,
       .step_fn        = &execute_cp,
       .category       = dana::tool_category::core,
       .required       = access::clipboard_read,

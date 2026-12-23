@@ -186,7 +186,7 @@ Options:
       .name           = "delegate",
       .summary        = "Generates a ready-to-run `prompt` command line that bundles all the context needed to ask "
                         "another AI for help with a coding problem.",
-      .render_help_fn = dana::as_help(help_delegate),
+      .render_help_fn = help_delegate | dana::as_help,
       .step_fn        = &execute_delegate,
       .category       = dana::tool_category::core,
     });

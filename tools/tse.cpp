@@ -52,7 +52,7 @@ already contain a Codal block still render it; new ones contain market data only
     // with فخوز"`). The analysis prompt is a separate, data-free lens:
     // `prompt .tse فولاد .tse.analyze`.
     static node_task execute_tse() {
-        auto config = tse_data::parse_args("tse", dana::as_help(help_tse));
+        auto config = tse_data::parse_args("tse", help_tse | dana::as_help);
         if (config.failed) {
             throw tool_error{config.exit_code, std::move(config.error), ""};
         }
@@ -90,7 +90,7 @@ already contain a Codal block still render it; new ones contain market data only
         "no argument the other `.tse*` data prompts in the chain are searched, then the clipboard. One or more "
         "`.stock` snapshot files "
         "are rendered from cache instead, warning when a snapshot is older than 24 hours.",
-      .render_help_fn = dana::as_help(help_tse),
+      .render_help_fn = help_tse | dana::as_help,
       .step_fn        = &execute_tse,
       .complete_fn    = &tse_data::complete_instrument,
       .declare        = &tse_data::declare_identifier,
