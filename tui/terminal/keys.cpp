@@ -73,7 +73,7 @@ namespace dana::tui {
             if (offset >= text.size()) {
                 return 0;
             }
-            std::uint8_t const lead = static_cast<std::uint8_t>(text[offset]);
+            auto const lead = static_cast<std::uint8_t>(text[offset]);
             if (lead < 0x80U) {
                 length = 1;
                 return lead;
@@ -97,7 +97,7 @@ namespace dana::tui {
                 return 0;
             }
             for (std::size_t index = 1; index < count; ++index) {
-                std::uint8_t const next = static_cast<std::uint8_t>(text[offset + index]);
+                auto const next = static_cast<std::uint8_t>(text[offset + index]);
                 if ((next & 0xC0U) != 0x80U) {
                     length = 1;
                     return U'\uFFFD';
@@ -166,7 +166,10 @@ namespace dana::tui {
             out.motion       = (button & 32) != 0;
             out.button       = button & 3;
             out.wheel        = (button & 64) != 0;
-            out.wheel_dir    = out.wheel ? ((button & 1) != 0 ? 1 : -1) : 0;
+            out.wheel_dir    = 0;
+            if (out.wheel) {
+                out.wheel_dir = (button & 1) != 0 ? 1 : -1;
+            }
             return true;
         }
 
@@ -236,7 +239,7 @@ namespace dana::tui {
             return true;
         }
 
-        std::uint8_t const first = static_cast<std::uint8_t>(buffer_[0]);
+        auto const first = static_cast<std::uint8_t>(buffer_[0]);
 
         if (first == 0x1B) {
             if (buffer_.size() == 1) {
@@ -259,7 +262,7 @@ namespace dana::tui {
                 // CSI: parameters then a final byte in 0x40..0x7E.
                 std::size_t final_index = 2;
                 while (final_index < buffer_.size()) {
-                    std::uint8_t const byte = static_cast<std::uint8_t>(buffer_[final_index]);
+                    auto const byte = static_cast<std::uint8_t>(buffer_[final_index]);
                     if (byte >= 0x40U && byte <= 0x7EU) {
                         break;
                     }
@@ -268,8 +271,8 @@ namespace dana::tui {
                 if (final_index >= buffer_.size()) {
                     return false;
                 }
-                char const       final = buffer_[final_index];
-                std::string_view params(buffer_.data() + 2, final_index - 2);
+                char const             final = buffer_[final_index];
+                std::string_view const params(buffer_.data() + 2, final_index - 2);
                 consumed = final_index + 1;
 
                 if ((final == 'M' || final == 'm') && !params.empty() && params.front() == '<') {

@@ -133,7 +133,7 @@ namespace dana::ai {
         // dropped by code point, so the skip counts must too (Persian/Chinese answers).
         std::size_t codepoint_length(std::string_view text) {
             std::size_t count = 0;
-            for (char byte : text) {
+            for (char const byte : text) {
                 if ((static_cast<std::uint8_t>(byte) & 0xC0U) != 0x80U) {
                     ++count;
                 }
@@ -312,9 +312,9 @@ namespace dana::ai {
                         if (!fragment.is_object()) {
                             continue;
                         }
-                        std::string kind = kind_of(fragment);
-                        std::string text = string_or(fragment, "content");
-                        auto const  skip = skip_.find(kind);
+                        std::string const kind = kind_of(fragment);
+                        std::string       text = string_or(fragment, "content");
+                        auto const        skip = skip_.find(kind);
                         if (skip != skip_.end() && skip->second > 0) {
                             auto const drop =
                               std::min<std::size_t>(static_cast<std::size_t>(skip->second), codepoint_length(text));
@@ -468,13 +468,15 @@ namespace dana::ai {
             [[nodiscard]] std::string pow_header(std::vector<std::pair<std::string, std::string>> const& headers,
                                                  std::string_view target_path) const {
                 http_request request;
-                request.url       = info_.origin + std::string(kChallengePath);
-                request.method    = "POST";
-                request.json_body = json{
-                  {"target_path",
-                   std::string(
-                     target_path)}
-                }.dump();
+                request.url    = info_.origin + std::string(kChallengePath);
+                request.method = "POST";
+                request.json_body =
+                  json{
+                    {
+                     "target_path", std::string(target_path),
+                     },
+                }
+                    .dump();
                 request.timeout_seconds = 60;
                 apply_headers(request, headers);
                 json challenge = biz(request_json(request));
@@ -489,12 +491,7 @@ namespace dana::ai {
                 std::int64_t const difficulty = integer_or(challenge, "difficulty", 1);
                 std::string const  value      = string_or(challenge, "challenge");
                 std::int64_t const answer     = pow::solve_deepseek(salt, expire_at, difficulty, value);
-                return pow::deepseek_response(
-                  salt,
-                  value,
-                  string_or(challenge, "signature"),
-                  answer,
-                  std::string(target_path));
+                return pow::deepseek_response(salt, value, string_or(challenge, "signature"), answer, target_path);
             }
 
             // Upload one attachment and wait for it to become referenceable.

@@ -30,14 +30,14 @@ namespace {
     }
 
     void check_contains(std::string_view haystack, std::string_view needle, std::string_view what) {
-        if (haystack.find(needle) == std::string_view::npos) {
+        if (!haystack.contains(needle)) {
             std::cerr << "FAIL: " << what << "\n  missing: " << needle << '\n';
             ++failures;
         }
     }
 
     void check_absent(std::string_view haystack, std::string_view needle, std::string_view what) {
-        if (haystack.find(needle) != std::string_view::npos) {
+        if (haystack.contains(needle)) {
             std::cerr << "FAIL: " << what << "\n  unexpected: " << needle << '\n';
             ++failures;
         }
@@ -49,18 +49,18 @@ namespace {
         dana::stdin_source in;
 
         [[nodiscard]] dana::basic_context make() {
-            return dana::basic_context("test", dana::text::string_views{}, prior, env, in, "do the thing");
+            return {"test", dana::text::string_views{}, prior, env, in, "do the thing"};
         }
     };
 
     void test_system_user_split() {
-        fixture             ctx;
-        auto                v = ctx.make();
-        dana::dynamic_scope scope{v};
+        fixture                   ctx;
+        auto                      v = ctx.make();
+        dana::dynamic_scope const scope{v};
 
-        dana::agents::toolset    tools;
-        dana::alias::table const aliases;
-        std::string_view const   instructions = "You are a test agent.";
+        dana::agents::toolset const tools;
+        dana::alias::table const    aliases;
+        std::string_view const      instructions = "You are a test agent.";
 
         auto const system = dana::agents::build_agent_system(tools, aliases, true, instructions, "", false);
         auto const user   = dana::agents::build_agent_user(tools, aliases, true, "", true, false);
@@ -78,13 +78,13 @@ namespace {
     }
 
     void test_combined_message_matches_split() {
-        fixture             ctx;
-        auto                v = ctx.make();
-        dana::dynamic_scope scope{v};
+        fixture                   ctx;
+        auto                      v = ctx.make();
+        dana::dynamic_scope const scope{v};
 
-        dana::agents::toolset    tools;
-        dana::alias::table const aliases;
-        std::string_view const   instructions = "You are a test agent.";
+        dana::agents::toolset const tools;
+        dana::alias::table const    aliases;
+        std::string_view const      instructions = "You are a test agent.";
 
         auto const combined =
           dana::agents::build_agent_message(tools, aliases, false, "", true, false, instructions, "", false);
@@ -95,13 +95,13 @@ namespace {
     }
 
     void test_catalog_only_in_text_user() {
-        fixture             ctx;
-        auto                v = ctx.make();
-        dana::dynamic_scope scope{v};
+        fixture                   ctx;
+        auto                      v = ctx.make();
+        dana::dynamic_scope const scope{v};
 
-        dana::agents::toolset    tools;
-        dana::alias::table const aliases;
-        std::string const        catalog = "### Tool: read\nread a file\n";
+        dana::agents::toolset const tools;
+        dana::alias::table const    aliases;
+        std::string const           catalog = "### Tool: read\nread a file\n";
 
         auto const native_user = dana::agents::build_agent_user(tools, aliases, true, catalog, true, true);
         check_absent(native_user, "### Tool: read", "native user: no text catalog");
@@ -114,17 +114,18 @@ namespace {
         using nlohmann::json;
         json messages = json::array();
         messages.push_back({
-          {      "role","assistant" },
-          {"tool_calls",
-           json::array({
-           {{"id", "call_a"}, {"type", "function"}, {"function", {{"name", "read"}, {"arguments", "{}"}}}},
-           {{"id", "call_b"}, {"type", "function"}, {"function", {{"name", "read"}, {"arguments", "{}"}}}},
-           })},
+          {"role", "assistant"},
+          {
+           "tool_calls", json::array({
+              {{"id", "call_a"}, {"type", "function"}, {"function", {{"name", "read"}, {"arguments", "{}"}}}},
+              {{"id", "call_b"}, {"type", "function"}, {"function", {{"name", "read"}, {"arguments", "{}"}}}},
+            }),
+           },
         });
         messages.push_back({
           {        "role",   "tool"},
           {"tool_call_id", "call_a"},
-          {     "content",     "ok"}
+          {     "content",     "ok"},
         });
 
         auto const repaired = dana::ai::transcript::repair(messages);
@@ -138,19 +139,20 @@ namespace {
         json messages = json::array();
         messages.push_back({
           {   "role", "user"},
-          {"content",   "hi"}
+          {"content",   "hi"},
         });
         messages.push_back({
-          {      "role","assistant" },
-          {"tool_calls",
-           json::array({
-           {{"id", "call_a"}, {"type", "function"}, {"function", {{"name", "read"}, {"arguments", "{}"}}}},
-           })},
+          {"role", "assistant"},
+          {
+           "tool_calls", json::array({
+              {{"id", "call_a"}, {"type", "function"}, {"function", {{"name", "read"}, {"arguments", "{}"}}}},
+            }),
+           },
         });
         messages.push_back({
           {        "role",   "tool"},
           {"tool_call_id", "call_a"},
-          {     "content",     "ok"}
+          {     "content",     "ok"},
         });
 
         auto const trimmed = dana::ai::transcript::trim(messages, 1);
@@ -159,14 +161,14 @@ namespace {
     }
 
     void test_tool_guidance_follows_toolset() {
-        fixture             ctx;
-        auto                v = ctx.make();
-        dana::dynamic_scope scope{v};
+        fixture                   ctx;
+        auto                      v = ctx.make();
+        dana::dynamic_scope const scope{v};
 
         dana::alias::table const aliases;
         std::string_view const   instructions = "You are a coding agent.";
 
-        dana::agents::toolset editing;
+        dana::agents::toolset const editing;
         auto const writable = dana::agents::build_agent_system(editing, aliases, true, instructions, "", false);
         check_contains(writable, "coding agent", "build: native instructions");
         check_contains(writable, "may modify files", "build: writable variant");

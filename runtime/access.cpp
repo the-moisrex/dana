@@ -51,7 +51,7 @@ namespace dana {
            {.name = "mcp", .value = access::mcp},
            {.name = "lsp", .value = access::lsp},
            {.name = "todo", .value = access::todo},
-           }
+           },
         };
 
         bool is_atom(access const value) {

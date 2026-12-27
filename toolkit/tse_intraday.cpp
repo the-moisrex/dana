@@ -17,6 +17,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <regex>
 #include <set>
 #include <string>
@@ -56,7 +57,8 @@ namespace dana::toolkit::tse {
           "spread_rial",
           "bid_depth_shares",
           "ask_depth_shares",
-          "depth_imbalance_pct"};
+          "depth_imbalance_pct",
+        };
         constexpr std::array<std::string_view, 7> extra_names =
           {"book", "orders", "opening", "stats", "index", "breadth", "flow"};
 
@@ -74,11 +76,11 @@ namespace dana::toolkit::tse {
             std::string out;
             out.reserve(int_part.size() + int_part.size() / 3 + frac_part.size() + sign.size());
             int count = 0;
-            for (auto it = int_part.rbegin(); it != int_part.rend(); ++it) {
+            for (char const it : std::views::reverse(int_part)) {
                 if (count != 0 && count % 3 == 0) {
                     out.push_back(',');
                 }
-                out.push_back(*it);
+                out.push_back(it);
                 ++count;
             }
             std::reverse(out.begin(), out.end());
@@ -128,7 +130,7 @@ namespace dana::toolkit::tse {
             };
 
             static constexpr std::array<scale, 3> scales = {
-              {{1e9, "bn"}, {1e6, "m"}, {1e3, "k"}}
+              {{.size = 1e9, .suffix = "bn"}, {.size = 1e6, .suffix = "m"}, {.size = 1e3, .suffix = "k"}},
             };
             for (auto const& entry : scales) {
                 if (magnitude >= entry.size) {
@@ -150,7 +152,12 @@ namespace dana::toolkit::tse {
             };
 
             static constexpr std::array<scale, 4> scales = {
-              {{1e15, "e15"}, {1e12, "T"}, {1e9, "bn"}, {1e6, "m"}}
+              {
+               {.size = 1e15, .suffix = "e15"},
+               {.size = 1e12, .suffix = "T"},
+               {.size = 1e9, .suffix = "bn"},
+               {.size = 1e6, .suffix = "m"},
+               },
             };
             for (auto const& entry : scales) {
                 if (magnitude >= entry.size) {
@@ -265,10 +272,18 @@ namespace dana::toolkit::tse {
         };
 
         [[nodiscard]] tehran_clock tehran_parts(std::int64_t unix_seconds) noexcept {
-            std::time_t const shifted = static_cast<std::time_t>(unix_seconds + 3LL * 3600 + 30LL * 60);
-            std::tm           out{};
+            auto const shifted = static_cast<std::time_t>(unix_seconds + 3LL * 3600 + 30LL * 60);
+            std::tm    out{};
             ::gmtime_r(&shifted, &out);
-            return {out.tm_year + 1900, out.tm_mon + 1, out.tm_mday, out.tm_hour, out.tm_min, out.tm_sec, out.tm_wday};
+            return {
+              .year    = out.tm_year + 1900,
+              .month   = out.tm_mon + 1,
+              .day     = out.tm_mday,
+              .hour    = out.tm_hour,
+              .minute  = out.tm_min,
+              .second  = out.tm_sec,
+              .weekday = out.tm_wday,
+            };
         }
 
         void sleep_seconds(double seconds) {
@@ -446,8 +461,8 @@ namespace dana::toolkit::tse {
             }
             std::map<int, bar> merged;
             for (auto const& current : bars) {
-                int const key = (current.minute / interval) * interval;
-                auto      it  = merged.find(key);
+                int const  key = (current.minute / interval) * interval;
+                auto const it  = merged.find(key);
                 if (it == merged.end()) {
                     bar copy    = current;
                     copy.minute = key;
@@ -656,7 +671,12 @@ namespace dana::toolkit::tse {
                     }
                     last                   = sample.price;
                     levels[*sample.price] += sample.volume;
-                    largest.push_back({*sample.price * sample.volume, sample.secs, *sample.price, sample.volume});
+                    largest.push_back({
+                      .value  = *sample.price * sample.volume,
+                      .secs   = sample.secs,
+                      .price  = *sample.price,
+                      .shares = sample.volume,
+                    });
                 }
                 volume   += sample.volume;
                 turnover += (sample.price ? *sample.price : 0) * sample.volume;
@@ -814,10 +834,11 @@ namespace dana::toolkit::tse {
                     rows =
                       http.api(std::format("ClosingPrice/GetClosingPriceDailyList/{}/0", code), "closingPriceDaily");
                     if (rows.is_array() && !rows.empty() && !cache_opts.no_cache) {
-                        (void) write_part("sessions/" + code,
-                                          "sessions",
-                                          json{
-                                            {"rows", rows}
+                        (void) write_part(
+                          "sessions/" + code,
+                          "sessions",
+                          json{
+                            {"rows", rows},
                         });
                     }
                 }
@@ -880,10 +901,11 @@ namespace dana::toolkit::tse {
                 auto rows = payload_rows(payload, "tradeHistory");
                 if (!rows.empty()) {
                     if (!cache_opts.no_cache && !market_day_active(now)) {
-                        (void) write_part("intraday/" + code,
-                                          greg,
-                                          json{
-                                            {"rows", rows}
+                        (void) write_part(
+                          "intraday/" + code,
+                          greg,
+                          json{
+                            {"rows", rows},
                         });
                     }
                     return rows;
@@ -1128,7 +1150,7 @@ namespace dana::toolkit::tse {
               {{70, 11}, "avg_individual_sell_volume_3m_shares"},
               {{74, 11},      "avg_legal_sell_volume_3m_shares"},
               {{78, 11},            "avg_individual_sellers_3m"},
-              {{82, 11},                 "avg_legal_sellers_3m"}
+              {{82, 11},                 "avg_legal_sellers_3m"},
             };
             json result = json::object();
             for (auto const& row : rows) {
@@ -1233,7 +1255,7 @@ namespace dana::toolkit::tse {
                     }
                     changes.push_back(json{
                       {"ins_code", scalar_text(pick(row, {"insCode"}))},
-                      {"pct", pct}
+                      {"pct", pct},
                     });
                 }
                 if (changes.empty()) {
@@ -1247,7 +1269,7 @@ namespace dana::toolkit::tse {
                       json{
                         {   "date", trade_date(greg)},
                         {"skipped",          skipped},
-                        {"changes",     changes_rows}
+                        {"changes",     changes_rows},
                     });
                 }
             }
@@ -1270,7 +1292,7 @@ namespace dana::toolkit::tse {
                     ++flat;
                 }
                 if (scalar_text(pick(item, {"ins_code"})) == code) {
-                    own = *pct;
+                    own = pct;
                 }
             }
             if (changes.empty()) {
@@ -1568,10 +1590,11 @@ namespace dana::toolkit::tse {
                 }
                 if (book_covers_session(day, updates)) {
                     if (!cache_opts.no_cache && !cache_opts.offline) {
-                        (void) write_part("books/" + code,
-                                          greg,
-                                          json{
-                                            {"updates", updates}
+                        (void) write_part(
+                          "books/" + code,
+                          greg,
+                          json{
+                            {"updates", updates},
                         });
                     }
                     day.depth_updates = std::move(updates);
@@ -1765,11 +1788,11 @@ namespace dana::toolkit::tse {
             if (options.date) {
                 auto const [jalali, greg] = parse_jalali(*options.date, "--date");
                 if (by_greg.contains(greg)) {
-                    return {{entry_of(greg, jalali)}, std::nullopt};
+                    return {.entries = {entry_of(greg, jalali)}, .wanted = std::nullopt};
                 }
                 if (greg == today.greg) {
                     if (live_ok) {
-                        return {{make(greg, jalali, true)}, std::nullopt};
+                        return {.entries = {make(greg, jalali, true)}, .wanted = std::nullopt};
                     }
                     throw error(
                       std::format("--date {}: today's session is only available live (remove --no-live)", jalali));
@@ -1805,7 +1828,7 @@ namespace dana::toolkit::tse {
                 if (entries.empty()) {
                     throw error("no trading sessions in the requested range");
                 }
-                return {std::move(entries), std::nullopt};
+                return {.entries = std::move(entries), .wanted = std::nullopt};
             }
 
             std::vector<entry> entries;
@@ -1816,7 +1839,10 @@ namespace dana::toolkit::tse {
             if (live_ok && !by_greg.contains(today.greg)) {
                 entries.push_back(make(today.greg, today.jalali, true));
             }
-            return {std::move(entries), options.days > 0 ? std::optional<int>(options.days) : std::optional<int>(1)};
+            return {
+              .entries = std::move(entries),
+              .wanted  = options.days > 0 ? std::optional<int>(options.days) : std::optional<int>(1),
+            };
         }
 
         // ------------------------------------------------------------------ rendering
@@ -1889,7 +1915,7 @@ namespace dana::toolkit::tse {
                     if (!auction.is_null()) {
                         entries.push_back(json{
                           {   "kind",          "auction"},
-                          {"summary", std::move(auction)}
+                          {"summary", std::move(auction)},
                         });
                     }
                 }
@@ -1898,7 +1924,7 @@ namespace dana::toolkit::tse {
                 if (!close.is_null() && (entries.empty() || close != get_or_null(entries.back(), "summary"))) {
                     entries.push_back(json{
                       {   "kind",          "close"},
-                      {"summary", std::move(close)}
+                      {"summary", std::move(close)},
                     });
                 }
                 return entries;
@@ -1909,7 +1935,7 @@ namespace dana::toolkit::tse {
                     live["time"] = get_or_null(day.live_quote, "time");
                     entries.push_back(json{
                       {   "kind",          "live"},
-                      {"summary", std::move(live)}
+                      {"summary", std::move(live)},
                     });
                 }
             }
@@ -2353,26 +2379,26 @@ namespace dana::toolkit::tse {
             lines.push_back(std::format("Fetched at: {}", scalar_text(get_or_null(result, "fetched_at"))));
             lines.push_back(std::format("Market session open by schedule: {}",
                                         scalar_text(get_or_null(result, "market_session_open"))));
-            lines.push_back("Prices and traded value are in rial, volume in shares.");
-            lines.push_back(
+            lines.emplace_back("Prices and traded value are in rial, volume in shares.");
+            lines.emplace_back(
               "Not published by TSETMC: per-minute حقیقی/حقوقی (only the day-level breakdown shown below), "
               "closing-auction detail (قیمت پایانی is a volume-weighted average, not an auction print), and "
               "per-instrument NAV history (only the current NAV is exposed).");
             if (truthy(get_or_null(result, "depth"))) {
-                lines.push_back(
+                lines.emplace_back(
                   "Order-book depth: 5 levels only, from TSETMC's level-update stream; published per day after the "
                   "close (the live session shows the current snapshot) and available for roughly the last two months.");
             }
             if (truthy(get_or_null(result, "flow"))) {
-                lines.push_back(
+                lines.emplace_back(
                   "Buy/sell-initiated volume is an estimate: TSETMC publishes no aggressor flag, so each trade is "
                   "classified against the best bid/ask at that moment and the leftovers are reported, not guessed.");
             }
             auto const mode = scalar_text(get_or_null(result, "mode"));
             if (mode == "ticks") {
-                lines.push_back("Rows: every trade (raw tape)");
+                lines.emplace_back("Rows: every trade (raw tape)");
             } else if (mode == "profile") {
-                lines.push_back("Rows: price-level volume profile");
+                lines.emplace_back("Rows: price-level volume profile");
             } else if (mode == "ladder") {
                 lines.push_back(std::format(
                   "Rows: 5-level order book at {}-minute boundaries (the cumulative columns "
@@ -2386,7 +2412,7 @@ namespace dana::toolkit::tse {
                 parts.emplace_back(truthy(get_or_null(result, "collapsed")) ? "collapsed" : "not collapsed");
                 lines.push_back("Rows: " + join(parts, ", "));
                 if (truthy(get_or_null(result, "collapsed"))) {
-                    lines.push_back(
+                    lines.emplace_back(
                       "Collapsed: consecutive identical-OHLC bars merged; the `bars` column is how many "
                       "bars each row merged (1 = untouched).");
                 }
@@ -2440,7 +2466,7 @@ namespace dana::toolkit::tse {
                 lines.push_back(
                   std::format("## {} — {}  (source: {})", label, scalar_text(get_or_null(day, "date")), source));
                 if (mode == "bars" && as_int(get_or_null(day, "native_interval")).value_or(0) == 2) {
-                    lines.push_back(
+                    lines.emplace_back(
                       "Bar resolution: 2-minute (TSETMC's native intraday fallback; per-bar trade count "
                       "is not published)");
                 }
@@ -2451,9 +2477,12 @@ namespace dana::toolkit::tse {
                         lines.push_back(std::move(official_text));
                     }
                 }
-                for (auto text : {session_line(get_or_null(day, "session"), official, get_or_null(day, "live_quote")),
-                                  structure_line(get_or_null(day, "session")),
-                                  prints_line(get_or_null(day, "session"))})
+                for (auto text :
+                     {
+                       session_line(get_or_null(day, "session"), official, get_or_null(day, "live_quote")),
+                       structure_line(get_or_null(day, "session")),
+                       prints_line(get_or_null(day, "session")),
+                     })
                 {
                     if (!text.empty()) {
                         lines.push_back(std::move(text));
@@ -2513,17 +2542,17 @@ namespace dana::toolkit::tse {
                         lines.push_back(std::move(limit_text));
                     }
                 }
-                lines.push_back("```csv");
+                lines.emplace_back("```csv");
                 lines.push_back(csv_text(get_or_null(day, "columns"), get_or_null(day, "rows")));
-                lines.push_back("```");
+                lines.emplace_back("```");
             }
             auto const errors = get_or_null(result, "errors");
             if (errors.is_object() && !errors.empty()) {
                 lines.emplace_back();
-                lines.push_back("## Missing or failed sources / داده‌های ناموجود");
-                lines.push_back("```json");
+                lines.emplace_back("## Missing or failed sources / داده‌های ناموجود");
+                lines.emplace_back("```json");
                 lines.push_back(dump_compact(errors));
-                lines.push_back("```");
+                lines.emplace_back("```");
             }
             return join(lines, "\n");
         }
@@ -2580,9 +2609,11 @@ namespace dana::toolkit::tse {
         auto const        clock      = tehran_parts(now);
         std::string const today_greg = std::format("{:04d}{:02d}{:02d}", clock.year, clock.month, clock.day);
         today_info const  today{
-          today_greg,
-          trade_date(json(today_greg)),
-          clock.weekday == 6 || clock.weekday == 0 || clock.weekday == 1 || clock.weekday == 2 || clock.weekday == 3};
+          .greg   = today_greg,
+          .jalali = trade_date(json(today_greg)),
+          .trading =
+            clock.weekday == 6 || clock.weekday == 0 || clock.weekday == 1 || clock.weekday == 2 || clock.weekday == 3,
+        };
 
         auto const [entries, wanted] = select_entries(sessions, options, today);
         if (entries.empty()) {
@@ -2899,7 +2930,7 @@ namespace dana::toolkit::tse {
             latest_session    = json{
               {"volume", get_or_null(quote, "volume")},
               {"trades", get_or_null(quote, "trades")},
-              {"buyers", buyers}
+              {"buyers", buyers},
             };
         } else if (!statistics.is_null()) {
             for (auto const& item : rendered) {
@@ -2911,7 +2942,7 @@ namespace dana::toolkit::tse {
                     latest_session    = json{
                       {"volume", get_or_null(official, "volume")},
                       {"trades", get_or_null(official, "trades")},
-                      {"buyers", buyers}
+                      {"buyers", buyers},
                     };
                     break;
                 }
@@ -2925,12 +2956,10 @@ namespace dana::toolkit::tse {
         if (any_book) {
             used.emplace_back("book");
             bool const any_auction = std::any_of(rendered.begin(), rendered.end(), [](json const& item) {
-                for (auto const& entry : get_or_null(item, "book")) {
-                    if (scalar_text(get_or_null(entry, "kind")) == "auction") {
-                        return true;
-                    }
-                }
-                return false;
+                auto const book = get_or_null(item, "book");
+                return std::any_of(book.begin(), book.end(), [](json const& entry) {
+                    return scalar_text(get_or_null(entry, "kind")) == "auction";
+                });
             });
             if (any_auction) {
                 used.emplace_back("opening");
@@ -2990,7 +3019,7 @@ namespace dana::toolkit::tse {
         result["limits"]              = limits;
         result["extras"]              = json{
           {   "used",    used},
-          {"skipped", skipped}
+          {"skipped", skipped},
         };
         result["days"]   = rendered;
         result["errors"] = errors;

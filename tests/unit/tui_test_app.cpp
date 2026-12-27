@@ -100,7 +100,7 @@ namespace {
             auto const        end  = text.find('\n', start);
             std::string const line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
             if (line.find("×") != std::string::npos || line.find("‹") != std::string::npos ||
-                line.find("›") != std::string::npos || line.find("+") != std::string::npos)
+                line.find("›") != std::string::npos || line.find('+') != std::string::npos)
             {
                 return {line, row};
             }
@@ -282,8 +282,8 @@ namespace {
                 ui.handle_key(shift_enter);
             }
             ui.handle_key(character(U'L'));
-            ui.handle_key(character(static_cast<char32_t>(U'0' + line / 10)));
-            ui.handle_key(character(static_cast<char32_t>(U'0' + line % 10)));
+            ui.handle_key(character(static_cast<char32_t>(U'0' + static_cast<char32_t>(line / 10))));
+            ui.handle_key(character(static_cast<char32_t>(U'0' + static_cast<char32_t>(line % 10))));
         }
 
         screen frame(80, 24);
@@ -309,7 +309,7 @@ namespace {
             acp::client client;
             app         ui(term, client, options);
             key_decoder decoder;
-            for (auto& event : decoder.feed("\x1b[112;5u")) {
+            for (auto const& event : decoder.feed("\x1b[112;5u")) {
                 ui.handle_key(event);
             }
             check(render_text(ui).find("Commands") != std::string::npos, "CSI u Ctrl+P opens the palette");
@@ -318,7 +318,7 @@ namespace {
             acp::client client;
             app         ui(term, client, options);
             key_decoder decoder;
-            for (auto& event : decoder.feed("\x1b[27;5;112~")) {
+            for (auto const& event : decoder.feed("\x1b[27;5;112~")) {
                 ui.handle_key(event);
             }
             check(render_text(ui).find("Commands") != std::string::npos, "modifyOtherKeys Ctrl+P opens the palette");
@@ -328,7 +328,7 @@ namespace {
             app         ui(term, client, options);
             key_decoder decoder;
             // 133 = 1 + Ctrl (4) + Num Lock (128), as Kitty reports it.
-            for (auto& event : decoder.feed("\x1b[112;133u")) {
+            for (auto const& event : decoder.feed("\x1b[112;133u")) {
                 ui.handle_key(event);
             }
             check(render_text(ui).find("Commands") != std::string::npos, "Ctrl+P with Num Lock opens the palette");
@@ -912,7 +912,7 @@ namespace {
         options.cwd      = "/tmp";
         options.provider = "";
 
-        auto render_frame = [](app& ui) {
+        auto const render_frame = [](app& ui) {
             screen frame(80, 24);
             int    cursor_x       = 0;
             int    cursor_y       = 0;
@@ -1176,10 +1176,10 @@ namespace {
         // The same shortcut decoded from a split ESC DEL sequence (ESC and DEL
         // arriving in separate reads) still deletes a whole word.
         key_decoder decoder;
-        for (auto& event : decoder.feed("\x1b")) {
+        for (auto const& event : decoder.feed("\x1b")) {
             ui.handle_key(event);
         }
-        for (auto& event : decoder.feed("\x7f")) {
+        for (auto const& event : decoder.feed("\x7f")) {
             ui.handle_key(event);
         }
         check(render_text(ui).find("hell") == std::string::npos, "split ESC DEL deletes the last word");
@@ -1551,12 +1551,11 @@ namespace {
             ui.handle_key(next);
         }
 
-        std::string line;
-        int         row     = -1;
-        std::tie(line, row) = render_tab_line(ui, 80, 24);
+
+        auto [line, row] = render_tab_line(ui, 80, 24);
         check(line.find("×") == std::string::npos, "close buttons stay hidden until hovered");
         check(line.find("│") == std::string::npos, "tabs are not separated by vertical bars");
-        check(line.find("+") != std::string::npos, "the tab strip has a new-tab button");
+        check(line.find('+') != std::string::npos, "the tab strip has a new-tab button");
         check(line.find("‹") != std::string::npos, "the tab strip shows a left overflow arrow");
         check(line.find("›") != std::string::npos, "the tab strip shows a right overflow arrow");
 
@@ -1619,9 +1618,8 @@ namespace {
 
         // Render once so the strip window settles on the newest tab, then move
         // the active tab left so the window has to show an overflow arrow.
-        std::string line;
-        int         row     = -1;
-        std::tie(line, row) = render_tab_line(ui, 120, 24);
+
+        auto [line, row] = render_tab_line(ui, 120, 24);
         for (int i = 0; i < 3; ++i) {
             key_event next;
             next.kind = key_kind::tab;
@@ -1634,7 +1632,7 @@ namespace {
         // the painted bar, not wrapped onto the next row.
         check(line.find("›") != std::string::npos, "the tab strip keeps its overflow arrow on one line");
         check(line.find("│") == std::string::npos, "tabs are not separated by vertical bars");
-        check(line.find("+") != std::string::npos, "the tab strip keeps its new-tab button");
+        check(line.find('+') != std::string::npos, "the tab strip keeps its new-tab button");
 
         // Hover the last visible tab to reveal its close button.
         std::size_t const last_label = line.rfind("Tab session alpha");
@@ -1796,17 +1794,19 @@ namespace {
 
         // Old-style records: every assistant row holds the cumulative context.
         std::vector<dana::state::message_record> messages;
-        auto                                     add = [&](std::string role, std::string text) {
+        auto const                               add = [&](std::string role, std::string text) {
             dana::state::message_record message;
             message.id         = "sess_chain_history-m" + std::to_string(messages.size());
             message.session_id = "sess_chain_history";
             message.role       = std::move(role);
             message.seq        = static_cast<std::int64_t>(messages.size());
-            message.data       = nlohmann::json{
-              {"text",
-               std::move(
-                 text)}
-            }.dump();
+            message.data =
+              nlohmann::json{
+                {
+                 "text", std::move(text),
+                 },
+            }
+                .dump();
             messages.push_back(std::move(message));
         };
         add("user", ".list");
@@ -1858,31 +1858,38 @@ namespace {
         session.model         = "gpt-4o";
         session.tokens_input  = 1100;
         session.tokens_output = 100;
-        session.metadata      = nlohmann::json{
-          {  "tokens_total",1200                            },
-          {"context_tokens", 12'000},
-          { "context_limit", 32'000},
-          {      "timeline",
-           nlohmann::json::array({
-           {{"kind", "user"}, {"text", "fix the bug"}},
-           {{"kind", "thought"}, {"id", "t1"}, {"text", "hidden reasoning"}},
-           {{"kind", "tool"},
-           {"id", "c1"},
-           {"title", "edit src/main.cpp"},
-           {"name", "edit"},
-           {"status", "completed"},
-           {"agent", "build"},
-           {"durationMs", 300},
-           {"detail", "--- a/src/main.cpp\n+++ b/src/main.cpp\n"}},
-           {{"kind", "assistant"},
-           {"id", "m1"},
-           {"text", "done"},
-           {"agent", "build"},
-           {"model", "gpt-4o"},
-           {"durationMs", 2400},
-           {"usage", {{"promptTokens", 1100}, {"completionTokens", 100}, {"totalTokens", 1200}}}},
-           })                      }
-        }.dump();
+        session.metadata =
+          nlohmann::json{
+            {"tokens_total", 1200},
+            {"context_tokens", 12'000},
+            {"context_limit", 32'000},
+            {
+             "timeline", nlohmann::json::array({
+                {{"kind", "user"}, {"text", "fix the bug"}},
+                {{"kind", "thought"}, {"id", "t1"}, {"text", "hidden reasoning"}},
+                {
+                  {"kind", "tool"},
+                  {"id", "c1"},
+                  {"title", "edit src/main.cpp"},
+                  {"name", "edit"},
+                  {"status", "completed"},
+                  {"agent", "build"},
+                  {"durationMs", 300},
+                  {"detail", "--- a/src/main.cpp\n+++ b/src/main.cpp\n"},
+                },
+                {
+                  {"kind", "assistant"},
+                  {"id", "m1"},
+                  {"text", "done"},
+                  {"agent", "build"},
+                  {"model", "gpt-4o"},
+                  {"durationMs", 2400},
+                  {"usage", {{"promptTokens", 1100}, {"completionTokens", 100}, {"totalTokens", 1200}}},
+                },
+              }),
+             },
+        }
+            .dump();
         check(dana::state::create_session(session, error), "the timeline session is created");
 
         terminal_session term;
@@ -1958,7 +1965,7 @@ namespace {
 
         app ui(term, client, options);
 
-        auto badge_color = [&]() {
+        auto const badge_color = [&] {
             screen frame(120, 24);
             int    cursor_x       = 0;
             int    cursor_y       = 0;
@@ -1966,7 +1973,7 @@ namespace {
             ui.render(frame, cursor_x, cursor_y, cursor_visible);
             return frame.at(3, 22).st.fg;
         };
-        auto composer_bar_color = [&]() {
+        auto const composer_bar_color = [&] {
             screen frame(120, 24);
             int    cursor_x       = 0;
             int    cursor_y       = 0;
@@ -1974,7 +1981,7 @@ namespace {
             ui.render(frame, cursor_x, cursor_y, cursor_visible);
             return frame.at(0, 19).st.fg;
         };
-        auto status_bar_color = [&]() {
+        auto const status_bar_color = [&] {
             screen frame(120, 24);
             int    cursor_x       = 0;
             int    cursor_y       = 0;
@@ -2134,18 +2141,18 @@ namespace {
 
         key_decoder decoder;
         check(render_text(ui).find("Cycle tab 1") != std::string::npos, "the second opened tab is active");
-        for (auto& event : decoder.feed("\x1b[9;5u")) {
+        for (auto const& event : decoder.feed("\x1b[9;5u")) {
             ui.handle_key(event);
         }
         check(render_text(ui).find("Cycle tab 0") != std::string::npos, "Ctrl+Tab moves to the next tab");
-        for (auto& event : decoder.feed("\x1b[9;6u")) {
+        for (auto const& event : decoder.feed("\x1b[9;6u")) {
             ui.handle_key(event);
         }
         check(render_text(ui).find("Cycle tab 1") != std::string::npos, "Ctrl+Shift+Tab moves to the previous tab");
 
         ui.handle_key(ctrl(U'p'));
         check(render_text(ui).find("Commands") != std::string::npos, "Ctrl+P opens the palette");
-        for (auto& event : decoder.feed("\x1b[27;5;9~")) {
+        for (auto const& event : decoder.feed("\x1b[27;5;9~")) {
             ui.handle_key(event);
         }
         std::string const after = render_text(ui);

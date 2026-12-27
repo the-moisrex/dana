@@ -272,7 +272,7 @@ namespace dana::ai {
                       "workflow_root:" + std::to_string(step_index) + ":" + std::to_string(item_index);
                     if (!state.contains(key)) {
                         state[key] = json{
-                          {"chunks", json::array()}
+                          {"chunks", json::array()},
                         };
                     }
                     seed_item(state[key], items[item_index]);
@@ -303,7 +303,7 @@ namespace dana::ai {
                           "workflow_root:" + std::to_string(step_index) + ":" + std::to_string(item_index);
                         if (!state.contains(key)) {
                             state[key] = json{
-                              {"chunks", json::array()}
+                              {"chunks", json::array()},
                             };
                         }
                         seed_item(state[key], items[item_index]);
@@ -315,7 +315,7 @@ namespace dana::ai {
                         std::string const key = "workflow_root:" + match[1].str() + ":" + match[2].str();
                         if (!state.contains(key)) {
                             state[key] = json{
-                              {"chunks", json::array()}
+                              {"chunks", json::array()},
                             };
                         }
                         seed_item(state[key], value);
@@ -658,7 +658,7 @@ namespace dana::ai {
 
             if (!markdown_.contains(usage)) {
                 markdown_[usage] = json{
-                  {"chunks", json::array()}
+                  {"chunks", json::array()},
                 };
             }
             auto& acc = markdown_[usage];
@@ -783,7 +783,7 @@ namespace dana::ai {
                   {"skip_parsing",                                       false},
                 };
                 json const body{
-                  {"files", json{{file_uuid, entry}}}
+                  {"files", json{{file_uuid, entry}}},
                 };
 
                 http_request create;
@@ -806,10 +806,12 @@ namespace dana::ai {
                 std::vector<multipart_field> fields;
                 if (result.contains("fields") && result["fields"].is_object()) {
                     for (auto const& [name, value] : result["fields"].items()) {
-                        fields.push_back({.name         = name,
-                                          .value        = value.is_string() ? value.get<std::string>() : value.dump(),
-                                          .filename     = {},
-                                          .content_type = {}});
+                        fields.push_back({
+                          .name         = name,
+                          .value        = value.is_string() ? value.get<std::string>() : value.dump(),
+                          .filename     = {},
+                          .content_type = {},
+                        });
                     }
                 }
                 fields.push_back(
@@ -834,13 +836,15 @@ namespace dana::ai {
                 // are usable without it, so a refusal is reported but not fatal.
                 try {
                     http_request subscribe;
-                    subscribe.url       = info_.origin + std::string(kUploadSubscribePath);
-                    subscribe.method    = "POST";
-                    subscribe.json_body = json{
-                      {"file_uuids",
-                       json::array(
-                         {file_uuid})}
-                    }.dump();
+                    subscribe.url    = info_.origin + std::string(kUploadSubscribePath);
+                    subscribe.method = "POST";
+                    subscribe.json_body =
+                      json{
+                        {
+                         "file_uuids", json::array({file_uuid}),
+                         },
+                    }
+                        .dump();
                     subscribe.timeout_seconds = 120;
                     apply_headers(subscribe, headers);
                     request_json(subscribe);
@@ -1097,7 +1101,7 @@ namespace dana::ai {
                 }
                 return json{
                   {"query_str",             query},
-                  {   "params", std::move(params)}
+                  {   "params", std::move(params)},
                 };
             }
 

@@ -51,7 +51,7 @@ namespace dana::lsp {
         if (header_end == std::string::npos) {
             // A header that never terminates is a protocol error; cap the search
             // so a broken server cannot grow the buffer without bound.
-            if (m_buffer.size() > 64U * 1024U) {
+            if (m_buffer.size() > std::size_t{64} * 1024U) {
                 m_error = "LSP header exceeds 64 KiB";
             }
             return std::nullopt;
@@ -62,8 +62,8 @@ namespace dana::lsp {
 
         std::size_t start = 0;
         while (start < header_end) {
-            auto const       line_end = m_buffer.find("\r\n", start);
-            std::string_view line =
+            auto const             line_end = m_buffer.find("\r\n", start);
+            std::string_view const line =
               std::string_view(m_buffer).substr(start, line_end == std::string::npos ? line_end : line_end - start);
             auto const colon = line.find(':');
             if (colon != std::string_view::npos) {
@@ -100,7 +100,7 @@ namespace dana::lsp {
             return std::nullopt;
         }
 
-        std::string body = m_buffer.substr(body_start, content_length);
+        std::string const body = m_buffer.substr(body_start, content_length);
         m_buffer.erase(0, body_start + content_length);
 
         json parsed = json::parse(body, nullptr, false);
@@ -108,7 +108,7 @@ namespace dana::lsp {
             m_error = "LSP: malformed JSON body";
             return std::nullopt;
         }
-        return std::optional<json>(std::move(parsed));
+        return {std::move(parsed)};
     }
 
     bool message_decoder::failed() const {

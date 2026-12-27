@@ -72,7 +72,7 @@ namespace dana::agents {
             std::vector<ai::tool_result_message> messages;
             messages.reserve(calls.size());
             for (auto const& call : calls) {
-                messages.push_back({call.id, skip_note});
+                messages.push_back({.call_id = call.id, .content = skip_note});
             }
             transport.append_tool_results(messages);
             transport.save();
@@ -89,7 +89,7 @@ namespace dana::agents {
         std::size_t slot = 0;
         for (auto const& call : calls) {
             if (answered.contains(call.id)) {
-                messages.push_back({call.id, skip_note});
+                messages.push_back({.call_id = call.id, .content = skip_note});
                 continue;
             }
             std::string content;
@@ -100,7 +100,7 @@ namespace dana::agents {
             } else {
                 content = "call skipped (per-turn limit)";
             }
-            messages.push_back({call.id, std::move(content)});
+            messages.push_back({.call_id = call.id, .content = std::move(content)});
             ++slot;
         }
         if (!batch_out->extra.empty() && !messages.empty()) {
@@ -113,7 +113,7 @@ namespace dana::agents {
     }
 
     std::optional<tool_batch> tool_batch_state::execute_batch(std::vector<tool_call::call> calls, std::size_t found) {
-        dynamic_scope scope{*chain_};
+        dynamic_scope const scope{*chain_};
         last_cancelled_ = false;
         tool_batch_options exec_options;
         exec_options.yes       = flags_->yes;
@@ -127,14 +127,14 @@ namespace dana::agents {
         };
         exec_options.on_result = [this](tool_call::call const& call, tool_result const& result) {
             if (!flags_->no_tools) {
-                if (chain_scope* const scope = chain_ != nullptr ? chain_->scope() : nullptr) {
+                if (chain_scope const* const scope = chain_ != nullptr ? chain_->scope() : nullptr) {
                     scope->emit_progress(tool_end_event{
-                      call.id,
-                      call.name,
-                      result.content,
-                      to_exit_code(result.status),
-                      ok(result),
-                      result.folded,
+                      .call_id   = call.id,
+                      .name      = call.name,
+                      .output    = result.content,
+                      .exit_code = to_exit_code(result.status),
+                      .succeeded = ok(result),
+                      .folded    = result.folded,
                     });
                 }
             }
@@ -183,7 +183,7 @@ namespace dana::agents {
             note             += std::to_string(repeated_results_);
             note             += ")\nThis exact call already ran; its result is above. Do not call it again. ";
             note             += "Make a different call or answer without a tool block.\n";
-            return tool_batch{{}, aliases_->hide(note), {}};
+            return tool_batch{.results = {}, .blocks = aliases_->hide(note), .extra = {}};
         }
         consecutive_repeats_ = 0;
 
@@ -194,7 +194,12 @@ namespace dana::agents {
             last_cancelled_ = true;
             last_failed_    = true;
             seen_results_.erase(key_hash);
-            return tool_batch{{}, std::string{cancelled.partial_output()}, {}, true};
+            return tool_batch{
+              .results   = {},
+              .blocks    = std::string{cancelled.partial_output()},
+              .extra     = {},
+              .cancelled = true,
+            };
         }
         if (outcome.calls.empty()) {
             seen_results_.erase(key_hash);

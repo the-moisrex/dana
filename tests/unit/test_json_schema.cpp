@@ -10,6 +10,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <utility>
 
 using namespace dana;
 
@@ -39,10 +40,11 @@ namespace {
     template <typename Fn>
     void check_throws(Fn&& fn, char const* what) {
         try {
-            fn();
+            std::forward<Fn>(fn)();
             std::println(stderr, "FAIL: {} (did not throw)", what);
             ++failures;
         } catch (usage_error const&) {
+            (void) 0;
         } catch (...) {
             std::println(stderr, "FAIL: {} (wrong exception type)", what);
             ++failures;
@@ -62,31 +64,33 @@ namespace {
 
         check_accepts(schema,
                       {
-                        {"name", "x"}
+                        {"name", "x"},
         },
                       "object: required member present");
-        check_accepts(schema,
-                      {
-                        { "name", "x"},
-                        {"count",   3}
+        check_accepts(
+          schema,
+          {
+            { "name", "x"},
+            {"count",   3},
         },
-                      "object: extra declared member");
+          "object: extra declared member");
         check_rejects(schema,
                       {
-                        {"count", 3}
+                        {"count", 3},
         },
                       "object: missing required member");
         check_rejects(schema,
                       {
-                        {"name", 3}
+                        {"name", 3},
         },
                       "object: wrong member type");
-        check_rejects(schema,
-                      {
-                        { "name", "x"},
-                        {"other",   1}
+        check_rejects(
+          schema,
+          {
+            { "name", "x"},
+            {"other",   1},
         },
-                      "object: additionalProperties false");
+          "object: additionalProperties false");
     }
 
     void test_arrays_and_bounds() {

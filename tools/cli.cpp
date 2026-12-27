@@ -70,18 +70,22 @@ Options:
         // Report the fold state before the first output chunk so a streaming
         // client tags every chunk with the final value (the dispatcher's
         // post-segment report arrives after the output).
-        if (chain_scope* const scope = context.scope()) {
+        if (chain_scope const* const scope = context.scope()) {
             scope->emit_progress(output_folded_event{context.folded()});
         }
 
         std::vector<std::string> const argv{"bash", "-c", "eval \"$0\" 2>&1", command};
-        chain_scope* const             scope         = context.scope();
+        chain_scope const* const       scope         = context.scope();
         cancel_token const             token         = context.cancellation();
         auto const                     should_cancel = [scope, token] {
             return token.cancelled() || (scope != nullptr && scope->is_cancelled());
         };
-        process::process_stream
-          stream(argv, std::string(context.input().text()), kCliTimeout, process::stderr_mode::inherit, should_cancel);
+        process::process_stream stream(
+          argv,
+          std::string(context.input().text()),
+          kCliTimeout,
+          process::stderr_mode::to_stdout,
+          should_cancel);
 
         // Stream the raw chunks as they arrive. Normalizing trailing newlines
         // here would hold each line's terminator until the next line starts,

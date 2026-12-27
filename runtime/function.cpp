@@ -389,7 +389,7 @@ namespace dana {
 
         std::optional<std::string> read_file_text(std::filesystem::path const& path, std::string& error) {
             errno = 0;
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream const in(path, std::ios::binary);
             if (!in) {
                 int const code = errno;
                 error          = "prompt: cannot read function file '" + path.string() +

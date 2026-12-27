@@ -35,7 +35,7 @@ namespace dana::tui {
                     continue;
                 }
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    pollfd descriptor{fd, POLLOUT, 0};
+                    pollfd descriptor{.fd = fd, .events = POLLOUT, .revents = 0};
                     int    ready = -1;
                     do {
                         ready = ::poll(&descriptor, 1, -1);
@@ -53,7 +53,7 @@ namespace dana::tui {
         int nearest_ansi256(std::uint8_t r, std::uint8_t g, std::uint8_t b) noexcept {
             // 6x6x6 color cube (16..231) plus the 24-step grey ramp (232..255).
             auto const to_cube = [](std::uint8_t value) {
-                return static_cast<int>((static_cast<int>(value) * 5 + 127) / 255);
+                return (static_cast<int>(value) * 5 + 127) / 255;
             };
             int const cr   = to_cube(r);
             int const cg   = to_cube(g);
@@ -198,7 +198,7 @@ namespace dana::tui {
     void screen::clear(style const& st) {
         cell blank;
         blank.st = st;
-        std::fill(cells_.begin(), cells_.end(), blank);
+        std::ranges::fill(cells_, blank);
     }
 
     void screen::put(int x, int y, char32_t ch, style const& st) {
@@ -302,11 +302,11 @@ namespace dana::tui {
             out += "\x1b[0m\x1b[H\x1b[2J";
         }
 
-        style current{};
-        bool  style_set = false;
-        int   last_x    = -1;
-        int   last_y    = -1;
-        auto  move_to   = [&](int x, int y) {
+        style      current{};
+        bool       style_set = false;
+        int        last_x    = -1;
+        int        last_y    = -1;
+        auto const move_to   = [&](int x, int y) {
             out += "\x1b[";
             out += std::to_string(y + 1);
             out += ';';
@@ -374,13 +374,13 @@ namespace dana::tui {
     color_mode detect_color_mode() {
         if (auto const colorterm = env::get("COLORTERM")) {
             std::string_view const value(*colorterm);
-            if (value.find("truecolor") != std::string_view::npos || value.find("24bit") != std::string_view::npos) {
+            if (value.contains("truecolor") || value.contains("24bit")) {
                 return color_mode::truecolor;
             }
         }
         if (auto const term = env::get("TERM")) {
             std::string_view const value(*term);
-            if (value.find("256") != std::string_view::npos) {
+            if (value.contains("256")) {
                 return color_mode::ansi256;
             }
         }

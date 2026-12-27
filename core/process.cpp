@@ -183,8 +183,8 @@ namespace dana::process {
             return result;
         }
 
-        std::vector<char>  argv_buf; // todo: WTF we need array of chars instead of string?
-        std::vector<char*> argv_c(m_argv.size() + 1);
+        std::vector<char> const argv_buf; // todo: WTF we need array of chars instead of string?
+        std::vector<char*>      argv_c(m_argv.size() + 1);
         for (std::size_t i = 0; i < m_argv.size(); ++i) {
             // todo: why do we need const_caast?
             argv_c.at(i) = const_cast<char*>(m_argv.at(i).c_str());
@@ -193,7 +193,7 @@ namespace dana::process {
         // environ is the process environment; passing it through execvpe keeps the
         // child's environment identical to ours (bash scripts rely on PATH etc.).
         std::vector<char*> envp;
-        for (char** e = ::environ; *e != nullptr; ++e) {
+        for (char* const* e = ::environ; *e != nullptr; ++e) {
             envp.push_back(*e);
         }
         for (auto const& kv : m_env) {
@@ -204,8 +204,8 @@ namespace dana::process {
         // NOTE: no threads exist yet — fork first, then feed the child's stdin
         // from a writer thread in the parent only. Forking while another thread
         // holds a libc lock deadlocks the child inside execvpe.
-        auto const started = std::chrono::steady_clock::now();
-        pid_t      pid     = ::fork();
+        auto const  started = std::chrono::steady_clock::now();
+        pid_t const pid     = ::fork();
         if (pid < 0) {
             result.exit_code   = -1;
             result.stderr_data = "fork failed";
@@ -227,7 +227,7 @@ namespace dana::process {
             // captured, or merged onto stdout (2>&1).
             ::dup2(in_pipe.at(0), STDIN_FILENO);
             if (m_discard_stdout) {
-                int null_fd = ::open("/dev/null", O_WRONLY);
+                int const null_fd = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
                 if (null_fd >= 0) {
                     ::dup2(null_fd, STDOUT_FILENO);
                     ::close(null_fd);
@@ -240,7 +240,7 @@ namespace dana::process {
             } else if (m_stderr_mode == stderr_mode::to_stdout) {
                 ::dup2(STDOUT_FILENO, STDERR_FILENO);
             } else if (m_stderr_mode == stderr_mode::discard) {
-                int null_fd = ::open("/dev/null", O_WRONLY);
+                int const null_fd = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
                 if (null_fd >= 0) {
                     ::dup2(null_fd, STDERR_FILENO);
                     ::close(null_fd);
@@ -277,7 +277,7 @@ namespace dana::process {
             writer = std::thread([&] {
                 std::size_t off = 0;
                 while (off < in_copy.size()) {
-                    auto n = ::write(in_pipe.at(1), in_copy.data() + off, in_copy.size() - off);
+                    auto const n = ::write(in_pipe.at(1), in_copy.data() + off, in_copy.size() - off);
                     if (n <= 0) {
                         if (n < 0 && errno == EINTR) {
                             continue;
@@ -292,16 +292,20 @@ namespace dana::process {
         }
         std::vector<pump_entry> streams;
         if (!m_discard_stdout) {
-            streams.push_back(pump_entry{.fd       = out_pipe.at(0),
-                                         .open     = true,
-                                         .data     = &result.stdout_data,
-                                         .callback = &m_stdout_callback});
+            streams.push_back(pump_entry{
+              .fd       = out_pipe.at(0),
+              .open     = true,
+              .data     = &result.stdout_data,
+              .callback = &m_stdout_callback,
+            });
         }
         if (capture_err) {
-            streams.push_back(pump_entry{.fd       = err_pipe.at(0),
-                                         .open     = true,
-                                         .data     = &result.stderr_data,
-                                         .callback = &m_stderr_callback});
+            streams.push_back(pump_entry{
+              .fd       = err_pipe.at(0),
+              .open     = true,
+              .data     = &result.stderr_data,
+              .callback = &m_stderr_callback,
+            });
         }
         result.timed_out = pump_streams(streams, m_timeout);
         if (!m_discard_stdout) {
@@ -388,7 +392,7 @@ namespace dana::process {
         }
         argv_c.push_back(nullptr);
         std::vector<char*> envp;
-        for (char** e = ::environ; *e != nullptr; ++e) {
+        for (char* const* e = ::environ; *e != nullptr; ++e) {
             envp.push_back(*e);
         }
         envp.push_back(nullptr);
@@ -407,7 +411,7 @@ namespace dana::process {
             if (stderr == stderr_mode::to_stdout) {
                 ::dup2(STDOUT_FILENO, STDERR_FILENO);
             } else if (stderr == stderr_mode::discard) {
-                int const null_fd = ::open("/dev/null", O_WRONLY);
+                int const null_fd = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
                 if (null_fd >= 0) {
                     ::dup2(null_fd, STDERR_FILENO);
                     ::close(null_fd);

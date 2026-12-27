@@ -31,13 +31,14 @@ namespace dana::ai::sentinel {
           {1920, 1080},
           {1440,  900},
           {2560, 1440},
-          {3840, 2160}
+          {3840, 2160},
         };
         constexpr int              kCores[]        = {8, 16, 24, 32};
         constexpr std::string_view kDocumentKeys[] = {
           "__reactContainer$fzelfjyxej8",
           "_reactListening5dehydibo78",
-          "location"};
+          "location",
+        };
         constexpr std::string_view kNavigatorKeys[] = {
           "registerProtocolHandler−function registerProtocolHandler() { [native code] }",
           "storage−[object StorageManager]",
@@ -141,7 +142,7 @@ namespace dana::ai::sentinel {
             localtime_r(&now, &local);
 
             char stamp[64] = {};
-            std::strftime(stamp, sizeof(stamp), "%a %b %d %Y %H:%M:%S", &local);
+            (void) std::strftime(stamp, sizeof(stamp), "%a %b %d %Y %H:%M:%S", &local);
 
             char offset[16] = "+0000";
             if (std::strftime(offset, sizeof(offset), "%z", &local) == 0) {
@@ -211,7 +212,7 @@ namespace dana::ai::sentinel {
                 list,
                 object,
                 ordered,
-                op
+                op,
             };
 
             kind                                type    = kind::none;
@@ -350,7 +351,7 @@ namespace dana::ai::sentinel {
                         out   += python_repr(entry);
                         first  = false;
                     }
-                    out += "]";
+                    out += ']';
                     return out;
                 }
                 case value::kind::object: return item.object.dump();
@@ -396,7 +397,7 @@ namespace dana::ai::sentinel {
                         bool        first = true;
                         for (auto const& entry : *item.list) {
                             if (!first) {
-                                out += ",";
+                                out += ',';
                             }
                             out   += entry.text;
                             first  = false;
@@ -413,11 +414,11 @@ namespace dana::ai::sentinel {
         }
 
         bool python_equal(value const& left, value const& right) {
-            auto numeric = [](value const& item) {
+            auto const numeric = [](value const& item) {
                 return item.type == value::kind::integer || item.type == value::kind::real ||
                        item.type == value::kind::boolean;
             };
-            auto number = [](value const& item) -> double {
+            auto const number = [](value const& item) -> double {
                 if (item.type == value::kind::integer) {
                     return static_cast<double>(item.integer);
                 }
@@ -471,7 +472,7 @@ namespace dana::ai::sentinel {
                         out   += python_json_dumps(entry);
                         first  = false;
                     }
-                    out += "]";
+                    out += ']';
                     return out;
                 }
                 case value::kind::object: {
@@ -484,7 +485,7 @@ namespace dana::ai::sentinel {
                         out   += quote_json(key) + ": " + python_json_dumps(from_json(entry));
                         first  = false;
                     }
-                    out += "}";
+                    out += '}';
                     return out;
                 }
                 case value::kind::ordered:
@@ -578,7 +579,7 @@ namespace dana::ai::sentinel {
                 return key.integer;
             }
 
-            value const& at(value const& key) const {
+            [[nodiscard]] value const& at(value const& key) const {
                 auto const found = memory_.find(key_of(key));
                 if (found == memory_.end()) {
                     throw missing_key{};
@@ -666,7 +667,7 @@ namespace dana::ai::sentinel {
                 if (left.type != value::kind::text || right.type != value::kind::text) {
                     return;
                 }
-                std::string joined = left.text + "." + right.text;
+                std::string const joined = left.text + "." + right.text;
                 memory_[key_of(arg(args, 0))] =
                   make_text(joined == "window.document.location" ? "https://chatgpt.com/" : joined);
             }
@@ -768,7 +769,7 @@ namespace dana::ai::sentinel {
                 if (target.type == value::kind::none || callee.type != value::kind::op) {
                     return;
                 }
-                std::vector<value> values(args.begin() + 2, args.end());
+                std::vector<value> const values(args.begin() + 2, args.end());
                 call_op(callee.op, values);
             }
 
@@ -830,7 +831,7 @@ namespace dana::ai::sentinel {
         for (int index = 0; index < 6; ++index) {
             fingerprint.push_back(0);
         }
-        fingerprint.push_back(std::string(user_agent).find("Firefox") != std::string::npos ? 1 : 0);
+        fingerprint.push_back(std::string(user_agent).contains("Firefox") ? 1 : 0);
         return fingerprint;
     }
 
@@ -872,7 +873,7 @@ namespace dana::ai::sentinel {
         value ^= value >> 16;
 
         char buffer[9] = {};
-        std::snprintf(buffer, sizeof(buffer), "%08x", value);
+        (void) std::snprintf(buffer, sizeof(buffer), "%08x", value);
         return buffer;
     }
 
@@ -947,7 +948,7 @@ namespace dana::ai::sentinel {
     }
 
     std::optional<std::string> decode_base64(std::string_view data) {
-        auto value_of = [](char character) -> int {
+        auto const value_of = [](char character) -> int {
             if (character >= 'A' && character <= 'Z') {
                 return character - 'A';
             }

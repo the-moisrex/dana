@@ -91,13 +91,16 @@ namespace dana::process {
     // the P2.10 bridge until the async event-loop executor (P3.5/P3.6).
     class [[nodiscard]] process_stream {
       public:
-        process_stream(std::vector<std::string>  argv,
-                       std::string               stdin_data    = {},
-                       std::chrono::milliseconds timeout       = {},
-                       stderr_mode               stderr        = stderr_mode::inherit,
-                       std::function<bool()>     should_cancel = {});
+        explicit process_stream(
+          std::vector<std::string>  argv,
+          std::string               stdin_data    = {},
+          std::chrono::milliseconds timeout       = {},
+          stderr_mode               stderr        = stderr_mode::inherit,
+          std::function<bool()>     should_cancel = {});
         process_stream(process_stream const&)            = delete;
         process_stream& operator=(process_stream const&) = delete;
+        process_stream(process_stream&&)                 = delete;
+        process_stream& operator=(process_stream&&)      = delete;
         ~process_stream();
 
         // Blocks until the next stdout chunk, EOF, or timeout. Returns nullopt on
@@ -117,7 +120,7 @@ namespace dana::process {
         pid_t                                 m_pid    = -1;
         int                                   m_out_fd = -1;
         std::chrono::milliseconds             m_timeout{};
-        std::chrono::steady_clock::time_point m_deadline{};
+        std::chrono::steady_clock::time_point m_deadline;
         bool                                  m_timed_out = false;
         bool                                  m_cancelled = false;
         bool                                  m_waited    = false;

@@ -28,7 +28,7 @@ namespace dana::ai::pow {
         std::string to_hex(std::array<std::uint8_t, 32> const& digest) {
             std::string out;
             out.reserve(digest.size() * 2);
-            for (auto byte : digest) {
+            for (auto const byte : digest) {
                 out.push_back(hex_digit(static_cast<std::uint8_t>(byte >> 4U)));
                 out.push_back(hex_digit(static_cast<std::uint8_t>(byte & 0x0FU)));
             }

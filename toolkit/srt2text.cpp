@@ -2,6 +2,7 @@
 
 #include "core/strings.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstddef>
 #include <string>
@@ -28,8 +29,8 @@ namespace dana::toolkit {
             std::size_t start = 0;
             int         part  = 0;
             while (start <= text.size()) {
-                auto const       sep   = text.find_first_of(":,", start);
-                std::string_view field = text.substr(start, sep == std::string_view::npos ? sep : sep - start);
+                auto const             sep   = text.find_first_of(":,", start);
+                std::string_view const field = text.substr(start, sep == std::string_view::npos ? sep : sep - start);
                 switch (part) {
                     case 0: total += to_double(field) * 3600.0; break;
                     case 1: total += to_double(field) * 60.0; break;
@@ -140,12 +141,9 @@ namespace dana::toolkit {
             if (line.empty()) {
                 return false;
             }
-            for (char const c : line) {
-                if (!is_digit(c)) {
-                    return false;
-                }
-            }
-            return true;
+            return std::ranges::all_of(line, [](char const c) {
+                return is_digit(c);
+            });
         }
 
     } // namespace
@@ -160,8 +158,8 @@ namespace dana::toolkit {
 
         std::size_t pos = 0;
         while (pos <= input.size()) {
-            auto const       nl   = input.find('\n', pos);
-            std::string_view line = input.substr(pos, nl == std::string_view::npos ? nl : nl - pos);
+            auto const             nl   = input.find('\n', pos);
+            std::string_view const line = input.substr(pos, nl == std::string_view::npos ? nl : nl - pos);
 
             if (is_timing_line(line)) {
                 double const start = parse_time(field(line, 1));

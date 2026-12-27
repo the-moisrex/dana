@@ -25,6 +25,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -76,7 +77,7 @@ namespace dana {
         };
 
         [[nodiscard]] constexpr bool is_utf8_continuation(std::uint8_t c) noexcept {
-            return (c & 0xC0u) == 0x80u;
+            return (c & 0xC0U) == 0x80U;
         }
 
         [[nodiscard]] cp_text decode_utf8(std::string_view s) {
@@ -91,22 +92,22 @@ namespace dana {
                 char32_t    cp{};
                 std::size_t length{};
 
-                if (lead < 0x80u) {
+                if (lead < 0x80U) {
                     cp     = lead;
                     length = 1;
-                } else if ((lead & 0xE0u) == 0xC0u) {
-                    cp     = lead & 0x1Fu;
+                } else if ((lead & 0xE0U) == 0xC0U) {
+                    cp     = lead & 0x1FU;
                     length = 2;
-                } else if ((lead & 0xF0u) == 0xE0u) {
-                    cp     = lead & 0x0Fu;
+                } else if ((lead & 0xF0U) == 0xE0U) {
+                    cp     = lead & 0x0FU;
                     length = 3;
-                } else if ((lead & 0xF8u) == 0xF0u) {
-                    cp     = lead & 0x07u;
+                } else if ((lead & 0xF8U) == 0xF0U) {
+                    cp     = lead & 0x07U;
                     length = 4;
                 }
 
                 if (length == 0 || length > s.size() - i) [[unlikely]] {
-                    out.cps.push_back(0x11'0000u + lead);
+                    out.cps.push_back(0x11'0000U + lead);
                     ++i;
                     continue;
                 }
@@ -118,19 +119,19 @@ namespace dana {
                         valid = false;
                         break;
                     }
-                    cp = (cp << 6) | (continuation & 0x3Fu);
+                    cp = (cp << 6) | (continuation & 0x3FU);
                 }
 
                 if (valid) {
                     // Reject overlong encodings, UTF-16 surrogates, and values outside
                     // the Unicode scalar range. Consume only the lead byte on failure,
                     // matching the forgiving byte-by-byte fallback behavior.
-                    valid = (length != 2 || cp >= 0x80u) && (length != 3 || cp >= 0x800u) &&
-                            (length != 4 || cp >= 0x1'0000u) && (cp < 0xD800u || cp > 0xDFFFu) && cp <= 0x10'FFFFu;
+                    valid = (length != 2 || cp >= 0x80U) && (length != 3 || cp >= 0x800U) &&
+                            (length != 4 || cp >= 0x1'0000U) && (cp < 0xD800U || cp > 0xDFFFU) && cp <= 0x10'FFFFU;
                 }
 
                 if (!valid) [[unlikely]] {
-                    out.cps.push_back(0x11'0000u + lead);
+                    out.cps.push_back(0x11'0000U + lead);
                     ++i;
                     continue;
                 }
@@ -164,32 +165,32 @@ namespace dana {
                 default: break;
             }
 
-            if (cp >= 0x2002u && cp <= 0x200Au) {
+            if (cp >= 0x2002U && cp <= 0x200AU) {
                 return U' ';
             }
-            if (cp == 0x202Fu || cp == 0x205Fu || cp == 0x3000) {
+            if (cp == 0x202FU || cp == 0x205FU || cp == 0x3000) {
                 return U' ';
             }
             return cp;
         }
 
         void encode_utf8(std::string& out, char32_t cp) {
-            if (cp >= 0x11'0000u) {
-                out += static_cast<char>(cp - 0x11'0000u);
-            } else if (cp < 0x80u) {
+            if (cp >= 0x11'0000U) {
+                out += static_cast<char>(cp - 0x11'0000U);
+            } else if (cp < 0x80U) {
                 out += static_cast<char>(cp);
-            } else if (cp < 0x800u) {
-                out += static_cast<char>(0xC0u | (cp >> 6));
-                out += static_cast<char>(0x80u | (cp & 0x3Fu));
-            } else if (cp < 0x1'0000u) {
-                out += static_cast<char>(0xE0u | (cp >> 12));
-                out += static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
-                out += static_cast<char>(0x80u | (cp & 0x3Fu));
+            } else if (cp < 0x800U) {
+                out += static_cast<char>(0xC0U | (cp >> 6));
+                out += static_cast<char>(0x80U | (cp & 0x3FU));
+            } else if (cp < 0x1'0000U) {
+                out += static_cast<char>(0xE0U | (cp >> 12));
+                out += static_cast<char>(0x80U | ((cp >> 6) & 0x3FU));
+                out += static_cast<char>(0x80U | (cp & 0x3FU));
             } else {
-                out += static_cast<char>(0xF0u | (cp >> 18));
-                out += static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu));
-                out += static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu));
-                out += static_cast<char>(0x80u | (cp & 0x3Fu));
+                out += static_cast<char>(0xF0U | (cp >> 18));
+                out += static_cast<char>(0x80U | ((cp >> 12) & 0x3FU));
+                out += static_cast<char>(0x80U | ((cp >> 6) & 0x3FU));
+                out += static_cast<char>(0x80U | (cp & 0x3FU));
             }
         }
 
@@ -360,22 +361,26 @@ namespace dana {
                 auto const eol = content.find('\n', pos);
 
                 if (eol == std::string_view::npos) {
-                    lines.push_back({.start       = pos,
-                                     .end         = content.size(),
-                                     .content_end = content.size(),
-                                     .text        = content.substr(pos),
-                                     .has_newline = false});
+                    lines.push_back({
+                      .start       = pos,
+                      .end         = content.size(),
+                      .content_end = content.size(),
+                      .text        = content.substr(pos),
+                      .has_newline = false,
+                    });
                     break;
                 }
 
                 auto const raw_line = content.substr(pos, eol - pos);
                 bool const has_cr   = !raw_line.empty() && raw_line.back() == '\r';
 
-                lines.push_back({.start       = pos,
-                                 .end         = eol + 1,
-                                 .content_end = eol - static_cast<std::size_t>(has_cr),
-                                 .text        = has_cr ? raw_line.substr(0, raw_line.size() - 1) : raw_line,
-                                 .has_newline = true});
+                lines.push_back({
+                  .start       = pos,
+                  .end         = eol + 1,
+                  .content_end = eol - static_cast<std::size_t>(has_cr),
+                  .text        = has_cr ? raw_line.substr(0, raw_line.size() - 1) : raw_line,
+                  .has_newline = true,
+                });
 
                 pos = eol + 1;
             }
@@ -522,7 +527,7 @@ namespace dana {
                 for (std::size_t j = after.size(); j-- > 0;) {
                     auto& cell = table[(i * width) + j];
                     if (before[i] == after[j]) {
-                        cell = static_cast<cell_type>(table[((i + 1) * width) + (j + 1)] + 1u);
+                        cell = static_cast<cell_type>(table[((i + 1) * width) + (j + 1)] + 1U);
                     } else {
                         cell = std::max(table[((i + 1) * width) + j], table[(i * width) + (j + 1)]);
                     }
@@ -533,7 +538,7 @@ namespace dana {
             std::vector<std::size_t>                gap_before;
             std::vector<std::size_t>                gap_after;
 
-            auto flush = [&]() {
+            auto const flush = [&] {
                 auto const count = std::min(gap_before.size(), gap_after.size());
                 for (std::size_t k = 0; k < count; ++k) {
                     result[gap_after[k]] = gap_before[k];
@@ -591,7 +596,7 @@ namespace dana {
                 pos = eol + 1;
 
                 if (pos == region.size()) {
-                    before.emplace_back(std::string_view{});
+                    before.emplace_back();
                     break;
                 }
             }
@@ -681,19 +686,16 @@ namespace dana {
 
                 auto const normalized_view        = normalize_for_match(view);
                 auto const normalized_replacement = normalize_for_match(replacement);
-                if (trimmed_front.size() >= 20 && normalized_view.find(normalized_replacement) != std::string::npos) {
+                if (trimmed_front.size() >= 20 && normalized_view.contains(normalized_replacement)) {
                     return "newString is already in the file, so this edit may already be applied.";
                 }
             }
 
-            auto distinct = [](std::string_view line) {
-                for (char ch : line) {
+            auto const distinct = [](std::string_view line) {
+                return std::ranges::any_of(line, [](char const ch) {
                     auto const c = static_cast<std::uint8_t>(ch);
-                    if (std::isalnum(c) != 0 || (c & 0x80u) != 0) {
-                        return true;
-                    }
-                }
-                return false;
+                    return std::isalnum(c) != 0 || (c & 0x80U) != 0;
+                });
             };
 
             std::vector<std::string_view> lines;
@@ -847,14 +849,14 @@ namespace dana {
                     std::error_code ignored;
                     fs::remove_all(*path, ignored);
                 }
-            } cleanup{&directory};
+            } const cleanup{&directory};
 
             fs::permissions(directory, fs::perms::owner_all, fs::perm_options::replace, ec);
             if (ec) {
                 throw soft_error{"Cannot secure temporary diff directory: " + ec.message() + "\n"};
             }
 
-            auto write_temp = [](fs::path const& file, std::string_view content) {
+            auto const write_temp = [](fs::path const& file, std::string_view content) {
                 if (content.size() > static_cast<std::size_t>(std::numeric_limits<std::streamsize>::max())) {
                     throw soft_error{"Diff input is too large.\n"};
                 }
@@ -881,8 +883,9 @@ namespace dana {
               "edit-diff",
               old_file.string(),
               new_file.string(),
-              std::string{path}};
-            auto result = dana::process::run_script(
+              std::string{path},
+            };
+            auto const result = dana::process::run_script(
               R"(diff -u --label "a/$3" --label "b/$3" -- "$1" "$2")",
               diff_args,
               {},
@@ -982,7 +985,7 @@ namespace dana {
                     fs::remove(*file, ignored);
                     fs::remove(*directory, ignored);
                 }
-            } cleanup{&temporary_file, &temporary_directory};
+            } const cleanup{.file = &temporary_file, .directory = &temporary_directory};
 
             {
                 std::ofstream output(temporary_file, std::ios::binary | std::ios::out);
@@ -1028,13 +1031,13 @@ namespace dana {
 
         template <typename Replace>
         [[nodiscard]] std::string
-        apply_replacements(std::string_view source, std::span<byte_match const> matches, Replace&& replace) {
+        apply_replacements(std::string_view source, std::span<byte_match const> matches, Replace const& replace) {
             std::string result{source};
 
             // Apply from the end so earlier byte offsets remain valid.
-            for (auto it = matches.rbegin(); it != matches.rend(); ++it) {
-                auto replacement = std::invoke(replace, *it);
-                result.replace(it->start, it->end - it->start, replacement);
+            for (auto const& match : std::views::reverse(matches)) {
+                auto const replacement = std::invoke(replace, match);
+                result.replace(match.start, match.end - match.start, replacement);
             }
 
             return result;
@@ -1197,9 +1200,9 @@ namespace dana {
             throw usage_error{"Only one of --old-file - / --new-file - can read stdin.\n"};
         }
 
-        auto read_arg = [&](std::optional<std::string> const& inline_text,
-                            std::optional<std::string> const& from_path,
-                            std::string_view                  what) -> std::string {
+        auto const read_arg = [&](std::optional<std::string> const& inline_text,
+                                  std::optional<std::string> const& from_path,
+                                  std::string_view                  what) -> std::string {
             if (inline_text) {
                 return *inline_text;
             }
@@ -1255,7 +1258,7 @@ namespace dana {
             // snapshot can be stale. `--expect` (or a past-the-end line) lets us
             // relocate to the line that still carries that prefix instead of
             // forcing a full re-read.
-            auto const region_starts_with_expect = [&]() {
+            auto const region_starts_with_expect = [&] {
                 auto const& line = lines.at(start_line - 1);
                 return std::string_view{source}.substr(line.start, line.end - line.start).starts_with(*expect_text);
             };
@@ -1434,11 +1437,9 @@ namespace dana {
         status += std::format("; file now {} lines", split_lines(replaced).size());
         status += '\n';
 
-        if (show_diff) {
-            if (!diff.empty()) {
-                status += '\n';
-                status += diff;
-            }
+        if (show_diff && !diff.empty()) {
+            status += '\n';
+            status += diff;
         }
 
         co_yield status;

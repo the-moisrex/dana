@@ -37,7 +37,7 @@ namespace dana {
         bool in_body       = false;
         int  body_depth    = 0;
 
-        auto save_current = [&] {
+        auto const save_current = [&] {
             // Only save when a prompt name was actually matched; unmatched
             // leading tokens stay in current_args and go to the auto fallback.
             if (pending_name) {
@@ -49,7 +49,7 @@ namespace dana {
                 if (auto const* desc = find(pending); desc != nullptr && desc->takes_body && !invocation.body.empty()) {
                     std::vector<std::string_view> sub_argv;
                     sub_argv.reserve(invocation.body.size() + 1);
-                    sub_argv.push_back("prompt");
+                    sub_argv.emplace_back("prompt");
                     sub_argv.insert(sub_argv.end(), invocation.body.begin(), invocation.body.end());
                     auto sub = parse_chain(sub_argv, registry);
                     if (!sub.error.empty() && result.error.empty()) {
@@ -68,7 +68,7 @@ namespace dana {
         };
 
         for (std::size_t i = 1; i < argv.size(); ++i) {
-            std::string_view arg{argv[i]};
+            std::string_view const arg{argv[i]};
 
             if (in_body) {
                 if (arg == ".end") {

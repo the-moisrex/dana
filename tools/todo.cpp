@@ -13,6 +13,7 @@
 #include "../runtime/tool_descriptor.hpp"
 #include "../runtime/tool_result.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <nlohmann/json.hpp>
@@ -27,12 +28,9 @@ namespace dana {
 
         bool valid_status(std::string_view status) {
             constexpr std::array<std::string_view, 4> statuses{"pending", "in_progress", "completed", "cancelled"};
-            for (auto const candidate : statuses) {
-                if (candidate == status) {
-                    return true;
-                }
-            }
-            return false;
+            return std::ranges::any_of(statuses, [status](std::string_view candidate) {
+                return candidate == status;
+            });
         }
 
         std::string todos_key(catalog_context const& ctx) {

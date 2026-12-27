@@ -36,8 +36,8 @@ namespace dana::agents {
 
         std::size_t parse_positive(std::string_view flag, std::string_view text) {
             std::size_t value    = 0;
-            auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-            if (ec != std::errc{} || ptr != text.data() + text.size() || value == 0) {
+            auto const [ptr, ec] = std::from_chars(text.begin(), text.end(), value);
+            if (ec != std::errc{} || ptr != text.end() || value == 0) {
                 throw usage_error{"ai.agent: " + std::string(flag) + " needs a positive number\n"};
             }
             return value;
@@ -45,8 +45,8 @@ namespace dana::agents {
 
         std::size_t parse_non_negative(std::string_view flag, std::string_view text) {
             std::size_t value    = 0;
-            auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-            if (ec != std::errc{} || ptr != text.data() + text.size()) {
+            auto const [ptr, ec] = std::from_chars(text.begin(), text.end(), value);
+            if (ec != std::errc{} || ptr != text.end()) {
                 throw usage_error{"ai.agent: " + std::string(flag) + " needs a non-negative number\n"};
             }
             return value;
@@ -98,12 +98,12 @@ namespace dana::agents {
             if (i + 1 >= args.size()) {
                 throw usage_error{"ai.agent: " + std::string(flag) + " needs a value\n"};
             }
-            return args[++i];
+            return args[static_cast<std::ptrdiff_t>(++i)];
         };
 
         for (; i < args.size(); ++i) {
-            std::string_view const arg         = args[i];
-            auto                   match_value = [&](std::string_view flag) -> std::optional<std::string_view> {
+            std::string_view const arg         = args[static_cast<std::ptrdiff_t>(i)];
+            auto const             match_value = [&](std::string_view flag) -> std::optional<std::string_view> {
                 auto const m = match_flag(arg, flag);
                 if (!m.hit) {
                     return std::nullopt;
@@ -217,7 +217,7 @@ namespace dana::agents {
         // Resolve a providerless `.chat.<agent>` / `.ai.<agent>` from the chain
         // facts or the last chat this terminal used.
         auto const mode_ok = [&](std::string_view name) {
-            auto* const found = ai::find_provider(name);
+            auto const* const found = ai::find_provider(name);
             return found == nullptr || found->info().api == (parsed.mode == agent_mode::ai);
         };
         if (flags.provider.empty()) {

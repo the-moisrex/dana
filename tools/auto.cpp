@@ -19,7 +19,7 @@ namespace dana {
             static std::regex const compiler_regex(
               R"(:[0-9]+:([0-9]+:)? (error|warning|fatal error|note):|In file included from|undefined reference to|no matching function for call to|ld: symbol\(s\) not found|FAILED:|ninja: build stopped|make\[[0-9]+\]: \*\*\*)",
               std::regex::icase);
-            std::string content_str(content);
+            std::string const content_str(content);
             return std::regex_search(content_str, compiler_regex);
         }
 
@@ -43,7 +43,7 @@ namespace dana {
                 return false;
             }
 
-            std::string content_str(content);
+            std::string const content_str(content);
             if (std::regex_match(content_str, isin_re) || std::regex_match(content_str, inscode_re) ||
                 std::regex_match(content_str, easytrader_re) || std::regex_match(content_str, tsetmc_re) ||
                 std::regex_match(content_str, codal_re))
@@ -57,8 +57,8 @@ namespace dana {
         bool extract_stock_identifier(std::string_view content, std::string& out_identifier) {
             static std::regex const combined_re(
               R"(https?://d\.easytrader\.ir/(easy-chart|stock-details)/[A-Za-z0-9]{12}|https?://(www\.)?tsetmc\.com/instInfo/[0-9]{15,}|https?://(www\.)?codal\.ir/ReportList\.aspx\?([^&]*&)?Symbol=[^&[:space:]]+|IR[A-Za-z0-9]{10}|[0-9]{15,})");
-            std::smatch match;
-            std::string content_str(content);
+            std::smatch       match;
+            std::string const content_str(content);
             if (std::regex_search(content_str, match, combined_re)) {
                 out_identifier = match[0];
                 return true;
@@ -73,7 +73,7 @@ namespace dana {
             if (cp < 0x80U) {
                 return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z');
             }
-            auto in = [cp](std::uint32_t lo, std::uint32_t hi) {
+            auto const in = [cp](std::uint32_t lo, std::uint32_t hi) {
                 return cp >= lo && cp <= hi;
             };
             return in(0x00C0, 0x00D6) || in(0x00D8, 0x00F6) || in(0x00F8, 0x02AF) || // Latin
@@ -141,7 +141,7 @@ namespace dana {
                     continue;
                 }
                 // Arabic-script letters are Farsi except the Arabic-only forms.
-                bool arabic =
+                bool const arabic =
                   (cp >= 0x0600 && cp <= 0x06FF) || (cp >= 0x0750 && cp <= 0x077F) || (cp >= 0x08A0 && cp <= 0x08FF) ||
                   (cp >= 0xFB50 && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF);
                 if (arabic) {
@@ -159,7 +159,7 @@ namespace dana {
 
     static node_task execute_auto() {
         std::string input_buffer;
-        bool        has_stdin = context.input().piped();
+        bool const  has_stdin = context.input().piped();
 
         if (has_stdin) {
             // Command substitution strips every trailing newline; drop a trailing
@@ -288,7 +288,7 @@ namespace dana {
 
         // The buffered input (stdin or clipboard) is echoed before running the
         // chosen target, so the output shows what was detected.
-        std::string echo = input_buffer + "\n";
+        std::string const echo = input_buffer + "\n";
 
         // The buffer-derived stock identifier is only handed over when the
         // target is still tse and the buffer came from a pipe (bash pipes

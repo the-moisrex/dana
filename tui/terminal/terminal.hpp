@@ -86,7 +86,7 @@ namespace dana::tui {
         int                                   height_        = 24;
         key_decoder                           decoder_;
         bool                                  escape_pending_ = false;
-        std::chrono::steady_clock::time_point escape_pending_since_{};
+        std::chrono::steady_clock::time_point escape_pending_since_;
     };
 
 } // namespace dana::tui

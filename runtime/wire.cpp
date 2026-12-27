@@ -137,7 +137,7 @@ namespace dana {
             }
             polled.push_back(watched{
               .fd    = {.fd = fds[i], .events = POLLIN, .revents = 0},
-              .index = i
+              .index = i,
             });
         }
 

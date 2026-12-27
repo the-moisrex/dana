@@ -22,11 +22,12 @@ namespace {
 
     void test_flatten_all_of() {
         json schema = {
-          {"allOf",
-           json::array({
-             {{"type", "object"}, {"properties", {{"a", {{"type", "string"}}}}}},
-             {{"type", "object"}, {"properties", {{"b", {{"type", "integer"}}}}}},
-           })},
+          {
+           "allOf", json::array({
+              {{"type", "object"}, {"properties", {{"a", {{"type", "string"}}}}}},
+              {{"type", "object"}, {"properties", {{"b", {{"type", "integer"}}}}}},
+            }),
+           },
         };
         auto const out = dana::schema_normalize::normalize(schema);
         check(!out.contains("allOf"), "allOf: flattened");
@@ -36,11 +37,12 @@ namespace {
 
     void test_all_of_collision_is_kept() {
         json schema = {
-          {"allOf",
-           json::array({
-             {{"type", "object"}, {"properties", {{"a", {{"type", "string"}}}}}},
-             {{"type", "object"}, {"properties", {{"a", {{"type", "integer"}}}}}},
-           })},
+          {
+           "allOf", json::array({
+              {{"type", "object"}, {"properties", {{"a", {{"type", "string"}}}}}},
+              {{"type", "object"}, {"properties", {{"a", {{"type", "integer"}}}}}},
+            }),
+           },
         };
         auto const out = dana::schema_normalize::normalize(schema);
         check(out.contains("allOf"), "allOf: a collision is left untouched");
@@ -72,9 +74,10 @@ namespace {
 
     void test_safe_integer_bounds() {
         json schema = {
-          {      "type",                                                              "object"                        },
-          {"properties",
-           {{"n", {{"type", "integer"}, {"minimum", -9'007'199'254'740'991LL}, {"maximum", 9'007'199'254'740'991LL}}}}},
+          {"type", "object"},
+          {
+           "properties", {{"n", {{"type", "integer"}, {"minimum", -9'007'199'254'740'991LL}, {"maximum", 9'007'199'254'740'991LL}}}},
+           },
         };
         auto const  out = dana::schema_normalize::normalize(schema);
         auto const& n   = out.at("properties").at("n");

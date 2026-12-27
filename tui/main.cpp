@@ -58,7 +58,7 @@ Keys:
 )";
     }
 
-    std::string arg_value(int& index, int argc, char** argv, std::string_view flag) {
+    std::string arg_value(int& index, int argc, char* const* argv, std::string_view flag) {
         if (index + 1 >= argc) {
             std::cerr << "dana-tui: " << flag << " needs a value\n";
             std::exit(2);
@@ -66,7 +66,7 @@ Keys:
         return argv[++index];
     }
 
-    cli_options parse(int argc, char** argv) {
+    cli_options parse(int argc, char* const* argv) {
         cli_options options;
         char        cwd_buffer[4096];
         if (::getcwd(cwd_buffer, sizeof(cwd_buffer)) != nullptr) {
@@ -156,20 +156,20 @@ Keys:
     std::vector<std::string> agent_argv(cli_options const& options) {
         std::vector<std::string> argv{dana::tui::acp::find_prompt_binary(), "--acp-agent"};
         if (options.provider.empty()) {
-            argv.push_back("--chain");
+            argv.emplace_back("--chain");
         } else {
-            argv.push_back("--provider");
+            argv.emplace_back("--provider");
             argv.push_back(options.provider);
         }
         if (options.yes) {
-            argv.push_back("--yes");
+            argv.emplace_back("--yes");
         }
         if (!options.model.empty()) {
-            argv.push_back("-m");
+            argv.emplace_back("-m");
             argv.push_back(options.model);
         }
         if (!options.agent.empty()) {
-            argv.push_back("--agent");
+            argv.emplace_back("--agent");
             argv.push_back(options.agent);
         }
         for (auto const& argument : options.provider_args) {
@@ -203,9 +203,9 @@ Keys:
     }
 
     int run_selftest(cli_options const& options) {
-        dana::tui::acp::client   client;
-        std::vector<std::string> argv{dana::tui::acp::find_prompt_binary(), "--acp-agent", "--echo"};
-        std::string              error;
+        dana::tui::acp::client         client;
+        std::vector<std::string> const argv{dana::tui::acp::find_prompt_binary(), "--acp-agent", "--echo"};
+        std::string                    error;
         if (!client.spawn(argv, options.cwd, error) || !client.initialize(error)) {
             std::cerr << "selftest: " << error << '\n';
             return 1;
@@ -243,7 +243,7 @@ Keys:
             std::cerr << "selftest: timed out\n";
             return 1;
         }
-        if (answer.find("selftest hello") == std::string::npos) {
+        if (!answer.contains("selftest hello")) {
             std::cerr << "selftest: unexpected answer: " << answer << '\n';
             return 1;
         }
@@ -306,10 +306,10 @@ Keys:
 
             std::array<pollfd, 3> descriptors{
               {
-               {term.input_fd(), POLLIN, 0},
-               {client.fd(), POLLIN, 0},
-               {term.resize_fd(), POLLIN, 0},
-               }
+               {.fd = term.input_fd(), .events = POLLIN, .revents = 0},
+               {.fd = client.fd(), .events = POLLIN, .revents = 0},
+               {.fd = term.resize_fd(), .events = POLLIN, .revents = 0},
+               },
             };
             int const ready = ::poll(descriptors.data(), descriptors.size(), term.poll_timeout_ms(33));
             std::vector<dana::tui::key_event> events;

@@ -23,7 +23,7 @@ namespace dana {
             if (!strict) {
                 // Scripts with their own parser accept any value verbatim (they
                 // never read it); bash's `shift 2` keeps the last --head.
-                bool digits = !value.empty() && value.find_first_not_of("0123456789") == std::string_view::npos;
+                bool const digits = !value.empty() && value.find_first_not_of("0123456789") == std::string_view::npos;
                 if (digits) {
                     head_lines = std::strtoul(std::string(value).c_str(), nullptr, 10);
                 }
@@ -33,10 +33,10 @@ namespace dana {
             if (value.empty() || value.find_first_not_of("0123456789") != std::string_view::npos) {
                 return "--head requires a non-negative integer\n";
             }
-            std::string   copy(value);
-            char const*   begin  = copy.c_str();
-            char*         end    = nullptr;
-            std::uint64_t parsed = std::strtoull(begin, &end, 10);
+            std::string const copy(value);
+            char const*       begin  = copy.c_str();
+            char*             end    = nullptr;
+            std::uint64_t     parsed = std::strtoull(begin, &end, 10);
             if (end != begin + copy.size()) {
                 return "--head requires a non-negative integer\n";
             }
@@ -59,12 +59,12 @@ namespace dana {
                 break;
             }
             if (arg == "--input-head") {
-                rewritten.push_back("--head");
+                rewritten.emplace_back("--head");
                 continue;
             }
             if (arg.starts_with("--input-head=")) {
                 // Normalize to the pair form the shared parser understands.
-                rewritten.push_back("--head");
+                rewritten.emplace_back("--head");
                 rewritten.push_back(arg.substr(std::string_view("--input-head=").size()));
                 continue;
             }
@@ -107,7 +107,7 @@ namespace dana {
         if (auto msg = parse_input_head_option(context.args(), opts.head_lines, strict); !msg.empty()) {
             throw usage_error{std::move(msg)};
         }
-        for (std::string_view arg : context.args()) {
+        for (std::string_view const arg : context.args()) {
             if (is_number_flag(arg)) {
                 opts.numbered = true;
             } else if (arg == kNoDedupFlag) {

@@ -156,9 +156,9 @@ namespace dana {
             return std::string(content) + "\n";
         }
 
-        std::size_t limit = *head_lines == 0 ? 1 : *head_lines;
-        std::size_t lines = 0;
-        std::size_t pos   = 0;
+        std::size_t const limit = *head_lines == 0 ? 1 : *head_lines;
+        std::size_t       lines = 0;
+        std::size_t       pos   = 0;
         while (pos < content.size() && lines < limit) {
             pos = content.find('\n', pos);
             if (pos == std::string_view::npos) {
@@ -181,7 +181,7 @@ namespace dana {
         std::vector<std::string_view> lines;
         std::size_t                   start = 0;
         while (start <= text.size()) {
-            std::size_t end = text.find('\n', start);
+            std::size_t const end = text.find('\n', start);
             if (end == std::string_view::npos) {
                 lines.push_back(text.substr(start));
                 break;
@@ -246,11 +246,11 @@ namespace dana {
             return std::string(text);
         }
 
-        std::size_t width = std::to_string(lines.size()).size();
-        std::string out;
+        std::size_t const width = std::to_string(lines.size()).size();
+        std::string       out;
         out.reserve(text.size() + (lines.size() * (width + 3)));
         for (std::size_t i = 0; i < lines.size(); ++i) {
-            std::string number = std::to_string(i + 1);
+            std::string const number = std::to_string(i + 1);
             out.append(width - number.size(), ' ');
             out += number;
             out += " | ";
@@ -322,9 +322,7 @@ namespace dana {
         out += lang;
         out += '\n';
         out += content;
-        if (blank_line_before_close) {
-            out += '\n';
-        } else if (!content.empty() && !content.ends_with('\n')) {
+        if (blank_line_before_close || (!content.empty() && !content.ends_with('\n'))) {
             out += '\n';
         }
         out += fence_indent;
@@ -364,8 +362,8 @@ namespace dana {
             return "";
         }
 
-        std::string name    = label.empty() ? path.filename().string() : std::string(label);
-        std::string content = read_file(path);
+        std::string       name    = label.empty() ? path.filename().string() : std::string(label);
+        std::string const content = read_file(path);
         if (content.empty()) {
             return "";
         }

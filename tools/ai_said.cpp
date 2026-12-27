@@ -78,8 +78,8 @@ namespace dana {
             if (n == 3) {
                 return "A third";
             }
-            long        mod100 = n % 100;
-            long        mod10  = n % 10;
+            long const  mod100 = n % 100;
+            long const  mod10  = n % 10;
             std::string suffix = "th";
             if (mod100 < 11 || mod100 > 13) {
                 if (mod10 == 1) {
@@ -144,7 +144,7 @@ namespace dana {
 
         double to_seconds(std::string_view s) {
             // todo: is this safe?
-            return std::strtod(s.data(), nullptr);
+            return std::strtod(std::string{s}.c_str(), nullptr);
         }
 
         std::string ai_said_help() {
@@ -229,7 +229,7 @@ namespace dana {
         // 0 cap (never triggered in practice).
         std::optional<std::size_t> head_lines;
         if (head_set) {
-            bool numeric = !head_str.empty() && head_str.find_first_not_of("0123456789") == std::string::npos;
+            bool const numeric = !head_str.empty() && head_str.find_first_not_of("0123456789") == std::string::npos;
             if (numeric) {
                 head_lines = static_cast<std::size_t>(std::strtoull(head_str.c_str(), nullptr, 10));
             }
@@ -252,9 +252,10 @@ namespace dana {
         std::vector<std::string> entries;
 
         // Watchable sleep: short slices so a SIGINT/SIGTERM is noticed promptly.
-        auto watch_sleep = [&](double secs) {
-            auto deadline = std::chrono::steady_clock::now() +
-                            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::duration<double>(secs));
+        auto const watch_sleep = [&](double secs) {
+            auto const deadline =
+              std::chrono::steady_clock::now() +
+              std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::duration<double>(secs));
             while (!g_ai_said_stop && std::chrono::steady_clock::now() < deadline) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
@@ -290,17 +291,17 @@ namespace dana {
         sa.sa_handler = &ai_said_on_signal;
         sigemptyset(&sa.sa_mask);
         sa.sa_flags = 0; // no SA_RESTART: wake the polling sleeps on signals
-        struct sigaction old_int;
-        struct sigaction old_term;
+        struct sigaction old_int{};
+        struct sigaction old_term{};
         sigaction(SIGINT, &sa, &old_int);
         sigaction(SIGTERM, &sa, &old_term);
 
-        double interval_s = to_seconds(interval);
+        double const interval_s = to_seconds(interval);
 
         while (g_ai_said_stop == 0) {
             // clipboard::paste cannot distinguish "empty" from "backend failed";
             // the failing-backend path is not deterministically reachable here.
-            std::string raw = paste();
+            std::string const raw = paste();
 
             if (raw == last_raw) {
                 watch_sleep(interval_s);
@@ -320,7 +321,7 @@ namespace dana {
             entries.push_back(raw);
             // combined = $(build_output): trailing newlines stripped before it is
             // copied back and hashed as the loop guard.
-            std::string combined = strip_trailing_newlines(build_output(entries, head_lines));
+            std::string const combined = strip_trailing_newlines(build_output(entries, head_lines));
             if (dana::clipboard::copy(combined)) {
                 last_wrote      = combined;
                 have_last_wrote = true;

@@ -22,7 +22,7 @@ namespace dana::codec {
         if (offset > blob.size() || blob.size() - offset < sizeof value) {
             return false;
         }
-        std::memcpy(&value, blob.data() + offset, sizeof value);
+        std::memcpy(&value, blob.substr(offset, sizeof value).data(), sizeof value);
         offset += sizeof value;
         return true;
     }

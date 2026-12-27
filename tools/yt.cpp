@@ -149,72 +149,70 @@ namespace dana {
             };
         }
 
-    } // namespace
-
-    static node_task execute_yt() {
-        bool fallback = false;
-        for (auto const arg : context.args()) {
-            if (arg == "--fallback") {
-                fallback = true;
-            } else [[unlikely]] {
-                throw usage_error{std::format("prompt yt: unexpected argument '{}'\n", arg)};
-            }
-        }
-
-        // bash checks `[ -t 0 ]`: a piped stdin wins over the clipboard.
-        std::string input;
-        if (context.input().piped()) {
-            input = strip_trailing_newlines(context.input().text());
-        } else {
-            input = strip_trailing_newlines(clipboard_content(context.env()));
-            if (input.empty()) {
-                throw soft_error{"No input. Pipe a URL or clipboard content.\n"};
-            }
-        }
-
-        std::string output;
-        std::string trimmed = trim_lines(input);
-        auto const  file    = toolkit::existing_file(trimmed);
-        if (file || is_url(trimmed)) {
-            auto const fetched = file ? transform_file(*file) : transform_url(trimmed);
-            if (fetched.ok) {
-                output += article_request(fetched.link);
-                output += fetched.text;
-                co_yield output;
-                co_return;
-            }
-            // A failed fetch is a failure, not a reason to hand the AI a bare URL:
-            // --fallback is the explicit opt-in to the old behaviour.
-            if (!fallback) {
-                std::string details;
-                for (auto const& error : fetched.errors) {
-                    details += std::format("  {}\n", error);
+        static node_task execute_yt() {
+            bool fallback = false;
+            for (auto const arg : context.args()) {
+                if (arg == "--fallback") {
+                    fallback = true;
+                } else [[unlikely]] {
+                    throw usage_error{std::format("prompt yt: unexpected argument '{}'\n", arg)};
                 }
-                if (details.empty()) {
-                    details = "  no subtitles found\n";
+            }
+
+            // bash checks `[ -t 0 ]`: a piped stdin wins over the clipboard.
+            std::string input;
+            if (context.input().piped()) {
+                input = strip_trailing_newlines(context.input().text());
+            } else {
+                input = strip_trailing_newlines(clipboard_content(context.env()));
+                if (input.empty()) {
+                    throw soft_error{"No input. Pipe a URL or clipboard content.\n"};
                 }
-                throw soft_error{std::format(
-                  "prompt yt: could not fetch subtitles for {}\n{}"
-                  "  pass --fallback to build the prompt from the URL or file itself\n",
-                  trimmed,
-                  details)};
             }
-            std::string reasons = join_errors(fetched.errors, "; ");
-            if (reasons.empty()) {
-                reasons = "no subtitles found";
+
+            std::string output;
+            std::string trimmed = trim_lines(input);
+            auto const  file    = toolkit::existing_file(trimmed);
+            if (file || is_url(trimmed)) {
+                auto const fetched = file ? transform_file(*file) : transform_url(trimmed);
+                if (fetched.ok) {
+                    output += article_request(fetched.link);
+                    output += fetched.text;
+                    co_yield output;
+                    co_return;
+                }
+                // A failed fetch is a failure, not a reason to hand the AI a bare URL:
+                // --fallback is the explicit opt-in to the old behaviour.
+                if (!fallback) {
+                    std::string details;
+                    for (auto const& error : fetched.errors) {
+                        details += std::format("  {}\n", error);
+                    }
+                    if (details.empty()) {
+                        details = "  no subtitles found\n";
+                    }
+                    throw soft_error{std::format(
+                      "prompt yt: could not fetch subtitles for {}\n{}"
+                      "  pass --fallback to build the prompt from the URL or file itself\n",
+                      trimmed,
+                      details)};
+                }
+                std::string reasons = join_errors(fetched.errors, "; ");
+                if (reasons.empty()) {
+                    reasons = "no subtitles found";
+                }
+                context.diagnostic_buffer() = std::format(
+                  "prompt yt: could not fetch subtitles ({}); falling back to the raw {}\n",
+                  reasons,
+                  file ? "file" : "URL");
             }
-            context.diagnostic_buffer() = std::format(
-              "prompt yt: could not fetch subtitles ({}); falling back to the raw {}\n",
-              reasons,
-              file ? "file" : "URL");
+
+            output += article_request({});
+            output += input;
+            co_yield output;
         }
 
-        output += article_request({});
-        output += input;
-        co_yield output;
-    }
-
-    constexpr std::string_view help_yt = R"HELP(Usage: prompt yt [--fallback]
+        constexpr std::string_view help_yt = R"HELP(Usage: prompt yt [--fallback]
 
 Builds an article-writing prompt from stdin.
 A single URL or local media file (plain path or file:// URL) is used to fetch
@@ -227,6 +225,7 @@ and any other site yt-dlp supports) and its subtitles are downloaded.
 Options:
   --fallback   Emit the prompt with the raw URL or file instead of failing when the fetch fails
 )HELP";
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

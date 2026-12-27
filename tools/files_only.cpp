@@ -79,8 +79,8 @@ namespace dana {
             }
         }
 
-        void complete_files_only(completion_request const& req, std::ostream& os) {
-            write_file_candidates(os, req.prefix, req.git_root, req.prior_args);
+        void complete_files_only(completion_request const& req, std::ostream& out) {
+            write_file_candidates(out, req.prefix, req.git_root, req.prior_args);
         }
 
         constexpr std::string_view help_files_only = R"HELP(Usage: prompt .files.only [PATTERN...]

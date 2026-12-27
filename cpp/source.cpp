@@ -6,6 +6,8 @@
 #include "../runtime/errors.hpp"
 #include "io.hpp"
 
+#include <algorithm>
+#include <array>
 #include <exception>
 #include <format>
 #include <fstream>
@@ -163,14 +165,11 @@ namespace dana::cpp_core {
             return false;
         }
         std::string_view const ext = path.substr(dot);
-        for (
-          std::string_view const candidate : {".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".ixx"})
-        {
-            if (ext == candidate) {
-                return true;
-            }
-        }
-        return false;
+        constexpr std::array<std::string_view, 10>
+          extensions{".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".ixx"};
+        return std::ranges::any_of(extensions, [ext](std::string_view const candidate) {
+            return ext == candidate;
+        });
     }
 
 } // namespace dana::cpp_core

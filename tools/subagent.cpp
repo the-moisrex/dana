@@ -118,7 +118,7 @@ namespace dana {
                 views.emplace_back(arg);
             }
             std::string const  name_storage = "ai." + agent;
-            facts              prior        = ctx.prior != nullptr ? *ctx.prior : facts{};
+            facts const        prior        = ctx.prior != nullptr ? *ctx.prior : facts{};
             stdin_source       in;
             chain_cursor       exhausted;
             invocation_options options;
@@ -157,7 +157,7 @@ namespace dana {
                 out.value   = {
                   { "agent",       agent},
                   {"status", "completed"},
-                  {"output", child.out()}
+                  {"output", child.out()},
                 };
                 out.content = child.out();
                 return out;

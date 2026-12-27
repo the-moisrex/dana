@@ -178,7 +178,7 @@ namespace dana {
                 }
             }
             // bash pipes `echo "$fm_lines"`, i.e. fm + an extra trailing newline.
-            std::string stdin_data = fm + "\n";
+            std::string const stdin_data = fm + "\n";
 
             // Port of the python one-liner the script pipes the frontmatter into:
             // `^(\w[\w_-]*):\s*(.*)` per line, value stripped and unquoted once when it
@@ -191,14 +191,14 @@ namespace dana {
                 if (!raw.empty() && raw.back() == '\r') {
                     raw.pop_back();
                 }
-                raw        = dana::text::rstrip(raw);
-                auto colon = raw.find(':');
+                raw              = dana::text::rstrip(raw);
+                auto const colon = raw.find(':');
                 if (colon == std::string::npos || colon == 0) {
                     continue;
                 }
                 std::string key = raw.substr(0, colon);
                 bool        ok  = (std::isalnum(static_cast<std::uint8_t>(key[0])) != 0) || key[0] == '_';
-                for (char c : key) {
+                for (char const c : key) {
                     if (std::isalnum(static_cast<std::uint8_t>(c)) == 0 && c != '_' && c != '-') {
                         ok = false;
                     }
@@ -316,7 +316,7 @@ namespace dana {
         std::string find_skill_file(std::string_view name, std::vector<std::string> const& dirs) {
             for (auto const& dir : dirs) {
                 std::error_code ec;
-                auto            f = std::filesystem::path(dir) / name / "SKILL.md";
+                auto const      f = std::filesystem::path(dir) / name / "SKILL.md";
                 if (std::filesystem::is_regular_file(f, ec)) {
                     return f.string();
                 }
@@ -346,7 +346,7 @@ namespace dana {
                 std::sort(subdirs.begin(), subdirs.end());
                 for (auto const& skill_path : subdirs) {
                     std::error_code fec;
-                    auto            skill_file = skill_path / "SKILL.md";
+                    auto const      skill_file = skill_path / "SKILL.md";
                     if (!std::filesystem::is_regular_file(skill_file, fec)) {
                         continue;
                     }
@@ -426,6 +426,7 @@ namespace dana {
                 }
             } catch (std::regex_error const&) {
                 // An invalid pattern simply matches nothing.
+                (void) 0;
             }
             return nullptr;
         }
@@ -482,186 +483,185 @@ namespace dana {
             return (std::filesystem::path(skills_dir()) / downloaded_skill / "SKILL.md").string();
         }
 
+        static node_task execute_skill() {
+            using namespace std::string_literals;
+            auto const opts = file_options_or_throw();
+            auto const dirs = search_dirs(context.env());
 
-    } // namespace
+            std::string const first = context.args().empty() ? std::string() : std::string(context.args()[0]);
 
-    static node_task execute_skill() {
-        using namespace std::string_literals;
-        auto opts = file_options_or_throw();
-        auto dirs = search_dirs(context.env());
-
-        std::string first = context.args().empty() ? std::string() : std::string(context.args()[0]);
-
-        // Build the positional arg list (parse_arguments drops --head + value and
-        // the value-less --num/--numbered line-number flags).
-        auto positionals = [&] {
-            std::vector<std::string> pos;
-            for (std::size_t i = 0; i < context.args().size();) {
-                if (context.args()[i] == "--head") {
-                    ++i;
-                    if (i < context.args().size()) {
+            // Build the positional arg list (parse_arguments drops --head + value and
+            // the value-less --num/--numbered line-number flags).
+            auto const positionals = [&] {
+                std::vector<std::string> pos;
+                for (std::size_t i = 0; i < context.args().size();) {
+                    if (context.args()[i] == "--head") {
                         ++i;
+                        if (i < context.args().size()) {
+                            ++i;
+                        }
+                    } else if (is_number_flag(context.args()[i])) {
+                        ++i;
+                    } else {
+                        pos.emplace_back(context.args()[i++]);
                     }
-                } else if (is_number_flag(context.args()[i])) {
-                    ++i;
+                }
+                return pos;
+            };
+
+            if (first == "list" || first == "install" || first == "uninstall") {
+                auto const        pos        = positionals();
+                std::string const subcommand = pos.empty() ? std::string() : pos[0];
+
+                if (subcommand == "list") {
+                    std::string out;
+                    out += "Cached skills:\n\n";
+                    list_cached_skills(out, dirs);
+                    co_yield out;
+                    context.set_folded(true);
+                    co_return;
+                }
+
+                if (subcommand == "uninstall") {
+                    // uninstall_skill uses the raw $1, which for this subcommand is the
+                    // word "uninstall" itself.
+                    std::string name  = "uninstall";
+                    bool        found = false;
+                    std::string out;
+                    for (auto const& dir : cache_dirs()) {
+                        std::error_code ec;
+                        auto const      target = std::filesystem::path(dir) / name;
+                        if (std::filesystem::is_directory(target, ec)) {
+                            std::uintmax_t removed = std::filesystem::remove_all(target, ec);
+                            (void) removed;
+                            out   += std::format("Uninstalled '{}' from {}\n",
+                                                 name,
+                                                 (std::filesystem::path(dir) / name).string());
+                            found  = true;
+                        }
+                    }
+                    if (!found) {
+                        throw soft_error{"error: skill '" + name + "' not found in any cache directory\n"};
+                    }
+                    co_yield out;
+                    context.set_folded(true);
+                    co_return;
+                }
+
+                if (subcommand == "install") {
+                    // install_skill uses the raw $1 ("install"); this hits the network.
+                    std::string name = "install";
+                    std::string err;
+                    err            += std::format("Searching for '{}'...\n", name);
+                    auto const rec  = find_rec(search_skills(name), name);
+                    if (rec.is_null()) {
+                        throw soft_error{err + "error: skill '" + name + "' not found in any registry\n"};
+                    }
+                    err                          += std::format("Found: {} on {}\n",
+                                                                rec.value("name", std::string{}),
+                                                                rec.value("board", std::string{}));
+                    std::string const skill_name  = rec.value("name", std::string{});
+                    err                          += std::format("Downloading {}...\n", skill_name);
+                    if (!download_skill(rec, err)) {
+                        throw soft_error{err + "error: failed to download SKILL.md for '" + skill_name + "'\n"};
+                    }
+                    std::string out;
+                    out += "\nInstalled skill content:\n\n";
+                    out += read_file(std::filesystem::path(skills_dir()) / skill_name / "SKILL.md");
+                    context.diagnostic_buffer() = std::move(err);
+                    context.set_folded(true);
+                    co_yield out;
+                    co_return;
+                }
+            }
+
+            // Default mode: prompt skill <name...> [FILE...]
+            auto const pos = positionals();
+            if (pos.empty()) {
+                throw usage_error{
+                  "error: skill name required\n"
+                  "Usage: prompt skill <name...> [FILE...]\n"
+                  "       prompt skill list   # to see cached skills\n"};
+            }
+
+            std::vector<std::string> skill_names_to_load;
+            std::vector<std::string> files_to_embed;
+
+            for (auto const& arg : pos) {
+                std::error_code             ec;
+                std::filesystem::path const file_p(arg);
+
+                // If it exists as a local file and is not an explicitly cached skill name,
+                // or if it contains a directory separator, treat as file.
+                if (!find_skill_file(arg, dirs).empty()) {
+                    skill_names_to_load.push_back(arg);
+                } else if (std::filesystem::is_regular_file(file_p, ec)) {
+                    files_to_embed.push_back(arg);
                 } else {
-                    pos.emplace_back(context.args()[i++]);
+                    // Not an existing regular file; treat as skill name (to resolve/download)
+                    skill_names_to_load.push_back(arg);
                 }
             }
-            return pos;
-        };
 
-        if (first == "list" || first == "install" || first == "uninstall") {
-            auto        pos        = positionals();
-            std::string subcommand = pos.empty() ? std::string() : pos[0];
-
-            if (subcommand == "list") {
-                std::string out;
-                out += "Cached skills:\n\n";
-                list_cached_skills(out, dirs);
-                co_yield out;
-                context.set_folded(true);
-                co_return;
+            if (skill_names_to_load.empty()) {
+                throw usage_error{
+                  "error: skill name required\n"
+                  "Usage: prompt skill <name...> [FILE...]\n"};
             }
 
-            if (subcommand == "uninstall") {
-                // uninstall_skill uses the raw $1, which for this subcommand is the
-                // word "uninstall" itself.
-                std::string name  = "uninstall";
-                bool        found = false;
-                std::string out;
-                for (auto const& dir : cache_dirs()) {
-                    std::error_code ec;
-                    auto            target = std::filesystem::path(dir) / name;
-                    if (std::filesystem::is_directory(target, ec)) {
-                        std::uintmax_t removed = std::filesystem::remove_all(target, ec);
-                        (void) removed;
-                        out +=
-                          std::format("Uninstalled '{}' from {}\n", name, (std::filesystem::path(dir) / name).string());
-                        found = true;
-                    }
+            std::string err;
+            std::string out;
+
+            for (auto const& skill_name : skill_names_to_load) {
+                auto const skill_file = resolve_or_download_skill(skill_name, dirs, err);
+                if (skill_file.empty()) {
+                    throw soft_error{std::move(err)};
                 }
-                if (!found) {
-                    throw soft_error{"error: skill '" + name + "' not found in any cache directory\n"};
+                if (!out.empty() && out.back() != '\n') {
+                    out += '\n';
                 }
-                co_yield out;
-                context.set_folded(true);
-                co_return;
-            }
-
-            if (subcommand == "install") {
-                // install_skill uses the raw $1 ("install"); this hits the network.
-                std::string name = "install";
-                std::string err;
-                err            += std::format("Searching for '{}'...\n", name);
-                auto const rec  = find_rec(search_skills(name), name);
-                if (rec.is_null()) {
-                    throw soft_error{err + "error: skill '" + name + "' not found in any registry\n"};
+                out += format_skill(std::filesystem::path(skill_file), skill_name);
+                if (!out.empty() && out.back() != '\n') {
+                    out += '\n';
                 }
-                err +=
-                  std::format("Found: {} on {}\n", rec.value("name", std::string{}), rec.value("board", std::string{}));
-                std::string const skill_name  = rec.value("name", std::string{});
-                err                          += std::format("Downloading {}...\n", skill_name);
-                if (!download_skill(rec, err)) {
-                    throw soft_error{err + "error: failed to download SKILL.md for '" + skill_name + "'\n"};
+            }
+
+            if (context.input().piped()) {
+                std::string content(context.input().text());
+                while (!content.empty() && content.back() == '\n') {
+                    content.pop_back();
                 }
-                std::string out;
-                out                         += "\nInstalled skill content:\n\n";
-                out                         += read_file(std::filesystem::path(skills_dir()) / skill_name / "SKILL.md");
-                context.diagnostic_buffer()  = std::move(err);
-                context.set_folded(true);
-                co_yield out;
-                co_return;
+                if (!content.empty()) {
+                    out += '\n';
+                    out += content;
+                    out += '\n';
+                }
             }
+
+            for (auto const& file : files_to_embed) {
+                std::error_code             ec;
+                std::filesystem::path const file_p(file);
+                if (std::filesystem::is_regular_file(file_p, ec)) {
+                    std::string const file_name = file_p.filename().string();
+                    std::string const header    = std::format("File: {}\n\n", file_name);
+                    std::string const body      = fenced_file_body(
+                      infer_lang(std::string_view{file_name}),
+                      number_lines(trim_context_nl(read_file(file_p), opts.head_lines), opts.numbered));
+                    out += render_file_block(file_name, header, body, {}, context.api_mode());
+                } else {
+                    err += std::format("Warning: File '{}' not found.\n", file);
+                }
+            }
+
+            context.diagnostic_buffer() = std::move(err);
+            context.set_folded(!out.empty());
+            co_yield out;
         }
 
-        // Default mode: prompt skill <name...> [FILE...]
-        auto const pos = positionals();
-        if (pos.empty()) {
-            throw usage_error{
-              "error: skill name required\n"
-              "Usage: prompt skill <name...> [FILE...]\n"
-              "       prompt skill list   # to see cached skills\n"};
-        }
-
-        std::vector<std::string> skill_names_to_load;
-        std::vector<std::string> files_to_embed;
-
-        for (auto const& arg : pos) {
-            std::error_code             ec;
-            std::filesystem::path const file_p(arg);
-
-            // If it exists as a local file and is not an explicitly cached skill name,
-            // or if it contains a directory separator, treat as file.
-            if (!find_skill_file(arg, dirs).empty()) {
-                skill_names_to_load.push_back(arg);
-            } else if (std::filesystem::is_regular_file(file_p, ec)) {
-                files_to_embed.push_back(arg);
-            } else {
-                // Not an existing regular file; treat as skill name (to resolve/download)
-                skill_names_to_load.push_back(arg);
-            }
-        }
-
-        if (skill_names_to_load.empty()) {
-            throw usage_error{
-              "error: skill name required\n"
-              "Usage: prompt skill <name...> [FILE...]\n"};
-        }
-
-        std::string err;
-        std::string out;
-
-        for (auto const& skill_name : skill_names_to_load) {
-            auto const skill_file = resolve_or_download_skill(skill_name, dirs, err);
-            if (skill_file.empty()) {
-                throw soft_error{std::move(err)};
-            }
-            if (!out.empty() && out.back() != '\n') {
-                out += '\n';
-            }
-            out += format_skill(std::filesystem::path(skill_file), skill_name);
-            if (!out.empty() && out.back() != '\n') {
-                out += '\n';
-            }
-        }
-
-        if (context.input().piped()) {
-            std::string content(context.input().text());
-            while (!content.empty() && content.back() == '\n') {
-                content.pop_back();
-            }
-            if (!content.empty()) {
-                out += '\n';
-                out += content;
-                out += '\n';
-            }
-        }
-
-        for (auto const& file : files_to_embed) {
-            std::error_code             ec;
-            std::filesystem::path const file_p(file);
-            if (std::filesystem::is_regular_file(file_p, ec)) {
-                std::string const file_name = file_p.filename().string();
-                std::string const header    = std::format("File: {}\n\n", file_name);
-                std::string const body =
-                  fenced_file_body(infer_lang(std::string_view{file_name}),
-                                   number_lines(trim_context_nl(read_file(file_p), opts.head_lines), opts.numbered));
-                out += render_file_block(file_name, header, body, {}, context.api_mode());
-            } else {
-                err += std::format("Warning: File '{}' not found.\n", file);
-            }
-        }
-
-        context.diagnostic_buffer() = std::move(err);
-        context.set_folded(!out.empty());
-        co_yield out;
-    }
-
-    static std::string render_help_skill() {
-        std::string out;
-        out += file_usage_help("skill", "[FILE...]", "some-command", "<name>");
-        out += R"EOF(       prompt skill list [--remote <query>]
+        static std::string render_help_skill() {
+            std::string out;
+            out += file_usage_help("skill", "[FILE...]", "some-command", "<name>");
+            out += R"EOF(       prompt skill list [--remote <query>]
        prompt skill install <name>
        prompt skill uninstall <name>
 
@@ -681,45 +681,46 @@ Subcommands:
 
 Options:
 )EOF";
-        out += file_options_help("the embedded context", true);
-        out += R"EOF(
+            out += file_options_help("the embedded context", true);
+            out += R"EOF(
 Examples:
   prompt skill docker                      # load cached docker skill
   cat file.cpp | prompt skill cpp-testing  # load skill + embed file
   prompt skill list                        # show cached skills
   prompt skill install docker              # download docker skill
 )EOF";
-        return out;
-    }
+            return out;
+        }
 
-    // Subcommands and cached skill names for `prompt skill <TAB>` /
-    // `prompt skill install|uninstall <TAB>`.
-    static void complete_skill(completion_request const& req, std::ostream& os) {
-        static constexpr std::array<dana::completion::item, 3> kSubcommands = {
-          {
-           {.value = "list", .description = "List locally cached skills"},
-           {.value = "install", .description = "Download a specific skill by exact name"},
-           {.value = "uninstall", .description = "Remove a cached skill"},
-           },
-        };
-        auto const dirs  = search_dirs(req);
-        auto const first = req.prior_args.empty() ? std::string_view{} : req.prior_args.front();
-        if (first == "install" || first == "uninstall") {
-            // These subcommands only touch the global cache.
-            for (auto const& name : skill_names(cache_dirs())) {
+        // Subcommands and cached skill names for `prompt skill <TAB>` /
+        // `prompt skill install|uninstall <TAB>`.
+        static void complete_skill(completion_request const& req, std::ostream& os) {
+            static constexpr std::array<dana::completion::item, 3> kSubcommands = {
+              {
+               {.value = "list", .description = "List locally cached skills"},
+               {.value = "install", .description = "Download a specific skill by exact name"},
+               {.value = "uninstall", .description = "Remove a cached skill"},
+               },
+            };
+            auto const dirs  = search_dirs(req);
+            auto const first = req.prior_args.empty() ? std::string_view{} : req.prior_args.front();
+            if (first == "install" || first == "uninstall") {
+                // These subcommands only touch the global cache.
+                for (auto const& name : skill_names(cache_dirs())) {
+                    if (dana::completion::matches(req.prefix, name)) {
+                        dana::completion::write_item(os, name, "cached skill");
+                    }
+                }
+                return;
+            }
+            dana::completion::write_items(os, req.prefix, kSubcommands);
+            for (auto const& name : skill_names(dirs)) {
                 if (dana::completion::matches(req.prefix, name)) {
                     dana::completion::write_item(os, name, "cached skill");
                 }
             }
-            return;
         }
-        dana::completion::write_items(os, req.prefix, kSubcommands);
-        for (auto const& name : skill_names(dirs)) {
-            if (dana::completion::matches(req.prefix, name)) {
-                dana::completion::write_item(os, name, "cached skill");
-            }
-        }
-    }
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

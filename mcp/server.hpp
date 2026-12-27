@@ -22,6 +22,6 @@ namespace dana::mcp {
 
     // Parse `--mcp-server [--yes] [--max-content-bytes N]` and run the loop until
     // stdin closes. Returns a process exit code.
-    int run_stdio_server(int argc, char** argv);
+    int run_stdio_server(int argc, char* const* argv);
 
 } // namespace dana::mcp

@@ -93,7 +93,7 @@ namespace dana::alias {
             return;
         }
 
-        auto const known = std::any_of(entries_.begin(), entries_.end(), [&](entry const& existing) {
+        auto const known = std::ranges::any_of(entries_, [&](entry const& existing) {
             return existing.real == real_text;
         });
         if (!known) {
@@ -104,7 +104,7 @@ namespace dana::alias {
             if (form.empty()) {
                 return;
             }
-            auto const duplicate = std::any_of(forms_.begin(), forms_.end(), [&](hide_form const& existing) {
+            auto const duplicate = std::ranges::any_of(forms_, [&](hide_form const& existing) {
                 return existing.form == form && existing.shown == shown;
             });
             if (duplicate) {
@@ -125,7 +125,7 @@ namespace dana::alias {
         if (form.empty() || shown.empty()) {
             return;
         }
-        auto const duplicate = std::any_of(forms_.begin(), forms_.end(), [&](hide_form const& existing) {
+        auto const duplicate = std::ranges::any_of(forms_, [&](hide_form const& existing) {
             return existing.form == form && existing.shown == shown;
         });
         if (duplicate) {
@@ -149,7 +149,7 @@ namespace dana::alias {
         for (auto const& form : forms_) {
             order.push_back(&form);
         }
-        std::sort(order.begin(), order.end(), [](hide_form const* left, hide_form const* right) {
+        std::ranges::sort(order, [](hide_form const* left, hide_form const* right) {
             return left->form.size() > right->form.size();
         });
 
@@ -201,7 +201,7 @@ namespace dana::alias {
         for (auto const& item : entries_) {
             order.push_back(&item);
         }
-        std::sort(order.begin(), order.end(), [](entry const* left, entry const* right) {
+        std::ranges::sort(order, [](entry const* left, entry const* right) {
             return left->shown.size() > right->shown.size();
         });
 

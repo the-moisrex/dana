@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -34,14 +35,14 @@ namespace dana::background {
 
         std::mutex       g_mutex;
         std::vector<job> g_jobs;
-        unsigned long    g_counter = 0;
+        std::uint64_t    g_counter = 0;
 
         std::string read_log(std::string const& path) {
             std::ifstream in(path, std::ios::binary);
             if (!in.good()) {
                 return {};
             }
-            return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         }
 
         int decode_status(int status) {
@@ -73,7 +74,7 @@ namespace dana::background {
             }
         }
 
-        job_result collect(job& entry) {
+        job_result collect(job const& entry) {
             job_result out;
             out.id        = entry.id;
             out.command   = entry.command;
@@ -114,7 +115,7 @@ namespace dana::background {
             // Child: no stdin, stdout/stderr into the log, own process group so
             // a terminal signal to the agent does not kill the job.
             ::setsid();
-            int const devnull = ::open("/dev/null", O_RDONLY);
+            int const devnull = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
             if (devnull >= 0) {
                 ::dup2(devnull, STDIN_FILENO);
                 ::close(devnull);
@@ -135,15 +136,15 @@ namespace dana::background {
         entry.log_path = log_path;
         entry.pid      = pid;
         {
-            std::scoped_lock lock(g_mutex);
-            entry.id = "shell_" + std::to_string(static_cast<long>(pid)) + "_" + std::to_string(++g_counter);
+            std::scoped_lock const lock(g_mutex);
+            entry.id = "shell_" + std::to_string(static_cast<std::int64_t>(pid)) + "_" + std::to_string(++g_counter);
             g_jobs.push_back(std::move(entry));
             return g_jobs.back().id;
         }
     }
 
     std::vector<job_result> poll() {
-        std::scoped_lock lock(g_mutex);
+        std::scoped_lock const lock(g_mutex);
         reap();
         std::vector<job_result> finished;
         for (auto it = g_jobs.begin(); it != g_jobs.end();) {
@@ -158,7 +159,7 @@ namespace dana::background {
     }
 
     std::optional<job_result> wait(std::string const& id) {
-        std::scoped_lock lock(g_mutex);
+        std::scoped_lock const lock(g_mutex);
         for (auto it = g_jobs.begin(); it != g_jobs.end(); ++it) {
             if (it->id != id) {
                 continue;
@@ -178,9 +179,9 @@ namespace dana::background {
     }
 
     bool active() {
-        std::scoped_lock lock(g_mutex);
+        std::scoped_lock const lock(g_mutex);
         reap();
-        return std::any_of(g_jobs.begin(), g_jobs.end(), [](job const& entry) {
+        return std::ranges::any_of(g_jobs, [](job const& entry) {
             return !entry.settled;
         });
     }

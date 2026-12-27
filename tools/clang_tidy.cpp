@@ -415,16 +415,18 @@ namespace dana {
         if (mode.fix) {
             auto const before = mode.fix_dry ? std::vector<std::string>{} : git_changed_names();
             if (mode.fix_dry) {
-                auto const               fixes = temp_fixes_path();
-                std::vector<std::string> flags{"--header-filter=^$",
-                                               static_cast<std::string>("--export-fixes=") + fixes.string()};
-                auto const               preview = run_tidy(flags);
-                std::size_t const        count   = count_fix_its(fixes);
-                std::error_code          ec;
+                auto const                     fixes = temp_fixes_path();
+                std::vector<std::string> const flags{
+                  "--header-filter=^$",
+                  static_cast<std::string>("--export-fixes=") + fixes.string(),
+                };
+                auto const        preview = run_tidy(flags);
+                std::size_t const count   = count_fix_its(fixes);
+                std::error_code   ec;
                 fs::remove(fixes, ec);
                 fix_report = "[dry-run] " + std::to_string(count) +
                              " fix-it set(s) are available; the files were not modified.\n\n";
-                run_output = std::move(preview.stdout_data);
+                run_output = preview.stdout_data;
             } else {
                 std::vector<std::string> flags{"--header-filter=^$", "--fix"};
                 if (mode.fix_errors) {
@@ -587,9 +589,7 @@ Options:
                 return "### Tool: clang-tidy (recheck)\nclang-tidy could not run: " + std::string(failure.what()) +
                        "\n";
             }
-            if (output.find("command not found") != std::string::npos ||
-                output.find("Error while processing") != std::string::npos)
-            {
+            if (output.contains("command not found") || output.contains("Error while processing")) {
                 return {};
             }
 

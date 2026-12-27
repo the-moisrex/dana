@@ -31,7 +31,7 @@ namespace dana::extract {
             if (text.empty()) {
                 return false;
             }
-            std::size_t i = (text.front() == '-') ? 1 : 0;
+            std::size_t const i = (text.front() == '-') ? 1 : 0;
             if (i >= text.size()) {
                 return false;
             }
@@ -149,8 +149,8 @@ namespace dana::extract {
             if (position == 0) {
                 return matches;
             }
-            auto const size  = static_cast<long>(matches.size());
-            long const index = position > 0 ? position - 1 : size + position;
+            auto const         size  = static_cast<std::int64_t>(matches.size());
+            std::int64_t const index = position > 0 ? position - 1 : size + position;
             if (index < 0 || index >= size) {
                 throw soft_error{std::format("position {} is out of range (the selector matched {})\n",
                                              position,
@@ -180,7 +180,7 @@ namespace dana::extract {
             }
             auto const* unit = find_extractor(sel.steps.front().name);
             if (unit != nullptr && unit->contract != nullptr) {
-                auto text = unit->contract(sel.steps.front().qualifier);
+                auto const text = unit->contract(sel.steps.front().qualifier);
                 if (!text.clause.empty()) {
                     return text.clause;
                 }
@@ -192,10 +192,10 @@ namespace dana::extract {
 
     bool register_extractor(extractor const& desc) noexcept {
         if (g_count >= g_units.size()) {
-            std::fputs("prompt: extractor registry is full; raise extractor_capacity\n", stderr);
+            (void) std::fputs("prompt: extractor registry is full; raise extractor_capacity\n", stderr);
             std::abort();
         }
-        g_units[g_count++] = desc;
+        g_units.at(g_count++) = desc;
         return true;
     }
 
@@ -368,7 +368,7 @@ namespace dana::extract {
         }
         auto const* unit = find_extractor(sel.steps.front().name);
         if (unit != nullptr && unit->contract != nullptr) {
-            auto text = unit->contract(sel.steps.front().qualifier);
+            auto const text = unit->contract(sel.steps.front().qualifier);
             if (!text.full.empty()) {
                 return text.full;
             }

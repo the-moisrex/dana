@@ -165,16 +165,12 @@ namespace dana {
         }
 
         if (desc.category == tool_category::none) [[unlikely]] {
-            std::println(stderr,
-                         "prompt: '{}': a tool must declare its category",
-                         desc.name);
+            std::println(stderr, "prompt: '{}': a tool must declare its category", desc.name);
             std::abort();
         }
 
         if (desc.role == chain_role::sink && desc.files != file_effect::none) [[unlikely]] {
-            std::println(stderr,
-                         "prompt: '{}': a sink cannot publish file facts",
-                         desc.name);
+            std::println(stderr, "prompt: '{}': a sink cannot publish file facts", desc.name);
             std::abort();
         }
 
@@ -196,11 +192,7 @@ namespace dana {
             try {
                 return &compiled_schemas.emplace_back(json_schema::Schema::parse_literal(literal));
             } catch (std::exception const& err) {
-                std::println(stderr,
-                             "prompt: '{}': invalid {}: {}",
-                             desc.name,
-                             what,
-                             err.what());
+                std::println(stderr, "prompt: '{}': invalid {}: {}", desc.name, what, err.what());
                 std::abort();
             }
         };

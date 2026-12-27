@@ -80,7 +80,7 @@ namespace dana {
           private:
             std::optional<T>                         value{};
             std::exception_ptr                       error{};
-            std::coroutine_handle<>                  continuation{};
+            std::coroutine_handle<>                  continuation;
             std::function<std::coroutine_handle<>()> completion_hook;
 
             friend class co_task<T>;
@@ -150,21 +150,21 @@ namespace dana {
             }
 
             std::suspend_always yield_value(output_event event) {
-                yielded.emplace(std::move(event));
+                yielded.emplace(event);
                 return {};
             }
 
             std::optional<output_event> take_yielded() {
-                auto event = std::move(yielded);
+                auto event = yielded;
                 yielded.reset();
                 return event;
             }
 
           private:
             std::exception_ptr                       error{};
-            std::optional<std::string>               owned{};
-            std::optional<output_event>              yielded{};
-            std::coroutine_handle<>                  continuation{};
+            std::optional<std::string>               owned;
+            std::optional<output_event>              yielded;
+            std::coroutine_handle<>                  continuation;
             std::function<std::coroutine_handle<>()> completion_hook;
 
             friend class co_task<void>;

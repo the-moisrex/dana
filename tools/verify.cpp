@@ -129,8 +129,8 @@ namespace dana {
                 return ranges;
             }
             auto const parse_number = [](std::string_view text, std::size_t& out) {
-                auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
-                return ec == std::errc{} && ptr == text.data() + text.size();
+                auto const [ptr, ec] = std::from_chars(text.begin(), text.end(), out);
+                return ec == std::errc{} && ptr == text.end();
             };
             for (auto const& line : text::split_lines(*value)) {
                 auto const first = line.find('\t');
@@ -297,7 +297,7 @@ namespace dana {
                 auto const line = context.substr(pos, nl == std::string_view::npos ? std::string_view::npos : nl - pos);
                 pos             = (nl == std::string_view::npos) ? context.size() : nl + 1;
 
-                if (line.starts_with("<file ") && line.ends_with(">")) {
+                if (line.starts_with("<file ") && line.ends_with('>')) {
                     std::string_view name;
                     if (auto const at = line.find("name=\""); at != std::string_view::npos) {
                         auto const begin = at + 6;
@@ -475,183 +475,183 @@ than inventing missing source or hunk coordinates.
 )PROMPT";
         }
 
-    } // namespace
-
-    static node_task execute_verify() {
-        auto const head_lines = head_lines_or_throw();
-        auto       pos_args   = positional_args();
-        // positional_args drops --no-dedup; verify forwards it to git-dirty so the
-        // escape hatch reaches the prompt that actually emits the files.
-        if (std::ranges::any_of(context.args(),
-                                [](std::string_view const arg) {
-                                    return arg == kNoDedupFlag;
-                                }))
-        {
-            pos_args.emplace_back(kNoDedupFlag);
-        }
-        auto        parsed = parse_verify_args(pos_args);
-        auto const& opts   = parsed.opts;
-
-        // The chain-wide filter: its exclusions and includes join the explicit
-        // ones, and a scope becomes an extra AND group. git-dirty inherits the
-        // chain facts itself, so the forwarded arguments only need the flags
-        // given to `.verify`.
-        file_filter const chain = file_filter::from(context.prior(), context.env());
-        std::string       scope_spec;
-        if (chain.has_root() && !context.env().git_root.empty()) {
-            scope_spec = chain.root().lexically_relative(context.env().git_root).generic_string();
-            if (scope_spec == ".") {
-                scope_spec.clear();
+        static node_task execute_verify() {
+            auto const head_lines = head_lines_or_throw();
+            auto       pos_args   = positional_args();
+            // positional_args drops --no-dedup; verify forwards it to git-dirty so the
+            // escape hatch reaches the prompt that actually emits the files.
+            if (std::ranges::any_of(context.args(),
+                                    [](std::string_view const arg) {
+                                        return arg == kNoDedupFlag;
+                                    }))
+            {
+                pos_args.emplace_back(kNoDedupFlag);
             }
-        }
-        file_filter filter = chain;
-        if (!scope_spec.empty()) {
-            std::array<std::string_view, 1> const scope_patterns{scope_spec};
-            filter = filter.with(scope_patterns, {});
-        }
-        filter = filter.with(parsed.opts.only, parsed.opts.exclude);
+            auto        parsed = parse_verify_args(pos_args);
+            auto const& opts   = parsed.opts;
 
-        // Earlier `.files`/`.read`/`.spp` steps narrow the context unless `+all`.
-        // This is another AND group, so explicit `--only`/FILE arguments intersect
-        // with the earlier selection instead of replacing it.
-        std::vector<std::string> const prior_files =
-          opts.all ? std::vector<std::string>{} : prior_scope_files(context.prior());
-        if (!prior_files.empty()) {
-            filter = filter.with(prior_files, {});
-        }
-
-        // Prompt-only: emit just the instructions, skip git/context entirely.
-        if (opts.prompt_only) {
-            std::string output{verify_instructions()};
-            co_yield output;
-            co_return;
-        }
-
-        // `.spp` also publishes the source ranges it emitted. Unless `+all`/`+file`
-        // (or an explicit full-file output mode) widened the scope, keep only the
-        // diff hunks inside them. git-dirty is asked for zero-context hunks so
-        // unrelated changes in the same file do not ride along in a shared hunk.
-        bool const explicit_full = std::ranges::any_of(parsed.forward, [](std::string_view const arg) {
-            return arg == "--full" || arg == "-f" || arg == "--full-diff" || arg == "-F";
-        });
-        std::vector<symbol_range> const ranges =
-          (opts.all || opts.file || explicit_full) ? std::vector<symbol_range>{} : parse_symbol_ranges(context.prior());
-
-        // Piped stdin wins; otherwise run git-dirty with the forwarded arguments.
-        // Preserve context formatting: file rendering belongs to git-dirty, and
-        // unified diffs already carry line coordinates in their hunk headers.
-        //
-        // A non-TTY harness (CI, an agent shell) attaches an empty pipe, so
-        // `piped()` alone is not enough: only non-empty piped input replaces the
-        // git-dirty context. Otherwise `.verify` would silently verify nothing.
-        std::string diff_text;
-        bool const  piped = context.input().piped() && !context.input().text().empty();
-
-        // With nothing to verify, `.verify` contributes no block: the chain keeps
-        // whatever earlier steps produced (a note, a file selection, a symbol) and
-        // exits cleanly. A bare `.verify` (the first segment) has nothing to show
-        // at all, so it errors instead of printing an empty template. The
-        // `no_changes` fact lets an AI sink refuse the selector-only context a
-        // `.files`/`.spp` step would otherwise leave behind, so `.spp X .verify
-        // .ai.*` and `.files X .verify .chat.*` still fail.
-        auto const no_changes = [&](std::string_view message) {
-            if (context.index() == 0 && !piped) [[unlikely]] {
-                throw soft_error{std::string(message)};
-            }
-            context.diagnostic_buffer() = std::string(message);
-            context.published().set(fact_keys::no_changes, "1");
-        };
-
-        if (piped) {
-            diff_text = context.input().text();
-        } else {
-            std::vector<std::string_view> args;
-            args.reserve(parsed.forward.size() + parsed.opts.only.size() + parsed.opts.exclude.size() + 4);
-            bool has_output_mode = false;
-            bool has_context     = false;
-            for (auto const& arg : parsed.forward) {
-                if (arg == "--files" || arg == "-l" || arg == "--diff" || arg == "-d" || arg == "--full" ||
-                    arg == "-f" || arg == "--full-diff" || arg == "-F")
-                {
-                    has_output_mode = true;
+            // The chain-wide filter: its exclusions and includes join the explicit
+            // ones, and a scope becomes an extra AND group. git-dirty inherits the
+            // chain facts itself, so the forwarded arguments only need the flags
+            // given to `.verify`.
+            file_filter const chain = file_filter::from(context.prior(), context.env());
+            std::string       scope_spec;
+            if (chain.has_root() && !context.env().git_root.empty()) {
+                scope_spec = chain.root().lexically_relative(context.env().git_root).generic_string();
+                if (scope_spec == ".") {
+                    scope_spec.clear();
                 }
-                if (arg == "--context" || arg == "-U") {
-                    has_context = true;
-                }
-                args.emplace_back(arg);
             }
-            for (auto const& pattern : parsed.opts.only) {
-                args.emplace_back("--only");
-                args.emplace_back(pattern);
+            file_filter filter = chain;
+            if (!scope_spec.empty()) {
+                std::array<std::string_view, 1> const scope_patterns{scope_spec};
+                filter = filter.with(scope_patterns, {});
             }
-            for (auto const& pattern : parsed.opts.exclude) {
-                args.emplace_back("--exclude");
-                args.emplace_back(pattern);
-            }
-            if (!has_output_mode) {
-                // `.spp` already supplied the symbol source, so the diff alone is
-                // enough; `--full-diff` would repeat the symbol's file block.
-                args.emplace_back(ranges.empty() ? "--full-diff" : "--diff");
-            }
-            if (!ranges.empty() && !has_context) {
-                args.emplace_back("--context");
-                args.emplace_back("0");
-            }
+            filter = filter.with(parsed.opts.only, parsed.opts.exclude);
 
-            // git-dirty inherits the chain facts but not the prior emitted files
-            // (`keys::files` is a dedup record, not an include filter). Pass the
-            // scope as a separate include group so it ANDs with explicit --only.
-            std::optional<facts> scope_facts;
+            // Earlier `.files`/`.read`/`.spp` steps narrow the context unless `+all`.
+            // This is another AND group, so explicit `--only`/FILE arguments intersect
+            // with the earlier selection instead of replacing it.
+            std::vector<std::string> const prior_files =
+              opts.all ? std::vector<std::string>{} : prior_scope_files(context.prior());
             if (!prior_files.empty()) {
-                facts scoped;
-                scoped.set(fact_keys::included_files, chain.include_fact(prior_files));
-                scope_facts = std::move(scoped);
+                filter = filter.with(prior_files, {});
             }
 
-            auto sub            = run_sub_tool("git-dirty", args, std::nullopt, scope_facts ? &*scope_facts : nullptr);
-            context.published() = std::move(sub.published());
-
-            // Remove trailing line endings without copying the entire context.
-            while (!sub.out().empty() && (sub.out().back() == '\n' || sub.out().back() == '\r')) {
-                sub.out().pop_back();
-            }
-
-            if (sub.out().empty()) [[unlikely]] {
-                no_changes("No changes found in the repository. Nothing to verify.\n");
+            // Prompt-only: emit just the instructions, skip git/context entirely.
+            if (opts.prompt_only) {
+                std::string const output{verify_instructions()};
+                co_yield output;
                 co_return;
             }
 
-            diff_text = std::move(sub.out());
-        }
+            // `.spp` also publishes the source ranges it emitted. Unless `+all`/`+file`
+            // (or an explicit full-file output mode) widened the scope, keep only the
+            // diff hunks inside them. git-dirty is asked for zero-context hunks so
+            // unrelated changes in the same file do not ride along in a shared hunk.
+            bool const explicit_full = std::ranges::any_of(parsed.forward, [](std::string_view const arg) {
+                return arg == "--full" || arg == "-f" || arg == "--full-diff" || arg == "-F";
+            });
+            std::vector<symbol_range> const ranges =
+              (opts.all || opts.file || explicit_full)
+                ? std::vector<symbol_range>{}
+                : parse_symbol_ranges(context.prior());
 
-        // Piped input is filtered here; git-dirty already applied the same filter.
-        if (piped && filter.has_patterns()) {
-            diff_text = filter.filter_diff(diff_text);
-            if (diff_text.empty()) [[unlikely]] {
-                no_changes("No changes left after applying --exclude/--only filters.\n");
-                co_return;
+            // Piped stdin wins; otherwise run git-dirty with the forwarded arguments.
+            // Preserve context formatting: file rendering belongs to git-dirty, and
+            // unified diffs already carry line coordinates in their hunk headers.
+            //
+            // A non-TTY harness (CI, an agent shell) attaches an empty pipe, so
+            // `piped()` alone is not enough: only non-empty piped input replaces the
+            // git-dirty context. Otherwise `.verify` would silently verify nothing.
+            std::string diff_text;
+            bool const  piped = context.input().piped() && !context.input().text().empty();
+
+            // With nothing to verify, `.verify` contributes no block: the chain keeps
+            // whatever earlier steps produced (a note, a file selection, a symbol) and
+            // exits cleanly. A bare `.verify` (the first segment) has nothing to show
+            // at all, so it errors instead of printing an empty template. The
+            // `no_changes` fact lets an AI sink refuse the selector-only context a
+            // `.files`/`.spp` step would otherwise leave behind, so `.spp X .verify
+            // .ai.*` and `.files X .verify .chat.*` still fail.
+            auto const no_changes = [&](std::string_view message) {
+                if (context.index() == 0 && !piped) [[unlikely]] {
+                    throw soft_error{std::string(message)};
+                }
+                context.diagnostic_buffer() = std::string(message);
+                context.published().set(fact_keys::no_changes, "1");
+            };
+
+            if (piped) {
+                diff_text = context.input().text();
+            } else {
+                std::vector<std::string_view> args;
+                args.reserve(parsed.forward.size() + parsed.opts.only.size() + parsed.opts.exclude.size() + 4);
+                bool has_output_mode = false;
+                bool has_context     = false;
+                for (auto const& arg : parsed.forward) {
+                    if (arg == "--files" || arg == "-l" || arg == "--diff" || arg == "-d" || arg == "--full" ||
+                        arg == "-f" || arg == "--full-diff" || arg == "-F")
+                    {
+                        has_output_mode = true;
+                    }
+                    if (arg == "--context" || arg == "-U") {
+                        has_context = true;
+                    }
+                    args.emplace_back(arg);
+                }
+                for (auto const& pattern : parsed.opts.only) {
+                    args.emplace_back("--only");
+                    args.emplace_back(pattern);
+                }
+                for (auto const& pattern : parsed.opts.exclude) {
+                    args.emplace_back("--exclude");
+                    args.emplace_back(pattern);
+                }
+                if (!has_output_mode) {
+                    // `.spp` already supplied the symbol source, so the diff alone is
+                    // enough; `--full-diff` would repeat the symbol's file block.
+                    args.emplace_back(ranges.empty() ? "--full-diff" : "--diff");
+                }
+                if (!ranges.empty() && !has_context) {
+                    args.emplace_back("--context");
+                    args.emplace_back("0");
+                }
+
+                // git-dirty inherits the chain facts but not the prior emitted files
+                // (`keys::files` is a dedup record, not an include filter). Pass the
+                // scope as a separate include group so it ANDs with explicit --only.
+                std::optional<facts> scope_facts;
+                if (!prior_files.empty()) {
+                    facts scoped;
+                    scoped.set(fact_keys::included_files, chain.include_fact(prior_files));
+                    scope_facts = std::move(scoped);
+                }
+
+                auto sub = run_sub_tool("git-dirty", args, std::nullopt, scope_facts ? &*scope_facts : nullptr);
+                context.published() = std::move(sub.published());
+
+                // Remove trailing line endings without copying the entire context.
+                while (!sub.out().empty() && (sub.out().back() == '\n' || sub.out().back() == '\r')) {
+                    sub.out().pop_back();
+                }
+
+                if (sub.out().empty()) [[unlikely]] {
+                    no_changes("No changes found in the repository. Nothing to verify.\n");
+                    co_return;
+                }
+
+                diff_text = std::move(sub.out());
             }
-        }
 
-        if (!ranges.empty()) {
-            diff_text = filter_symbol_context(diff_text, ranges);
-            if (diff_text.empty()) [[unlikely]] {
-                no_changes("No changes left after narrowing to the selected symbols.\n");
-                co_return;
+            // Piped input is filtered here; git-dirty already applied the same filter.
+            if (piped && filter.has_patterns()) {
+                diff_text = filter.filter_diff(diff_text);
+                if (diff_text.empty()) [[unlikely]] {
+                    no_changes("No changes left after applying --exclude/--only filters.\n");
+                    co_return;
+                }
             }
+
+            if (!ranges.empty()) {
+                diff_text = filter_symbol_context(diff_text, ranges);
+                if (diff_text.empty()) [[unlikely]] {
+                    no_changes("No changes left after narrowing to the selected symbols.\n");
+                    co_return;
+                }
+            }
+
+            std::string output{verify_instructions()};
+            output += trim_context_nl(diff_text, head_lines);
+            if (!output.ends_with('\n')) {
+                output.push_back('\n');
+            }
+
+            co_yield output;
         }
 
-        std::string output{verify_instructions()};
-        output += trim_context_nl(diff_text, head_lines);
-        if (!output.ends_with('\n')) {
-            output.push_back('\n');
-        }
-
-        co_yield output;
-    }
-
-    constexpr std::string_view help_verify =
-      R"HELP(Usage: prompt verify [--head N] [+all] [+file] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only] [GIT-DIRTY OPTIONS...]
+        constexpr std::string_view help_verify =
+          R"HELP(Usage: prompt verify [--head N] [+all] [+file] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only] [GIT-DIRTY OPTIONS...]
        some-command | prompt verify [--head N] [+all] [+file] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only]
 
 Verify uncommitted changes in the current Git repository for correctness.
@@ -701,6 +701,7 @@ Options:
 The chain-wide `.files.only` / `.files.exclude` / `.files.scope` filters apply
 as well, and shell completion offers only changed files.
 )HELP";
+    } // namespace
 
     DANA_TOOL({
       .name             = "verify",

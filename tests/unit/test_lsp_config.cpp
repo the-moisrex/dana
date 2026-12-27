@@ -29,7 +29,7 @@ namespace {
 
     void test_find_by_extension() {
         dana::lsp::config cfg;
-        for (auto& server : builtin_servers()) {
+        for (auto const& server : builtin_servers()) {
             cfg.servers[server.key] = server;
         }
         auto const* cpp = find_server(cfg, "src/main.cpp", {});
@@ -42,7 +42,7 @@ namespace {
 
     void test_find_by_language() {
         dana::lsp::config cfg;
-        for (auto& server : builtin_servers()) {
+        for (auto const& server : builtin_servers()) {
             cfg.servers[server.key] = server;
         }
         auto const* rust = find_server(cfg, {}, "rust");
@@ -52,8 +52,8 @@ namespace {
     void test_command_override() {
         auto const server = make_command_override("clangd --background-index");
         check(server.command.size() == 2, "the command is split into argv");
-        check(server.command[0] == "clangd", "the program is first");
-        check(server.command[1] == "--background-index", "the flag is second");
+        check(server.command.at(0) == "clangd", "the program is first");
+        check(server.command.at(1) == "--background-index", "the flag is second");
     }
 
     void test_fingerprint_is_stable() {

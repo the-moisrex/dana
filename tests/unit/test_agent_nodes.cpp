@@ -45,7 +45,7 @@ namespace {
     }
 
     void check_contains(std::string_view actual, std::string_view needle, std::string_view what) {
-        if (actual.find(needle) == std::string_view::npos) {
+        if (!actual.contains(needle)) {
             std::cerr << "FAIL: " << what << "\n  missing: " << needle << "\n  actual:  " << actual << '\n';
             ++failures;
         }
@@ -171,43 +171,50 @@ namespace {
           std::string_view                     name,
           std::vector<std::string_view> const& args,
           std::string_view                     text,
-          dana::invocation_options             options = {}) {
-            return dana::basic_context(
-              name,
-              dana::text::string_views(args),
-              prior,
-              env,
-              in,
-              text,
-              0,
-              {},
-              &chain,
-              std::nullopt,
-              dana::access::all,
-              false,
-              options);
+          dana::invocation_options const&      options = {}) {
+            return {name,
+                    dana::text::string_views(args),
+                    prior,
+                    env,
+                    in,
+                    text,
+                    0,
+                    {},
+                    &chain,
+                    std::nullopt,
+                    dana::access::all,
+                    false,
+                    options};
         }
     };
 
     void test_custom_two_phase_node() {
-        fixture                       f;
-        std::vector<std::string_view> args;
-        dana::chain_cursor            cursor;
+        fixture                             f;
+        std::vector<std::string_view> const args;
+        dana::chain_cursor                  cursor;
         cursor.index = 0;
         cursor.end   = 0;
-        dana::tool_descriptor desc{.name = "custom", .step_fn = &two_phase_node};
-        auto ctx = f.make_context("custom", args, "seed\n", dana::invocation_options{.cursor = &cursor});
+        dana::tool_descriptor const desc{
+          .name                     = "custom",
+          .summary                  = {},
+          .tool_summary             = {},
+          .step_fn                  = &two_phase_node,
+          .permission_action        = {},
+          .input                    = std::nullopt,
+          .remote_input_schema_json = {},
+        };
+        auto ctx = f.make_context("custom", args, "seed\n", dana::invocation_options{.cursor = &cursor, .cancel = {}});
         dana::invoke_tool(desc, ctx);
         check_equal(ctx.out(), "phase1|42|phase2|done", "two-phase node runs both phases in order");
         check_equal(f.chain.text, "phase2-context\n", "phase 2 replaces the chain context");
     }
 
-    void test_subagent_call_local_context(fake_provider& provider) {
+    void test_subagent_call_local_context(fake_provider const& provider) {
         fixture f;
         f.prior.set(dana::fact_keys::ai_provider, "mock");
-        std::vector<std::string_view> args;
-        auto                          ctx = f.make_context("test", args, "parent context\n");
-        dana::catalog_context         catalog{
+        std::vector<std::string_view> const args;
+        auto                                ctx = f.make_context("test", args, "parent context\n");
+        dana::catalog_context const         catalog{
           .session_id = {},
           .workspace  = "/tmp",
           .prior      = &f.prior,
@@ -226,8 +233,8 @@ namespace {
           { "agent",  "plain"},
           {"prompt", "say hi"},
         };
-        dana::dynamic_scope scope{ctx};
-        auto const          result = subagent->remote_exec_fn(call, catalog);
+        dana::dynamic_scope const scope{ctx};
+        auto const                result = subagent->remote_exec_fn(call, catalog);
         check(result.status == dana::tool_status::ok, "subagent runs the plain node successfully");
         check_equal(result.content, "subagent ok", "subagent returns the child node output");
         check(result.value.has_value() && result.value->is_object() && result.value->value("agent", "") == "plain",
@@ -245,9 +252,9 @@ namespace {
     }
 
     void test_print_prompt_node() {
-        fixture                       f;
-        std::vector<std::string_view> args  = {"--provider", "mock", "--print-prompt"};
-        auto const*                   plain = dana::find_tool("ai.plain");
+        fixture                             f;
+        std::vector<std::string_view> const args  = {"--provider", "mock", "--print-prompt"};
+        auto const*                         plain = dana::find_tool("ai.plain");
         check(plain != nullptr, "ai.plain descriptor points at a node function");
         if (plain == nullptr) {
             return;
@@ -271,23 +278,23 @@ namespace {
     void test_parse_agent_defaults() {
         fixture f;
         {
-            auto                ai_ctx = f.make_context("ai.mock", {}, "x\n");
-            dana::dynamic_scope scope{ai_ctx};
-            auto const          flags = dana::agents::parse_agent_flags();
+            auto                      ai_ctx = f.make_context("ai.mock", {}, "x\n");
+            dana::dynamic_scope const scope{ai_ctx};
+            auto const                flags = dana::agents::parse_agent_flags();
             check_equal(flags.agent, "build", "a bare .ai provider defaults to build");
             check_equal(flags.provider, "mock", "a bare .ai provider keeps its provider");
         }
         {
-            auto                chat_ctx = f.make_context("chat.mock", {}, "x\n");
-            dana::dynamic_scope scope{chat_ctx};
-            auto const          flags = dana::agents::parse_agent_flags();
+            auto                      chat_ctx = f.make_context("chat.mock", {}, "x\n");
+            dana::dynamic_scope const scope{chat_ctx};
+            auto const                flags = dana::agents::parse_agent_flags();
             check_equal(flags.agent, "plain", "a bare .chat provider defaults to plain");
         }
         {
-            std::vector<std::string_view> args = {"--agent", "plan"};
-            auto                          ctx  = f.make_context("ai.mock", args, "x\n");
-            dana::dynamic_scope           scope{ctx};
-            bool                          threw = false;
+            std::vector<std::string_view> const args = {"--agent", "plan"};
+            auto                                ctx  = f.make_context("ai.mock", args, "x\n");
+            dana::dynamic_scope const           scope{ctx};
+            bool                                threw = false;
             try {
                 (void) dana::agents::parse_agent_flags();
             } catch (dana::usage_error const&) {
@@ -297,7 +304,7 @@ namespace {
         }
     }
 
-    void test_end_of_chain_agent_trace(fake_provider& provider) {
+    void test_end_of_chain_agent_trace(fake_provider const& provider) {
         fixture f;
         f.chain.text = "hello\n";
         f.prior.set(dana::fact_keys::ai_provider, "mock");
@@ -319,9 +326,13 @@ namespace {
         cursor.run_step                          = [&](std::size_t const index) {
             dana::chain_state const& live = f.chain;
             std::string const        text = live.text;
-            auto ctx = index == 0
-                         ? f.make_context("note", note_args, text, dana::invocation_options{.cursor = &cursor})
-                         : f.make_context("ai.plain", plain_args, text, dana::invocation_options{.cursor = &cursor});
+            auto                     ctx =
+              index == 0
+                ? f.make_context("note", note_args, text, dana::invocation_options{.cursor = &cursor, .cancel = {}})
+                : f.make_context("ai.plain",
+                                 plain_args,
+                                 text,
+                                 dana::invocation_options{.cursor = &cursor, .cancel = {}});
             dana::invoke_tool(*plan[index], ctx);
             if (!ctx.out().empty()) {
                 f.chain.text = ctx.out();
@@ -329,7 +340,8 @@ namespace {
             f.prior.merge(ctx.published(), true);
         };
 
-        auto first = f.make_context("note", note_args, f.chain.text, dana::invocation_options{.cursor = &cursor});
+        auto first =
+          f.make_context("note", note_args, f.chain.text, dana::invocation_options{.cursor = &cursor, .cancel = {}});
         dana::invoke_tool(*note_desc, first);
         check_equal(first.out(), "\nhello\n\n", "note produces the chain context");
         check(cursor.index == 2, "note's next() ran the trailing agent node");
@@ -342,9 +354,9 @@ namespace {
     }
 
     void test_build_tool_execution_under_agent_view(scripted_provider& provider) {
-        fixture                       f;
-        std::vector<std::string_view> args  = {"--provider", "mocktools", "--yes"};
-        auto const*                   build = dana::find_tool("ai.build");
+        fixture                             f;
+        std::vector<std::string_view> const args  = {"--provider", "mocktools", "--yes"};
+        auto const*                         build = dana::find_tool("ai.build");
         check(build != nullptr, "ai.build descriptor exists");
         if (build == nullptr) {
             return;
@@ -364,8 +376,8 @@ namespace {
 } // namespace
 
 int main() {
-    auto           provider_owner = std::make_unique<fake_provider>();
-    fake_provider* provider       = provider_owner.get();
+    auto                 provider_owner = std::make_unique<fake_provider>();
+    fake_provider const* provider       = provider_owner.get();
     dana::ai::register_provider(std::move(provider_owner));
     auto               scripted_owner = std::make_unique<scripted_provider>();
     scripted_provider* scripted       = scripted_owner.get();

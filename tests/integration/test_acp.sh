@@ -422,8 +422,6 @@ proc.wait(timeout=10)
 print("reply chain ok")
 PY
 python3 "$tmp/reply_peer.py" "$prompt" "$tmp" "$reply_base" || fail "reply chain failed"
-kill "$reply_server_pid" 2>/dev/null || true
-wait "$reply_server_pid" 2>/dev/null || true
 python3 - "$tmp/reply.log" <<'PY' || fail "reply chain did not continue the conversation"
 import json
 import sys
@@ -456,6 +454,113 @@ for index, record in enumerate(records):
             for message in messages
         ), record
 print("reply chain continuation ok")
+PY
+
+# ---- CLI `.reply` and TUI continuation of a terminal session ---------------
+work="$tmp/terminal-work"
+mkdir -p "$work"
+term_env=(PROMPT_TERMINAL_SID=5555 PROMPT_TERMINAL_TTY=/dev/pts/55)
+flags="--base-url $reply_base --api-key test -m stub-model --no-thinking"
+
+set +e
+out=$(cd "$work" && env "${term_env[@]}" "$prompt" .reply 2>&1)
+status=$?
+set -e
+[ "$status" -ne 0 ] || fail ".reply in a fresh terminal succeeded"
+echo "$out" | grep -Fq 'no .ai.* or .chat.*' || fail ".reply in a fresh terminal: $out"
+
+out=$(cd "$work" && env "${term_env[@]}" "$prompt" .note first .ai.gap.plain $flags 2>/dev/null)
+[[ $out == *'answer-gap'* ]] || fail "CLI chat did not answer: $out"
+out=$(cd "$work" && printf 'follow up\n' | env "${term_env[@]}" "$prompt" .reply $flags 2>/dev/null)
+[[ $out == *'answer-gap'* ]] || fail "CLI .reply with piped text did not answer: $out"
+out=$(cd "$work" && env "${term_env[@]}" "$prompt" .note "second follow" .reply $flags 2>/dev/null)
+[[ $out == *'answer-gap'* ]] || fail "CLI .note + .reply did not answer: $out"
+out=$(cd "$work" && env "${term_env[@]}" "$prompt" .note fresh .ai.gap.plain $flags .note "after new" .reply $flags 2>/dev/null)
+[[ $out == *'answer-gap'* ]] || fail "CLI in-chain .reply did not answer: $out"
+
+# A fresh TUI session in the same terminal/cwd continues the CLI chain state.
+out=$(cd "$work" && env "${term_env[@]}" "$prompt" .note tui-first .ai.gap.plain $flags 2>/dev/null)
+[[ $out == *'answer-gap'* ]] || fail "CLI chat before TUI did not answer: $out"
+
+cat >"$tmp/tui_continue_peer.py" <<'PY'
+import json
+import os
+import subprocess
+import sys
+
+prompt, cwd, flags = sys.argv[1], sys.argv[2], sys.argv[3]
+proc = subprocess.Popen([prompt, "--acp-agent", "--chain"], cwd=cwd,
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+
+def send(message):
+    proc.stdin.write(json.dumps(message) + "\n")
+    proc.stdin.flush()
+
+
+def recv():
+    line = proc.stdout.readline()
+    if not line:
+        raise SystemExit("tui continue agent closed stdout")
+    return json.loads(line)
+
+
+def response_for(request_id):
+    while True:
+        message = recv()
+        if message.get("id") == request_id:
+            return message
+
+
+send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+      "params": {"protocolVersion": 1, "clientCapabilities": {}}})
+response_for(1)
+send({"jsonrpc": "2.0", "id": 2, "method": "session/new",
+      "params": {"cwd": cwd, "continue_terminal": True}})
+session_id = response_for(2)["result"]["sessionId"]
+send({"jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+      "params": {"sessionId": session_id,
+                 "prompt": [{"type": "text", "text": ".note from-tui .reply " + flags}]}})
+message = response_for(3)
+assert message["result"]["stopReason"] == "end_turn", message
+proc.stdin.close()
+proc.wait(timeout=10)
+print("tui continuation ok")
+PY
+(cd "$work" && env "${term_env[@]}" python3 "$tmp/tui_continue_peer.py" "$prompt" "$work" "$flags") || fail "TUI continuation failed"
+
+kill "$reply_server_pid" 2>/dev/null || true
+wait "$reply_server_pid" 2>/dev/null || true
+python3 - "$tmp/reply.log" <<'PY' || fail "CLI/TUI reply continuation is wrong"
+import json
+import sys
+
+records = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+assert len(records) == 11, len(records)
+
+
+def last_user(body):
+    for message in reversed(body.get("messages") or []):
+        if isinstance(message, dict) and message.get("role") == "user":
+            content = message.get("content")
+            if isinstance(content, list):
+                return "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+            return str(content)
+    return ""
+
+
+assert [last_user(record).strip() for record in records[4:]] == [
+    "first", "follow up", "second follow", "fresh", "after new", "tui-first", "from-tui"
+], [last_user(record) for record in records[4:]]
+for index in (5, 6, 8, 10):
+    messages = records[index].get("messages") or []
+    assert any(
+        isinstance(message, dict)
+        and message.get("role") == "assistant"
+        and "answer-gap" in str(message.get("content") or "")
+        for message in messages
+    ), records[index]
+print("CLI/TUI reply continuation ok")
 PY
 
 # Outside a session scope, `.reply` explains what is missing instead of

@@ -27,7 +27,7 @@ namespace dana::ai {
           static_cast<unsigned>(hi & 0xFFFFU),
           static_cast<unsigned>((lo >> 48) & 0xFFFFU),
           (lo & 0xFFFF'FFFF'FFFFULL));
-        return std::string(buffer);
+        return {buffer};
     }
 
 } // namespace dana::ai

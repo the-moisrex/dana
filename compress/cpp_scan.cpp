@@ -137,7 +137,7 @@ namespace dana::compress::cpp {
         // Remove a leading `template <…>` (balanced angle brackets) so the container
         // keyword that follows is classified correctly.
         std::string_view strip_template(std::string_view sig) {
-            std::string_view s = trim_view(sig);
+            std::string_view const s = trim_view(sig);
             if (!s.starts_with("template")) {
                 return s;
             }
@@ -268,7 +268,7 @@ namespace dana::compress::cpp {
                     out.code[i] = '\n';
                 }
             }
-            auto line_of = [&](std::size_t index) {
+            auto const line_of = [&](std::size_t index) {
                 auto const it = std::upper_bound(out.line_starts.begin(), out.line_starts.end(), index);
                 return static_cast<std::size_t>(it - out.line_starts.begin());
             };
@@ -428,7 +428,7 @@ namespace dana::compress::cpp {
         stripped const         data = strip(text, comments);
         std::string_view const code = data.code;
 
-        auto line_of = [&](std::size_t index) {
+        auto const line_of = [&](std::size_t index) {
             auto const it = std::upper_bound(data.line_starts.begin(), data.line_starts.end(), index);
             return static_cast<std::size_t>(it - data.line_starts.begin());
         };
@@ -441,7 +441,7 @@ namespace dana::compress::cpp {
         bool                     in_stmt    = false;
         std::size_t              stmt_start = 0;
 
-        auto attach_doc = [&](symbol& sym) {
+        auto const attach_doc = [&](symbol& sym) {
             std::size_t want = sym.line > 0 ? sym.line - 1 : 0;
             std::string doc;
             for (auto it = comments.rbegin(); it != comments.rend() && want > 0; ++it) {
@@ -463,7 +463,7 @@ namespace dana::compress::cpp {
             sym.doc = std::move(doc);
         };
 
-        auto emit = [&](std::string signature, std::size_t line, std::size_t depth) {
+        auto const emit = [&](std::string signature, std::size_t line, std::size_t depth) {
             symbol sym;
             sym.signature = std::move(signature);
             sym.line      = line;
@@ -566,7 +566,7 @@ namespace dana::compress::cpp {
             }
 
             if (c == '{' && top) {
-                std::string header = normalize(text.substr(stmt_start, i - stmt_start));
+                std::string const header = normalize(text.substr(stmt_start, i - stmt_start));
                 if (header.ends_with('=')) {
                     // A brace initializer (`= { … }`): not a declaration.
                     i       = skip_brace(code, i);

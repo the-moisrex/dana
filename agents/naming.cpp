@@ -32,7 +32,7 @@ namespace dana::agents {
         // no instance data), so every one shares this summary of the agent
         // options. The bare `.ai.<provider>` name still shows the provider's own
         // options.
-        std::string render_agent_help() {
+        std::string_view render_agent_help() {
             return "Run an agent: the provider sends the chain context, the agent runs the\n"
                    "tool loop, and its answer becomes the next chain context.\n\n"
                    "Name: .ai.<provider>.<agent> or .chat.<provider>.<agent>. The agent\n"
@@ -61,7 +61,7 @@ namespace dana::agents {
               .name           = intern(std::move(name)),
               .summary        = intern(std::move(summary)),
               .render_help_fn = &render_agent_help,
-              .step_fn        = fn,
+              .step_fn        = std::move(fn),
               .role           = chain_role::sink,
               .category       = tool_category::ai,
             });

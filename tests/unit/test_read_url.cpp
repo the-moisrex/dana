@@ -6,8 +6,8 @@
 
 int main() {
     using dana::read_url::raw;
-    bool failed = false;
-    auto check  = [&](std::string_view input, std::string_view expected) {
+    bool       failed = false;
+    auto const check  = [&](std::string_view input, std::string_view expected) {
         if (raw(input) != expected) {
             std::println(stderr, "FAIL: raw URL conversion for {:.{}}", input.data(), static_cast<int>(input.size()));
             failed = true;

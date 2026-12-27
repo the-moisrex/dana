@@ -106,7 +106,7 @@ Do not wrap the message in a code fence or add any other formatting.
     } // namespace
 
     static node_task execute_commit() {
-        auto       head_lines = head_lines_or_throw();
+        auto const head_lines = head_lines_or_throw();
         auto const pos_args   = positional_args();
         auto       opts       = parse_commit_options(pos_args);
 

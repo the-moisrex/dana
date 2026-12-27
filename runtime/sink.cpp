@@ -44,7 +44,7 @@ namespace dana {
         sink_args parsed;
         bool      positional = false;
         for (std::size_t i = 0; i < args.size(); ++i) {
-            std::string_view arg = args[i];
+            std::string_view const arg = args[i];
             if (positional) {
                 parsed.rest.push_back(arg);
                 continue;

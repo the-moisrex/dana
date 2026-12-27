@@ -11,8 +11,8 @@ namespace dana {
 
     namespace {
 
-        std::atomic<bool> g_interrupted{false};
-        int               g_interrupt_pipe[2] = {-1, -1};
+        std::atomic<bool>  g_interrupted{false};
+        std::array<int, 2> g_interrupt_pipe{-1, -1};
 
         void interrupt_handler(int /*signum*/) {
             g_interrupted.store(true, std::memory_order_relaxed);
@@ -58,8 +58,8 @@ namespace dana {
         if (g_interrupt_pipe[0] < 0) {
             return;
         }
-        char buffer[64];
-        while (::read(g_interrupt_pipe[0], buffer, sizeof(buffer)) > 0) {}
+        std::array<char, 64> buffer{};
+        while (::read(g_interrupt_pipe[0], buffer.data(), buffer.size()) > 0) {}
     }
 
 } // namespace dana

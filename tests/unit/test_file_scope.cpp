@@ -45,10 +45,10 @@ namespace {
             std::filesystem::remove_all(root);
             std::filesystem::create_directories(root);
             for (auto const* name : {"a.txt", "b.txt", "c.txt"}) {
-                std::FILE* f = std::fopen((root / name).c_str(), "w");
-                if (f) {
-                    std::fputs("x\n", f);
-                    std::fclose(f);
+                std::FILE* f = std::fopen((root / name).c_str(), "we");
+                if (f != nullptr) {
+                    (void) std::fputs("x\n", f);
+                    (void) std::fclose(f);
                 }
             }
         }
@@ -61,7 +61,7 @@ namespace {
 
     void test_file_key(scratch const& s) {
         auto const canonical = file_key(s.root / "a.txt");
-        check(canonical.starts_with("/"), "file_key returns an absolute path");
+        check(canonical.starts_with('/'), "file_key returns an absolute path");
         check_eq(file_key(s.root / "." / "a.txt"), canonical, "a `./` spelling collapses to the same key");
         check_eq(file_key(s.root / "sub" / ".." / "a.txt"), canonical, "a `..` spelling collapses to the same key");
         check(file_key(s.root / "a.txt") != file_key(s.root / "b.txt"), "different files have different keys");
@@ -108,7 +108,7 @@ namespace {
         auto const a = file_key(s.root / "a.txt");
         facts      prior;
         prior.set(fact_keys::files, "\n" + a + "\n\n");
-        file_scope scope{prior};
+        file_scope const scope{prior};
         check(scope.seen(s.root / "a.txt"), "blank lines in the fact are ignored");
         check_eq(scope.fact(), a + "\n", "blank lines are not re-published");
     }
@@ -116,7 +116,7 @@ namespace {
 } // namespace
 
 int main() {
-    scratch s;
+    scratch const s;
     test_file_key(s);
     test_empty_prior(s);
     test_prior_parsing(s);

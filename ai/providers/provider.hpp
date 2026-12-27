@@ -9,6 +9,7 @@
 #include "../session.hpp"
 #include "../transcript.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -407,14 +408,10 @@ namespace dana::ai {
             if (call_id.empty()) {
                 return false;
             }
-            for (auto const& message : messages_) {
-                if (message.is_object() && message.value("role", "") == "tool" &&
-                    message.value("tool_call_id", "") == call_id)
-                {
-                    return true;
-                }
-            }
-            return false;
+            return std::ranges::any_of(messages_, [&](auto const& message) {
+                return message.is_object() && message.value("role", "") == "tool" &&
+                       message.value("tool_call_id", "") == call_id;
+            });
         }
 
         // Compact the structured transcript to the configured context budget.
@@ -437,7 +434,7 @@ namespace dana::ai {
             if (!text.empty()) {
                 history_.push_back({
                   {"role", role},
-                  {"text", text}
+                  {"text", text},
                 });
             }
         }

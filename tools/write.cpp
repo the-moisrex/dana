@@ -22,7 +22,11 @@
 
 namespace dana {
 
-    static std::string render_help_write();
+    namespace {
+
+        static std::string render_help_write();
+
+    } // namespace
 
     namespace {
 
@@ -101,43 +105,41 @@ namespace dana {
             prepare_target(parse_args().target);
         }
 
-    } // namespace
+        static node_task execute_write() {
+            auto const parsed = parse_args();
+            prepare_target(parsed.target);
 
-    static node_task execute_write() {
-        auto const parsed = parse_args();
-        prepare_target(parsed.target);
-
-        std::ofstream file(parsed.target, std::ios::binary | std::ios::trunc);
-        if (!file) {
-            throw soft_error{std::format("prompt write: cannot write {}\n", parsed.target.string())};
-        }
-
-        if (parsed.content) {
-            // An explicit --content is written byte for byte: a tool call asked for
-            // exactly this file, so no newline is appended behind its back.
-            file.write(parsed.content->data(), static_cast<std::streamsize>(parsed.content->size()));
-        } else {
-            file.write(context.text().data(), static_cast<std::streamsize>(context.text().size()));
-            if (!context.text().empty() && context.text().back() != '\n') {
-                file.put('\n');
+            std::ofstream file(parsed.target, std::ios::binary | std::ios::trunc);
+            if (!file) {
+                throw soft_error{std::format("prompt write: cannot write {}\n", parsed.target.string())};
             }
+
+            if (parsed.content) {
+                // An explicit --content is written byte for byte: a tool call asked for
+                // exactly this file, so no newline is appended behind its back.
+                file.write(parsed.content->data(), static_cast<std::streamsize>(parsed.content->size()));
+            } else {
+                file.write(context.text().data(), static_cast<std::streamsize>(context.text().size()));
+                if (!context.text().empty() && context.text().back() != '\n') {
+                    file.put('\n');
+                }
+            }
+            file.close();
+            if (!file) {
+                throw soft_error{std::format("prompt write: failed while writing {}\n", parsed.target.string())};
+            }
+
+            // A silent passthrough sink: no stdout answer, so the dispatcher keeps the
+            // chain context for later segments. Status goes to stderr only.
+            context.set_no_clipboard(true);
+            context.diagnostic_buffer() = std::format("prompt write: wrote {}\n", parsed.target.string());
+
+            co_return;
         }
-        file.close();
-        if (!file) {
-            throw soft_error{std::format("prompt write: failed while writing {}\n", parsed.target.string())};
-        }
 
-        // A silent passthrough sink: no stdout answer, so the dispatcher keeps the
-        // chain context for later segments. Status goes to stderr only.
-        context.set_no_clipboard(true);
-        context.diagnostic_buffer() = std::format("prompt write: wrote {}\n", parsed.target.string());
-
-        co_return;
-    }
-
-    static std::string render_help_write() {
-        std::string out;
-        out += R"EOF(Usage: prompt <other prompts...> .write [--content TEXT] FILE
+        static std::string render_help_write() {
+            std::string out;
+            out += R"EOF(Usage: prompt <other prompts...> .write [--content TEXT] FILE
 
 Write the accumulated chain context to FILE, overwriting it if it exists.
 
@@ -163,9 +165,11 @@ Examples:
   prompt .write --content "hello" /tmp/hello.txt
 
 )EOF";
-        out += render_sink_help();
-        return out;
-    }
+            out += render_sink_help();
+            return out;
+        }
+
+    } // namespace
 
     namespace {
         // Writing a file makes its new content the current version for the

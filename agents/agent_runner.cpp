@@ -70,8 +70,8 @@ namespace dana::agents {
             io.set_final_step = [&session](bool final) {
                 session.set_final_step(final);
             };
-            io.pending_background = [&session] {
-                return session.pending_background();
+            io.pending_background = [] {
+                return agent_session::pending_background();
             };
             return io;
         }

@@ -47,7 +47,7 @@ namespace {
         dana::stdin_source input;
 
         dana::basic_context make(std::vector<std::string_view> const& args = {}) {
-            return dana::basic_context("probe", dana::text::string_views(args), prior, env, input);
+            return {"probe", dana::text::string_views(args), prior, env, input};
         }
     };
 
@@ -55,29 +55,29 @@ namespace {
         order.clear();
         dana::register_tool_hook(dana::tool_hook{
           .pre =
-            []() {
+            [] {
                 order.emplace_back("pre1");
             },
           .post =
-            []() {
+            [] {
                 order.emplace_back("post1");
             },
         });
         dana::register_tool_hook(dana::tool_hook{
           .pre =
-            []() {
+            [] {
                 order.emplace_back("pre2");
             },
           .post =
-            []() {
+            [] {
                 order.emplace_back("post2");
             },
         });
-        dana::register_output_filter([]() {
+        dana::register_output_filter([] {
             struct state {
                 std::size_t chunks = 0;
             };
-            auto st = std::make_shared<state>();
+            auto const st = std::make_shared<state>();
             return [st](dana::output_stream const stream, std::string& chunk) {
                 if (stream == dana::output_stream::out) {
                     ++st->chunks;
@@ -85,15 +85,15 @@ namespace {
                 }
             };
         });
-        dana::register_input_filter([]() {
+        dana::register_input_filter([] {
             return [](std::string& text) {
-                text += "!";
+                text += '!';
             };
         });
 
-        fixture               f;
-        auto                  ctx = f.make();
-        dana::tool_descriptor desc{.name = "probe", .step_fn = &probe_node};
+        fixture                     f;
+        auto                        ctx = f.make();
+        dana::tool_descriptor const desc{.name = "probe", .step_fn = &probe_node, .permission_action = {}};
         dana::invoke_tool(desc, ctx);
 
         check(order.size() == 4, "hooks run");

@@ -27,7 +27,8 @@ namespace dana {
     } // namespace
 
     static node_task execute_cpp() {
-        std::string content = context.input().piped() ? strip_trailing_newlines(context.input().text()) : std::string{};
+        std::string const content =
+          context.input().piped() ? strip_trailing_newlines(context.input().text()) : std::string{};
 
         std::string output;
         if (!content.empty()) {

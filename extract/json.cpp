@@ -106,14 +106,14 @@ namespace dana::extract {
 
         std::vector<match> run_json(std::string_view text, std::string_view qualifier) {
             auto const path = trim_view(qualifier);
-            if (auto parsed = nlohmann::json::parse(text, nullptr, false); !parsed.is_discarded()) {
+            if (auto const parsed = nlohmann::json::parse(text, nullptr, false); !parsed.is_discarded()) {
                 auto out = extract_from(parsed, path, 0);
                 if (out.empty()) {
                     throw soft_error{std::format("no JSON value at `{}`\n", path)};
                 }
                 return out;
             }
-            auto               blocks = parse_document(text, "");
+            auto const         blocks = parse_document(text, "");
             std::vector<match> out;
             for (auto const& b : blocks) {
                 if (b.kind != "code") {
@@ -122,7 +122,7 @@ namespace dana::extract {
                 if (!b.lang.empty() && b.lang != "json") {
                     continue;
                 }
-                auto parsed = nlohmann::json::parse(b.body, nullptr, false);
+                auto const parsed = nlohmann::json::parse(b.body, nullptr, false);
                 if (parsed.is_discarded()) {
                     continue;
                 }

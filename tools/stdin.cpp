@@ -6,22 +6,25 @@
 
 namespace dana {
 
-    static node_task execute_stdin() {
-        // bash's `if ! embed_stdin` branch: no piped stdin is a hard error.
-        if (!context.input().piped()) {
-            throw soft_error{"prompt stdin: No input. Pipe something to stdin.\n"};
+    namespace {
+
+        static node_task execute_stdin() {
+            // bash's `if ! embed_stdin` branch: no piped stdin is a hard error.
+            if (!context.input().piped()) {
+                throw soft_error{"prompt stdin: No input. Pipe something to stdin.\n"};
+            }
+
+            std::string const out = embed_stdin(context.input().text(), std::nullopt);
+            context.input().spend();
+            co_yield out;
         }
 
-        std::string out = embed_stdin(context.input().text(), std::nullopt);
-        context.input().spend();
-        co_yield out;
-    }
-
-    constexpr std::string_view help_stdin = R"HELP(Usage: prompt stdin
+        constexpr std::string_view help_stdin = R"HELP(Usage: prompt stdin
 
 Read from stdin and embed the content as context for the AI.
 Pipe something into this prompt to include it in the AI context.
 )HELP";
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

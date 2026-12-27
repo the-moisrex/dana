@@ -52,7 +52,14 @@ namespace {
 } // namespace
 
 int main() {
-    using namespace dana::agents;
+    using dana::agents::agent_nodes;
+    using dana::agents::allow;
+    using dana::agents::find_agent_node;
+    using dana::agents::find_tool;
+    using dana::agents::is_agent_prompt_name;
+    using dana::agents::parse_agent_prompt;
+    using dana::agents::permission_gate;
+    using dana::agents::toolset;
 
     // The built-in agents are registered in the node table.
     auto const agents = agent_nodes();
@@ -142,7 +149,7 @@ int main() {
     }
 
     if (build != nullptr) {
-        toolset all;
+        toolset const all;
         check(all.visible(find_tool("edit")), "build sees edit");
         check(all.visible(find_tool("write")), "build sees write");
         check(all.visible(find_tool("cli")), "build sees cli");
@@ -164,8 +171,8 @@ int main() {
         check(restricted.visible(find_tool("cli")), "access: cli visible with executable grant");
         check(!restricted.visible(find_tool("edit")), "access: executable does not grant write");
         check(find_tool("read").required() == dana::access::read, "access: tool ref exposes required mask");
-        std::string     reason;
-        permission_gate gate;
+        std::string           reason;
+        permission_gate const gate;
         check(dana::agents::allow(gate, make_call("edit"), reason), "an empty gate allows edit");
     }
 

@@ -146,6 +146,7 @@ add_library(dana_lib SHARED
         runtime/args.cpp
         runtime/catalog_snapshot.cpp
         runtime/chain_runner.cpp
+        runtime/chain_session.cpp
         runtime/chain_state.cpp
         runtime/chaining.cpp
         runtime/background.cpp

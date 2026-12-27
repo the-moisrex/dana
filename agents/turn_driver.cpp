@@ -135,7 +135,8 @@ namespace dana::agents {
               "wasn't able",
               "weren't able",
               "isn't able",
-              "aren't able"};
+              "aren't able",
+            };
             constexpr std::array<std::string_view, 10> subjects{
               "tool",
               "terminal",
@@ -146,7 +147,8 @@ namespace dana::agents {
               "file",
               "change",
               "edit",
-              "task"};
+              "task",
+            };
             auto const has = [&lower](auto const& needles) {
                 return std::ranges::any_of(needles, [&lower](std::string_view needle) {
                     return lower.contains(needle);

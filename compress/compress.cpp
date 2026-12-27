@@ -234,10 +234,10 @@ namespace dana::compress {
 
     bool register_compressor(compressor const& desc) noexcept {
         if (g_count >= g_units.size()) {
-            std::fputs("prompt: compressor registry is full; raise compressor_capacity\n", stderr);
+            static_cast<void>(std::fputs("prompt: compressor registry is full; raise compressor_capacity\n", stderr));
             std::abort();
         }
-        g_units[g_count++] = desc;
+        g_units.at(g_count++) = desc;
         return true;
     }
 
@@ -247,8 +247,8 @@ namespace dana::compress {
 
     compressor const* find_compressor(std::string_view name) {
         for (std::size_t i = 0; i < g_count; ++i) {
-            if (g_units[i].name == name) {
-                return &g_units[i];
+            if (g_units.at(i).name == name) {
+                return &g_units.at(i);
             }
         }
         return nullptr;
@@ -356,7 +356,7 @@ namespace dana::compress {
         std::size_t        pos     = 0;
         std::size_t        line_no = 1;
 
-        auto flush_literal = [&] {
+        auto const flush_literal = [&] {
             if (literal.empty()) {
                 return;
             }
@@ -461,7 +461,7 @@ namespace dana::compress {
         report rep;
         rep.before = count_lines(markdown);
 
-        auto render = [&](int level) {
+        auto const render = [&](int level) {
             signals s = base;
             s.level   = level;
             rendered out;

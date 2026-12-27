@@ -19,50 +19,53 @@ Options:
   --head N   Keep only the first N lines of the man page output
 )HELP";
 
-    static node_task execute_man() {
-        auto head_lines = head_lines_or_throw();
+    namespace {
 
-        auto pages = positional_args();
+        static node_task execute_man() {
+            auto const head_lines = head_lines_or_throw();
 
-        if (pages.empty()) {
-            std::string help_os = std::string(help_man);
-            throw soft_error{"prompt man: no manual page provided\n" + help_os};
-        }
+            auto pages = positional_args();
 
-        std::string man_pages;
-        for (std::size_t i = 0; i < pages.size(); ++i) {
-            if (i != 0U) {
-                man_pages += ' ';
+            if (pages.empty()) {
+                std::string const help_os = std::string(help_man);
+                throw soft_error{"prompt man: no manual page provided\n" + help_os};
             }
-            man_pages += pages[i];
-        }
 
-        // man.sh: man -P cat "${ARGS[@]}" 2>&1 — stderr is folded into the capture
-        // so a missing page still reports its own error inside the code block.
-        std::vector<std::string> storage = {"bash", "-c", "man -P cat \"$@\" 2>&1", "man"};
-        for (auto const& p : pages) {
-            storage.push_back(p);
-        }
+            std::string man_pages;
+            for (std::size_t i = 0; i < pages.size(); ++i) {
+                if (i != 0U) {
+                    man_pages += ' ';
+                }
+                man_pages += pages[i];
+            }
 
-        auto result = dana::process::run_command(storage);
+            // man.sh: man -P cat "${ARGS[@]}" 2>&1 — stderr is folded into the capture
+            // so a missing page still reports its own error inside the code block.
+            std::vector<std::string> storage = {"bash", "-c", "man -P cat \"$@\" 2>&1", "man"};
+            for (auto const& page : pages) {
+                storage.push_back(page);
+            }
 
-        std::string output;
-        output += std::format("Manual page for `{}`:\n\n", man_pages);
-        if (result.exit_code != 0) {
-            output += std::format("(Exited with status: {})\n\n", std::to_string(result.exit_code));
-        }
-        output               += "```text\n";
-        std::string stripped  = result.stdout_data;
-        while (!stripped.empty() && stripped.back() == '\n') {
-            stripped.pop_back();
-        }
-        if (!stripped.empty()) {
-            output += trim_context_nl(result.stdout_data, head_lines);
-        }
-        output += "\n```\n\n";
+            auto const result = dana::process::run_command(storage);
 
-        co_yield output;
-    }
+            std::string output;
+            output += std::format("Manual page for `{}`:\n\n", man_pages);
+            if (result.exit_code != 0) {
+                output += std::format("(Exited with status: {})\n\n", std::to_string(result.exit_code));
+            }
+            output               += "```text\n";
+            std::string stripped  = result.stdout_data;
+            while (!stripped.empty() && stripped.back() == '\n') {
+                stripped.pop_back();
+            }
+            if (!stripped.empty()) {
+                output += trim_context_nl(result.stdout_data, head_lines);
+            }
+            output += "\n```\n\n";
+
+            co_yield output;
+        }
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

@@ -189,7 +189,7 @@ namespace dana::tui {
         }
 
         bool has_pipe(std::string_view line) {
-            return line.find('|') != std::string_view::npos;
+            return line.contains('|');
         }
 
         bool ends_with_unescaped_pipe(std::string_view text) {
@@ -245,7 +245,7 @@ namespace dana::tui {
         }
 
         bool is_table_separator(std::string_view line) {
-            if (line.find('|') == std::string_view::npos) {
+            if (!line.contains('|')) {
                 return false;
             }
             auto const cells = split_row(line);
@@ -275,7 +275,7 @@ namespace dana::tui {
         enum struct [[nodiscard]] align : std::uint8_t {
             left,
             center,
-            right
+            right,
         };
 
         align cell_align(std::string_view cell) {
@@ -376,7 +376,7 @@ namespace dana::tui {
 
         void append_inline(std::string_view text, markdown_theme const& md, style const& base, styled_line& out) {
             std::string buffer;
-            auto        flush = [&] {
+            auto const  flush = [&] {
                 if (!buffer.empty()) {
                     out.append(buffer, base);
                     buffer.clear();
@@ -522,7 +522,7 @@ namespace dana::tui {
 
         void push_wrapped(
           std::vector<styled_line>& out,
-          styled_line               content,
+          styled_line const&        content,
           int                       width,
           styled_line const&        first_prefix,
           styled_line const&        continuation_prefix) {
@@ -574,7 +574,7 @@ namespace dana::tui {
             int const   inner = std::max(1, width - (pad_left ? 2 : 0));
             std::string chunk;
             int         column = 0;
-            auto        flush  = [&] {
+            auto const  flush  = [&] {
                 styled_line row;
                 if (pad_left) {
                     row.append(" ", st);
@@ -624,12 +624,12 @@ namespace dana::tui {
                     if (column < rows[row_index].size()) {
                         append_inline(rows[row_index][column], md, base, content);
                     }
-                    widths[column]              = std::max(widths[column], std::max(1, content.width()));
+                    widths[column]              = std::max({widths[column], 1, content.width()});
                     rendered[row_index][column] = std::move(content);
                 }
             }
 
-            auto total_width = [&] {
+            auto const total_width = [&] {
                 int total = 1;
                 for (int const value : widths) {
                     total += value + 3;
@@ -649,7 +649,7 @@ namespace dana::tui {
                 --widths[widest];
             }
 
-            auto border = [&](char32_t left, char32_t middle, char32_t right) {
+            auto const border = [&](char32_t left, char32_t middle, char32_t right) {
                 styled_line row;
                 row.append(encode_utf8(left), md.table_border);
                 for (std::size_t column = 0; column < columns; ++column) {
@@ -659,7 +659,7 @@ namespace dana::tui {
                 out.push_back(std::move(row));
             };
 
-            auto render_row = [&](std::size_t row_index, bool header) {
+            auto const render_row = [&](std::size_t row_index, bool header) {
                 std::vector<std::vector<styled_line>> wrapped(columns);
                 std::size_t                           height = 1;
                 for (std::size_t column = 0; column < columns; ++column) {
@@ -773,7 +773,7 @@ namespace dana::tui {
 
             if (is_blank(line)) {
                 if (!out.empty() && !out.back().spans.empty()) {
-                    out.push_back(styled_line{});
+                    out.emplace_back();
                 }
                 ++index;
                 continue;
@@ -832,7 +832,7 @@ namespace dana::tui {
                 }
                 styled_line content;
                 append_inline(content_text, md, md.quote, content);
-                push_wrapped(out, std::move(content), w, prefix, prefix);
+                push_wrapped(out, content, w, prefix, prefix);
                 ++index;
                 continue;
             }
@@ -855,7 +855,7 @@ namespace dana::tui {
 
                 styled_line content;
                 append_inline(item->content, md, md.base, content);
-                push_wrapped(out, std::move(content), w, first, continuation);
+                push_wrapped(out, content, w, first, continuation);
                 ++index;
                 continue;
             }

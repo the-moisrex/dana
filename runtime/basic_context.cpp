@@ -85,7 +85,7 @@ namespace dana {
       std::optional<std::size_t> const head,
       access const                     granted,
       bool const                       api_mode,
-      invocation_options const         options)
+      invocation_options const&        options)
       : m_name(name),
         m_text(text),
         m_index(index),
@@ -98,7 +98,7 @@ namespace dana {
         m_api_mode(api_mode),
         m_chain(chain),
         m_cursor(options.cursor),
-        m_cancel(std::move(options.cancel)),
+        m_cancel(options.cancel),
         m_executor(options.exec),
         m_scope(options.scope) {
         auto parsed    = parse_presentation(args);
@@ -108,7 +108,7 @@ namespace dana {
         }
         m_args = std::move(parsed.rest);
         {
-            dynamic_scope scope{*this};
+            dynamic_scope const scope{*this};
             m_hooks = std::make_unique<invocation_hooks>();
         }
     }
@@ -126,7 +126,7 @@ namespace dana {
       std::optional<std::size_t> const head,
       access const                     granted,
       bool const                       api_mode,
-      invocation_options const         options)
+      invocation_options const&        options)
       : m_name(name),
         m_text(text),
         m_index(index),
@@ -139,7 +139,7 @@ namespace dana {
         m_api_mode(api_mode),
         m_chain(chain),
         m_cursor(options.cursor),
-        m_cancel(std::move(options.cancel)),
+        m_cancel(options.cancel),
         m_executor(options.exec),
         m_scope(options.scope) {
         m_prior        = &*m_owned_prior;
@@ -152,7 +152,7 @@ namespace dana {
         }
         m_args = std::move(parsed.rest);
         {
-            dynamic_scope scope{*this};
+            dynamic_scope const scope{*this};
             m_hooks = std::make_unique<invocation_hooks>();
         }
     }
@@ -176,13 +176,13 @@ namespace dana {
         m_presentation(source.m_presentation),
         m_args(source.m_args) {
         {
-            dynamic_scope scope{*this};
+            dynamic_scope const scope{*this};
             m_hooks = std::make_unique<invocation_hooks>();
         }
     }
 
     basic_context basic_context::derive(access const granted, bool const api_mode) const {
-        return basic_context(*this, granted, api_mode);
+        return {*this, granted, api_mode};
     }
 
     void basic_context::move_from(basic_context& other) noexcept {
@@ -266,7 +266,7 @@ namespace dana {
     void basic_context::emit(out_event const event) {
         std::string chunk(event.text);
         {
-            dynamic_scope scope{*this};
+            dynamic_scope const scope{*this};
             m_hooks->apply_output(output_stream::out, chunk);
         }
         if (!chunk.empty()) {
@@ -283,7 +283,7 @@ namespace dana {
     void basic_context::emit(err_event const event) {
         std::string chunk(event.text);
         {
-            dynamic_scope scope{*this};
+            dynamic_scope const scope{*this};
             m_hooks->apply_output(output_stream::err, chunk);
         }
         if (!chunk.empty()) {
@@ -296,7 +296,7 @@ namespace dana {
     }
 
     void basic_context::apply_output_filter(output_stream const stream, std::string& chunk) {
-        dynamic_scope scope{*this};
+        dynamic_scope const scope{*this};
         m_hooks->apply_output(stream, chunk);
     }
 

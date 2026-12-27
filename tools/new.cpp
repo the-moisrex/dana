@@ -43,7 +43,7 @@ namespace {
     }
 
     dana::node_task execute_new() {
-        auto opts = file_options_or_throw();
+        auto const opts = file_options_or_throw();
 
         std::string output;
         if (context.input().piped()) {

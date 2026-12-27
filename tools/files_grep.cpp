@@ -5,6 +5,7 @@
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -20,10 +21,10 @@ namespace dana {
         constexpr std::string_view kReadGrepSummary =
           "Read files whose contents match a regular expression with numbered lines.";
 
-        enum struct [[nodiscard]] search_backend {
+        enum struct [[nodiscard]] search_backend : std::uint8_t {
             automatic,
             rg,
-            grep
+            grep,
         };
 
         void execute_matching_files(std::string_view target) {
@@ -38,7 +39,7 @@ namespace dana {
             bool                     literal = false;
             for (std::size_t i = 0; i < context.args().size(); ++i) {
                 auto const arg   = context.args()[i];
-                auto       value = [&]() -> std::string {
+                auto const value = [&] -> std::string {
                     if (i + 1 >= context.args().size()) {
                         fail(std::string(arg) + " requires a value");
                     }
@@ -46,7 +47,9 @@ namespace dana {
                 };
                 if (literal) {
                     operands.emplace_back(arg);
-                } else if (arg == "--") {
+                    continue;
+                }
+                if (arg == "--") {
                     literal = true;
                 } else if (arg == "--rg" || arg == "--grep") {
                     auto const selected = arg == "--rg" ? search_backend::rg : search_backend::grep;
@@ -151,10 +154,10 @@ namespace dana {
             std::size_t matched = 0;
             for (auto const& path : paths) {
                 // Absolute paths cannot be mistaken for the target prompt's options.
-                std::error_code ec;
-                auto            absolute = std::filesystem::absolute(path, ec);
-                if (ec) {
-                    throw soft_error{std::string(context.name()) + ": " + ec.message() + "\n"};
+                std::error_code error;
+                auto const      absolute = std::filesystem::absolute(path, error);
+                if (error) {
+                    throw soft_error{std::string(context.name()) + ": " + error.message() + "\n"};
                 }
                 // The engine's own globs cover most patterns; this catches a
                 // path-shaped one and enforces the AND include groups.
@@ -206,27 +209,26 @@ namespace dana {
             return out;
         }
 
+        static node_task execute_files_grep() {
+            execute_matching_files("files");
+
+            co_return;
+        }
+
+        static node_task execute_read_grep() {
+            execute_matching_files("read");
+
+            co_return;
+        }
+
+        static std::string render_help_files_grep() {
+            return render_matching_help("files.grep", kFilesGrepSummary, false);
+        }
+
+        static std::string render_help_read_grep() {
+            return render_matching_help("read.grep", kReadGrepSummary, true);
+        }
     } // namespace
-
-    static node_task execute_files_grep() {
-        execute_matching_files("files");
-
-        co_return;
-    }
-
-    static node_task execute_read_grep() {
-        execute_matching_files("read");
-
-        co_return;
-    }
-
-    static std::string render_help_files_grep() {
-        return render_matching_help("files.grep", kFilesGrepSummary, false);
-    }
-
-    static std::string render_help_read_grep() {
-        return render_matching_help("read.grep", kReadGrepSummary, true);
-    }
 
     DANA_TOOL({
       .name           = "files.grep",

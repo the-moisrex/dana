@@ -44,8 +44,8 @@ namespace {
     }
 
     std::optional<std::filesystem::path> resolve_existing(std::string_view wanted) {
-        std::filesystem::path const path{std::string(wanted)};
-        std::error_code             ec;
+        std::filesystem::path path{std::string(wanted)};
+        std::error_code       ec;
         if (std::filesystem::is_regular_file(path, ec) || std::filesystem::is_directory(path, ec)) {
             return path;
         }
@@ -62,13 +62,13 @@ namespace {
         }
 
         [[nodiscard]] basic_context make() {
-            return basic_context("test", {}, prior, env, in);
+            return {"test", {}, prior, env, in};
         }
 
         template <typename Fn>
         decltype(auto) with_context(Fn&& fn) {
-            auto                c = make();
-            dana::dynamic_scope scope{c};
+            auto                      c = make();
+            dana::dynamic_scope const scope{c};
             return fn();
         }
     };
@@ -193,13 +193,13 @@ namespace {
         ctx.env.git_root    = root;
         ctx.env.working_dir = root;
 
-        auto                     subject = permission::default_agent_policy();
+        auto const               subject = permission::default_agent_policy();
         std::vector<std::string> asked;
         tool_batch_options       opts;
         opts.permission_policy = &subject;
         opts.ask               = [&asked](permission::request const& req) {
             asked.push_back(req.action);
-            return permission::reply{permission::reply_kind::reject, "no"};
+            return permission::reply{.kind = permission::reply_kind::reject, .feedback = "no"};
         };
 
         std::string const answer = R"({"tool": "write", "input": {"file": ")" + (outside / "x.txt").string() + R"("}})";

@@ -49,7 +49,7 @@ namespace dana::extract {
                     return make(hit.value);
                 }
             }
-            auto blocks = parse_document(text, "");
+            auto const blocks = parse_document(text, "");
             for (auto const& b : blocks) {
                 if (b.kind != "frontmatter") {
                     continue;

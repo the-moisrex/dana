@@ -80,7 +80,7 @@ namespace {
           tool,
           nlohmann::json{
             {    "pattern",   "x"},
-            {"ignore-case", false}
+            {"ignore-case", false},
         });
         check(minimal == std::vector<std::string>{"x"}, "parse omits false flags and optional operands");
 
@@ -89,7 +89,7 @@ namespace {
         try {
             (void) schema::parse(tool,
                                  nlohmann::json{
-                                   {"path", "src"}
+                                   {"path", "src"},
             });
         } catch (usage_error const&) {
             threw = true;
@@ -99,10 +99,11 @@ namespace {
         // Unknown key.
         threw = false;
         try {
-            (void) schema::parse(tool,
-                                 nlohmann::json{
-                                   {"pattern", "x"},
-                                   {   "nope",   1}
+            (void) schema::parse(
+              tool,
+              nlohmann::json{
+                {"pattern", "x"},
+                {   "nope",   1},
             });
         } catch (usage_error const&) {
             threw = true;
@@ -112,10 +113,11 @@ namespace {
         // Wrong type.
         threw = false;
         try {
-            (void) schema::parse(tool,
-                                 nlohmann::json{
-                                   {"pattern",   "x"},
-                                   {   "head", "ten"}
+            (void) schema::parse(
+              tool,
+              nlohmann::json{
+                {"pattern",   "x"},
+                {   "head", "ten"},
             });
         } catch (usage_error const&) {
             threw = true;
@@ -125,10 +127,11 @@ namespace {
         // Bad enum value.
         threw = false;
         try {
-            (void) schema::parse(tool,
-                                 nlohmann::json{
-                                   {"pattern",      "x"},
-                                   {   "mode", "medium"}
+            (void) schema::parse(
+              tool,
+              nlohmann::json{
+                {"pattern",      "x"},
+                {   "mode", "medium"},
             });
         } catch (usage_error const&) {
             threw = true;
@@ -140,7 +143,7 @@ namespace {
           tool,
           nlohmann::json{
             {"pattern",     "x"},
-            {"include", "*.cpp"}
+            {"include", "*.cpp"},
         });
         check(scalar_repeat == std::vector<std::string>{"--include", "*.cpp", "x"},
               "parse accepts a scalar for a repeatable flag");
@@ -151,7 +154,7 @@ namespace {
         });
         check(schema::parse(aliased,
                             nlohmann::json{
-                              {"limit", 5}
+                              {"limit", 5},
         }) == std::vector<std::string>{"--head", "5"},
               "parse accepts a declared input alias");
     }
@@ -168,12 +171,12 @@ namespace {
         // A variadic operand accepts both a scalar and an array.
         check(schema::parse(tool,
                             nlohmann::json{
-                              {"file", "a.cpp"}
+                              {"file", "a.cpp"},
         }) == std::vector<std::string>{"a.cpp"},
               "parse accepts a scalar for a variadic operand");
         check(schema::parse(tool,
                             nlohmann::json{
-                              {"file", {"a.cpp", "b.cpp"}}
+                              {"file", {"a.cpp", "b.cpp"}},
         }) == std::vector<std::string>{"a.cpp", "b.cpp"},
               "parse accepts an array for a variadic operand");
 
@@ -181,7 +184,7 @@ namespace {
         schema::input const single = schema::make_input({}, {schema::argument("PATTERN", "Pattern", true)});
         check(schema::parse(single,
                             nlohmann::json{
-                              {"pattern", {"*.cpp"}}
+                              {"pattern", {"*.cpp"}},
         }) == std::vector<std::string>{"*.cpp"},
               "parse accepts a one-element array for a scalar operand");
     }
@@ -401,7 +404,7 @@ Here is the file:
         check_equal(replaced,
                     "Let me check.\n\n### Tool: cli\nhi\n\nDone.\n",
                     "replace_calls swaps the JSON call for its result");
-        check(replaced.find("```json") == std::string::npos, "replace_calls removes the call fence");
+        check(!replaced.contains("```json"), "replace_calls removes the call fence");
         check_equal(tool_call::replace_calls("plain answer", ""),
                     "plain answer",
                     "replace_calls leaves a call-free answer alone");
@@ -438,45 +441,53 @@ Here is the file:
     }
 
     void test_describe() {
-        check_equal(tool_call::describe({
-                      "read",
-                      {{"file", "tools/x.cpp"}, {"head", 631}},
-                      {}
+        check_equal(
+          tool_call::describe({
+            .name  = "read",
+            .input = {{"file", "tools/x.cpp"}, {"head", 631}},
+            .block = {},
         }),
-                    "read tools/x.cpp (1-631)",
-                    "describe read head");
-        check_equal(tool_call::describe({
-                      "read",
-                      {{"file", "tools/x.cpp"}, {"offset", 399}, {"head", 233}},
-                      {}
+          "read tools/x.cpp (1-631)",
+          "describe read head");
+        check_equal(
+          tool_call::describe({
+            .name  = "read",
+            .input = {{"file", "tools/x.cpp"}, {"offset", 399}, {"head", 233}},
+            .block = {},
         }),
-                    "read tools/x.cpp (399-631)",
-                    "describe read offset");
-        check_equal(tool_call::describe({
-                      "edit",
-                      {{"path", "a.cpp"}, {"line", 10}, {"end", 12}, {"new", "x"}},
-                      {}
+          "read tools/x.cpp (399-631)",
+          "describe read offset");
+        check_equal(
+          tool_call::describe({
+            .name  = "edit",
+            .input = {{"path", "a.cpp"}, {"line", 10}, {"end", 12}, {"new", "x"}},
+            .block = {},
         }),
-                    "edit a.cpp (10-12)",
-                    "describe edit range");
-        check_equal(tool_call::describe({
-                      "grep",
-                      {{"pattern", "TODO"}, {"path", "src"}},
-                      {}
+          "edit a.cpp (10-12)",
+          "describe edit range");
+        check_equal(
+          tool_call::describe({
+            .name  = "grep",
+            .input = {{"pattern", "TODO"}, {"path", "src"}},
+            .block = {},
         }),
-                    "grep \"TODO\"",
-                    "describe grep");
-        check_equal(tool_call::describe({"cli", {{"command", {"git", "status", "--short"}}}, {}}),
-                    "cli git status --short",
-                    "describe cli");
-        check_equal(tool_call::describe({"glob", {{"pattern", "**/*.cpp"}}, {}}), "glob \"**/*.cpp\"", "describe glob");
-        check_equal(tool_call::describe({
-                      "write",
-                      {{"file", "out.txt"}, {"content", "x"}},
-                      {}
+          "grep \"TODO\"",
+          "describe grep");
+        check_equal(
+          tool_call::describe({.name = "cli", .input = {{"command", {"git", "status", "--short"}}}, .block = {}}),
+          "cli git status --short",
+          "describe cli");
+        check_equal(tool_call::describe({.name = "glob", .input = {{"pattern", "**/*.cpp"}}, .block = {}}),
+                    "glob \"**/*.cpp\"",
+                    "describe glob");
+        check_equal(
+          tool_call::describe({
+            .name  = "write",
+            .input = {{"file", "out.txt"}, {"content", "x"}},
+            .block = {},
         }),
-                    "write out.txt",
-                    "describe write");
+          "write out.txt",
+          "describe write");
     }
 
 } // namespace

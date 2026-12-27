@@ -26,7 +26,7 @@ namespace dana::async {
         std::vector<std::string>  env;
         std::string               stdin_data;
         std::chrono::milliseconds timeout{0};
-        cancel_token              cancel{};
+        cancel_token              cancel;
         // Merge stderr into stdout when true (not used by default).
         bool merge_stderr = false;
     };

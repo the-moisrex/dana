@@ -158,8 +158,8 @@ namespace dana::text {
         std::vector<std::string> out;
         std::size_t              start = 0;
         while (start <= s.size()) {
-            std::size_t      end = s.find('\n', start);
-            std::string_view line =
+            std::size_t const      end = s.find('\n', start);
+            std::string_view const line =
               s.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
             if (keep_blank || !line.empty()) {
                 out.emplace_back(line);
@@ -196,7 +196,7 @@ namespace dana::text {
             while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) {
                 ++i;
             }
-            std::size_t begin = i;
+            std::size_t const begin = i;
             while (i < s.size() && s[i] != ' ' && s[i] != '\t') {
                 ++i;
             }
@@ -232,7 +232,7 @@ namespace dana::text {
             return fallback;
         }
         std::size_t value = 0;
-        auto        res   = std::from_chars(s.data(), s.data() + s.size(), value);
+        auto const  res   = std::from_chars(s.data(), s.data() + s.size(), value);
         if (res.ec != std::errc{} || res.ptr != s.data() + s.size()) {
             return fallback;
         }
@@ -243,13 +243,13 @@ namespace dana::text {
         if (s.empty()) {
             return fallback;
         }
-        bool             negative = s.front() == '-';
-        std::string_view digits   = negative ? s.substr(1) : s;
+        bool const             negative = s.front() == '-';
+        std::string_view const digits   = negative ? s.substr(1) : s;
         if (digits.find_first_not_of("0123456789") != std::string_view::npos) {
             return fallback;
         }
         std::int64_t value = 0;
-        auto         res   = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+        auto const   res   = std::from_chars(digits.data(), digits.data() + digits.size(), value);
         if (res.ec != std::errc{} || res.ptr != digits.data() + digits.size()) {
             return fallback;
         }
@@ -260,7 +260,7 @@ namespace dana::text {
         static constexpr char const* meta = "\\^$.|?*+()[]{}";
         std::string                  out;
         out.reserve(s.size() + 8);
-        for (char c : s) {
+        for (char const c : s) {
             for (char const* m = meta; *m != '\0'; ++m) {
                 if (c == *m) {
                     out += '\\';
@@ -289,7 +289,7 @@ namespace dana::text {
             if (i != 0) {
                 out += separator;
             }
-            out += parts[i];
+            out += parts[static_cast<std::ptrdiff_t>(i)];
         }
         return out;
     }
@@ -430,7 +430,7 @@ namespace dana::text {
                        std::string_view           payload,
                        std::optional<std::size_t> head_lines,
                        std::string_view const     language) {
-        std::string const trimmed = head_lines.has_value() ? trim_head(payload, *head_lines) : std::string(payload);
+        std::string const trimmed = head_lines.has_value() ? trim_head(payload, head_lines) : std::string(payload);
 
         // out.reserve(out.size() + 3 + language.size() + 1 + trimmed.size() + 5);
         out.append("\n```");

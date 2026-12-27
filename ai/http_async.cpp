@@ -176,13 +176,13 @@ namespace dana::ai {
             }
         };
 
-        std::size_t write_cb(char* data, std::size_t size, std::size_t count, void* user) {
+        std::size_t write_cb(char const* data, std::size_t size, std::size_t count, void* user) {
             auto* state = static_cast<async_transfer_state*>(user);
             state->chunk(data, size * count);
             return size * count;
         }
 
-        std::size_t header_cb(char* data, std::size_t size, std::size_t count, void* user) {
+        std::size_t header_cb(char const* data, std::size_t size, std::size_t count, void* user) {
             auto* state = static_cast<async_transfer_state*>(user);
             state->header(data, size * count);
             return size * count;
@@ -225,11 +225,11 @@ namespace dana::ai {
         struct multi_driver {
             executor*               exec  = nullptr;
             CURLM*                  multi = nullptr;
-            cancel_token            cancel{};
+            cancel_token            cancel;
             std::size_t             cancel_sub = 0;
             std::uint64_t           timer_id   = 0;
             std::vector<int>        watched;
-            std::coroutine_handle<> waiter{};
+            std::coroutine_handle<> waiter;
             bool                    finished = false;
             bool                    resumed  = false;
             CURLcode                result   = CURLE_OK;
@@ -270,8 +270,8 @@ namespace dana::ai {
             }
 
             void check_done() {
-                int      pending = 0;
-                CURLMsg* msg     = nullptr;
+                int            pending = 0;
+                CURLMsg const* msg     = nullptr;
                 while ((msg = curl_multi_info_read(multi, &pending)) != nullptr) {
                     if (msg->msg == CURLMSG_DONE) {
                         complete(msg->data.result);
@@ -369,7 +369,7 @@ namespace dana::ai {
                 return driver->finished || driver->exec->immediate();
             }
 
-            void await_suspend(std::coroutine_handle<> handle) {
+            void await_suspend(std::coroutine_handle<> handle) const {
                 driver->waiter = handle;
             }
 
@@ -413,7 +413,7 @@ namespace dana::ai {
                     curl_easy_cleanup(easy);
                     curl_multi_cleanup(multi);
                 }
-            } guard{easy, multi};
+            } const guard{.easy = easy, .multi = multi};
 
             multi_driver driver;
             driver.exec   = &exec;
@@ -428,7 +428,10 @@ namespace dana::ai {
 
 #ifdef PROMPT_HAVE_CURL_IMPERSONATE
             if (!request.impersonate.empty()) {
-                (void) curl_easy_impersonate(easy, impersonate_target(request.impersonate).data(), 1);
+                {
+                    std::string const target(impersonate_target(request.impersonate));
+                    (void) curl_easy_impersonate(easy, target.c_str(), 1);
+                }
             }
 #endif
             curl_easy_setopt(easy, CURLOPT_URL, request.url.c_str());
@@ -446,7 +449,7 @@ namespace dana::ai {
             curl_easy_setopt(easy, CURLOPT_HEADERDATA, &state);
 
             std::string method = request.method;
-            std::transform(method.begin(), method.end(), method.begin(), [](std::uint8_t c) {
+            std::ranges::transform(method, method.begin(), [](std::uint8_t c) {
                 return static_cast<char>(std::toupper(c));
             });
 
@@ -472,7 +475,7 @@ namespace dana::ai {
                     headers.emplace_back("Content-Type", request.content_type);
                 }
             }
-            auto list = build_headers(headers);
+            auto const list = build_headers(headers);
             if (list) {
                 curl_easy_setopt(easy, CURLOPT_HTTPHEADER, list.get());
             }
@@ -533,7 +536,7 @@ namespace dana::ai {
             state.finish_lines();
             out.response.status = state.status;
             if (state.status >= 400) {
-                std::string body = state.error_body.empty() ? state.body : state.error_body;
+                std::string const body = state.error_body.empty() ? state.body : state.error_body;
                 out.retryable =
                   state.status == 408 || state.status == 425 || state.status == 429 || state.status == 500 ||
                   state.status == 502 || state.status == 503 || state.status == 504;

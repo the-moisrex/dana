@@ -29,10 +29,10 @@ namespace dana {
                 return {};
             }
 
-            auto                               result = process::run_command({"fzf", "-m"});
+            auto const                         result = process::run_command({"fzf", "-m"});
             std::vector<std::filesystem::path> files;
             std::string                        line;
-            for (char c : result.stdout_data) {
+            for (char const c : result.stdout_data) {
                 if (c == '\n') {
                     if (!line.empty()) {
                         files.emplace_back(line);
@@ -138,7 +138,7 @@ namespace dana {
             std::optional<fuzzy::rank> best_rank;
             std::string                best_relative;
 
-            auto consider = [&](stdfs::path const& relative) {
+            auto const consider = [&](stdfs::path const& relative) {
                 std::string const text = relative.generic_string();
                 auto const        rank = fuzzy::rank_path(text, query);
                 if (!rank) {
@@ -195,7 +195,7 @@ namespace dana {
             std::vector<stdfs::path> pending{root};
 
             while (!pending.empty()) {
-                stdfs::path directory = std::move(pending.back());
+                stdfs::path const directory = std::move(pending.back());
                 pending.pop_back();
 
                 ec.clear();

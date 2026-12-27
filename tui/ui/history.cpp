@@ -15,7 +15,7 @@ namespace dana::tui {
 
     namespace {
 
-        using json = nlohmann::json;
+        using nlohmann::json;
 
         bool entry_better(history_entry const& lhs, history_entry const& rhs, std::int64_t now_ms) {
             double const lhs_score = history_score(lhs, now_ms);
@@ -206,7 +206,7 @@ namespace dana::tui {
             hash *= 1'099'511'628'211ULL;
         }
         char buffer[17];
-        std::snprintf(buffer, sizeof(buffer), "%016llx", static_cast<unsigned long long>(hash));
+        (void) std::snprintf(buffer, sizeof(buffer), "%016llx", static_cast<unsigned long long>(hash));
         return std::string("tui.history.v1.") + buffer;
     }
 

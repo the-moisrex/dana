@@ -38,7 +38,7 @@ namespace dana::lsp {
 
         [[nodiscard]] std::vector<std::string> split_list(std::string_view text) {
             std::vector<std::string> out;
-            for (auto& item : split_words(text)) {
+            for (auto const& item : split_words(text)) {
                 out.push_back(lower(item));
             }
             return out;
@@ -161,12 +161,12 @@ namespace dana::lsp {
                 }
             }
             if (value.contains("extensions")) {
-                auto items = json_strings(value.at("extensions"), "extensions", error);
+                auto const items = json_strings(value.at("extensions"), "extensions", error);
                 if (!error.empty()) {
                     return false;
                 }
                 server.extensions.clear();
-                for (auto& item : items) {
+                for (auto const& item : items) {
                     server.extensions.push_back(normalize_extension(item));
                 }
             }
@@ -272,7 +272,7 @@ namespace dana::lsp {
 
         void add_server(std::vector<server_config>& servers,
                         std::string                 key,
-                        std::string                 extensions,
+                        std::string_view const      extensions,
                         std::vector<std::string>    command,
                         std::string                 language_id = {}) {
             server_config server;
@@ -388,7 +388,7 @@ namespace dana::lsp {
             cfg.servers[server.key] = std::move(server);
         }
 
-        auto load_optional = [&](std::filesystem::path const& path) {
+        auto const load_optional = [&](std::filesystem::path const& path) {
             std::error_code ec;
             if (!std::filesystem::is_regular_file(path, ec)) {
                 return true;

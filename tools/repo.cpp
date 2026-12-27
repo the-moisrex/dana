@@ -26,7 +26,7 @@ namespace dana {
             compact,
             tree,
             paths,
-            dirs
+            dirs,
         };
 
         struct repo_options {
@@ -40,8 +40,8 @@ namespace dana {
         // list comes from libgit2; `tree` still renders it from stdin exactly like
         // the script (its color/summary output depends on how it is invoked).
         std::string run_tree(text::string_views ls_dirs, text::string_views tree_args) {
-            std::string              listing;
-            std::vector<std::string> dirs(ls_dirs.begin(), ls_dirs.end());
+            std::string                    listing;
+            std::vector<std::string> const dirs(ls_dirs.begin(), ls_dirs.end());
             for (auto const& file : git::tracked_files(".", dirs)) {
                 listing += file;
                 listing.push_back('\n');
@@ -127,8 +127,8 @@ namespace dana {
 
         // `git ls-files -z` once: the compact/paths/dirs formats need no `tree` binary.
         std::vector<std::string> list_tracked(text::string_views dirs) {
-            std::vector<std::string> pathspec(dirs.begin(), dirs.end());
-            auto                     files = git::tracked_files(".", pathspec);
+            std::vector<std::string> const pathspec(dirs.begin(), dirs.end());
+            auto                           files = git::tracked_files(".", pathspec);
             std::sort(files.begin(), files.end());
             return files;
         }
@@ -267,70 +267,68 @@ namespace dana {
             return out;
         }
 
-    } // namespace
+        static node_task execute_repo() {
+            // repo.sh scans every arg for --help/-h itself (before the git check);
+            // the native dispatcher already intercepted those before we run.
 
-    static node_task execute_repo() {
-        // repo.sh scans every arg for --help/-h itself (before the git check);
-        // the native dispatcher already intercepted those before we run.
-
-        if (!git::is_inside_worktree()) [[unlikely]] {
-            throw soft_error{"prompt repo: Not inside a git repository.\n"};
-        }
-
-        repo_options const opts = parse_repo_args();
-
-        if (opts.format == repo_format::tree) {
-            std::vector<std::string_view> tree_args;
-            if (opts.depth > 0) {
-                tree_args.emplace_back("-L");
-                tree_args.emplace_back(opts.depth_str);
+            if (!git::is_inside_worktree()) [[unlikely]] {
+                throw soft_error{"prompt repo: Not inside a git repository.\n"};
             }
-            std::string output = "# Repository file structure (git-tracked files)\n\n";
-            if (opts.dirs.empty()) {
-                output += run_tree({}, tree_args);
-            } else {
-                for (auto const& dir : opts.dirs) {
-                    output += run_tree({dir}, tree_args);
+
+            repo_options const opts = parse_repo_args();
+
+            if (opts.format == repo_format::tree) {
+                std::vector<std::string_view> tree_args;
+                if (opts.depth > 0) {
+                    tree_args.emplace_back("-L");
+                    tree_args.emplace_back(opts.depth_str);
                 }
+                std::string output = "# Repository file structure (git-tracked files)\n\n";
+                if (opts.dirs.empty()) {
+                    output += run_tree({}, tree_args);
+                } else {
+                    for (auto const& dir : opts.dirs) {
+                        output += run_tree({dir}, tree_args);
+                    }
+                }
+                co_yield output;
+                co_return;
+            }
+
+            std::vector<std::string> const files = list_tracked(opts.dirs);
+
+            if (opts.format == repo_format::paths) {
+                std::vector<std::string> visible;
+                for (auto const& f : files) {
+                    std::size_t const depth = static_cast<std::size_t>(std::count(f.begin(), f.end(), '/'));
+                    if (opts.depth > 0 && depth > opts.depth) {
+                        continue;
+                    }
+                    visible.push_back(f);
+                }
+                co_yield render_paths(visible);
+                co_return;
+            }
+
+            dir_map const     tree      = build_tree(files);
+            auto const        counts    = subtree_file_counts(tree);
+            std::size_t const dir_count = tree.contains(std::string{}) ? tree.size() - 1 : tree.size();
+            std::string       output    = std::format(
+              "# Repository file structure (git-tracked, {} files, {} directories)\n\n",
+              files.size(),
+              dir_count);
+
+            switch (opts.format) {
+                case repo_format::compact: output += render_compact(tree, counts, opts.depth); break;
+                case repo_format::dirs: output += render_dirs(tree, counts, opts.depth); break;
+                case repo_format::paths:
+                case repo_format::tree: break; // handled above
             }
             co_yield output;
-            co_return;
         }
 
-        std::vector<std::string> const files = list_tracked(opts.dirs);
-
-        if (opts.format == repo_format::paths) {
-            std::vector<std::string> visible;
-            for (auto const& f : files) {
-                std::size_t const depth = static_cast<std::size_t>(std::count(f.begin(), f.end(), '/'));
-                if (opts.depth > 0 && depth > opts.depth) {
-                    continue;
-                }
-                visible.push_back(f);
-            }
-            co_yield render_paths(visible);
-            co_return;
-        }
-
-        dir_map const     tree      = build_tree(files);
-        auto const        counts    = subtree_file_counts(tree);
-        std::size_t const dir_count = tree.contains(std::string{}) ? tree.size() - 1 : tree.size();
-        std::string       output    = std::format(
-          "# Repository file structure (git-tracked, {} files, {} directories)\n\n",
-          files.size(),
-          dir_count);
-
-        switch (opts.format) {
-            case repo_format::compact: output += render_compact(tree, counts, opts.depth); break;
-            case repo_format::dirs: output += render_dirs(tree, counts, opts.depth); break;
-            case repo_format::paths:
-            case repo_format::tree: break; // handled above
-        }
-        co_yield output;
-    }
-
-    constexpr std::string_view help_repo =
-      R"HELP(Usage: prompt repo [--format compact|tree|paths|dirs] [--depth N] [DIR...]
+        constexpr std::string_view help_repo =
+          R"HELP(Usage: prompt repo [--format compact|tree|paths|dirs] [--depth N] [DIR...]
 
 Displays the repository's file structure using only git-tracked files.
 Useful for giving an AI a high-level view of the codebase.
@@ -354,6 +352,7 @@ Formats:
 Arguments:
   DIR...        Optional directory prefixes to limit the view (e.g., bin/ tools/)
 )HELP";
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

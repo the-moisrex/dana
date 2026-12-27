@@ -10,7 +10,7 @@
 namespace dana {
 
     void invoke_tool(tool_descriptor const& desc, basic_context& ctx) {
-        dynamic_scope scope{ctx};
+        dynamic_scope const scope{ctx};
         ctx.check_cancelled();
         run_tool_pre();
         try {

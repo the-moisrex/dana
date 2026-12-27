@@ -33,38 +33,64 @@ namespace dana::lsp {
         }
 
         [[nodiscard]] bool is_timeout(std::string_view error) {
-            return error.find("timed out") != std::string_view::npos;
+            return error.contains("timed out");
         }
 
         [[nodiscard]] json client_capabilities() {
             return json{
-              {   "workspace",
-               {
-               {"workspaceFolders", true},
-               {"configuration", true},
-               {"applyEdit", false},
-               {"symbol", {{"dynamicRegistration", false}}},
-               }                                           },
-              {"textDocument",
-               {
-               {"synchronization", {{"dynamicRegistration", false}, {"willSave", false}, {"didSave", false}}},
-               {"definition", {{"dynamicRegistration", false}, {"linkSupport", true}}},
-               {"references", {{"dynamicRegistration", false}}},
-               {"rename", {{"dynamicRegistration", false}, {"prepareSupport", false}}},
-               {"hover", {{"dynamicRegistration", false}, {"contentFormat", json::array({"markdown", "plaintext"})}}},
-               {"documentSymbol",
-               {{"dynamicRegistration", false},
-               {"hierarchicalDocumentSymbolSupport", true},
-               {"symbolKind", {{"valueSet", json::array({1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13,
-               14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26})}}}}},
-               {"publishDiagnostics", {{"relatedInformation", true}, {"versionSupport", true}}},
-               {"diagnostic", {{"dynamicRegistration", false}, {"relatedDocumentSupport", false}}},
-               }                                           },
-              {     "general",
-               {
-               {"positionEncodings", json::array({"utf-8", "utf-16"})},
-               }                                           },
-              {      "window", {{"workDoneProgress", true}}},
+              {
+               "workspace", {
+                  {"workspaceFolders", true},
+                  {"configuration", true},
+                  {"applyEdit", false},
+                  {"symbol", {{"dynamicRegistration", false}}},
+                }, },
+              {
+               "textDocument", {
+                  {"synchronization", {{"dynamicRegistration", false}, {"willSave", false}, {"didSave", false}}},
+                  {"definition", {{"dynamicRegistration", false}, {"linkSupport", true}}},
+                  {"references", {{"dynamicRegistration", false}}},
+                  {"rename", {{"dynamicRegistration", false}, {"prepareSupport", false}}},
+                  {
+                    "hover",
+                    {
+                      {"dynamicRegistration", false},
+                      {
+                        "contentFormat",
+                        json::array({
+                          "markdown",
+                          "plaintext",
+                        }),
+                      },
+                    },
+                  },
+                  {
+                    "documentSymbol",
+                    {
+                      {"dynamicRegistration", false},
+                      {"hierarchicalDocumentSymbolSupport", true},
+                      {
+                        "symbolKind",
+                        {
+                          {
+                            "valueSet",
+                            json::array({
+                              1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13,
+                              14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+                            }),
+                          },
+                        },
+                      },
+                    },
+                  },
+                  {"publishDiagnostics", {{"relatedInformation", true}, {"versionSupport", true}}},
+                  {"diagnostic", {{"dynamicRegistration", false}, {"relatedDocumentSupport", false}}},
+                }, },
+              {
+               "general", {
+                  {"positionEncodings", json::array({"utf-8", "utf-16"})},
+                }, },
+              {"window", {{"workDoneProgress", true}}},
             };
         }
 
@@ -140,7 +166,7 @@ namespace dana::lsp {
             std::string ignored;
             (void) notify("workspace/didChangeConfiguration",
                           {
-                            {"settings", m_options.settings}
+                            {"settings", m_options.settings},
             },
                           ignored);
         }
@@ -300,15 +326,11 @@ namespace dana::lsp {
         } else if (method == "workspace/applyEdit") {
             result = {
               {      "applied",                       false},
-              {"failureReason", "dana applies edits itself"}
+              {"failureReason", "dana applies edits itself"},
             };
-        } else if (method == "window/workDoneProgress/create") {
-            result = nullptr;
-        } else if (method == "window/showMessageRequest") {
-            result = nullptr;
-        } else if (method == "client/registerCapability" || method == "client/unregisterCapability") {
-            result = nullptr;
-        } else if (method == "workspace/codeLens/refresh" || method == "workspace/semanticTokens/refresh" ||
+        } else if (method == "window/workDoneProgress/create" || method == "window/showMessageRequest" ||
+                   method == "client/registerCapability" || method == "client/unregisterCapability" ||
+                   method == "workspace/codeLens/refresh" || method == "workspace/semanticTokens/refresh" ||
                    method == "workspace/inlayHint/refresh" || method == "workspace/diagnostic/refresh")
         {
             result = nullptr;
@@ -327,11 +349,11 @@ namespace dana::lsp {
             }
             return;
         }
-        if (method == "window/logMessage" || method == "$/logTrace") {
-            if (m_options.verbose && params.contains("message") && params.at("message").is_string()) {
-                m_log += params.at("message").get<std::string>();
-                m_log += '\n';
-            }
+        if ((method == "window/logMessage" || method == "$/logTrace") &&
+            (m_options.verbose && params.contains("message") && params.at("message").is_string()))
+        {
+            m_log += params.at("message").get<std::string>();
+            m_log += '\n';
         }
     }
 
@@ -344,13 +366,13 @@ namespace dana::lsp {
 
         auto const text   = read_text(path);
         json       params = {
-          {"textDocument",
-           {
-             {"uri", uri},
-             {"languageId", language_id},
-             {"version", 1},
-             {"text", text},
-           }},
+          {
+           "textDocument", {
+              {"uri", uri},
+              {"languageId", language_id},
+              {"version", 1},
+              {"text", text},
+            }, },
         };
         if (!notify("textDocument/didOpen", std::move(params), error)) {
             return false;
@@ -392,7 +414,7 @@ namespace dana::lsp {
         std::string error;
         (void) notify("textDocument/didClose",
                       {
-                        {"textDocument", {{"uri", uri}}}
+                        {"textDocument", {{"uri", uri}}},
         },
                       error);
         m_documents.erase(it);

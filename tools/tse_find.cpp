@@ -3,9 +3,12 @@
 
 namespace dana {
 
-    static std::string render_help_tse_find() {
-        return render_help_tse_find_impl();
-    }
+    namespace {
+
+        static std::string render_help_tse_find() {
+            return render_help_tse_find_impl();
+        }
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

@@ -82,8 +82,6 @@ namespace dana::toolkit {
 
         using dana::text::split_lines;
 
-        using dana::text::is_space;
-
         using dana::text::trim;
 
         [[nodiscard]] bool excluded_target(std::string_view name) noexcept {
@@ -151,9 +149,8 @@ namespace dana::toolkit {
             auto const                     result = process::command{argv}.discard_stderr().run();
             std::vector<std::string>       targets;
             for (auto const& line : split_lines(result.stdout_data)) {
-                if (line.find('/') != std::string::npos || line.find("CMAKE_SYMLINK_LIBRARY") != std::string::npos ||
-                    line.find(".json") != std::string::npos || line.starts_with("clean") ||
-                    line.find('[') != std::string::npos || line.find("build.ninja") != std::string::npos ||
+                if (line.contains('/') || line.contains("CMAKE_SYMLINK_LIBRARY") || line.contains(".json") ||
+                    line.starts_with("clean") || line.contains('[') || line.contains("build.ninja") ||
                     line.starts_with("help") || line.starts_with("install") || line.starts_with("rebuild_cache") ||
                     line.starts_with("edit_cache") || line.starts_with("list_install_components") ||
                     line.starts_with("codegen") || line.starts_with("The following are"))
@@ -245,8 +242,10 @@ namespace dana::toolkit {
         auto const root = project_root();
         auto const dir  = resolve_build_dir(root, options.build_dir);
         if (!dir) {
-            return {.output    = "Wrong build directory: no CMakeCache.txt, build.ninja or Makefile found.\n",
-                    .exit_code = 1};
+            return {
+              .output    = "Wrong build directory: no CMakeCache.txt, build.ninja or Makefile found.\n",
+              .exit_code = 1,
+            };
         }
 
         std::string const& target = args.front();

@@ -48,6 +48,7 @@ namespace dana::question {
                         }
                     } catch (std::exception const&) {
                         // A non-numeric token is ignored; the user can retry.
+                        (void) 0;
                     }
                 }
                 if (comma == std::string_view::npos) {
@@ -70,7 +71,7 @@ namespace dana::question {
     } // namespace
 
     std::optional<answer> tty_ask(std::vector<item> const& items) {
-        std::FILE* tty = std::fopen("/dev/tty", "r+");
+        std::FILE* tty = std::fopen("/dev/tty", "re+");
         if (tty == nullptr) {
             return std::nullopt;
         }
@@ -81,24 +82,27 @@ namespace dana::question {
 
         for (std::size_t index = 0; index < items.size(); ++index) {
             auto const& asked = items[index];
-            std::fprintf(tty, "\n%s\n%s\n", asked.header.c_str(), asked.question.c_str());
+            (void) std::fprintf(tty, "\n%s\n%s\n", asked.header.c_str(), asked.question.c_str());
             for (std::size_t option = 0; option < asked.options.size(); ++option) {
-                std::fprintf(tty,
-                             "  %zu) %s%s%s\n",
-                             option + 1,
-                             asked.options[option].label.c_str(),
-                             asked.options[option].description.empty() ? "" : " — ",
-                             asked.options[option].description.c_str());
+                (void) std::fprintf(
+                  tty,
+                  "  %zu) %s%s%s\n",
+                  option + 1,
+                  asked.options[option].label.c_str(),
+                  asked.options[option].description.empty() ? "" : " — ",
+                  asked.options[option].description.c_str());
             }
-            std::fprintf(tty, "answer (number%s, text, or 'cancel') > ", asked.multiple ? "s, comma-separated" : "");
+            (void) std::fprintf(tty,
+                                "answer (number%s, text, or 'cancel') > ",
+                                asked.multiple ? "s, comma-separated" : "");
 
             std::string line;
             if (!read_line(tty, line)) {
-                std::fclose(tty);
+                (void) std::fclose(tty);
                 return std::nullopt;
             }
             if (line == "cancel" || line == "q" || line == "quit") {
-                std::fclose(tty);
+                (void) std::fclose(tty);
                 return std::nullopt;
             }
             if (line.empty()) {
@@ -120,7 +124,7 @@ namespace dana::question {
             }
         }
 
-        std::fclose(tty);
+        (void) std::fclose(tty);
         return result;
     }
 

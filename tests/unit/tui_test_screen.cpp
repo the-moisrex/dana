@@ -45,7 +45,7 @@ namespace {
     void test_fill_and_lines() {
         screen frame(5, 3);
         frame.clear();
-        frame.fill(rect{0, 0, 5, 3}, U'.', style{});
+        frame.fill(rect{.x = 0, .y = 0, .w = 5, .h = 3}, U'.', style{});
         frame.hline(0, 1, 5, U'-', style{});
         check(frame.to_text() == ".....\n-----\n.....\n", "fill and hline");
     }
@@ -66,7 +66,7 @@ namespace {
 
     void test_renderer_writes_bottom_right() {
         int fds[2] = {-1, -1};
-        check(::pipe(fds) == 0, "pipe for renderer output");
+        check(::pipe2(fds, O_CLOEXEC) == 0, "pipe for renderer output");
         if (fds[0] < 0) {
             return;
         }
@@ -94,7 +94,7 @@ namespace {
 
     void test_renderer_waits_for_nonblocking_output() {
         int fds[2] = {-1, -1};
-        check(::pipe(fds) == 0, "pipe for non-blocking renderer output");
+        check(::pipe2(fds, O_CLOEXEC) == 0, "pipe for non-blocking renderer output");
         if (fds[0] < 0) {
             return;
         }
@@ -218,7 +218,7 @@ namespace {
         auto const table      = render_markdown("| a | b |\n| --- | ---: |\n| 1 | 2 |", 40, md);
         auto const table_text = plain_text(table);
         check(table_text.find("┌") != std::string::npos, "table gets a top border");
-        check(table_text.find("a") != std::string::npos && table_text.find("2") != std::string::npos,
+        check(table_text.find('a') != std::string::npos && table_text.find('2') != std::string::npos,
               "table keeps header and body cells");
 
         auto const inline_table = render_markdown(
@@ -250,7 +250,7 @@ namespace {
         check(wrapped_text.find("widget") != std::string::npos, "wrapped table keeps the first column");
         check(wrapped_text.find("description") != std::string::npos && wrapped_text.find("wraps") != std::string::npos,
               "wrapped table keeps all cell text");
-        check(plain_text(render_markdown("| a | b |\n| --- | --- |\n| 1 | 2 |", 60, md)).find("|") == std::string::npos,
+        check(plain_text(render_markdown("| a | b |\n| --- | --- |\n| 1 | 2 |", 60, md)).find('|') == std::string::npos,
               "table rows use box borders instead of literal pipes");
 
         auto const inline_only = render_inline("- **x** and `y`", 40, md, th.base());

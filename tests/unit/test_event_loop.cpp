@@ -4,6 +4,7 @@
 #include "../../runtime/cancel.hpp"
 #include "../../runtime/executor.hpp"
 
+#include <array>
 #include <chrono>
 #include <csignal>
 #include <fcntl.h>
@@ -67,18 +68,18 @@ namespace {
         dana::async::process_options options;
         options.argv    = {"/bin/sh", "-c", "sleep 5"};
         options.timeout = std::chrono::milliseconds(30);
-        auto proc       = co_await dana::async::spawn_process(exec, std::move(options));
-        auto code       = co_await proc.wait();
+        auto       proc = co_await dana::async::spawn_process(exec, std::move(options));
+        auto const code = co_await proc.wait();
         timed_out       = proc.timed_out();
         co_return code;
     }
 
-    dana::co_task<int> run_cancel(dana::event_loop_executor& exec, dana::cancel_source& source) {
+    dana::co_task<int> run_cancel(dana::event_loop_executor& exec, dana::cancel_source const& source) {
         dana::async::process_options options;
-        options.argv   = {"/bin/sh", "-c", "sleep 5"};
-        options.cancel = source.token();
-        auto proc      = co_await dana::async::spawn_process(exec, std::move(options));
-        auto code      = co_await proc.wait();
+        options.argv    = {"/bin/sh", "-c", "sleep 5"};
+        options.cancel  = source.token();
+        auto       proc = co_await dana::async::spawn_process(exec, std::move(options));
+        auto const code = co_await proc.wait();
         co_return code;
     }
 
@@ -98,8 +99,8 @@ int main() {
 
     {
         dana::event_loop_executor exec;
-        int                       pipe_fds[2] = {-1, -1};
-        check(::pipe(pipe_fds) == 0, "pipe created");
+        std::array<int, 2>        pipe_fds = {-1, -1};
+        check(::pipe2(pipe_fds.data(), O_CLOEXEC) == 0, "pipe created");
         int const flags = ::fcntl(pipe_fds[0], F_GETFL, 0);
         ::fcntl(pipe_fds[0], F_SETFL, flags | O_NONBLOCK);
         auto task = read_byte(exec, pipe_fds[0]);
@@ -152,10 +153,10 @@ int main() {
         dana::cancel_source source;
         int                 called = 0;
         {
-            auto const                token = source.token();
-            dana::cancel_subscription sub{token, [&called] {
-                                              ++called;
-                                          }};
+            auto const                      token = source.token();
+            dana::cancel_subscription const sub{token, [&called] {
+                                                    ++called;
+                                                }};
             source.cancel();
             check(called == 1, "cancel callback fires once");
             source.cancel();

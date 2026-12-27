@@ -12,6 +12,7 @@
 #include "../../runtime/tool_registry.hpp"
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -73,7 +74,7 @@ namespace {
 
         explicit temp_tree(std::string_view name)
           : root(std::filesystem::temp_directory_path() /
-                 (std::string(name) + "-" + std::to_string(static_cast<long>(::getpid())))) {
+                 (std::string(name) + "-" + std::to_string(static_cast<std::int64_t>(::getpid())))) {
             std::error_code ec;
             std::filesystem::remove_all(root, ec);
             std::filesystem::create_directories(root);
@@ -113,20 +114,20 @@ namespace {
           "\n"
           "Examples:\n"
           "  prompt demo --head 5\n";
-        std::string all = render([&](std::ostream& os) {
+        std::string const all = render([&](std::ostream& os) {
             completion::write_help_flags(os, "--", help);
         });
         check(has_line(all, "--head"), "help flags: --head");
         check(has_line(all, "--type"), "help flags: --type");
         check(has_line(all, "--help"), "help flags: --help");
 
-        std::string short_flags = render([&](std::ostream& os) {
+        std::string const short_flags = render([&](std::ostream& os) {
             completion::write_help_flags(os, "-t", help);
         });
         check(has_line(short_flags, "-t"), "help flags: -t");
         check(!has_line(short_flags, "--type"), "help flags: -t does not match --type");
 
-        std::string plus_flags = render([&](std::ostream& os) {
+        std::string const plus_flags = render([&](std::ostream& os) {
             completion::write_help_flags(os, "+", help);
         });
         check(has_line(plus_flags, "+config"), "help flags: +config");
@@ -134,7 +135,7 @@ namespace {
 
         // An empty prefix is the "what can I type here?" position and lists every
         // flag, including the plus ones.
-        std::string empty_prefix = render([&](std::ostream& os) {
+        std::string const empty_prefix = render([&](std::ostream& os) {
             completion::write_help_flags(os, "", help);
         });
         check(has_line(empty_prefix, "--head"), "help flags: an empty prefix lists --head");
@@ -158,13 +159,13 @@ namespace {
     void test_value_after_flag() {
         static constexpr std::array<std::string_view, 3> kValues = {"json", "xml", "yaml"};
         std::vector<std::string_view>                    after{"--format"};
-        std::string                                      out = render([&](std::ostream& os) {
+        std::string const                                out = render([&](std::ostream& os) {
             completion::write_values_after_flag(os, request("", after), "--format", kValues);
         });
         check(has_line(out, "json") && has_line(out, "xml") && has_line(out, "yaml"),
               "value completion lists every value");
 
-        std::string filtered = render([&](std::ostream& os) {
+        std::string const filtered = render([&](std::ostream& os) {
             completion::write_values_after_flag(os, request("y", after), "--format", kValues);
         });
         check(has_line(filtered, "yaml") && !has_line(filtered, "json"), "value completion filters by prefix");
@@ -184,7 +185,7 @@ namespace {
            {.value = "install", .description = "Download a skill"},
            },
         };
-        std::string out = render([&](std::ostream& os) {
+        std::string const out = render([&](std::ostream& os) {
             completion::write_items(os, "i", kItems);
         });
         check(out == "install\tDownload a skill\n", "items keep their tab-separated description");
@@ -231,8 +232,8 @@ namespace {
 
         auto const* metadata = find_tool("metadata");
         if (metadata != nullptr) {
-            std::string help(metadata->render_help_fn().view());
-            std::string flags = render([&](std::ostream& os) {
+            std::string       help(metadata->render_help_fn().view());
+            std::string const flags = render([&](std::ostream& os) {
                 completion::write_help_flags(os, "--", help);
             });
             check(has_line(flags, "--format"), "metadata help advertises --format");
@@ -240,8 +241,8 @@ namespace {
 
         auto const* clang_tidy = find_tool("clang-tidy");
         if (clang_tidy != nullptr) {
-            std::string help(clang_tidy->render_help_fn().view());
-            std::string flags = render([&](std::ostream& os) {
+            std::string       help(clang_tidy->render_help_fn().view());
+            std::string const flags = render([&](std::ostream& os) {
                 completion::write_help_flags(os, "+", help);
             });
             check(has_line(flags, "+config"), "clang-tidy help advertises +config");
@@ -250,7 +251,7 @@ namespace {
         auto const* diagram = find_tool("diagram");
         if (diagram != nullptr && diagram->complete_fn != nullptr) {
             std::vector<std::string_view> after{"--type"};
-            std::string                   out = render([&](std::ostream& os) {
+            std::string const             out = render([&](std::ostream& os) {
                 diagram->complete_fn(request("mer", after), os);
             });
             check(has_line(out, "mermaid"), "diagram completes mermaid after --type");
@@ -260,7 +261,7 @@ namespace {
     // The catalog in all three spellings the chain accepts, each described by the
     // prompt's own summary, filtered by prefix.
     void test_prompt_names() {
-        std::string all = render([&](std::ostream& os) {
+        std::string const all = render([&](std::ostream& os) {
             write_prompt_names(os, "");
         });
         check(has_candidate(all, "list"), "names: the bare spelling");
@@ -269,7 +270,7 @@ namespace {
         auto const pos = all.find("list\t");
         check(pos != std::string::npos && all.find('\n', pos) > pos + 5, "names: the help summary is the description");
 
-        std::string filtered = render([&](std::ostream& os) {
+        std::string const filtered = render([&](std::ostream& os) {
             write_prompt_names(os, ".met");
         });
         check(has_candidate(filtered, ".metadata"), "names: the prefix keeps the matching spelling");
@@ -285,33 +286,33 @@ namespace {
     void test_shared_prompt_candidates() {
         std::vector<std::string_view> const none;
         if (auto const* metadata = find_tool("metadata"); metadata != nullptr) {
-            std::string flags = render([&](std::ostream& os) {
+            std::string const flags = render([&](std::ostream& os) {
                 write_prompt_candidates(*metadata, "--", none, os);
             });
             check(has_line(flags, "--format"), "shared: flags come from the prompt's own help");
         }
         if (auto const* metadata = find_tool("metadata"); metadata != nullptr) {
-            std::string flags = render([&](std::ostream& os) {
+            std::string const flags = render([&](std::ostream& os) {
                 write_prompt_candidates(*metadata, "", none, os);
             });
             check(has_line(flags, "--format"), "shared: an empty prefix offers the prompt's flags");
         }
         if (auto const* clang_tidy = find_tool("clang-tidy"); clang_tidy != nullptr) {
-            std::string flags = render([&](std::ostream& os) {
+            std::string const flags = render([&](std::ostream& os) {
                 write_prompt_candidates(*clang_tidy, "", none, os);
             });
             check(has_line(flags, "+config"), "shared: an empty prefix offers +config");
             check(has_line(flags, "--help"), "shared: an empty prefix offers --help");
 
             std::vector<std::string_view> const after_head{"--head"};
-            std::string                         value_position = render([&](std::ostream& os) {
+            std::string const                   value_position = render([&](std::ostream& os) {
                 write_prompt_candidates(*clang_tidy, "", after_head, os);
             });
             check(!has_line(value_position, "--help"), "shared: a flag value does not offer flags");
         }
         if (auto const* diagram = find_tool("diagram"); diagram != nullptr) {
             std::vector<std::string_view> after{"--type"};
-            std::string                   values = render([&](std::ostream& os) {
+            std::string const             values = render([&](std::ostream& os) {
                 write_prompt_candidates(*diagram, "", after, os);
             });
             check(has_line(values, "mermaid"), "shared: complete_fn values are offered");
@@ -327,7 +328,7 @@ namespace {
         write_file(tree.root / "listing" / "notes.txt", "not a prompt\n");
         std::filesystem::create_directories(tree.root / "listing" / "sub");
 
-        std::string all = render([&](std::ostream& os) {
+        std::string const all = render([&](std::ostream& os) {
             write_prompt_file_candidates(os, dir, tree.root);
         });
         check(has_candidate(all, dir + "alpha.prompt"), "files: `*.prompt` files are listed");
@@ -335,7 +336,7 @@ namespace {
         check(!all.contains("notes.txt"), "files: other files are skipped");
         check(has_candidate(all, dir + "sub/"), "files: subdirectories are offered so the user can descend");
 
-        std::string filtered = render([&](std::ostream& os) {
+        std::string const filtered = render([&](std::ostream& os) {
             write_prompt_file_candidates(os, dir + "al", tree.root);
         });
         check(has_candidate(filtered, dir + "alpha.prompt"), "files: the typed prefix filters the listing");
@@ -352,10 +353,10 @@ namespace {
         std::string const saved        = previous_xdg != nullptr ? previous_xdg : "";
         ::setenv("XDG_CONFIG_HOME", (tree.root / "cfg").c_str(), 1);
         std::filesystem::current_path(tree.root / "empty");
-        std::string bare       = render([&](std::ostream& os) {
+        std::string const bare       = render([&](std::ostream& os) {
             write_prompt_file_candidates(os, "", tree.root / "repo");
         });
-        std::string no_project = render([&](std::ostream& os) {
+        std::string const no_project = render([&](std::ostream& os) {
             write_prompt_file_candidates(os, "", {});
         });
         std::filesystem::current_path(cwd);
@@ -410,19 +411,19 @@ namespace {
         auto const cwd = std::filesystem::current_path();
         std::filesystem::current_path(root);
 
-        std::string main = render([&](std::ostream& os) {
+        std::string const main = render([&](std::ostream& os) {
             write_file_candidates(os, "main", root);
         });
         check(has_candidate(main, "src/main.cpp"), "file completion inserts the full relative path");
         check(main.contains("src/main.cpp\tfile"), "file completion describes the candidate");
         check(!main.contains("readme.md"), "file completion drops unrelated files");
 
-        std::string fuzzy = render([&](std::ostream& os) {
+        std::string const fuzzy = render([&](std::ostream& os) {
             write_file_candidates(os, "hsty", root);
         });
         check(has_candidate(fuzzy, "runtime/history.cpp"), "file completion matches a fuzzy query");
 
-        std::string dir = render([&](std::ostream& os) {
+        std::string const dir = render([&](std::ostream& os) {
             write_file_candidates(os, "sr", root);
         });
         check(has_candidate(dir, "src/"), "file completion offers a matching directory");
@@ -437,26 +438,26 @@ namespace {
               "file completion leaves flags alone");
 
         std::vector<std::string_view> const typed_path{"src/main.cpp"};
-        std::string                         repeat = render([&](std::ostream& os) {
+        std::string const                   repeat = render([&](std::ostream& os) {
             write_file_candidates(os, "main", root, typed_path);
         });
         check(!has_candidate(repeat, "src/main.cpp"), "file completion drops a file already named by path");
 
         std::vector<std::string_view> const typed_name{"main.cpp"};
-        std::string                         repeat_name = render([&](std::ostream& os) {
+        std::string const                   repeat_name = render([&](std::ostream& os) {
             write_file_candidates(os, "main", root, typed_name);
         });
         check(!has_candidate(repeat_name, "src/main.cpp"), "file completion drops a file already named by basename");
 
         std::vector<std::string_view> const typed_dir{"src"};
-        std::string                         repeat_dir = render([&](std::ostream& os) {
+        std::string const                   repeat_dir = render([&](std::ostream& os) {
             write_file_candidates(os, "main", root, typed_dir);
         });
         check(!has_candidate(repeat_dir, "src/main.cpp"),
               "file completion drops files under a directory already named");
 
         std::vector<std::string_view> const flag_value{"--head", "5"};
-        std::string                         after_number = render([&](std::ostream& os) {
+        std::string const                   after_number = render([&](std::ostream& os) {
             write_file_candidates(os, "main", root, flag_value);
         });
         check(has_candidate(after_number, "src/main.cpp"), "a flag value does not hide a file");
@@ -470,7 +471,7 @@ namespace {
                 continue;
             }
             std::vector<std::string_view> const none;
-            std::string                         via_prompt = render([&](std::ostream& os) {
+            std::string const                   via_prompt = render([&](std::ostream& os) {
                 write_prompt_candidates(*desc, "main", none, os, root);
             });
             check(has_candidate(via_prompt, "src/main.cpp"), "file completion: the prompt offers files");
@@ -478,7 +479,7 @@ namespace {
 
         if (auto const* grep = find_tool("grep"); grep != nullptr) {
             std::vector<std::string_view> const none;
-            std::string                         via_grep = render([&](std::ostream& os) {
+            std::string const                   via_grep = render([&](std::ostream& os) {
                 write_prompt_candidates(*grep, "main", none, os, root);
             });
             check(!has_candidate(via_grep, "src/main.cpp"), "file completion: a PATTERN operand is not a file");
@@ -486,7 +487,7 @@ namespace {
 
         if (auto const* files = find_tool("files"); files != nullptr) {
             std::vector<std::string_view> const prior{"main.cpp"};
-            std::string                         via_files = render([&](std::ostream& os) {
+            std::string const                   via_files = render([&](std::ostream& os) {
                 write_prompt_candidates(*files, "main", prior, os, root);
             });
             check(!has_candidate(via_files, "src/main.cpp"), "file completion: an already-typed file is not offered");
@@ -494,7 +495,7 @@ namespace {
 
         if (auto const* read = find_tool("read"); read != nullptr) {
             std::vector<std::string_view> const offset{"--offset"};
-            std::string                         after_flag = render([&](std::ostream& os) {
+            std::string const                   after_flag = render([&](std::ostream& os) {
                 write_prompt_candidates(*read, "main", offset, os, root);
             });
             check(!has_candidate(after_flag, "src/main.cpp"), "file completion: a flag value is not a file");
@@ -508,7 +509,7 @@ namespace {
     void test_complete_line_positions() {
         std::filesystem::path const no_root;
 
-        std::string head = render([&](std::ostream& os) {
+        std::string const head = render([&](std::ostream& os) {
             complete_line("", {}, no_root, os);
         });
         check(has_candidate(head, "--help"), "line: the head offers the dispatcher's own flags");
@@ -516,17 +517,17 @@ namespace {
         check(has_candidate(head, ".list"), "line: the head offers the shorthand spellings");
 
         std::vector<std::string_view> diagram{"diagram", "--type"};
-        std::string                   values = render([&](std::ostream& os) {
+        std::string const             values = render([&](std::ostream& os) {
             complete_line("", diagram, no_root, os);
         });
         check(has_line(values, "mermaid"), "line: the open prompt's values are completed");
 
         std::vector<std::string_view> note{".note", "hi"};
-        std::string                   boundary = render([&](std::ostream& os) {
+        std::string const             boundary = render([&](std::ostream& os) {
             complete_line(".met", note, no_root, os);
         });
         check(has_candidate(boundary, ".metadata"), "line: a `.` token is completed as the next step");
-        std::string dashed = render([&](std::ostream& os) {
+        std::string const dashed = render([&](std::ostream& os) {
             complete_line("-met", note, no_root, os);
         });
         check(has_candidate(dashed, "-metadata"), "line: a `-` token is completed as the next step");
@@ -564,7 +565,7 @@ namespace {
     void test_complete_line_functions(temp_tree const& tree) {
         std::filesystem::path const no_root;
 
-        std::string head = render([&](std::ostream& os) {
+        std::string const head = render([&](std::ostream& os) {
             complete_line(".f", {}, no_root, os);
         });
         check(has_candidate(head, ".func"), "func: `.f` offers the `.func` keyword");
@@ -587,7 +588,7 @@ namespace {
         // Inside the body `.end` closes it, `.func` is top level only, and the body
         // itself completes as a chain.
         std::vector<std::string_view> in_body{".func", "one", ".note", "hi"};
-        std::string                   body = render([&](std::ostream& os) {
+        std::string const             body = render([&](std::ostream& os) {
             complete_line(".", in_body, no_root, os);
         });
         check(has_candidate(body, ".end"), "func: `.end` closes the open body");
@@ -633,7 +634,7 @@ namespace {
         char const* const previous = std::getenv("PROMPT_FUNCS");
         std::string const saved    = previous != nullptr ? previous : "";
         ::setenv("PROMPT_FUNCS", (tree.root / ".prompt" / "funcs").c_str(), 1);
-        std::string global = render([&](std::ostream& os) {
+        std::string const global = render([&](std::ostream& os) {
             complete_line(".glob", {}, tree.root, os);
         });
         if (previous == nullptr) {
@@ -650,18 +651,20 @@ namespace {
     void test_ai_model_catalog() {
         using namespace dana::ai;
         for (char const* provider :
-             {"chatgpt",
-              "claude",
-              "dseek",
-              "gap",
-              "gemini",
-              "grok",
-              "kimi",
-              "perplexity",
-              "avalai",
-              "lms",
-              "openai",
-              "openrouter"})
+             {
+               "chatgpt",
+               "claude",
+               "dseek",
+               "gap",
+               "gemini",
+               "grok",
+               "kimi",
+               "perplexity",
+               "avalai",
+               "lms",
+               "openai",
+               "openrouter",
+             })
         {
             check(models::find(provider) != nullptr, "catalog: every provider has an entry");
         }
@@ -720,9 +723,11 @@ namespace {
     void test_ai_model_completion() {
         for (
           char const* name :
-          {"chat.chatgpt",    "chat.claude", "chat.dseek",    "chat.gap",  "chat.gemini", "chat.grok", "chat.kimi",
-           "chat.perplexity", "chat.avalai", "ai.chatgpt",    "ai.claude", "ai.dseek",    "ai.gap",    "ai.gemini",
-           "ai.grok",         "ai.kimi",     "ai.perplexity", "ai.avalai", "ai.lms",      "ai.openai", "ai.openrouter"})
+          {
+            "chat.chatgpt",    "chat.claude", "chat.dseek",    "chat.gap",  "chat.gemini", "chat.grok", "chat.kimi",
+            "chat.perplexity", "chat.avalai", "ai.chatgpt",    "ai.claude", "ai.dseek",    "ai.gap",    "ai.gemini",
+            "ai.grok",         "ai.kimi",     "ai.perplexity", "ai.avalai", "ai.lms",      "ai.openai", "ai.openrouter",
+          })
         {
             auto const* desc = find_tool(name);
             check(desc != nullptr, "ai completion: the sink is registered");
@@ -731,44 +736,45 @@ namespace {
             }
         }
 
-        auto complete = [](char const* name, std::string_view prefix, std::vector<std::string_view> const& prior) {
-            auto const* desc = find_tool(name);
-            if (desc == nullptr || desc->complete_fn == nullptr) {
-                return std::string{};
-            }
-            return render([&](std::ostream& os) {
-                desc->complete_fn(request(prefix, prior), os);
-            });
-        };
+        auto const complete =
+          [](char const* name, std::string_view prefix, std::vector<std::string_view> const& prior) {
+              auto const* desc = find_tool(name);
+              if (desc == nullptr || desc->complete_fn == nullptr) {
+                  return std::string{};
+              }
+              return render([&](std::ostream& os) {
+                  desc->complete_fn(request(prefix, prior), os);
+              });
+          };
 
         std::vector<std::string_view> const after_model{"-m"};
-        std::string                         gap = complete("chat.gap", "", after_model);
+        std::string const                   gap = complete("chat.gap", "", after_model);
         check(has_candidate(gap, "A-GAP"), "ai completion: the web GapGPT offers its default model");
         check(has_line(gap, "A-GPT4O"), "ai completion: the web GapGPT offers every model");
         check(gap.contains("A-GAP\tdefault model"), "ai completion: the default model is marked");
 
-        std::string dseek = complete("chat.dseek", "", after_model);
+        std::string const dseek = complete("chat.dseek", "", after_model);
         check(has_candidate(dseek, "deepseek_reasoner"), "ai completion: the web DeepSeek offers its models");
         check(has_line(dseek, "deepseek_chat"), "ai completion: the web DeepSeek offers both models");
 
-        std::string avalai = complete("chat.avalai", "", after_model);
+        std::string const avalai = complete("chat.avalai", "", after_model);
         check(has_candidate(avalai, "deepseek-chat"), "ai completion: the web AvalAI offers its default model");
         check(avalai.contains("deepseek-chat\tdefault model"), "ai completion: the AvalAI default model is marked");
         check(has_line(avalai, "claude-sonnet-4-5"), "ai completion: the web AvalAI offers its models");
         check(has_line(avalai, "gpt4o"), "ai completion: the web AvalAI offers its friendly names");
 
-        std::string api_gap = complete("ai.gap", "", after_model);
+        std::string const api_gap = complete("ai.gap", "", after_model);
         check(has_candidate(api_gap, "deepseek-v4.1-flash"), "ai completion: the GapGPT API offers its default model");
         check(api_gap.contains("deepseek-v4.1-flash\tdefault model"),
               "ai completion: the GapGPT API default model is marked");
         check(has_line(api_gap, "claude-sonnet-4-5"), "ai completion: the GapGPT API offers its models");
         check(has_line(api_gap, "sonnet"), "ai completion: the API offers its friendly aliases");
 
-        std::string api_dseek = complete("ai.dseek", "", after_model);
+        std::string const api_dseek = complete("ai.dseek", "", after_model);
         check(has_candidate(api_dseek, "deepseek-chat"), "ai completion: the DeepSeek API offers its models");
         check(has_line(api_dseek, "reasoner"), "ai completion: the DeepSeek API offers its aliases");
 
-        std::string equals = complete("chat.gap", "--model=A-", {});
+        std::string const equals = complete("chat.gap", "--model=A-", {});
         check(has_candidate(equals, "--model=A-GAP"), "ai completion: the --model= form completes");
 
         // A bare positional word is the model too, so it offers the same catalog.
@@ -778,7 +784,7 @@ namespace {
               "ai completion: a bare argument offers the API models");
 
         // `.ai.debate -m PROVIDER=` completes that provider's models.
-        std::string debate = complete("ai.debate", "gap=", after_model);
+        std::string const debate = complete("ai.debate", "gap=", after_model);
         check(has_candidate(debate, "gap=A-GAP"), "ai completion: debate completes a provider's models");
         check(has_line(debate, "gap=A-GPT4O"), "ai completion: debate lists every model of the provider");
 

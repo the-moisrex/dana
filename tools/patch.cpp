@@ -112,12 +112,9 @@ namespace dana {
             auto const new_end  = body.find(' ', plus);
             auto const new_text =
               body.substr(plus + 1, new_end == std::string_view::npos ? std::string_view::npos : new_end - plus - 1);
-            if (!parse_range(old_text, out.old_start, out.old_count) ||
-                !parse_range(new_text, out.new_start, out.new_count))
-            {
-                return false;
-            }
-            return true;
+            bool const old_ok = parse_range(old_text, out.old_start, out.old_count);
+            bool const new_ok = parse_range(new_text, out.new_start, out.new_count);
+            return old_ok && new_ok;
         }
 
         std::optional<std::string>
@@ -187,12 +184,12 @@ namespace dana {
         }
 
         bool read_file(std::string const& path, std::vector<std::string>& lines, bool& trailing_newline, bool& exists) {
-            std::ifstream in(path, std::ios::binary);
-            exists = in.good();
+            std::ifstream input(path, std::ios::binary);
+            exists = input.good();
             if (!exists) {
                 return true;
             }
-            std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            std::string content((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
             trailing_newline = !content.empty() && content.back() == '\n';
             lines            = split_lines(content);
             if (trailing_newline && !lines.empty() && lines.back().empty()) {
@@ -202,9 +199,9 @@ namespace dana {
         }
 
         bool write_file(std::string const& path, std::vector<std::string> const& lines, bool trailing_newline) {
-            std::error_code ec;
+            std::error_code error;
             if (auto const parent = std::filesystem::path(path).parent_path(); !parent.empty()) {
-                std::filesystem::create_directories(parent, ec);
+                std::filesystem::create_directories(parent, error);
             }
             std::ofstream out(path, std::ios::binary | std::ios::trunc);
             if (!out.good()) {
@@ -225,9 +222,9 @@ namespace dana {
             std::vector<std::string> new_lines;
         };
 
-        hunk_lines expand(hunk const& h) {
+        hunk_lines expand(hunk const& target) {
             hunk_lines out;
-            for (auto const& line : h.lines) {
+            for (auto const& line : target.lines) {
                 // Entries keep their marker: ' ' context, '-' removal, '+' addition.
                 if (line.starts_with('-')) {
                     out.old_lines.push_back(line.substr(1));
@@ -241,28 +238,29 @@ namespace dana {
             return out;
         }
 
-        bool apply_hunk(std::vector<std::string>& lines, hunk const& h, std::string& error) {
-            auto const expanded = expand(h);
+        bool apply_hunk(std::vector<std::string>& lines, hunk const& target, std::string& error) {
+            auto const expanded = expand(target);
             if (expanded.old_lines.empty()) {
                 // Pure insertion with no context: append at the requested line.
-                auto const at = std::min(h.old_start == 0 ? lines.size() : h.old_start - 1, lines.size());
-                lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at),
+                auto const position =
+                  std::min(target.old_start == 0 ? lines.size() : target.old_start - 1, lines.size());
+                lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(position),
                              expanded.new_lines.begin(),
                              expanded.new_lines.end());
                 return true;
             }
 
-            auto const matches_at = [&](std::size_t at) {
-                if (at + expanded.old_lines.size() > lines.size()) {
+            auto const matches_at = [&](std::size_t position) {
+                if (position + expanded.old_lines.size() > lines.size()) {
                     return false;
                 }
                 return std::equal(expanded.old_lines.begin(),
                                   expanded.old_lines.end(),
-                                  lines.begin() + static_cast<std::ptrdiff_t>(at));
+                                  lines.begin() + static_cast<std::ptrdiff_t>(position));
             };
 
             std::size_t       found = lines.size();
-            std::size_t const guess = h.old_start == 0 ? 0 : h.old_start - 1;
+            std::size_t const guess = target.old_start == 0 ? 0 : target.old_start - 1;
             if (guess <= lines.size() && matches_at(guess)) {
                 found = guess;
             } else {
@@ -279,7 +277,7 @@ namespace dana {
                     }
                 }
                 if (found == lines.size()) {
-                    error = "patch: could not locate a hunk near line " + std::to_string(h.old_start) + "\n";
+                    error = "patch: could not locate a hunk near line " + std::to_string(target.old_start) + "\n";
                     return false;
                 }
             }
@@ -329,8 +327,8 @@ namespace dana {
             staged_files.reserve(files.size());
 
             for (auto const& file : files) {
-                bool const  new_file = file.old_path == "/dev/null" || file.old_path.empty();
-                std::string path     = file.new_path;
+                bool const        new_file = file.old_path == "/dev/null" || file.old_path.empty();
+                std::string const path     = file.new_path;
                 if (path == "/dev/null" || path.empty()) {
                     return fail(call, tool_status::invalid_arguments, "patch: a file header has no target path\n");
                 }
@@ -348,8 +346,8 @@ namespace dana {
                 if (!new_file && !exists) {
                     return fail(call, tool_status::invalid_arguments, "patch: " + path + " does not exist\n");
                 }
-                for (auto const& h : file.hunks) {
-                    if (!apply_hunk(current.lines, h, error)) {
+                for (auto const& target : file.hunks) {
+                    if (!apply_hunk(current.lines, target, error)) {
                         return fail(call, tool_status::invalid_arguments, std::move(error));
                     }
                 }

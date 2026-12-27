@@ -174,7 +174,7 @@ namespace dana {
             signals.project = project::detect(root, env);
             signals.level   = 1;
 
-            auto outcome = compress::cpp_symbols::compress(region, signals);
+            auto const outcome = compress::cpp_symbols::compress(region, signals);
             if (!outcome.markdown.empty()) {
                 return outcome.markdown;
             }
@@ -391,263 +391,261 @@ namespace dana {
             toolkit::complete_symbols(request.prefix, request.prior_args, request.git_root, out);
         }
 
-    } // namespace
+        static node_task execute_spp() {
+            auto const head_lines = head_lines_or_throw();
+            auto       request    = parse_spp_args(context.args());
 
-    static node_task execute_spp() {
-        auto const head_lines = head_lines_or_throw();
-        auto       request    = parse_spp_args(context.args());
-
-        // A modifier-only step (`.spp +deps.all`) continues the previous symbol
-        // step instead of failing, so `.spp X .spp +deps` means `.spp X .spp X +deps`.
-        if (request.symbols.empty()) {
-            if (auto const prior = context.prior().get(fact_keys::symbol_names)) {
-                request.symbols = text::split_lines(*prior);
-            }
-        }
-        if (request.symbols.empty()) {
-            throw usage_error{"Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]\n"};
-        }
-
-        std::filesystem::path const root = context.env().git_root;
-
-        std::string output;
-        output += "Additional C++ symbol context:\n\n";
-
-        std::vector<toolkit::symbol_entry> dep_direct;
-        std::vector<toolkit::symbol_entry> dep_all;
-        std::vector<toolkit::symbol_entry> caller_direct;
-        std::vector<toolkit::symbol_entry> caller_all;
-        std::vector<std::string>           file_paths;
-
-        // The files this step emits, published as `keys::symbol_files` so a later
-        // `.verify` can narrow its change context to them. Seeded from any prior
-        // value so several `.spp` steps accumulate instead of overwriting.
-        std::vector<std::string>        scope_paths;
-        std::unordered_set<std::string> scope_seen;
-        auto const                      add_scope = [&](std::string const& path) {
-            if (!path.empty() && scope_seen.insert(path).second) {
-                scope_paths.push_back(path);
-            }
-        };
-        if (auto const prior = context.prior().get(fact_keys::symbol_files)) {
-            for (auto const& path : text::split_lines(*prior)) {
-                add_scope(path);
-            }
-        }
-
-        // The source ranges this step emits, published as `keys::symbol_ranges`
-        // so `.verify` can keep only the diff hunks that touch the symbols.
-        std::vector<std::string>        range_lines;
-        std::unordered_set<std::string> range_seen;
-        auto const                      add_range = [&](std::string const& path, std::size_t start, std::size_t end) {
-            if (path.empty() || start == 0) {
-                return;
-            }
-            end             = std::max(end, start);
-            std::string key = std::format("{}\t{}\t{}", path, start, end);
-            if (range_seen.insert(key).second) {
-                range_lines.push_back(std::move(key));
-            }
-        };
-        auto const add_entry_range = [&](toolkit::symbol_entry const& entry) {
-            add_range(entry.path, entry.line, entry.end_line == 0 ? entry.line : entry.end_line);
-        };
-        auto const text_line_count = [](std::string_view text) -> std::size_t {
-            if (text.empty()) {
-                return 0;
-            }
-            auto count = static_cast<std::size_t>(std::ranges::count(text, '\n'));
-            if (!text.ends_with('\n')) {
-                ++count;
-            }
-            return count;
-        };
-        if (auto const prior = context.prior().get(fact_keys::symbol_ranges)) {
-            for (auto const& line : text::split_lines(*prior)) {
-                if (range_seen.insert(line).second) {
-                    range_lines.push_back(line);
+            // A modifier-only step (`.spp +deps.all`) continues the previous symbol
+            // step instead of failing, so `.spp X .spp +deps` means `.spp X .spp X +deps`.
+            if (request.symbols.empty()) {
+                if (auto const prior = context.prior().get(fact_keys::symbol_names)) {
+                    request.symbols = text::split_lines(*prior);
                 }
             }
-        }
+            if (request.symbols.empty()) {
+                throw usage_error{"Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]\n"};
+            }
 
-        for (auto const& symbol : request.symbols) {
-            auto expansion = toolkit::expand_symbol(symbol);
-            append_expansion(output, symbol, expansion, head_lines, context.api_mode());
+            std::filesystem::path const root = context.env().git_root;
 
-            for (auto const& part : expansion.parts) {
-                if (std::ranges::find(file_paths, part.location.path) == file_paths.end()) {
-                    file_paths.push_back(part.location.path);
+            std::string output;
+            output += "Additional C++ symbol context:\n\n";
+
+            std::vector<toolkit::symbol_entry> dep_direct;
+            std::vector<toolkit::symbol_entry> dep_all;
+            std::vector<toolkit::symbol_entry> caller_direct;
+            std::vector<toolkit::symbol_entry> caller_all;
+            std::vector<std::string>           file_paths;
+
+            // The files this step emits, published as `keys::symbol_files` so a later
+            // `.verify` can narrow its change context to them. Seeded from any prior
+            // value so several `.spp` steps accumulate instead of overwriting.
+            std::vector<std::string>        scope_paths;
+            std::unordered_set<std::string> scope_seen;
+            auto const                      add_scope = [&](std::string const& path) {
+                if (!path.empty() && scope_seen.insert(path).second) {
+                    scope_paths.push_back(path);
                 }
-                add_scope(part.location.path);
-                auto const lines = text_line_count(part.text);
-                if (lines != 0) {
-                    add_range(part.location.path, part.location.line, part.location.line + lines - 1);
+            };
+            if (auto const prior = context.prior().get(fact_keys::symbol_files)) {
+                for (auto const& path : text::split_lines(*prior)) {
+                    add_scope(path);
                 }
             }
 
-            auto const entry = entry_for(symbol, expansion, root);
-            if (!entry) {
-                continue;
-            }
-            add_scope(entry->path);
-            add_entry_range(*entry);
-
-            if (request.deps || request.deps_all || request.deps_outline || request.deps_all_outline) {
-                toolkit::dependency_options options;
-                options.transitive = request.deps_all || request.deps_all_outline;
-                auto  found        = toolkit::dependencies(*entry, root, options);
-                auto& target       = (request.deps_all || request.deps_all_outline) ? dep_all : dep_direct;
-                target.insert(target.end(),
-                              std::make_move_iterator(found.begin()),
-                              std::make_move_iterator(found.end()));
-            }
-            if (request.callers || request.callers_all || request.callers_outline || request.callers_all_outline) {
-                toolkit::dependency_options options;
-                options.transitive = request.callers_all || request.callers_all_outline;
-                auto  found        = toolkit::callers(*entry, root, options);
-                auto& target       = (request.callers_all || request.callers_all_outline) ? caller_all : caller_direct;
-                target.insert(target.end(),
-                              std::make_move_iterator(found.begin()),
-                              std::make_move_iterator(found.end()));
-            }
-        }
-
-        dep_direct    = unique_entries(dep_direct);
-        dep_all       = unique_entries(dep_all);
-        caller_direct = unique_entries(caller_direct);
-        caller_all    = unique_entries(caller_all);
-
-        for (auto const* entries : {&dep_direct, &dep_all, &caller_direct, &caller_all}) {
-            for (auto const& entry : *entries) {
-                add_scope(entry.path);
-                add_entry_range(entry);
-            }
-        }
-
-        if (request.deps) {
-            append_uncompressed_entries(
-              output,
-              "Dependencies (uncompressed)",
-              dep_direct,
-              root,
-              head_lines,
-              context.api_mode());
-        }
-        if (request.deps_all) {
-            append_uncompressed_entries(
-              output,
-              "Dependencies (transitive, uncompressed)",
-              dep_all,
-              root,
-              head_lines,
-              context.api_mode());
-        }
-        if (request.callers) {
-            append_uncompressed_entries(
-              output,
-              "Callers (uncompressed)",
-              caller_direct,
-              root,
-              head_lines,
-              context.api_mode());
-        }
-        if (request.callers_all) {
-            append_uncompressed_entries(
-              output,
-              "Callers (transitive, uncompressed)",
-              caller_all,
-              root,
-              head_lines,
-              context.api_mode());
-        }
-
-        std::unordered_set<std::string> emitted_outlines;
-        if (request.deps_outline) {
-            append_outline_entries(
-              output,
-              "Dependencies (outline)",
-              dep_direct,
-              root,
-              context.env(),
-              emitted_outlines,
-              context.api_mode());
-        }
-        if (request.deps_all_outline) {
-            append_outline_entries(
-              output,
-              "Dependencies (transitive, outline)",
-              dep_all,
-              root,
-              context.env(),
-              emitted_outlines,
-              context.api_mode());
-        }
-        if (request.callers_outline) {
-            append_outline_entries(
-              output,
-              "Callers (outline)",
-              caller_direct,
-              root,
-              context.env(),
-              emitted_outlines,
-              context.api_mode());
-        }
-        if (request.callers_all_outline) {
-            append_outline_entries(
-              output,
-              "Callers (transitive, outline)",
-              caller_all,
-              root,
-              context.env(),
-              emitted_outlines,
-              context.api_mode());
-        }
-        if (request.file) {
-            output += "## File context (outline)\n\n";
-            for (auto const& path : file_paths) {
-                if (emitted_outlines.insert(path).second) {
-                    append_outline(output, path, root, context.env(), context.api_mode());
+            // The source ranges this step emits, published as `keys::symbol_ranges`
+            // so `.verify` can keep only the diff hunks that touch the symbols.
+            std::vector<std::string>        range_lines;
+            std::unordered_set<std::string> range_seen;
+            auto const add_range = [&](std::string const& path, std::size_t start, std::size_t end) {
+                if (path.empty() || start == 0) {
+                    return;
+                }
+                end             = std::max(end, start);
+                std::string key = std::format("{}\t{}\t{}", path, start, end);
+                if (range_seen.insert(key).second) {
+                    range_lines.push_back(std::move(key));
+                }
+            };
+            auto const add_entry_range = [&](toolkit::symbol_entry const& entry) {
+                add_range(entry.path, entry.line, entry.end_line == 0 ? entry.line : entry.end_line);
+            };
+            auto const text_line_count = [](std::string_view text) -> std::size_t {
+                if (text.empty()) {
+                    return 0;
+                }
+                auto count = static_cast<std::size_t>(std::ranges::count(text, '\n'));
+                if (!text.ends_with('\n')) {
+                    ++count;
+                }
+                return count;
+            };
+            if (auto const prior = context.prior().get(fact_keys::symbol_ranges)) {
+                for (auto const& line : text::split_lines(*prior)) {
+                    if (range_seen.insert(line).second) {
+                        range_lines.push_back(line);
+                    }
                 }
             }
-        }
 
-        // An outline represents the whole file, so `.verify` should not narrow it
-        // to the symbol ranges that happen to be in the outline.
-        for (auto const& path : emitted_outlines) {
-            add_range(path, 1, std::numeric_limits<std::size_t>::max());
-        }
+            for (auto const& symbol : request.symbols) {
+                auto const expansion = toolkit::expand_symbol(symbol);
+                append_expansion(output, symbol, expansion, head_lines, context.api_mode());
 
-        // Remember the symbols so a later modifier-only `.spp` can continue them.
-        std::string symbol_fact;
-        for (auto const& symbol : request.symbols) {
-            symbol_fact += symbol;
-            symbol_fact.push_back('\n');
-        }
-        context.published().set(fact_keys::symbol_names, symbol_fact);
+                for (auto const& part : expansion.parts) {
+                    if (std::ranges::find(file_paths, part.location.path) == file_paths.end()) {
+                        file_paths.push_back(part.location.path);
+                    }
+                    add_scope(part.location.path);
+                    auto const lines = text_line_count(part.text);
+                    if (lines != 0) {
+                        add_range(part.location.path, part.location.line, part.location.line + lines - 1);
+                    }
+                }
 
-        if (!scope_paths.empty()) {
-            std::string fact;
-            for (auto const& path : scope_paths) {
-                fact += path;
-                fact.push_back('\n');
+                auto const entry = entry_for(symbol, expansion, root);
+                if (!entry) {
+                    continue;
+                }
+                add_scope(entry->path);
+                add_entry_range(*entry);
+
+                if (request.deps || request.deps_all || request.deps_outline || request.deps_all_outline) {
+                    toolkit::dependency_options options;
+                    options.transitive = request.deps_all || request.deps_all_outline;
+                    auto  found        = toolkit::dependencies(*entry, root, options);
+                    auto& target       = (request.deps_all || request.deps_all_outline) ? dep_all : dep_direct;
+                    target.insert(target.end(),
+                                  std::make_move_iterator(found.begin()),
+                                  std::make_move_iterator(found.end()));
+                }
+                if (request.callers || request.callers_all || request.callers_outline || request.callers_all_outline) {
+                    toolkit::dependency_options options;
+                    options.transitive = request.callers_all || request.callers_all_outline;
+                    auto  found        = toolkit::callers(*entry, root, options);
+                    auto& target = (request.callers_all || request.callers_all_outline) ? caller_all : caller_direct;
+                    target.insert(target.end(),
+                                  std::make_move_iterator(found.begin()),
+                                  std::make_move_iterator(found.end()));
+                }
             }
-            context.published().set(fact_keys::symbol_files, fact);
-        }
-        if (!range_lines.empty()) {
-            std::string fact;
-            for (auto const& line : range_lines) {
-                fact += line;
-                fact.push_back('\n');
+
+            dep_direct    = unique_entries(dep_direct);
+            dep_all       = unique_entries(dep_all);
+            caller_direct = unique_entries(caller_direct);
+            caller_all    = unique_entries(caller_all);
+
+            for (auto const* entries : {&dep_direct, &dep_all, &caller_direct, &caller_all}) {
+                for (auto const& entry : *entries) {
+                    add_scope(entry.path);
+                    add_entry_range(entry);
+                }
             }
-            context.published().set(fact_keys::symbol_ranges, fact);
+
+            if (request.deps) {
+                append_uncompressed_entries(
+                  output,
+                  "Dependencies (uncompressed)",
+                  dep_direct,
+                  root,
+                  head_lines,
+                  context.api_mode());
+            }
+            if (request.deps_all) {
+                append_uncompressed_entries(
+                  output,
+                  "Dependencies (transitive, uncompressed)",
+                  dep_all,
+                  root,
+                  head_lines,
+                  context.api_mode());
+            }
+            if (request.callers) {
+                append_uncompressed_entries(
+                  output,
+                  "Callers (uncompressed)",
+                  caller_direct,
+                  root,
+                  head_lines,
+                  context.api_mode());
+            }
+            if (request.callers_all) {
+                append_uncompressed_entries(
+                  output,
+                  "Callers (transitive, uncompressed)",
+                  caller_all,
+                  root,
+                  head_lines,
+                  context.api_mode());
+            }
+
+            std::unordered_set<std::string> emitted_outlines;
+            if (request.deps_outline) {
+                append_outline_entries(
+                  output,
+                  "Dependencies (outline)",
+                  dep_direct,
+                  root,
+                  context.env(),
+                  emitted_outlines,
+                  context.api_mode());
+            }
+            if (request.deps_all_outline) {
+                append_outline_entries(
+                  output,
+                  "Dependencies (transitive, outline)",
+                  dep_all,
+                  root,
+                  context.env(),
+                  emitted_outlines,
+                  context.api_mode());
+            }
+            if (request.callers_outline) {
+                append_outline_entries(
+                  output,
+                  "Callers (outline)",
+                  caller_direct,
+                  root,
+                  context.env(),
+                  emitted_outlines,
+                  context.api_mode());
+            }
+            if (request.callers_all_outline) {
+                append_outline_entries(
+                  output,
+                  "Callers (transitive, outline)",
+                  caller_all,
+                  root,
+                  context.env(),
+                  emitted_outlines,
+                  context.api_mode());
+            }
+            if (request.file) {
+                output += "## File context (outline)\n\n";
+                for (auto const& path : file_paths) {
+                    if (emitted_outlines.insert(path).second) {
+                        append_outline(output, path, root, context.env(), context.api_mode());
+                    }
+                }
+            }
+
+            // An outline represents the whole file, so `.verify` should not narrow it
+            // to the symbol ranges that happen to be in the outline.
+            for (auto const& path : emitted_outlines) {
+                add_range(path, 1, std::numeric_limits<std::size_t>::max());
+            }
+
+            // Remember the symbols so a later modifier-only `.spp` can continue them.
+            std::string symbol_fact;
+            for (auto const& symbol : request.symbols) {
+                symbol_fact += symbol;
+                symbol_fact.push_back('\n');
+            }
+            context.published().set(fact_keys::symbol_names, symbol_fact);
+
+            if (!scope_paths.empty()) {
+                std::string fact;
+                for (auto const& path : scope_paths) {
+                    fact += path;
+                    fact.push_back('\n');
+                }
+                context.published().set(fact_keys::symbol_files, fact);
+            }
+            if (!range_lines.empty()) {
+                std::string fact;
+                for (auto const& line : range_lines) {
+                    fact += line;
+                    fact.push_back('\n');
+                }
+                context.published().set(fact_keys::symbol_ranges, fact);
+            }
+
+            // output += "Use the symbol context above when analyzing the issue.";
+            co_yield output;
+            context.diagnostic_buffer() = {};
         }
 
-        // output += "Use the symbol context above when analyzing the issue.";
-        co_yield output;
-        context.diagnostic_buffer() = {};
-    }
-
-    constexpr std::string_view help_spp = R"HELP(Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]
+        constexpr std::string_view help_spp = R"HELP(Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]
 
 Builds a C++ debugging prompt and expands the given symbols through `spp`.
 The symbol's declaration file and line are printed before each expansion, and
@@ -676,6 +674,7 @@ files, or `+all` to ignore the selection entirely.
 Options:
   --head N   Keep only the first N lines of each uncompressed expansion
 )HELP";
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

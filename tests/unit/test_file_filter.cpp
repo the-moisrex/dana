@@ -2,8 +2,8 @@
 #include "../../runtime/file_filter.hpp"
 #include "../../runtime/stage.hpp"
 
-#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <print>
 #include <string>
 #include <string_view>
@@ -24,14 +24,7 @@ namespace {
 
     void check_eq(std::string_view got, std::string_view want, char const* what) {
         if (got != want) {
-            std::println(
-              stderr,
-              "FAIL: {}\n  got:  [{:.{}}]\n  want: [{:.{}}]",
-              what,
-              got.data(),
-              static_cast<int>(got.size()),
-              want.data(),
-              static_cast<int>(want.size()));
+            std::println(stderr, "FAIL: {}\n  got:  [{}]\n  want: [{}]", what, got, want);
             ++failures;
         }
     }
@@ -47,11 +40,8 @@ namespace {
             std::filesystem::create_directories(root / "src" / "sub");
             std::filesystem::create_directories(root / "tests");
             for (auto const& rel : {"src/a.cpp", "src/b.test.cpp", "src/sub/c.cpp", "tests/t.cpp", "README.md"}) {
-                std::FILE* f = std::fopen((root / rel).c_str(), "w");
-                if (f) {
-                    std::fputs("x\n", f);
-                    std::fclose(f);
-                }
+                std::ofstream out(root / rel);
+                out << "x\n";
             }
         }
 
@@ -235,7 +225,7 @@ namespace {
 } // namespace
 
 int main() {
-    scratch s;
+    scratch const s;
     test_empty(s);
     test_basename(s);
     test_path_pattern(s);

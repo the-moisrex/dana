@@ -58,7 +58,7 @@ namespace dana::ai {
 
         std::size_t codepoint_length(std::string_view text) {
             std::size_t count = 0;
-            for (char byte : text) {
+            for (char const byte : text) {
                 if ((static_cast<std::uint8_t>(byte) & 0xC0U) != 0x80U) {
                     ++count;
                 }
@@ -207,14 +207,14 @@ namespace dana::ai {
         std::string alias_model(std::string_view requested) {
             std::string key   = trim(requested);
             std::string upper = key;
-            std::transform(upper.begin(), upper.end(), upper.begin(), [](std::uint8_t c) {
+            std::ranges::transform(upper, upper.begin(), [](std::uint8_t c) {
                 return static_cast<char>(std::toupper(c));
             });
             if (upper.starts_with("A-")) {
                 return upper;
             }
             std::string slug = lower(key);
-            std::replace(slug.begin(), slug.end(), ' ', '-');
+            std::ranges::replace(slug, ' ', '-');
             if (auto const alias = models::resolve_alias("gap", slug)) {
                 return std::string(*alias);
             }
@@ -454,7 +454,7 @@ namespace dana::ai {
                     std::string const first_text  = inline_head.empty() ? pointer : inline_head + "\n\n" + pointer;
                     auto              result      = attempt(first_text, file_tokens, sink);
                     if (!result.ok && result.answer.empty() && result.reason == "token_limit" && !inline_head.empty()) {
-                        attempts.push_back("upload+head: token_limit");
+                        attempts.emplace_back("upload+head: token_limit");
                         result = attempt(pointer, file_tokens, sink);
                     }
                     if (result.ok) {
@@ -499,7 +499,7 @@ namespace dana::ai {
                 }
                 bool context_limit = false;
                 if (!upload_failed && !file_tokens.empty()) {
-                    auto result = attempt(base_text, file_tokens, sink);
+                    auto const result = attempt(base_text, file_tokens, sink);
                     if (result.ok) {
                         finish_turn(prompt, result.answer);
                         sink(done());
@@ -562,7 +562,7 @@ namespace dana::ai {
                   {  "event",         event},
                   {    "rid",           rid},
                   {   "data",          data},
-                  {"version", kEventVersion}
+                  {"version", kEventVersion},
                 };
                 socket_.send_text(envelope.dump(-1, ' ', false, json::error_handler_t::replace));
                 return rid;
@@ -811,7 +811,7 @@ namespace dana::ai {
                 // One last poll: the model may have finished while we were idle.
                 if (acked) {
                     try {
-                        auto polled = poll();
+                        auto const polled = poll();
                         if (!polled.first.is_null()) {
                             apply(polled.first, answer, sink);
                             if (failed(polled.first)) {
@@ -909,12 +909,18 @@ namespace dana::ai {
                         std::string const token = text_of(block, "token");
                         if (!token.empty()) {
                             if (!args.empty()) {
-                                args += "\n";
+                                args += '\n';
                             }
                             std::string const origin{owner_->origin()};
-                            args += origin + "/api/v1/canvas_pdf/" + token + ".pdf";
-                            args += "\n";
-                            args += origin + "/api/v1/canvas_docx/" + token + ".docx";
+                            args += origin;
+                            args += "/api/v1/canvas_pdf/";
+                            args += token;
+                            args += ".pdf";
+                            args += '\n';
+                            args += origin;
+                            args += "/api/v1/canvas_docx/";
+                            args += token;
+                            args += ".docx";
                         }
                         std::string const body = text_of(block, "body");
                         if (!body.empty()) {

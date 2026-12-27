@@ -169,9 +169,9 @@ namespace dana::agents {
         return out;
     }
 
-    void agent_ui::status(std::string_view const text) {
+    void agent_ui::status(std::string_view const text) const {
         if (ctx != nullptr) {
-            dynamic_scope scope{*ctx};
+            dynamic_scope const scope{*ctx};
             context.emit(err_event{dimmed(text, color)});
         }
     }
@@ -186,55 +186,60 @@ namespace dana::agents {
             return;
         }
         if (ctx != nullptr) {
-            dynamic_scope scope{*ctx};
+            dynamic_scope const scope{*ctx};
             context.emit(err_event{chunk});
         }
     }
 
     void agent_ui::flush_usage() {
         if (!pending_usage.empty() && ctx != nullptr) {
-            dynamic_scope scope{*ctx};
+            dynamic_scope const scope{*ctx};
             context.emit(err_event{pending_usage});
             pending_usage.clear();
         }
     }
 
-    void agent_ui::prose(std::string_view const answer) {
+    void agent_ui::prose(std::string_view const answer) const {
         if (json || ctx == nullptr) {
             return;
         }
-        dynamic_scope scope{*ctx};
+        dynamic_scope const scope{*ctx};
         write_prose(prose_of(answer), no_color, raw);
     }
 
     void agent_ui::results(tool_batch_result const& outcome, std::size_t const preview_lines, bool const full) {
         flush_usage();
         if (!no_tools && ctx != nullptr) {
-            dynamic_scope scope{*ctx};
+            dynamic_scope const scope{*ctx};
             write_tool_results(outcome, preview_lines, full, color);
         }
     }
 
-    void agent_ui::tool_start(tool_call::call const& call) {
+    void agent_ui::tool_start(tool_call::call const& call) const {
         if (no_tools) {
             return;
         }
         if (ctx != nullptr) {
-            dynamic_scope scope{*ctx};
+            dynamic_scope const scope{*ctx};
             context.emit(err_event{dimmed("  ⚙ " + tool_call::describe(call) + "\n", color)});
-            if (chain_scope* const chain = ctx->scope()) {
+            if (chain_scope const* const chain = ctx->scope()) {
                 std::string title;
                 try {
                     title = tool_call::describe(call);
                 } catch (std::exception const&) {
                     title = call.name;
                 }
-                chain->emit_progress(tool_start_event{call.id, call.name, std::move(title), call.input});
+                chain->emit_progress(tool_start_event{
+                  .call_id = call.id,
+                  .name    = call.name,
+                  .title   = std::move(title),
+                  .input   = call.input,
+                });
             }
         }
     }
 
-    void agent_ui::turn_start(int const number, int const max_turns) {
+    void agent_ui::turn_start(int const number, int const max_turns) const {
         std::string label = "· turn " + std::to_string(number);
         if (max_turns != 0) {
             label += "/" + std::to_string(max_turns);

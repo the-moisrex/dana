@@ -102,7 +102,7 @@ namespace dana {
       private:
         struct timer_entry {
             std::uint64_t                         id = 0;
-            std::chrono::steady_clock::time_point deadline{};
+            std::chrono::steady_clock::time_point deadline;
             std::function<void()>                 callback;
         };
 
@@ -113,8 +113,8 @@ namespace dana {
             std::function<void()> callback;
         };
 
-        void              wake();
-        void              drain_wake();
+        void              wake() const;
+        void              drain_wake() const;
         void              process_ready();
         void              process_timers();
         [[nodiscard]] int next_timeout_ms() const;

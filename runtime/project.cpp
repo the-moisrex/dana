@@ -117,8 +117,8 @@ namespace dana::project {
         void count_languages(std::string_view ls_files, std::map<language, std::size_t>& counts) {
             std::size_t start = 0;
             while (start < ls_files.size()) {
-                std::size_t      end  = ls_files.find('\n', start);
-                std::string_view line = ls_files.substr(start, end == std::string_view::npos ? end : end - start);
+                std::size_t const      end  = ls_files.find('\n', start);
+                std::string_view const line = ls_files.substr(start, end == std::string_view::npos ? end : end - start);
                 if (!line.empty()) {
                     language const lang = language_for_extension(extension_of(line));
                     if (lang != language::unknown) {

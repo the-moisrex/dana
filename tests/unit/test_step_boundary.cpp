@@ -45,7 +45,7 @@ namespace {
           .inner_process = true,
           .options       = {},
         };
-        auto text = boundary.materialize_input(input);
+        auto const text = boundary.materialize_input(input);
         check_equal(text, "piped\n\ncontext", "pending stdin is prepended");
         check(!pending, "pending stdin is spent");
         check_equal(state.text, "context\n", "streaming sink leaves context alone");
@@ -64,7 +64,7 @@ namespace {
           .inner_process = true,
           .options       = {},
         };
-        auto text = boundary.materialize_input(input);
+        auto const text = boundary.materialize_input(input);
         check_equal(text, "piped\n\ncontext", "silent sink sees the pending stdin");
         check_equal(state.text, "piped\n\ncontext", "silent sink folds stdin into context");
     }
@@ -82,7 +82,7 @@ namespace {
           .inner_process = true,
           .options       = {},
         };
-        auto text = boundary.materialize_input(input);
+        auto const text = boundary.materialize_input(input);
         check_equal(text, "context\n", "keeps_stdin sink does not consume the pipe");
         check(pending, "pipe stays pending");
     }
@@ -95,17 +95,16 @@ namespace {
         dana::step_boundary boundary(state, pending);
         dana::step_input    input;
         input.inner_process = false;
-        auto text           = boundary.materialize_input(input);
-        check(text.find("redacted") != std::string_view::npos || text.find("REDACTED") != std::string_view::npos,
-              "redacted context gets a legend");
+        auto const text     = boundary.materialize_input(input);
+        check(text.contains("redacted") || text.contains("REDACTED"), "redacted context gets a legend");
     }
 
     void test_success_replace_and_append() {
         dana::chain_state state;
-        state.text                  = "old\n";
-        bool                pending = false;
-        dana::step_boundary boundary(state, pending);
-        dana::sink_options  opts;
+        state.text                       = "old\n";
+        bool                     pending = false;
+        dana::step_boundary      boundary(state, pending);
+        dana::sink_options const opts;
 
         auto result = boundary.apply(success("new\n", true), opts, false);
         check(!result.abort, "success does not abort");
@@ -120,10 +119,10 @@ namespace {
 
     void test_passthrough_and_clear_and_restore() {
         dana::chain_state state;
-        state.text                  = "old\n";
-        bool                pending = false;
-        dana::step_boundary boundary(state, pending);
-        dana::sink_options  opts;
+        state.text                       = "old\n";
+        bool                     pending = false;
+        dana::step_boundary      boundary(state, pending);
+        dana::sink_options const opts;
 
         auto result = boundary.apply(success("\n"), opts, false);
         check_equal(result.merge, "passthrough", "empty output is passthrough");

@@ -44,7 +44,7 @@ namespace {
     }
 
     void test_rank_history_orders_by_frecency() {
-        std::vector<history_entry> entries{
+        std::vector<history_entry> const entries{
           {     .text = "old", .uses = 2, .last_used = kNow - 30 * kDay},
           {  .text = "recent", .uses = 1,             .last_used = kNow},
           {.text = "frequent", .uses = 5,      .last_used = kNow - kDay},

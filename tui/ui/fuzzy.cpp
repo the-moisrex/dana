@@ -16,7 +16,7 @@ namespace dana::tui {
 
     fuzzy_result fuzzy_match(std::string_view haystack, std::string_view needle) {
         if (needle.empty()) {
-            return fuzzy_result{true, 0};
+            return fuzzy_result{.matched = true, .score = 0};
         }
 
         std::size_t index          = 0;
@@ -47,11 +47,11 @@ namespace dana::tui {
         }
 
         if (index != needle.size()) {
-            return fuzzy_result{false, 0};
+            return fuzzy_result{.matched = false, .score = 0};
         }
         // Prefer shorter haystacks when the score ties.
         score -= static_cast<int>(haystack.size()) / 4;
-        return fuzzy_result{true, score};
+        return fuzzy_result{.matched = true, .score = score};
     }
 
 } // namespace dana::tui

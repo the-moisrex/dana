@@ -90,7 +90,7 @@ Options:
                 return config;
             }
 
-            auto store_value = [&](std::size_t& i, std::string_view flag) {
+            auto const store_value = [&](std::size_t& i, std::string_view flag) {
                 if (i + 1 >= context.args().size()) {
                     config.failed = true;
                     config.error  = pfx + std::string(flag) + " requires a value\n";
@@ -101,7 +101,7 @@ Options:
             };
 
             for (std::size_t i = 0; i < context.args().size(); ++i) {
-                std::string_view arg = context.args()[i];
+                std::string_view const arg = context.args()[i];
                 if (arg == "--head") {
                     ++i; // value consumed by parse_head_option
                     continue;
@@ -120,7 +120,7 @@ Options:
                     if (!store_value(i, arg)) {
                         return config;
                     }
-                    std::string value(context.args()[i]);
+                    std::string const value(context.args()[i]);
                     if (arg == "--date") {
                         config.options.date = value;
                     } else if (arg == "--from") {
@@ -194,39 +194,37 @@ Options:
             return config;
         }
 
-    } // namespace
+        // Raw per-minute dataset, without analysis instructions — so it can be piped
+        // or chained into any workflow (`prompt .tse.intraday فولاد .note "compare with
+        // فخوز"`). The verdict lens is a separate, data-free prompt:
+        // `prompt .tse.intraday فولاد .tse.intraday.analysis`.
+        static node_task execute_tse_intraday() {
+            auto config = parse_tse_intraday_args();
+            if (config.failed) {
+                throw tool_error{config.exit_code, std::move(config.error), ""};
+            }
 
-    // Raw per-minute dataset, without analysis instructions — so it can be piped
-    // or chained into any workflow (`prompt .tse.intraday فولاد .note "compare with
-    // فخوز"`). The verdict lens is a separate, data-free prompt:
-    // `prompt .tse.intraday فولاد .tse.intraday.analysis`.
-    static node_task execute_tse_intraday() {
-        auto config = parse_tse_intraday_args();
-        if (config.failed) {
-            throw tool_error{config.exit_code, std::move(config.error), ""};
+            // The prompt and the tool share a name on purpose: `prompt tse.intraday`
+            // embeds exactly what the native intraday renderer prints.
+            std::string output;
+            try {
+                output = toolkit::tse::intraday_markdown(config.symbol, config.options);
+            } catch (toolkit::tse::error const& exc) {
+                throw soft_error{std::format("prompt tse.intraday: {}\n", exc.what())};
+            }
+
+            context.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
+            tse_data::publish_identity(config.symbol);
+            co_yield trim_context(output, config.head_lines);
         }
 
-        // The prompt and the tool share a name on purpose: `prompt tse.intraday`
-        // embeds exactly what the native intraday renderer prints.
-        std::string output;
-        try {
-            output = toolkit::tse::intraday_markdown(config.symbol, config.options);
-        } catch (toolkit::tse::error const& exc) {
-            throw soft_error{std::format("prompt tse.intraday: {}\n", exc.what())};
-        }
-
-        context.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
-        tse_data::publish_identity(config.symbol);
-        co_yield trim_context(output, config.head_lines);
-    }
-
-    // The analysis instructions for the dataset collected by `tse.intraday`. This
-    // prompt is deliberately data-free: it takes no arguments and never fetches,
-    // reads the clipboard or runs the tool, so
-    // `prompt .tse.intraday <symbol> .tse.intraday.analysis` adds the dataset
-    // exactly once (from `tse.intraday`) and then these instructions.
-    constexpr std::string_view analysis_prompt =
-      R"EOF(You are an intraday trader on the Tehran Stock Exchange deciding whether to buy this instrument at tomorrow's open and close the position before tomorrow's close (a same-day round trip). Decide using only the intraday dataset in this prompt: per-minute OHLCV bars rebuilt from the per-trade tape, each bar's own VWAP, the official daily row, each session's structure (high/low times, opening ranges, value area, largest prints), the daily حقیقی/حقوقی breakdown, the run's context lines (instrument statistics, whole-market breadth and the live market overview), the order-book summaries (on by default), today's static price limits and, when the run enabled it, the estimated buy/sell-initiated flow. This dataset has no fundamentals, Codal filings, NAV or per-minute حقیقی/حقوقی — say so where one of them would change the verdict instead of assuming it.
+        // The analysis instructions for the dataset collected by `tse.intraday`. This
+        // prompt is deliberately data-free: it takes no arguments and never fetches,
+        // reads the clipboard or runs the tool, so
+        // `prompt .tse.intraday <symbol> .tse.intraday.analysis` adds the dataset
+        // exactly once (from `tse.intraday`) and then these instructions.
+        constexpr std::string_view analysis_prompt =
+          R"EOF(You are an intraday trader on the Tehran Stock Exchange deciding whether to buy this instrument at tomorrow's open and close the position before tomorrow's close (a same-day round trip). Decide using only the intraday dataset in this prompt: per-minute OHLCV bars rebuilt from the per-trade tape, each bar's own VWAP, the official daily row, each session's structure (high/low times, opening ranges, value area, largest prints), the daily حقیقی/حقوقی breakdown, the run's context lines (instrument statistics, whole-market breadth and the live market overview), the order-book summaries (on by default), today's static price limits and, when the run enabled it, the estimated buy/sell-initiated flow. This dataset has no fundamentals, Codal filings, NAV or per-minute حقیقی/حقوقی — say so where one of them would change the verdict instead of assuming it.
 
 - Read the dataset shape first: each `## <symbol> — <date> (source: …)` section is one session; `source: live` is still trading and its bars can change, completed sessions are final. An `Official:` line carries the daily row — قیمت پایانی (`pClosing`, the day's VWAP capped by حجم مبنا, not an auction print), last trade, first/range, change vs the previous close, trade/volume/value totals. A `Live quote:` line shows the running tape and how many minutes it trails the quote.
 - Read each session's structure before its bars. `Session:` gives the high and low with their times, the close's location in the day's range (`CLV`: 0% at the low, 100% at the high), the share of volume traded at or above the tape VWAP, and the opening gap vs the previous close. `Structure:` gives the 5/15/30-minute opening ranges and the market-profile value area (POC and the 70% band, with its width in price levels) — read the value area as where the session's business was done and the opening range as the first acceptance/rejection test. `Largest prints:` lists the three biggest trades by rial value as a hint of size participation, not proof of intent.
@@ -245,8 +243,7 @@ Options:
 
 ---
 )EOF";
-
-
+    } // namespace
 
     // This file registers two prompts: the data collector and its data-free lens
     // (the same split as `tse` / `tse.analyze`). Registration runs at static-init

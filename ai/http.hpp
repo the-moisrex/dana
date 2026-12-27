@@ -20,7 +20,7 @@
 
 namespace dana {
     class executor;
-}
+} // namespace dana
 
 namespace dana::ai {
 

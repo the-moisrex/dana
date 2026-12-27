@@ -71,7 +71,7 @@ namespace {
     }
 
     void test_three_way_value() {
-        tool_result no_value;
+        tool_result const no_value;
         check(!no_value.value.has_value(), "value: nullopt means no structured value");
 
         tool_result json_null;
@@ -81,11 +81,12 @@ namespace {
 
         tool_result object;
         object.value = nlohmann::json{
-          {"k", 1}
+          {"k", 1},
         };
-        check(object.value.has_value() && *object.value ==
-                                            nlohmann::json{
-                                              {"k", 1}
+        check(object.value.has_value() &&
+                *object.value ==
+                  nlohmann::json{
+                    {"k", 1},
         },
               "value: object round-trips");
     }

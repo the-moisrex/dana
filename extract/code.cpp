@@ -48,7 +48,7 @@ namespace dana::extract {
               "solidity",   "sql",    "swift",   "systemd", "terraform", "tex",    "toml",    "ts",     "vba",
               "verilog",    "wasm",   "xml",     "yaml",    "zig",
             };
-            for (auto name : families) {
+            for (auto const name : families) {
                 if (completion::matches(prefix, name)) {
                     completion::write_item(os, name, "language family");
                 }

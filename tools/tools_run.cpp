@@ -60,46 +60,44 @@ namespace dana {
             return opts;
         }
 
-    } // namespace
+        static node_task execute_tools_run() {
+            run_options const opts = parse_run_args();
 
-    static node_task execute_tools_run() {
-        run_options const opts = parse_run_args();
-
-        auto const calls = tool_call::extract(context.text());
-        if (calls.empty()) {
-            context.diagnostic_buffer() = "prompt tools.run: no tool calls in the context\n";
-            co_return;
-        }
-
-        if (opts.list_only) {
-            for (auto const& call : calls) {
-                context.diagnostic_buffer() += "tool: " + call.name + " " + call.input.dump() + "\n";
+            auto const calls = tool_call::extract(context.text());
+            if (calls.empty()) {
+                context.diagnostic_buffer() = "prompt tools.run: no tool calls in the context\n";
+                co_return;
             }
-            co_return;
-        }
 
-        if (opts.print_only) {
-            for (auto const& call : calls) {
-                std::vector<std::string> argv = tool_call::to_argv(call);
-                std::vector<std::string> chain{"prompt", call.name};
-                chain.insert(chain.end(), argv.begin(), argv.end());
-                co_yield agent::join_argv(chain);
-                co_yield std::string_view("\n");
+            if (opts.list_only) {
+                for (auto const& call : calls) {
+                    context.diagnostic_buffer() += "tool: " + call.name + " " + call.input.dump() + "\n";
+                }
+                co_return;
             }
-            co_return;
+
+            if (opts.print_only) {
+                for (auto const& call : calls) {
+                    std::vector<std::string> argv = tool_call::to_argv(call);
+                    std::vector<std::string> chain{"prompt", call.name};
+                    chain.insert(chain.end(), argv.begin(), argv.end());
+                    co_yield agent::join_argv(chain);
+                    co_yield std::string_view("\n");
+                }
+                co_return;
+            }
+
+            tool_batch_options exec_options;
+            exec_options.yes            = opts.yes;
+            exec_options.abort_on_error = opts.abort_on_error;
+            exec_options.json           = opts.json;
+            auto const outcome          = run_tools_in_text(context.text(), exec_options);
+            co_yield opts.json ? outcome.json_report : tool_call::replace_calls(context.text(), outcome.blocks);
         }
 
-        tool_batch_options exec_options;
-        exec_options.yes            = opts.yes;
-        exec_options.abort_on_error = opts.abort_on_error;
-        exec_options.json           = opts.json;
-        auto const outcome          = run_tools_in_text(context.text(), exec_options);
-        co_yield opts.json ? outcome.json_report : tool_call::replace_calls(context.text(), outcome.blocks);
-    }
-
-    static std::string render_help_tools_run() {
-        std::string out;
-        out += R"EOF(Usage: prompt <prompts...> .tools.run [--print] [--list] [--json]
+        static std::string render_help_tools_run() {
+            std::string out;
+            out += R"EOF(Usage: prompt <prompts...> .tools.run [--print] [--list] [--json]
                                           [--on-call-error abort|continue] [--yes]
 
 Run the tool calls in the accumulated context and replace it with their results.
@@ -135,8 +133,8 @@ No calls in the context is not an error: the sink leaves the context unchanged
 and notes it on stderr, so a plain answer still flows to the next segment.
 
 )EOF";
-        out += render_sink_help();
-        out += R"EOF(
+            out += render_sink_help();
+            out += R"EOF(
 Tool options:
   --print                  Print the resolved `prompt ...` commands without running
   --list                   List the calls on stderr and keep the context
@@ -152,8 +150,9 @@ Examples:
 See also: `.tools` (the catalog), `.exec` (run an argv command), `.extract`.
 
 )EOF";
-        return out;
-    }
+            return out;
+        }
+    } // namespace
 
     DANA_TOOL({
       .name           = "tools.run",

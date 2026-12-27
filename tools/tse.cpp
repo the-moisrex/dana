@@ -51,22 +51,25 @@ already contain a Codal block still render it; new ones contain market data only
     // can be piped or chained into any workflow (`prompt tse فولاد .note "compare
     // with فخوز"`). The analysis prompt is a separate, data-free lens:
     // `prompt .tse فولاد .tse.analyze`.
-    static node_task execute_tse() {
-        auto config = tse_data::parse_args("tse", help_tse | dana::as_help);
-        if (config.failed) {
-            throw tool_error{config.exit_code, std::move(config.error), ""};
-        }
+    namespace {
 
-        std::string errors;
-        std::string output = tse_data::collect(config, errors);
+        static node_task execute_tse() {
+            auto config = tse_data::parse_args("tse", help_tse | dana::as_help);
+            if (config.failed) {
+                throw tool_error{config.exit_code, std::move(config.error), ""};
+            }
 
-        if (!errors.empty()) {
-            context.diagnostic_buffer() = std::move(errors);
+            std::string       errors;
+            std::string const output = tse_data::collect(config, errors);
+
+            if (!errors.empty()) {
+                context.diagnostic_buffer() = std::move(errors);
+            }
+            context.published().set(fact_keys::save_stem, tse_data::save_stem(config));
+            tse_data::publish_identity(config.symbol);
+            co_yield output;
         }
-        context.published().set(fact_keys::save_stem, tse_data::save_stem(config));
-        tse_data::publish_identity(config.symbol);
-        co_yield output;
-    }
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

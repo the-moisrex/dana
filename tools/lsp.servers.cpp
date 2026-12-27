@@ -34,7 +34,7 @@ namespace dana {
             auto const config_root =
               context.env().git_root.empty() ? context.env().working_dir : context.env().git_root;
             std::string error;
-            auto        cfg = lsp::load_config(config_root, opt.config, error);
+            auto const  cfg = lsp::load_config(config_root, opt.config, error);
             if (!error.empty()) {
                 throw soft_error(error + "\n");
             }
@@ -49,7 +49,7 @@ namespace dana {
                       file_hint.empty() ? context.env().working_dir : std::filesystem::path(file_hint),
                       context.env().git_root);
                     if (lsp::stop_broker(root, override, error)) {
-                        stopped.push_back("override");
+                        stopped.emplace_back("override");
                     }
                 } else {
                     std::string target_key;

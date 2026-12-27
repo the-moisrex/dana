@@ -34,13 +34,13 @@ namespace dana::ai {
                 }) {}
 
             std::string resolve_model(std::string_view requested, std::string_view /*base*/) override {
-                std::string_view wanted = requested;
-                std::string      model  = env::value("OPENROUTER_MODEL");
+                std::string_view  wanted = requested;
+                std::string const model  = env::value("OPENROUTER_MODEL");
                 if (wanted.empty() && !model.empty()) {
                     wanted = model;
                 }
                 if (wanted.empty()) {
-                    std::string fallback = env::value("OPENAI_MODEL");
+                    std::string const fallback = env::value("OPENAI_MODEL");
                     if (!fallback.empty()) {
                         wanted = fallback;
                     }

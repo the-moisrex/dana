@@ -186,7 +186,7 @@ namespace dana::ai {
 
         std::pair<std::int64_t, std::string> local_timezone() {
             std::int64_t const offset = floor_div(static_cast<std::int64_t>(::timezone), 60);
-            std::string        zone   = tzname[0] != nullptr ? tzname[0] : "UTC";
+            std::string const  zone   = tzname[0] != nullptr ? tzname[0] : "UTC";
             return {offset, zone};
         }
 
@@ -242,7 +242,7 @@ namespace dana::ai {
                 }
                 ordered.emplace_back(created, message);
             }
-            std::stable_sort(ordered.begin(), ordered.end(), [](auto const& left, auto const& right) {
+            std::ranges::stable_sort(ordered, [](auto const& left, auto const& right) {
                 return left.first < right.first;
             });
             for (auto& entry : ordered) {
@@ -322,7 +322,7 @@ namespace dana::ai {
                 }
 
                 if (message.contains("id") && truthy(message["id"])) {
-                    std::string identifier = id_text(message["id"]);
+                    std::string const identifier = id_text(message["id"]);
                     if (!identifier.empty()) {
                         last_assistant_id_ = identifier;
                         if (identifier != current_id_) {
@@ -362,7 +362,7 @@ namespace dana::ai {
                     bool        first = true;
                     for (auto const& part : parts) {
                         if (!first) {
-                            full += "\n";
+                            full += '\n';
                         }
                         full  += part_text(part);
                         first  = false;
@@ -430,7 +430,7 @@ namespace dana::ai {
                         continue;
                     }
                     while (parts_.size() <= index) {
-                        parts_.push_back("");
+                        parts_.emplace_back();
                     }
                     json const value = patch.contains("v") ? patch["v"] : json();
                     if (patch.value("o", "") == "append" && parts_[index].is_string() && value.is_string()) {
@@ -584,7 +584,7 @@ namespace dana::ai {
                     }
                 }
                 std::optional<std::string> script;
-                if (html.find(kSdkPath) != std::string::npos) {
+                if (html.contains(kSdkPath)) {
                     script = info_.origin + std::string(kSdkPath);
                 }
                 return {script, build};
@@ -600,7 +600,7 @@ namespace dana::ai {
                   with_target(headers, prepare_path),
                   info_.origin + prepare_path,
                   json{
-                    {"p", p_token}
+                    {"p", p_token},
                 },
                   60);
                 std::string const prepare_token = string_or(prepared, "prepare_token");
@@ -636,7 +636,7 @@ namespace dana::ai {
                   json{
                     {"prepare_token", prepare_token},
                     {  "proofofwork",         proof},
-                    {    "turnstile",     turnstile}
+                    {    "turnstile",     turnstile},
                 },
                   60);
                 std::string const token = string_or(finalized, "token");
@@ -645,7 +645,7 @@ namespace dana::ai {
                 }
 
                 json result_headers{
-                  {"OpenAI-Sentinel-Chat-Requirements-Token", token}
+                  {"OpenAI-Sentinel-Chat-Requirements-Token", token},
                 };
                 if (!proof.empty()) {
                     result_headers["OpenAI-Sentinel-Proof-Token"] = proof;
@@ -710,7 +710,7 @@ namespace dana::ai {
                   { "name",                                   file.name},
                   { "mime",                                   file.mime},
                   { "size", static_cast<std::int64_t>(file.data.size())},
-                  {"image",             file.mime.starts_with("image/")}
+                  {"image",             file.mime.starts_with("image/")},
                 };
             }
 
@@ -720,22 +720,24 @@ namespace dana::ai {
                                       std::string_view                                        model) const {
                 auto const [offset, zone] = local_timezone();
                 json const body{
-                  {                "action","next"                                            },
-                  { "fork_from_shared_post",                                             false},
-                  {     "parent_message_id",                         std::string(kRootMessage)},
-                  {                 "model",                                             model},
-                  {  "client_prepare_state",                                            "none"},
-                  {   "timezone_offset_min",                                            offset},
-                  {              "timezone",                                              zone},
-                  {     "conversation_mode",                   {{"kind", "primary_assistant"}}},
-                  {          "system_hints",                                     json::array()},
-                  {         "partial_query",
-                   {{"id", uuid4()},
-                   {"author", {{"role", "user"}}},
-                   {"content", {{"content_type", "text"}, {"parts", json::array({prompt})}}}} },
-                  {    "supports_buffering",                                              true},
-                  {   "supported_encodings",                               json::array({"v1"})},
-                  {"client_contextual_info",                     {{"app_name", "chatgpt.com"}}},
+                  {"action", "next"},
+                  {"fork_from_shared_post", false},
+                  {"parent_message_id", std::string(kRootMessage)},
+                  {"model", model},
+                  {"client_prepare_state", "none"},
+                  {"timezone_offset_min", offset},
+                  {"timezone", zone},
+                  {"conversation_mode", {{"kind", "primary_assistant"}}},
+                  {"system_hints", json::array()},
+                  {
+                   "partial_query", {
+                      {"id", uuid4()},
+                      {"author", {{"role", "user"}}},
+                      {"content", {{"content_type", "text"}, {"parts", json::array({prompt})}}},
+                    }, },
+                  {"supports_buffering", true},
+                  {"supported_encodings", json::array({"v1"})},
+                  {"client_contextual_info", {{"app_name", "chatgpt.com"}}},
                 };
                 std::string const path(kConduitPreparePath);
                 auto              request_headers = with_target(headers, path);
@@ -754,29 +756,31 @@ namespace dana::ai {
                              std::string_view parent) const {
                 auto const [offset, zone] = local_timezone();
                 json body{
-                  {                              "action","next"                                                          },
-                  {                            "messages",                        messages},
-                  {                   "parent_message_id",                          parent},
-                  {                               "model",                           model},
-                  {                "client_prepare_state",                       "success"},
-                  {                 "timezone_offset_min",                          offset},
-                  {                            "timezone",                            zone},
-                  {                   "conversation_mode", {{"kind", "primary_assistant"}}},
-                  {            "enable_message_followups",                            true},
-                  {                        "system_hints",                   json::array()},
-                  {                  "supports_buffering",                            true},
-                  {                 "supported_encodings",             json::array({"v1"})},
-                  {              "client_contextual_info",
-                   {{"is_dark_mode", false},
-                   {"time_since_loaded", 120},
-                   {"page_height", 900},
-                   {"page_width", 1400},
-                   {"pixel_ratio", 2},
-                   {"screen_height", 1440},
-                   {"screen_width", 2560},
-                   {"app_name", "chatgpt.com"}}                                           },
-                  {"paragen_cot_summary_display_override",                         "allow"},
-                  {               "force_parallel_switch",                          "auto"},
+                  {"action", "next"},
+                  {"messages", messages},
+                  {"parent_message_id", parent},
+                  {"model", model},
+                  {"client_prepare_state", "success"},
+                  {"timezone_offset_min", offset},
+                  {"timezone", zone},
+                  {"conversation_mode", {{"kind", "primary_assistant"}}},
+                  {"enable_message_followups", true},
+                  {"system_hints", json::array()},
+                  {"supports_buffering", true},
+                  {"supported_encodings", json::array({"v1"})},
+                  {
+                   "client_contextual_info", {
+                      {"is_dark_mode", false},
+                      {"time_since_loaded", 120},
+                      {"page_height", 900},
+                      {"page_width", 1400},
+                      {"pixel_ratio", 2},
+                      {"screen_height", 1440},
+                      {"screen_width", 2560},
+                      {"app_name", "chatgpt.com"},
+                    }, },
+                  {"paragen_cot_summary_display_override", "allow"},
+                  {"force_parallel_switch", "auto"},
                 };
                 if (!conversation_id.empty()) {
                     body["conversation_id"] = conversation_id;
@@ -788,16 +792,18 @@ namespace dana::ai {
                               std::string_view         role,
                               std::vector<json> const& attachments) const {
                 json message{
-                  {         "id",                   uuid4()                                 },
-                  {     "author",                                           {{"role", role}}},
-                  {"create_time",                                            epoch_seconds()},
-                  {    "content", {{"content_type", "text"}, {"parts", json::array({text})}}},
-                  {   "metadata",
-                   {{"developer_mode_connector_ids", json::array()},
-                   {"selected_sources", json::array()},
-                   {"selected_github_repos", json::array()},
-                   {"selected_all_github_repos", false},
-                   {"serialization_metadata", {{"custom_symbol_offsets", json::array()}}}}  },
+                  {"id", uuid4()},
+                  {"author", {{"role", role}}},
+                  {"create_time", epoch_seconds()},
+                  {"content", {{"content_type", "text"}, {"parts", json::array({text})}}},
+                  {
+                   "metadata", {
+                      {"developer_mode_connector_ids", json::array()},
+                      {"selected_sources", json::array()},
+                      {"selected_github_repos", json::array()},
+                      {"selected_all_github_repos", false},
+                      {"serialization_metadata", {{"custom_symbol_offsets", json::array()}}},
+                    }, },
                 };
                 if (attachments.empty()) {
                     return message;
@@ -812,14 +818,14 @@ namespace dana::ai {
                         parts.push_back(json{
                           {"content_type", "image_asset_pointer"},
                           {"asset_pointer", asset_pointer(item.value("id", ""))},
-                          {"size_bytes", item.value("size", 0LL)}
+                          {"size_bytes", item.value("size", 0LL)},
                         });
                     }
                 }
                 if (parts != json::array({text})) {
                     message["content"] = json{
                       {"content_type", "multimodal_text"},
-                      {       "parts",             parts}
+                      {       "parts",             parts},
                     };
                 }
 
@@ -831,7 +837,7 @@ namespace dana::ai {
                       {"name", item.value("name", "")},
                       {"mime_type", item.value("mime", "")},
                       {"width", nullptr},
-                      {"height", nullptr}
+                      {"height", nullptr},
                     });
                 }
                 message["metadata"]["attachments"] = list;

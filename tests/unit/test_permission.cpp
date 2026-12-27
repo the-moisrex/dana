@@ -25,7 +25,6 @@ namespace {
 
     using dana::permission::effect;
     using dana::permission::policy;
-    using dana::permission::rule;
 
     void test_wildcards() {
         check(dana::permission::wildcard_match("*", "anything"), "wildcard: star matches a run");
@@ -38,9 +37,9 @@ namespace {
     }
 
     void test_last_match_wins() {
-        auto subject = policy::from_rules({
-          {"read",        "*", effect::allow},
-          {"read", "secret/*",  effect::deny},
+        auto const subject = policy::from_rules({
+          {.action = "read",        .resource = "*", .verdict = effect::allow},
+          {.action = "read", .resource = "secret/*",  .verdict = effect::deny},
         });
         check(subject.evaluate("read", "src/a.cpp").verdict == effect::allow, "rules: earlier allow");
         check(subject.evaluate("read", "secret/key").verdict == effect::deny, "rules: later deny wins");
@@ -48,8 +47,8 @@ namespace {
     }
 
     void test_default_asks() {
-        auto       subject  = policy::from_rules({
-          {"read", "*", effect::allow}
+        auto const subject  = policy::from_rules({
+          {.action = "read", .resource = "*", .verdict = effect::allow},
         });
         auto const decision = subject.evaluate("write", "a.cpp");
         check(decision.verdict == effect::ask, "rules: unmatched asks");
@@ -57,9 +56,9 @@ namespace {
     }
 
     void test_deny_wins_across_resources() {
-        auto                     subject = policy::from_rules({
-          {"read",      "src/*", effect::allow},
-          {"read", "src/secret",  effect::deny},
+        auto const               subject = policy::from_rules({
+          {.action = "read",      .resource = "src/*", .verdict = effect::allow},
+          {.action = "read", .resource = "src/secret",  .verdict = effect::deny},
         });
         std::vector<std::string> resources{"src/a.cpp", "src/secret"};
         auto const               decision = subject.evaluate_all("read", resources);
@@ -67,9 +66,9 @@ namespace {
     }
 
     void test_ask_beats_allow_across_resources() {
-        auto                     subject = policy::from_rules({
-          {"read", "src/*", effect::allow},
-          {"read", "ask/*",   effect::ask},
+        auto const               subject = policy::from_rules({
+          {.action = "read", .resource = "src/*", .verdict = effect::allow},
+          {.action = "read", .resource = "ask/*",   .verdict = effect::ask},
         });
         std::vector<std::string> resources{"src/a.cpp", "ask/b.cpp"};
         auto const               decision = subject.evaluate_all("read", resources);
@@ -77,37 +76,37 @@ namespace {
     }
 
     void test_override() {
-        auto base    = policy::from_rules({
-          {"read", "*", effect::allow}
+        auto const base    = policy::from_rules({
+          {.action = "read", .resource = "*", .verdict = effect::allow},
         });
-        auto next    = policy::from_rules({
-          {"read", "secret/*", effect::deny}
+        auto const next    = policy::from_rules({
+          {.action = "read", .resource = "secret/*", .verdict = effect::deny},
         });
-        auto subject = policy::override_with(base, next);
+        auto const subject = policy::override_with(base, next);
         check(subject.evaluate("read", "src/a.cpp").verdict == effect::allow, "override: base when next misses");
         check(subject.evaluate("read", "secret/key").verdict == effect::deny, "override: next wins");
     }
 
     void test_fallback_only_settles_ask() {
-        auto base    = policy::from_rules({
-          { "read", "*", effect::allow},
-          {"write", "*",   effect::ask},
-          {"shell", "*",  effect::deny},
+        auto const base    = policy::from_rules({
+          { .action = "read", .resource = "*", .verdict = effect::allow},
+          {.action = "write", .resource = "*",   .verdict = effect::ask},
+          {.action = "shell", .resource = "*",  .verdict = effect::deny},
         });
-        auto grants  = policy::from_rules({
-          {"write", "*", effect::allow},
-          {"shell", "*", effect::allow},
+        auto const grants  = policy::from_rules({
+          {.action = "write", .resource = "*", .verdict = effect::allow},
+          {.action = "shell", .resource = "*", .verdict = effect::allow},
         });
-        auto subject = policy::fallback(base, grants);
+        auto const subject = policy::fallback(base, grants);
         check(subject.evaluate("read", "a").verdict == effect::allow, "fallback: allow untouched");
         check(subject.evaluate("write", "a").verdict == effect::allow, "fallback: settles ask");
         check(subject.evaluate("shell", "ls").verdict == effect::deny, "fallback: cannot widen deny");
     }
 
     void test_assert_request() {
-        auto subject = policy::from_rules({
-          { "read", "*", effect::allow},
-          {"write", "*",   effect::ask}
+        auto const subject = policy::from_rules({
+          { .action = "read", .resource = "*", .verdict = effect::allow},
+          {.action = "write", .resource = "*",   .verdict = effect::ask},
         });
 
         dana::permission::request read_req;
@@ -130,14 +129,14 @@ namespace {
         auto const shell = dana::permission::resources_for(
           "shell",
           {
-            {"command", "git status"}
+            {"command", "git status"},
         });
         check(shell.size() == 1 && shell.front() == "git status", "resources: shell command");
 
         auto const read = dana::permission::resources_for(
           "read",
           {
-            {"path", "src/a.cpp"}
+            {"path", "src/a.cpp"},
         });
         check(read.size() == 1 && read.front() == "src/a.cpp", "resources: read path");
 
@@ -159,8 +158,8 @@ namespace {
     }
 
     void test_empty_resources_allow() {
-        auto       subject  = policy::from_rules({
-          {"read", "*", effect::deny}
+        auto const subject  = policy::from_rules({
+          {.action = "read", .resource = "*", .verdict = effect::deny},
         });
         auto const decision = subject.evaluate_all("read", {});
         check(decision.verdict == effect::allow, "empty resources: allow");
@@ -171,14 +170,14 @@ namespace {
           "grep",
           {
             {"pattern", "TODO"},
-            {   "path",  "src"}
+            {   "path",  "src"},
         });
         check(grep.size() == 1 && grep.front() == "TODO", "resources: grep pattern wins over path");
 
         auto const glob = dana::permission::resources_for(
           "glob",
           {
-            {"pattern", "**/*.cpp"}
+            {"pattern", "**/*.cpp"},
         });
         check(glob.size() == 1 && glob.front() == "**/*.cpp", "resources: glob pattern");
 
@@ -186,7 +185,7 @@ namespace {
           "subagent",
           {
             {"agent",     "explore"},
-            { "task", "look around"}
+            { "task", "look around"},
         });
         check(subagent.size() == 1 && subagent.front() == "explore", "resources: subagent agent");
 
@@ -201,28 +200,28 @@ namespace {
         auto const read = dana::permission::save_for(
           "read",
           {
-            {"path", "src/a.cpp"}
+            {"path", "src/a.cpp"},
         });
         check(read.size() == 1 && read.front() == "*", "save: read is universal");
 
         auto const grep = dana::permission::save_for(
           "grep",
           {
-            {"pattern", "TODO"}
+            {"pattern", "TODO"},
         });
         check(grep.size() == 1 && grep.front() == "*", "save: grep is universal");
 
         auto const subagent = dana::permission::save_for(
           "subagent",
           {
-            {"agent", "explore"}
+            {"agent", "explore"},
         });
         check(subagent.size() == 1 && subagent.front() == "explore", "save: subagent agent");
 
         auto const fetch = dana::permission::save_for(
           "webfetch",
           {
-            {"url", "https://example.com/docs/page?q=1"}
+            {"url", "https://example.com/docs/page?q=1"},
         });
         check(fetch.size() == 2 && fetch.front() == "https://example.com" && fetch.back() == "https://example.com/*",
               "save: webfetch site origin");
@@ -230,14 +229,14 @@ namespace {
         auto const shell = dana::permission::save_for(
           "shell",
           {
-            {"command", "git status --short"}
+            {"command", "git status --short"},
         });
         check(shell.size() == 1 && shell.front() == "git status *", "save: shell prefix");
 
         auto const flags = dana::permission::save_for(
           "shell",
           {
-            {"command", "rm -rf /"}
+            {"command", "rm -rf /"},
         });
         check(flags.size() == 1 && flags.front() == "rm *", "save: shell prefix skips flags");
     }
@@ -269,7 +268,7 @@ namespace {
         check(subject.evaluate("question", "*").verdict == effect::ask, "capability rule: unmatched asks");
 
         auto const external = policy::from_rules({
-          {.action = "external_directory", .resource = "*", .verdict = effect::deny}
+          {.action = "external_directory", .resource = "*", .verdict = effect::deny},
         });
         check(external.evaluate("edit", "a.cpp").verdict == effect::ask,
               "capability rule: external does not match edit");

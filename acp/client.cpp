@@ -75,12 +75,9 @@ namespace dana::acp {
                 }
                 // A later file (the project) replaces an earlier entry of the
                 // same name, matching the MCP config precedence.
-                agents.erase(std::remove_if(agents.begin(),
-                                            agents.end(),
-                                            [&](agent_config const& existing) {
-                                                return existing.name == config.name;
-                                            }),
-                             agents.end());
+                std::erase_if(agents, [&](agent_config const& existing) {
+                    return existing.name == config.name;
+                });
                 agents.push_back(std::move(config));
             }
         }
@@ -190,21 +187,23 @@ namespace dana::acp {
 
     bool client::initialize(std::string& error) {
         json const params{
-          {   "protocolVersion",kProtocolVersion},
-          {"clientCapabilities",
-           {
-           {"fs",
-           {
-           {"readTextFile", false},
-           {"writeTextFile", false},
-           }},
-           {"terminal", false},
-           }     },
-          {        "clientInfo",
-           {
-           {"name", "dana"},
-           {"version", "1"},
-           }     },
+          {"protocolVersion", kProtocolVersion},
+          {
+           "clientCapabilities", {
+              {
+                "fs",
+                {
+                  {"readTextFile", false},
+                  {"writeTextFile", false},
+                },
+              },
+              {"terminal", false},
+            }, },
+          {
+           "clientInfo", {
+              {"name", "dana"},
+              {"version", "1"},
+            }, },
         };
         auto const result = request("initialize", params, error);
         if (!result) {
@@ -247,7 +246,7 @@ namespace dana::acp {
         if (!result) {
             return std::nullopt;
         }
-        std::string const id = result->value("sessionId", std::string{});
+        std::string id = result->value("sessionId", std::string{});
         if (id.empty()) {
             error = "acp: " + m_name + ": session/new returned no sessionId";
             return std::nullopt;
@@ -276,7 +275,7 @@ namespace dana::acp {
     bool client::cancel(std::string_view session_id, std::string& error) {
         return send(make_notification("session/cancel",
                                       json{
-                                        {"sessionId", std::string(session_id)}
+                                        {"sessionId", std::string(session_id)},
         }),
                     error);
     }
@@ -318,11 +317,11 @@ namespace dana::acp {
           make_response(
             request.at("id"),
             json{
-              {"outcome",
-               {
-                 {"outcome", "selected"},
-                 {"optionId", option},
-               }},
+              {
+               "outcome", {
+                  {"outcome", "selected"},
+                  {"optionId", option},
+                }, },
         }),
           ignored);
     }

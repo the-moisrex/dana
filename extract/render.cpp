@@ -76,11 +76,11 @@ namespace dana::extract {
             if (!path_env) {
                 return std::nullopt;
             }
-            std::string_view paths(*path_env);
-            std::size_t      begin = 0;
+            std::string_view const paths(*path_env);
+            std::size_t            begin = 0;
             while (begin <= paths.size()) {
                 auto const end = paths.find(':', begin);
-                auto       dir = paths.substr(begin, (end == std::string_view::npos ? paths.size() : end) - begin);
+                auto const dir = paths.substr(begin, (end == std::string_view::npos ? paths.size() : end) - begin);
                 auto       candidate = std::filesystem::path(dir.empty() ? "." : std::string(dir)) / program;
                 if (std::filesystem::exists(candidate)) {
                     return candidate;
@@ -116,7 +116,7 @@ namespace dana::extract {
         m.closed        = b.closed;
         m.heading_path  = b.heading_path;
         if (b.kind == "section") {
-            std::string heading =
+            std::string const heading =
               b.heading_level > 0 ? std::string(static_cast<std::size_t>(b.heading_level), '#') + " " + b.title
                                   : b.title;
             m.text = b.body.empty() ? heading : heading + "\n\n" + b.body;
@@ -216,7 +216,7 @@ namespace dana::extract {
         if (first == "table" && !qualifier.empty()) {
             std::vector<std::string> parts;
             for (auto const& m : matches) {
-                auto text = no_header ? drop_first_line(m.text) : m.text;
+                auto const text = no_header ? drop_first_line(m.text) : m.text;
                 if (!text.empty()) {
                     parts.push_back(text);
                 }
@@ -361,7 +361,7 @@ namespace dana::extract {
         for (auto const& [level, text] : m.heading_path) {
             heading_path.push_back({
               {"level", level},
-              { "text",  text}
+              { "text",  text},
             });
         }
         return nlohmann::ordered_json{

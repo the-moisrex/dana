@@ -253,16 +253,16 @@ namespace dana::ai {
 
                 for (model_record const& record : records) {
                     array.push_back({
-                      {     "id",record.id                                 },
-                      {   "name",    record.name},
-                      {   "type",    record.type},
-                      {  "state",   record.state},
+                      {"id", record.id},
+                      {"name", record.name},
+                      {"type", record.type},
+                      {"state", record.state},
                       {"context", record.context},
-                      {"pricing",
-                       {
-                       {"prompt", record.prompt_price},
-                       {"completion", record.completion_price},
-                       }                        },
+                      {
+                       "pricing", {
+                          {"prompt", record.prompt_price},
+                          {"completion", record.completion_price},
+                        }, },
                     });
                 }
 
@@ -384,7 +384,7 @@ namespace dana::ai {
 
         bool positional_only = false;
 
-        for (std::ptrdiff_t i = 0; i < static_cast<std::ptrdiff_t>(args.size()); ++i) {
+        for (std::ptrdiff_t i = 0, count = static_cast<std::ptrdiff_t>(args.size()); i < count; ++i) {
             std::string_view const token = args.at(i);
 
             if (positional_only || token.empty() || token.front() != '-' || token == "-") {
@@ -808,7 +808,7 @@ namespace dana::ai {
                 break;
             }
             try {
-                http_cancel_guard cancel_guard(options.cancel);
+                http_cancel_guard const cancel_guard(options.cancel);
                 chat.send(current_message, current_files, handle);
             } catch (std::exception const& failure) {
                 if (cancelled()) {

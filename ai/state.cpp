@@ -43,14 +43,15 @@ namespace dana::ai::state {
                 history = std::move(trimmed);
             }
             return json{
-              {"conversation_id", record.conversation_id},
-              {"model", record.model},
-              {"updated", now_seconds()},
-              {"history", std::move(history)},
-              {"messages",
-               transcript::trim(record.messages.is_array() ? record.messages : json::array(), kMaxMessages)},
-              {"resume", record.resume.is_object() ? record.resume : json::object()},
-              {"catalog", record.catalog},
+              {"conversation_id",                                                        record.conversation_id               },
+              {          "model",                                                                  record.model},
+              {        "updated",                                                                 now_seconds()},
+              {        "history",                                                            std::move(history)},
+              {
+               "messages", transcript::trim(record.messages.is_array() ? record.messages : json::array(),       kMaxMessages),
+               },
+              {         "resume",                    record.resume.is_object() ? record.resume : json::object()                                                                                                               },
+              {        "catalog",                                                                record.catalog},
             };
         }
 

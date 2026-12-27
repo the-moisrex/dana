@@ -14,7 +14,11 @@
 
 namespace dana {
 
-    static std::string render_help_overengineering();
+    namespace {
+
+        static std::string render_help_overengineering();
+
+    } // namespace
 
     namespace {
 
@@ -129,8 +133,8 @@ namespace dana {
 
             std::string output = "Available over-engineering patterns:\n";
             for (auto const& name : names) {
-                std::string_view text = pattern_text(name);
-                std::string      brief(text.substr(0, text.find('.')));
+                std::string_view const text = pattern_text(name);
+                std::string const      brief(text.substr(0, text.find('.')));
                 output += "  ";
                 output += name;
                 if (name.size() < 25) {
@@ -153,83 +157,81 @@ namespace dana {
             return dana::process::run_command(storage).stdout_data;
         }
 
-    } // namespace
+        static node_task execute_overengineering() {
+            // overengineering.sh parses "$@" itself (never init_prompt), so its loop
+            // sees the unprocessed arguments.
+            std::vector<std::string_view> selected;
+            std::vector<std::string_view> files;
+            std::string                   head_spec;
+            bool                          numbered = false;
 
-    static node_task execute_overengineering() {
-        // overengineering.sh parses "$@" itself (never init_prompt), so its loop
-        // sees the unprocessed arguments.
-        std::vector<std::string_view> selected;
-        std::vector<std::string_view> files;
-        std::string                   head_spec;
-        bool                          numbered = false;
-
-        for (std::size_t i = 0; i < context.args().size(); ++i) {
-            std::string_view arg = context.args()[i];
-            if (arg == "--help" || arg == "-h") {
-                std::string help = render_help_overengineering();
-                co_yield help;
-                co_return;
-            }
-            if (arg == "--head") {
-                if (i + 1 >= context.args().size()) {
-                    throw usage_error{"Missing value for --head\n"};
+            for (std::size_t i = 0; i < context.args().size(); ++i) {
+                std::string_view const arg = context.args()[i];
+                if (arg == "--help" || arg == "-h") {
+                    std::string const help = render_help_overengineering();
+                    co_yield help;
+                    co_return;
                 }
-                head_spec = std::string(context.args()[i + 1]);
-                ++i;
-                continue;
+                if (arg == "--head") {
+                    if (i + 1 >= context.args().size()) {
+                        throw usage_error{"Missing value for --head\n"};
+                    }
+                    head_spec = std::string(context.args()[i + 1]);
+                    ++i;
+                    continue;
+                }
+                if (is_number_flag(arg)) {
+                    numbered = true;
+                    continue;
+                }
+                if (arg == "list") {
+                    co_yield render_pattern_list();
+                    co_return;
+                }
+                if (arg.starts_with('-')) {
+                    std::string const help = render_help_overengineering();
+                    throw usage_error{"Unknown option: " + std::string(arg) + "\n", help};
+                }
+                if (is_known_pattern(arg)) {
+                    selected.push_back(arg);
+                } else {
+                    files.push_back(arg);
+                }
             }
-            if (is_number_flag(arg)) {
-                numbered = true;
-                continue;
+
+            if (selected.empty()) {
+                selected.emplace_back("general");
             }
-            if (arg == "list") {
-                co_yield render_pattern_list();
-                co_return;
+
+            std::string output;
+            for (auto const& pattern : selected) {
+                output += pattern_text(pattern);
+                output += "\n\n";
             }
-            if (arg.starts_with('-')) {
-                std::string help = render_help_overengineering();
-                throw usage_error{"Unknown option: " + std::string(arg) + "\n", help};
+
+            std::string error;
+            for (auto const& arg : files) {
+                std::filesystem::path const file(arg);
+                if (std::filesystem::is_regular_file(file)) {
+                    auto const        name   = file.filename().string();
+                    std::string const header = std::format("File: {}\n\n", name);
+                    std::string const body   = fenced_file_body(
+                      infer_lang(file),
+                      number_lines(head_spec.empty() ? read_file(file) : run_head(head_spec, file), numbered));
+                    output += render_file_block(name, header, body, {}, context.api_mode());
+                } else {
+                    error += std::format("Warning: File '{}' not found or is not a regular file.\n", std::string(arg));
+                }
             }
-            if (is_known_pattern(arg)) {
-                selected.push_back(arg);
-            } else {
-                files.push_back(arg);
-            }
+
+            co_yield output;
+            context.diagnostic_buffer() = std::move(error);
         }
 
-        if (selected.empty()) {
-            selected.emplace_back("general");
-        }
-
-        std::string output;
-        for (auto const& pattern : selected) {
-            output += pattern_text(pattern);
-            output += "\n\n";
-        }
-
-        std::string error;
-        for (auto const& arg : files) {
-            std::filesystem::path file(arg);
-            if (std::filesystem::is_regular_file(file)) {
-                auto const        name   = file.filename().string();
-                std::string const header = std::format("File: {}\n\n", name);
-                std::string const body   = fenced_file_body(
-                  infer_lang(file),
-                  number_lines(head_spec.empty() ? read_file(file) : run_head(head_spec, file), numbered));
-                output += render_file_block(name, header, body, {}, context.api_mode());
-            } else {
-                error += std::format("Warning: File '{}' not found or is not a regular file.\n", std::string(arg));
-            }
-        }
-
-        co_yield output;
-        context.diagnostic_buffer() = std::move(error);
-    }
-
-    static std::string render_help_overengineering() {
-        std::string out;
-        out += file_usage_help("overengineering", "[FILE...]", "", "[PATTERN...]");
-        out += R"EOF(       prompt overengineering list
+        static std::string render_help_overengineering() {
+            std::string out;
+            out += file_usage_help("overengineering", "[FILE...]", "", "[PATTERN...]");
+            out += R"EOF(       prompt overengineering list
 
 Critique code for over-engineering patterns.
 
@@ -249,25 +251,26 @@ Patterns:
 
 Options:
 )EOF";
-        out += file_options_help("the embedded context");
-        return out;
-    }
+            out += file_options_help("the embedded context");
+            return out;
+        }
 
-    // The pattern names overengineering.sh accepts (plus its `list` subcommand),
-    // completed as the first positional argument.
-    static void complete_overengineering(completion_request const& req, std::ostream& os) {
-        if (!req.prior_args.empty()) {
-            return;
-        }
-        if (dana::completion::matches(req.prefix, "list")) {
-            dana::completion::write_item(os, "list", "List the available patterns");
-        }
-        for (auto const& pattern : kPatterns) {
-            if (dana::completion::matches(req.prefix, pattern.name)) {
-                dana::completion::write_item(os, pattern.name, {});
+        // The pattern names overengineering.sh accepts (plus its `list` subcommand),
+        // completed as the first positional argument.
+        static void complete_overengineering(completion_request const& req, std::ostream& out) {
+            if (!req.prior_args.empty()) {
+                return;
+            }
+            if (dana::completion::matches(req.prefix, "list")) {
+                dana::completion::write_item(out, "list", "List the available patterns");
+            }
+            for (auto const& pattern : kPatterns) {
+                if (dana::completion::matches(req.prefix, pattern.name)) {
+                    dana::completion::write_item(out, pattern.name, {});
+                }
             }
         }
-    }
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

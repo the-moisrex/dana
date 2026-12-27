@@ -294,29 +294,29 @@ namespace dana {
         nlohmann::ordered_json native_tool_object(tool_descriptor const& desc, catalog_context const& ctx) {
             if (!desc.remote_input_schema_json.empty()) {
                 return nlohmann::ordered_json{
-                  {    "type","function"         },
-                  {"function",
-                   {
-                   {"name", desc.name},
-                   {"description", tool_description(desc, ctx)},
-                   {"parameters", schema_normalize::normalize(nlohmann::json::parse(desc.remote_input_schema_json))},
-                   }},
+                  {"type", "function"},
+                  {
+                   "function", {
+                      {"name", desc.name},
+                      {"description", tool_description(desc, ctx)},
+                      {"parameters", schema_normalize::normalize(nlohmann::json::parse(desc.remote_input_schema_json))},
+                    }, },
                 };
             }
             nlohmann::ordered_json const schema =
               schema::input_to_json(desc.name, tool_description(desc, ctx), input_for(desc));
             return nlohmann::ordered_json{
-              {    "type","function"     },
-              {"function",
-               {
-               {"name", schema.at("name")},
-               {"description", schema.at("description")},
-               {"parameters", schema.at("input")},
-               }},
+              {"type", "function"},
+              {
+               "function", {
+                  {"name", schema.at("name")},
+                  {"description", schema.at("description")},
+                  {"parameters", schema.at("input")},
+                }, },
             };
         }
 
-        std::string render_chat_preamble() {
+        std::string_view render_chat_preamble() {
             return R"EOF(# Tools
 
 Call a tool with a fenced ```json block:
@@ -356,101 +356,99 @@ without a tool block.
 )EOF";
         }
 
-    } // namespace
+        static node_task execute_tools() {
+            tools_options const opts = parse_args();
 
-    static node_task execute_tools() {
-        tools_options const opts = parse_args();
+            // The catalog decision context: the session's facts are the only dynamic
+            // input (a session publishes `tool_extra` / `tool_exclude`, and a tool's
+            // availability hook may read them).
+            catalog_context const ctx{
+              .session_id = {},
+              .workspace  = context.env().working_dir.string(),
+              .prior      = &context.prior(),
+              .granted    = context.granted(),
+            };
+            auto const extra    = context.prior().get(fact_keys::tool_extra);
+            auto const excluded = context.prior().get(fact_keys::tool_exclude);
 
-        // The catalog decision context: the session's facts are the only dynamic
-        // input (a session publishes `tool_extra` / `tool_exclude`, and a tool's
-        // availability hook may read them).
-        catalog_context const ctx{
-          .session_id = {},
-          .workspace  = context.env().working_dir.string(),
-          .prior      = &context.prior(),
-          .granted    = context.granted(),
-        };
-        auto const extra    = context.prior().get(fact_keys::tool_extra);
-        auto const excluded = context.prior().get(fact_keys::tool_exclude);
-
-        std::vector<tool_descriptor const*> prompts;
-        auto                                add_desc = [&](tool_descriptor const& desc) {
-            if (!selected(opts, desc, ctx, extra, excluded)) {
-                return;
-            }
-            // The chat/native faces only advertise callable tools: a prompt
-            // without an input schema cannot be executed from a JSON call.
-            // An MCP tool carries its remote schema instead.
-            if (opts.who != audience::human && !desc.input && desc.remote_input_schema_json.empty()) {
-                return;
-            }
-            prompts.push_back(&desc);
-        };
-        for (auto const& desc : all_tools()) {
-            add_desc(desc);
-        }
-        for (auto const* desc : dynamic_tools()) {
-            add_desc(*desc);
-        }
-        std::sort(prompts.begin(), prompts.end(), tool_descriptor_less);
-
-        std::string out;
-        if (opts.who == audience::chat) {
-            out += render_chat_preamble();
-        }
-
-        if (opts.who == audience::native) {
-            // The native transport sends this array as the request's `tools`.
-            nlohmann::ordered_json array = nlohmann::ordered_json::array();
-            for (auto const* desc : prompts) {
-                array.push_back(native_tool_object(*desc, ctx));
-            }
-            out += array.dump(-1);
-            out += '\n';
-        } else if (opts.how == format::json) {
-            nlohmann::ordered_json array = nlohmann::ordered_json::array();
-            for (auto const* desc : prompts) {
-                array.push_back(tool_object(*desc, ctx));
-            }
-            // The chat catalog is machine-facing: one compact line, no indentation.
-            // A human preview (`prompt tools --format json`) stays pretty-printed.
-            out += array.dump(opts.who == audience::chat ? -1 : 2);
-            out += '\n';
-        } else if (opts.how == format::names) {
-            for (auto const* desc : prompts) {
-                out += desc->name;
-                out += '\n';
-            }
-        } else if (opts.compact) {
-            for (auto const* desc : prompts) {
-                out += desc->name;
-                out += " [";
-                out += to_string(desc->category);
-                out += "] ";
-                out += desc->summary;
-                out += '\n';
-            }
-        } else {
-            for (auto const* desc : prompts) {
-                if (!desc->remote_input_schema_json.empty()) {
-                    out += "## ";
-                    out += desc->name;
-                    out += "\n\n";
-                    out += tool_description(*desc, ctx);
-                    out += "\n\n";
-                    out += desc->remote_input_schema_json;
-                    out += "\n\n";
-                    continue;
+            std::vector<tool_descriptor const*> prompts;
+            auto const                          add_desc = [&](tool_descriptor const& desc) {
+                if (!selected(opts, desc, ctx, extra, excluded)) {
+                    return;
                 }
-                out += schema::to_markdown(desc->name, tool_description(*desc, ctx), input_for(*desc));
-                out += '\n';
+                // The chat/native faces only advertise callable tools: a prompt
+                // without an input schema cannot be executed from a JSON call.
+                // An MCP tool carries its remote schema instead.
+                if (opts.who != audience::human && !desc.input && desc.remote_input_schema_json.empty()) {
+                    return;
+                }
+                prompts.push_back(&desc);
+            };
+            for (auto const& desc : all_tools()) {
+                add_desc(desc);
             }
-        }
-        co_yield out;
-    }
+            for (auto const* desc : dynamic_tools()) {
+                add_desc(*desc);
+            }
+            std::sort(prompts.begin(), prompts.end(), tool_descriptor_less);
 
-    constexpr std::string_view help_tools =
-      R"HELP(Usage: prompt tools [--category NAME[,NAME...]] [--only NAME[,NAME...]]
+            std::string out;
+            if (opts.who == audience::chat) {
+                out += render_chat_preamble();
+            }
+
+            if (opts.who == audience::native) {
+                // The native transport sends this array as the request's `tools`.
+                nlohmann::ordered_json array = nlohmann::ordered_json::array();
+                for (auto const* desc : prompts) {
+                    array.push_back(native_tool_object(*desc, ctx));
+                }
+                out += array.dump(-1);
+                out += '\n';
+            } else if (opts.how == format::json) {
+                nlohmann::ordered_json array = nlohmann::ordered_json::array();
+                for (auto const* desc : prompts) {
+                    array.push_back(tool_object(*desc, ctx));
+                }
+                // The chat catalog is machine-facing: one compact line, no indentation.
+                // A human preview (`prompt tools --format json`) stays pretty-printed.
+                out += array.dump(opts.who == audience::chat ? -1 : 2);
+                out += '\n';
+            } else if (opts.how == format::names) {
+                for (auto const* desc : prompts) {
+                    out += desc->name;
+                    out += '\n';
+                }
+            } else if (opts.compact) {
+                for (auto const* desc : prompts) {
+                    out += desc->name;
+                    out += " [";
+                    out += to_string(desc->category);
+                    out += "] ";
+                    out += desc->summary;
+                    out += '\n';
+                }
+            } else {
+                for (auto const* desc : prompts) {
+                    if (!desc->remote_input_schema_json.empty()) {
+                        out += "## ";
+                        out += desc->name;
+                        out += "\n\n";
+                        out += tool_description(*desc, ctx);
+                        out += "\n\n";
+                        out += desc->remote_input_schema_json;
+                        out += "\n\n";
+                        continue;
+                    }
+                    out += schema::to_markdown(desc->name, tool_description(*desc, ctx), input_for(*desc));
+                    out += '\n';
+                }
+            }
+            co_yield out;
+        }
+
+        constexpr std::string_view help_tools =
+          R"HELP(Usage: prompt tools [--category NAME[,NAME...]] [--only NAME[,NAME...]]
                     [--exclude NAME[,NAME...]] [--compact]
                     [--for human|chat|native] [--format markdown|json|names]
 
@@ -487,6 +485,7 @@ See also: `.list` (short descriptions), `.list.tools` (full help),
 `.tools.run` (execute the tool calls in an AI answer), and `.compress.list`.
 
 )HELP";
+    } // namespace
 
     DANA_TOOL({
       .name           = "tools",

@@ -84,7 +84,7 @@ namespace dana {
             bool              skip_signature = false;
             std::vector<char> blocks; // 'e' = `.each` body, 'f' = `.func` body
 
-            auto is_function = [&](std::string_view name) {
+            auto const is_function = [&](std::string_view name) {
                 return std::ranges::find(functions, name) != functions.end();
             };
 

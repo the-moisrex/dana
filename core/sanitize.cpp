@@ -50,9 +50,11 @@ namespace dana::sanitize {
                     // Escaping keeps a hostile environment from aborting the
                     // dispatcher, and a pattern that still cannot compile is skipped.
                     try {
-                        built.push_back({.pattern     = std::regex(std::string(pattern)),
-                                         .replacement = std::move(replacement),
-                                         .privacy     = privacy});
+                        built.push_back({
+                          .pattern     = std::regex(std::string(pattern)),
+                          .replacement = std::move(replacement),
+                          .privacy     = privacy,
+                        });
                     } catch (...) { // NOLINT(bugprone-empty-catch) — uncompilable pattern: ignored.
                     }
                 };
@@ -94,25 +96,29 @@ namespace dana::sanitize {
 
     } // namespace
 
-    static std::string clean_privacy_impl(std::string_view const input, bool* redacted) {
-        std::string output(input);
-        bool        privacy_hit = false;
-        for (auto const& rule : redaction_rules()) {
-            std::string replaced = std::regex_replace(output, rule.pattern, rule.replacement);
-            if (replaced == output) {
-                continue;
+    namespace {
+
+        std::string clean_privacy_impl(std::string_view const input, bool* redacted) {
+            std::string output(input);
+            bool        privacy_hit = false;
+            for (auto const& rule : redaction_rules()) {
+                std::string replaced = std::regex_replace(output, rule.pattern, rule.replacement);
+                if (replaced == output) {
+                    continue;
+                }
+                output = std::move(replaced);
+                if (rule.privacy) {
+                    privacy_hit = true;
+                }
             }
-            output = std::move(replaced);
-            if (rule.privacy) {
-                privacy_hit = true;
+
+            if (redacted != nullptr) {
+                *redacted = privacy_hit;
             }
+            return output;
         }
 
-        if (redacted != nullptr) {
-            *redacted = privacy_hit;
-        }
-        return output;
-    }
+    } // namespace
 
     std::string clean_privacy(std::string_view const input) {
         return clean_privacy_impl(input, nullptr);

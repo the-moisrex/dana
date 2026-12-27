@@ -63,7 +63,7 @@ int main() {
     // The header value is base64 of the compact JSON the site expects.
     std::string const header = dana::ai::pow::deepseek_response("salt", challenge, "sig", 0, "/api/v0/chat/completion");
     check(!header.empty(), "response header is not empty");
-    check(header.find('{') == std::string::npos, "response header is base64, not raw JSON");
+    check(!header.contains('{'), "response header is base64, not raw JSON");
 
     if (failures != 0) {
         std::println(stderr, "{} failure(s)", failures);

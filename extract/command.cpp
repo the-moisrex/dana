@@ -24,7 +24,7 @@ namespace dana::extract {
         }
 
         std::vector<match> run_command(std::string_view text, std::string_view qualifier) {
-            auto               blocks = parse_document(text, "");
+            auto const         blocks = parse_document(text, "");
             std::vector<block> derived;
             for (auto const& b : blocks) {
                 if (b.kind != "code") {

@@ -54,7 +54,7 @@ int main() {
         std::vector<dana::co_task<int>> tasks;
         tasks.push_back(delayed(exec, 1, 5ms, ran_a));
         tasks.push_back(delayed(exec, 2, 1ms, ran_b));
-        auto run = [&]() -> dana::co_task<std::vector<std::optional<int>>> {
+        auto const run = [&] -> dana::co_task<std::vector<std::optional<int>>> {
             auto values = co_await dana::async::when_all<int>(std::move(tasks));
             co_return values;
         };
@@ -69,7 +69,7 @@ int main() {
         std::vector<dana::co_task<int>> tasks;
         tasks.push_back(delayed(exec, 10, 20ms, ran_a));
         tasks.push_back(delayed(exec, 20, 1ms, ran_b));
-        auto run = [&]() -> dana::co_task<std::vector<std::optional<int>>> {
+        auto const run = [&] -> dana::co_task<std::vector<std::optional<int>>> {
             auto values = co_await dana::async::when_all<int>(std::move(tasks));
             co_return values;
         };
@@ -93,7 +93,7 @@ int main() {
         std::vector<dana::co_task<int>> tasks;
         tasks.push_back(observe_cancel(exec, cancel.token()));
         tasks.push_back(delayed(exec, 99, 1ms, ran_loser));
-        auto run = [&]() -> dana::co_task<std::size_t> {
+        auto const run = [&] -> dana::co_task<std::size_t> {
             co_return co_await dana::async::when_any<int>(std::move(tasks), &cancel);
         };
         auto task = run();
@@ -104,7 +104,7 @@ int main() {
                 exec.run_once(5);
             }
         }
-        auto index = task.await_resume();
+        auto const index = task.await_resume();
         check(index == 1, "when_any returns the first completed index");
         check(cancel.cancelled(), "when_any cancels the remaining children");
     }
@@ -115,7 +115,7 @@ int main() {
         std::vector<dana::co_task<int>> tasks;
         tasks.push_back(fail_after(exec, 1ms));
         tasks.push_back(observe_cancel(exec, cancel.token()));
-        auto run = [&]() -> dana::co_task<int> {
+        auto const run = [&] -> dana::co_task<int> {
             auto values = co_await dana::async::when_all<int>(std::move(tasks), &cancel);
             co_return values[0].value_or(0);
         };

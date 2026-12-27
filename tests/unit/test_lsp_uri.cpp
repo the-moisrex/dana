@@ -24,7 +24,7 @@ namespace {
     void test_percent_round_trip() {
         std::string const original = "a b#c%d?e";
         auto const        encoded  = percent_encode(original);
-        check(encoded.find(' ') == std::string::npos, "spaces are encoded");
+        check(!encoded.contains(' '), "spaces are encoded");
         check(percent_decode(encoded) == original, "percent decoding reverses encoding");
     }
 
@@ -34,21 +34,28 @@ namespace {
         check(uri.starts_with("file:///"), "an absolute path becomes a file URI");
         auto const back = uri_to_path(uri);
         check(back.has_value(), "the URI decodes");
-        check(*back == path, "the path survives the round trip");
+        if (back.has_value()) {
+            check(*back == path, "the path survives the round trip");
+        }
     }
 
     void test_spaces_and_unicode() {
         auto const path = std::filesystem::path("/tmp/dana/with space/naïve.cpp");
         auto const uri  = path_to_uri(path);
-        check(uri.find(' ') == std::string::npos, "a space is percent-encoded");
+        check(!uri.contains(' '), "a space is percent-encoded");
         auto const back = uri_to_path(uri);
-        check(back.has_value() && *back == path, "a path with spaces and UTF-8 survives");
+        check(back.has_value(), "a path with spaces and UTF-8 survives");
+        if (back.has_value()) {
+            check(*back == path, "a path with spaces and UTF-8 survives");
+        }
     }
 
     void test_localhost_authority() {
         auto const back = uri_to_path("file://localhost/tmp/x.cpp");
         check(back.has_value(), "localhost is accepted");
-        check(*back == std::filesystem::path("/tmp/x.cpp"), "the localhost authority is dropped");
+        if (back.has_value()) {
+            check(*back == std::filesystem::path("/tmp/x.cpp"), "the localhost authority is dropped");
+        }
     }
 
     void test_non_file_uri() {

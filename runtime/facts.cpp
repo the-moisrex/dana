@@ -46,7 +46,7 @@ namespace dana {
            {fact_keys::commit_apply, "commit.apply"},
            {fact_keys::commit_paths, "commit.paths"},
            {fact_keys::agent, "agent"},
-           }
+           },
         };
 
         [[nodiscard]] std::string_view name_of(fact_keys const key) {

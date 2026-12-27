@@ -1,8 +1,8 @@
 #include "../../core/fs.hpp"
 
-#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <print>
 #include <string>
@@ -23,11 +23,8 @@ namespace {
     }
 
     void make_tool(fs::path const& p) {
-        std::FILE* f = std::fopen(p.c_str(), "w");
-        if (f != nullptr) {
-            std::fputs("#!/bin/sh\nexit 0\n", f);
-            std::fclose(f);
-        }
+        std::ofstream out(p);
+        out << "#!/bin/sh\nexit 0\n";
         fs::permissions(p, fs::perms::owner_all, fs::perm_options::replace);
     }
 
@@ -36,54 +33,55 @@ namespace {
     // fell back to a bare name, which callers then opened with `python3 <tool>`
     // relative to the cwd (e.g. `python3: can't open file '.../tse'`).
     void test_installed_layout(fs::path const& root) {
-        auto bin = root / "installed" / "bin";
+        auto const bin = root / "installed" / "bin";
         fs::create_directories(bin);
-        auto tool = bin / "prompttesttool";
+        auto const tool = bin / "prompttesttool";
         make_tool(tool);
 
-        auto got = bin_tool("prompttesttool", bin / "prompt", std::nullopt);
+        auto const got = bin_tool("prompttesttool", bin / "prompt", std::nullopt);
         check(got == tool, "installed layout: tool is a sibling of the binary");
     }
 
     void test_build_layout(fs::path const& root) {
-        auto exe_dir = root / "buildrepo" / "prompts" / "build";
+        auto const exe_dir = root / "buildrepo" / "prompts" / "build";
         fs::create_directories(exe_dir);
-        auto bin = root / "buildrepo" / "bin";
+        auto const bin = root / "buildrepo" / "bin";
         fs::create_directories(bin);
-        auto tool = bin / "prompttesttool";
+        auto const tool = bin / "prompttesttool";
         make_tool(tool);
 
-        auto got = bin_tool("prompttesttool", exe_dir / "prompt", std::nullopt);
+        auto const got = bin_tool("prompttesttool", exe_dir / "prompt", std::nullopt);
         check(got == tool, "build layout: exe_dir/../../bin is searched");
     }
 
     void test_git_root(fs::path const& root) {
-        auto exe_dir = root / "elsewhere";
+        auto const exe_dir = root / "elsewhere";
         fs::create_directories(exe_dir);
-        auto git_root = root / "gitrepo";
+        auto const git_root = root / "gitrepo";
         fs::create_directories(git_root / "bin");
-        auto tool = git_root / "bin" / "prompttesttool";
+        auto const tool = git_root / "bin" / "prompttesttool";
         make_tool(tool);
 
-        auto got = bin_tool("prompttesttool", exe_dir / "prompt", git_root);
+        auto const got = bin_tool("prompttesttool", exe_dir / "prompt", git_root);
         check(got == tool, "git_root/bin is searched");
     }
 
     void test_path_fallback(fs::path const& root) {
         // No bin/ dir near the executable or the cwd: the PATH entry must come
         // back absolute, so `python3 <tool>` opens it instead of looking in cwd.
-        auto path_dir = root / "pathdir";
+        auto const path_dir = root / "pathdir";
         fs::create_directories(path_dir);
-        auto tool = path_dir / "prompttesttool";
+        auto const tool = path_dir / "prompttesttool";
         make_tool(tool);
 
-        auto exe_dir = root / "nobindir";
+        auto const exe_dir = root / "nobindir";
         fs::create_directories(exe_dir);
 
-        std::string const saved = std::getenv("PATH") != nullptr ? std::getenv("PATH") : "";
-        std::string const path  = path_dir.string();
+        char const* const env_path = std::getenv("PATH");
+        std::string const saved    = env_path != nullptr ? env_path : "";
+        std::string const path     = path_dir.string();
         ::setenv("PATH", path.c_str(), 1);
-        auto got = bin_tool("prompttesttool", exe_dir / "prompt", std::nullopt);
+        auto const got = bin_tool("prompttesttool", exe_dir / "prompt", std::nullopt);
         ::setenv("PATH", saved.c_str(), 1);
 
         check(got.is_absolute(), "path fallback: result is absolute");
@@ -91,14 +89,14 @@ namespace {
     }
 
     void test_missing_returns_bare() {
-        auto got = bin_tool("prompttesttool-missing", {}, std::nullopt);
+        auto const got = bin_tool("prompttesttool-missing", {}, std::nullopt);
         check(got == fs::path("prompttesttool-missing"), "missing tool: falls back to the bare name");
     }
 
 } // namespace
 
 int main() {
-    auto            root = fs::temp_directory_path() / ("prompt-test-fs-" + std::to_string(::getpid()));
+    auto const      root = fs::temp_directory_path() / ("prompt-test-fs-" + std::to_string(::getpid()));
     std::error_code ec;
     fs::remove_all(root, ec);
     fs::create_directories(root, ec);
@@ -112,7 +110,7 @@ int main() {
     fs::remove_all(root, ec);
 
     if (failures == 0) {
-        std::printf("all fs tests passed\n");
+        std::println("all fs tests passed");
         return 0;
     }
     return 1;

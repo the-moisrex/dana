@@ -49,7 +49,7 @@ namespace {
 
     void test_sink_double_dash() {
         std::array<std::string_view, 3> args   = {"--", "--with-context", "x"};
-        auto                            parsed = parse_sink_args(text::string_views(args.data(), args.size()));
+        auto const                      parsed = parse_sink_args(text::string_views(args.data(), args.size()));
         check(parsed.error.empty(), "sink --: no error");
         check(!parsed.options.with_context, "sink --: stops sink-flag parsing");
         check(parsed.rest.size() == 3, "sink --: everything after -- is kept");
@@ -87,7 +87,7 @@ int main() {
     test_sink_head_trim();
 
     if (failures == 0) {
-        std::printf("all sink tests passed\n");
+        std::println("all sink tests passed");
         return 0;
     }
     return 1;

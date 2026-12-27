@@ -28,7 +28,7 @@
 
 namespace dana {
     struct basic_context;
-}
+} // namespace dana
 
 namespace dana::agents {
 
@@ -39,10 +39,13 @@ namespace dana::agents {
     };
 
     struct [[nodiscard]] agent_session {
-        agent_session(agent_flags flags);
+        explicit agent_session(agent_flags flags);
 
         agent_session(agent_session const&)            = delete;
         agent_session& operator=(agent_session const&) = delete;
+        agent_session(agent_session&&)                 = delete;
+        agent_session& operator=(agent_session&&)      = delete;
+        ~agent_session()                               = default;
 
         // Resolve the provider, parse its options and prepare the display. Returns
         // false when `--list` or `--print-session` answered without a session.
@@ -62,11 +65,11 @@ namespace dana::agents {
         void run_single_turn();
 
         // One provider turn, including chat handoff and fallback-model retry.
-        ai::turn_result           turn(std::string_view prompt);
-        void                      after_turn();
-        void                      save();
-        void                      set_final_step(bool final);
-        [[nodiscard]] std::string pending_background() const;
+        ai::turn_result                  turn(std::string_view prompt);
+        void                             after_turn();
+        void                             save();
+        void                             set_final_step(bool final);
+        [[nodiscard]] static std::string pending_background();
 
         [[nodiscard]] loop_options        make_loop_options() const;
         [[nodiscard]] resolved_permission resolve(permission_gate gate);

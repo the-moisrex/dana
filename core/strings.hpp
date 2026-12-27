@@ -173,7 +173,7 @@ namespace dana::text {
             func{inp_func} {}
 
         constexpr SV operator*() const noexcept {
-            return func(base, index);
+            return func(base, static_cast<difference_type>(index));
         }
 
         constexpr SV operator[](difference_type n) const noexcept {
@@ -309,13 +309,13 @@ namespace dana::text {
                        requires(R& rng) { std::size(rng); }
         constexpr explicit(false) basic_string_views(R& rng)
           noexcept(noexcept(std::data(rng)) && noexcept(static_cast<index_type>(std::size(rng))))
-          : base(std::data(rng)),
-            m_size(static_cast<index_type>(std::size(rng))),
+          : base(static_cast<void const*>(std::data(rng))),
+            m_size(static_cast<size_type>(std::size(rng))),
             ops(ops_for<T>) {}
 
         template <typename P = iterator, typename T = std::remove_cvref_t<std::remove_pointer_t<P>>>
         constexpr basic_string_views(P const begin, size_type const len) noexcept
-          : base(begin),
+          : base(static_cast<void const*>(begin)),
             m_size(len),
             ops(ops_for<T>) {}
 
@@ -362,7 +362,7 @@ namespace dana::text {
 
         [[nodiscard]] string_view_type back() const noexcept {
             assert(m_size > 0);
-            return ops.read(base, m_size - 1);
+            return ops.read(base, static_cast<index_type>(m_size - 1));
         }
 
         [[nodiscard]] string_view_type front() const noexcept {

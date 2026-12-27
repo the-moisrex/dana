@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,9 +35,9 @@ namespace dana {
                     std::optional<std::size_t> remaining;
                     bool                       stopped = false;
                 };
-                auto state = std::make_shared<head_state>();
+                auto const state = std::make_shared<head_state>();
                 if (auto const head = context.head_lines()) {
-                    state->remaining = *head;
+                    state->remaining = head;
                     state->stopped   = *head == 0;
                 }
                 return [state](output_stream const stream, std::string& chunk) {
@@ -109,13 +110,13 @@ namespace dana {
     }
 
     void invocation_hooks::apply_input(std::string& text) {
-        for (auto& filter : m_input) {
+        for (auto const& filter : m_input) {
             filter(text);
         }
     }
 
     void invocation_hooks::apply_output(output_stream const stream, std::string& chunk) {
-        for (auto& filter : m_output) {
+        for (auto const& filter : m_output) {
             filter(stream, chunk);
         }
     }
@@ -129,10 +130,9 @@ namespace dana {
     }
 
     void run_tool_post() {
-        auto const& all = hooks().tool_hooks;
-        for (auto it = all.rbegin(); it != all.rend(); ++it) {
-            if (it->post != nullptr) {
-                it->post();
+        for (auto const& hook : hooks().tool_hooks | std::views::reverse) {
+            if (hook.post != nullptr) {
+                hook.post();
             }
         }
     }

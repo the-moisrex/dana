@@ -116,11 +116,12 @@ namespace dana {
             if (!ignore_case) {
                 return haystack.contains(needle);
             }
-            auto const* it =
-              std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end(), [](char a, char b) {
-                  return std::tolower(static_cast<std::uint8_t>(a)) == std::tolower(static_cast<std::uint8_t>(b));
+            auto const* iterator =
+              std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end(), [](char left, char right) {
+                  return std::tolower(static_cast<std::uint8_t>(left)) ==
+                         std::tolower(static_cast<std::uint8_t>(right));
               });
-            return it != haystack.end();
+            return iterator != haystack.end();
         }
 
         std::vector<std::string_view> lines_of(std::string_view text) {
@@ -248,8 +249,8 @@ namespace dana {
                           .terminal = run.terminal,
                         };
                         auto const from = i > opts.context ? i - opts.context : 0;
-                        auto const to   = std::min(lines.size(), i + opts.context + 1);
-                        for (std::size_t j = from; j < to; ++j) {
+                        auto const end  = std::min(lines.size(), i + opts.context + 1);
+                        for (std::size_t j = from; j < end; ++j) {
                             entry.context.emplace_back(lines[j]);
                         }
                         hits.push_back(std::move(entry));
@@ -344,7 +345,7 @@ Examples:
 
     } // namespace
 
-    void complete_find(completion_request const& request, std::ostream& out) {
+    static void complete_find(completion_request const& request, std::ostream& out) {
         static constexpr std::array<std::string_view, 4> kDurations{"1d", "7d", "30d", "90d"};
         if (completion::write_values_after_flag(out, request, "--since", kDurations)) {
             return;

@@ -28,9 +28,9 @@ namespace dana {
         std::string now_iso(std::chrono::system_clock::time_point when) {
             auto const value = std::chrono::system_clock::to_time_t(when);
             std::tm    local{};
-            localtime_r(&value, &local);
+            (void) localtime_r(&value, &local);
             std::array<char, 32> buffer{};
-            std::strftime(buffer.data(), buffer.size(), "%Y-%m-%dT%H:%M:%S", &local);
+            (void) std::strftime(buffer.data(), buffer.size(), "%Y-%m-%dT%H:%M:%S", &local);
             return {buffer.data()};
         }
 
@@ -145,7 +145,7 @@ namespace dana {
             if (!turn) {
                 return std::nullopt;
             }
-            auto segments = state::turn_segments(turn->id, error);
+            auto const segments = state::turn_segments(turn->id, error);
             return to_run(*turn, segments);
         }
 
@@ -221,7 +221,7 @@ namespace dana {
         std::vector<stored_run> runs;
         std::string             error;
         for (auto const& turn : all_turns()) {
-            auto segments = state::turn_segments(turn.id, error);
+            auto const segments = state::turn_segments(turn.id, error);
             runs.push_back(to_run(turn, segments));
         }
         return runs;
@@ -443,10 +443,9 @@ namespace dana {
         (void) state::purge(0, max_runs, error);
     }
 
-    recorder::recorder(info const& run_info) : info_(run_info) {
+    recorder::recorder(info const& run_info) : info_(run_info), active_(dana::enabled()) {
         // Qualified: the unqualified `enabled()` inside a member would resolve to
         // the member function of the same name (which just returns `active_`).
-        active_ = dana::enabled();
         if (active_ && root().empty()) {
             active_ = false;
         }
@@ -578,7 +577,7 @@ namespace dana {
             return;
         }
 
-        auto clean_args = [](text::string_views args) {
+        auto const clean_args = [](text::string_views args) {
             std::vector<std::string> out;
             out.reserve(args.size());
             for (auto const& arg : args) {
@@ -696,9 +695,9 @@ namespace dana {
     std::string format_time(std::int64_t epoch_seconds) {
         auto const value = static_cast<std::time_t>(epoch_seconds);
         std::tm    local{};
-        localtime_r(&value, &local);
+        (void) localtime_r(&value, &local);
         std::array<char, 32> buffer{};
-        std::strftime(buffer.data(), buffer.size(), "%Y-%m-%d %H:%M:%S", &local);
+        (void) std::strftime(buffer.data(), buffer.size(), "%Y-%m-%d %H:%M:%S", &local);
         return {buffer.data()};
     }
 

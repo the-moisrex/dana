@@ -58,7 +58,7 @@ namespace dana::ai {
         std::string title_of(std::string_view prompt) {
             std::string text;
             bool        space = false;
-            for (char c : prompt) {
+            for (char const c : prompt) {
                 if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
                     space = !text.empty();
                     continue;
@@ -151,16 +151,17 @@ namespace dana::ai {
             std::string org_uuid(std::vector<std::pair<std::string, std::string>> const& headers,
                                  session::match const&                                   match);
 
-            json create_chat(std::vector<std::pair<std::string, std::string>> const& headers,
-                             std::string_view                                        org,
-                             std::string_view                                        prompt);
-            json fetch_chat(std::vector<std::pair<std::string, std::string>> const& headers,
-                            std::string_view                                        org,
-                            std::string_view                                        chat);
-            json upload(std::vector<std::pair<std::string, std::string>> const& headers,
-                        std::string_view                                        org,
-                        std::string_view                                        chat,
-                        attachment const&                                       file);
+            [[nodiscard]] json create_chat(std::vector<std::pair<std::string, std::string>> const& headers,
+                                           std::string_view                                        org,
+                                           std::string_view                                        prompt) const;
+            [[nodiscard]] json fetch_chat(std::vector<std::pair<std::string, std::string>> const& headers,
+                                          std::string_view                                        org,
+                                          std::string_view                                        chat) const;
+            [[nodiscard]] json upload(
+              std::vector<std::pair<std::string, std::string>> const& headers,
+              std::string_view                                        org,
+              std::string_view                                        chat,
+              attachment const&                                       file) const;
 
             [[nodiscard]] std::string_view origin() const {
                 return info_.origin;
@@ -236,15 +237,18 @@ namespace dana::ai {
         json claude_provider::create_chat(
           std::vector<std::pair<std::string, std::string>> const& headers,
           std::string_view                                        org,
-          std::string_view                                        prompt) {
+          std::string_view                                        prompt) const {
             http_request request;
-            request.url       = info_.origin + replace_all(std::string(kChatsPath), "{org}", org);
-            request.method    = "POST";
-            request.json_body = json{
-              {"uuid",uuid4()                      },
-              {"name",
-               title_of(prompt)}
-            }.dump(-1, ' ', false, json::error_handler_t::replace);
+            request.url    = info_.origin + replace_all(std::string(kChatsPath), "{org}", org);
+            request.method = "POST";
+            request.json_body =
+              json{
+                {"uuid", uuid4()},
+                {
+                 "name", title_of(prompt),
+                 },
+            }
+                .dump(-1, ' ', false, json::error_handler_t::replace);
             request.timeout_seconds = 60;
             apply_headers(request, headers);
             json data = request_json(request);
@@ -260,7 +264,7 @@ namespace dana::ai {
         json claude_provider::fetch_chat(
           std::vector<std::pair<std::string, std::string>> const& headers,
           std::string_view                                        org,
-          std::string_view                                        chat) {
+          std::string_view                                        chat) const {
             std::string path = replace_all(std::string(kChatPath), "{org}", org);
             path             = replace_all(std::move(path), "{chat}", chat);
             http_request request;
@@ -278,11 +282,11 @@ namespace dana::ai {
           std::vector<std::pair<std::string, std::string>> const& headers,
           std::string_view                                        org,
           std::string_view                                        chat,
-          attachment const&                                       file) {
+          attachment const&                                       file) const {
             std::string path = replace_all(std::string(kUploadPath), "{org}", org);
             path             = replace_all(std::move(path), "{chat}", chat);
-            std::vector<multipart_field> fields{
-              {"file", file.data, file.name, file.mime}
+            std::vector<multipart_field> const fields{
+              {.name = "file", .value = file.data, .filename = file.name, .content_type = file.mime},
             };
             std::string       content_type;
             std::string const body = encode_multipart(fields, content_type);
@@ -425,7 +429,7 @@ namespace dana::ai {
                 parent_uuid_ = assistant_uuid_.empty() ? parent_uuid_ : assistant_uuid_;
                 resume_      = json{
                   {"parent_message_uuid", parent_uuid_},
-                  {              "model",       model_}
+                  {              "model",       model_},
                 };
                 ++turns_;
                 record("user", prompt);

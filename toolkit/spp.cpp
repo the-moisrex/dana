@@ -120,10 +120,10 @@ namespace dana::toolkit {
         }
 
         [[nodiscard]] std::string strip_chars(std::string_view text, std::string_view chars) {
-            while (!text.empty() && chars.find(text.front()) != std::string_view::npos) {
+            while (!text.empty() && chars.contains(text.front())) {
                 text.remove_prefix(1);
             }
-            while (!text.empty() && chars.find(text.back()) != std::string_view::npos) {
+            while (!text.empty() && chars.contains(text.back())) {
                 text.remove_suffix(1);
             }
             return std::string(text);
@@ -304,7 +304,7 @@ namespace dana::toolkit {
         [[nodiscard]] std::filesystem::path make_temp_tu(std::filesystem::path const& header,
                                                          std::string_view             language) {
             static std::atomic<unsigned> counter{0};
-            auto const                   suffix = language == "c++" ? ".cpp" : ".c";
+            auto const* const            suffix = language == "c++" ? ".cpp" : ".c";
             auto const                   path =
               std::filesystem::temp_directory_path() /
               std::format("prompt-spp-{}-{}{}", static_cast<long>(::getpid()), counter.fetch_add(1), suffix);

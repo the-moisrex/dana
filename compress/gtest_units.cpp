@@ -261,7 +261,7 @@ namespace dana::compress {
                 }
                 cursor = tc.body_close;
             }
-            out.append(r.text.data() + cursor, r.text.size() - cursor);
+            out += r.text.substr(cursor);
 
             outcome o;
             o.total    = count_lines(r.text);

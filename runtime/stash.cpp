@@ -44,7 +44,7 @@ namespace dana::stash {
             j["git_root"]   = value.git_root;
             json terminal_json{
               {"sid", value.terminal.sid},
-              {"tty", value.terminal.tty}
+              {"tty", value.terminal.tty},
             };
             if (!value.terminal.key.empty()) {
                 terminal_json["key"] = value.terminal.key;
@@ -117,7 +117,7 @@ namespace dana::stash {
             facts clean_facts;
             bool  facts_redacted = value.facts_redacted;
             for (auto const& entry : value.known.entries()) {
-                auto clean = sanitize::sanitize(entry.value);
+                auto const clean = sanitize::sanitize(entry.value);
                 if (clean.redacted) {
                     facts_redacted = true;
                 }
@@ -152,7 +152,7 @@ namespace dana::stash {
         facts sanitize_facts(facts const& source, bool& facts_redacted) {
             facts clean;
             for (auto const& entry : source.entries()) {
-                auto result = sanitize::sanitize(entry.value);
+                auto const result = sanitize::sanitize(entry.value);
                 if (result.redacted) {
                     facts_redacted = true;
                 }
@@ -181,9 +181,9 @@ namespace dana::stash {
         auto const        now   = std::chrono::system_clock::now();
         std::time_t const value = std::chrono::system_clock::to_time_t(now);
         std::tm           local{};
-        localtime_r(&value, &local);
+        (void) localtime_r(&value, &local);
         std::array<char, 32> buffer{};
-        std::strftime(buffer.data(), buffer.size(), "%Y-%m-%dT%H:%M:%S", &local);
+        (void) std::strftime(buffer.data(), buffer.size(), "%Y-%m-%dT%H:%M:%S", &local);
         return {buffer.data()};
     }
 
@@ -192,7 +192,7 @@ namespace dana::stash {
     }
 
     std::filesystem::path root() {
-        auto base = state::root();
+        auto const base = state::root();
         if (base.empty()) {
             return {};
         }
@@ -292,10 +292,10 @@ namespace dana::stash {
         };
 
         if (append || no_clobber) {
-            bool        refused = false;
-            std::string scope   = scope_key(here);
-            std::string dir     = here ? terminal::scope(terminal::current()) : std::string{};
-            bool const  ok      = state::stash_update(
+            bool              refused = false;
+            std::string const scope   = scope_key(here);
+            std::string const dir     = here ? terminal::scope(terminal::current()) : std::string{};
+            bool const        ok      = state::stash_update(
               scope,
               value.name,
               dir,
@@ -323,7 +323,7 @@ namespace dana::stash {
             return ok && !refused;
         }
 
-        record merged = sanitize_record(value);
+        record const merged = sanitize_record(value);
 
         state::stash_record stored;
         stored.name         = merged.name;
@@ -337,7 +337,7 @@ namespace dana::stash {
 
     std::vector<record> list(std::optional<bool> here, std::vector<std::string>& errors) {
         std::vector<record> out;
-        auto                scan = [&](bool scope) {
+        auto const          scan = [&](bool scope) {
             std::string error;
             for (auto const& stored : state::stash_list(scope_key(scope), error)) {
                 auto value = from_json(stored.data, stored.name, error);
@@ -375,7 +375,7 @@ namespace dana::stash {
             return false;
         }
 
-        auto remove_scope = [&](bool scope) {
+        auto const remove_scope = [&](bool scope) {
             std::string probe;
             if (!state::stash_get(scope_key(scope), name, probe)) {
                 return false;

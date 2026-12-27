@@ -167,10 +167,10 @@ namespace dana::tui {
           acp::token_usage const& usage) {
             std::vector<std::string> parts;
             if (!agent.empty()) {
-                parts.push_back(capitalize_first(agent));
+                parts.emplace_back(capitalize_first(agent));
             }
             if (!model.empty()) {
-                parts.push_back(std::string(model));
+                parts.emplace_back(model);
             }
             if (duration_ms >= 0) {
                 auto const text = format_duration(duration_ms);
@@ -1270,7 +1270,7 @@ namespace dana::tui {
         restore_workspace();
         if (tabs_.empty()) {
             std::string resolved_model;
-            auto const  identifier = client_->new_session(options_.cwd, error, agent_, &resolved_model);
+            auto const  identifier = client_->new_session(options_.cwd, error, agent_, &resolved_model, true);
             if (!identifier) {
                 add_entry(entry_kind::error, error);
                 status_ = "no session";
@@ -2430,13 +2430,9 @@ namespace dana::tui {
 
         // The "New session." placeholder belongs to an unused tab; the first
         // real submission replaces it with the conversation itself.
-        transcript_.erase(
-          std::remove_if(transcript_.begin(),
-                         transcript_.end(),
-                         [](entry const& item) {
-                             return item.kind == entry_kind::info && item.text == "New session.";
-                         }),
-          transcript_.end());
+        std::erase_if(transcript_, [](entry const& item) {
+            return item.kind == entry_kind::info && item.text == "New session.";
+        });
 
         // Give an untitled session a deterministic title from its first real
         // submission, so the tab strip and list are useful immediately. A
@@ -2526,8 +2522,8 @@ namespace dana::tui {
                 if (message.role != "user") {
                     continue;
                 }
-                auto const  data = nlohmann::json::parse(message.data, nullptr, false);
-                std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
+                auto const        data = nlohmann::json::parse(message.data, nullptr, false);
+                std::string const text = data.is_object() ? data.value("text", std::string{}) : std::string{};
                 if (!text.empty()) {
                     seed_history_use(history_entries_, text, message.time_created * 1000);
                 }
@@ -2553,8 +2549,8 @@ namespace dana::tui {
         std::vector<std::string> ordered;
         ordered.reserve(ranked.size());
         // The composer walks history from back() as the most preferred entry.
-        for (auto it = ranked.rbegin(); it != ranked.rend(); ++it) {
-            ordered.push_back(it->text);
+        for (auto const& it : std::views::reverse(ranked)) {
+            ordered.push_back(it.text);
         }
         composer_.history_set(std::move(ordered));
     }
@@ -3075,7 +3071,7 @@ namespace dana::tui {
                             }
                             std::string_view const command = trim_view(text);
                             last_user_cli                  = command == ".cli" || command.starts_with(".cli ") ||
-                                                             command.starts_with(".cli\t") || command.starts_with("!");
+                                                             command.starts_with(".cli\t") || command.starts_with('!');
                             value.kind                     = entry_kind::user;
                             value.text                     = std::move(text);
                         } else if (kind == "assistant") {
@@ -3146,7 +3142,7 @@ namespace dana::tui {
                 last_user                  = text;
                 std::string_view const cmd = trim_view(last_user);
                 last_user_cli =
-                  cmd == ".cli" || cmd.starts_with(".cli ") || cmd.starts_with(".cli\t") || cmd.starts_with("!");
+                  cmd == ".cli" || cmd.starts_with(".cli ") || cmd.starts_with(".cli\t") || cmd.starts_with('!');
                 if (!text.empty()) {
                     entry item;
                     item.kind = entry_kind::user;
@@ -3964,7 +3960,7 @@ namespace dana::tui {
         }
         if (!model_.empty()) {
             if (!provider_model.empty()) {
-                provider_model += "/";
+                provider_model += '/';
             }
             provider_model += model_;
         }
@@ -3992,8 +3988,7 @@ namespace dana::tui {
                     line.append(" · ", dim);
                 }
                 auto const percent = std::clamp(
-                  static_cast<long long>(
-                    std::llround(static_cast<double>(context_tokens_) * 100.0 / static_cast<double>(context_limit_))),
+                  std::llround(static_cast<double>(context_tokens_) * 100.0 / static_cast<double>(context_limit_)),
                   0LL,
                   100LL);
                 line.append(std::to_string(percent) + "% ctx", dim);

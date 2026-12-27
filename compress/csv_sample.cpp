@@ -73,7 +73,7 @@ namespace dana::compress {
             if (dot == std::string_view::npos) {
                 return false;
             }
-            std::string const ext = lower(std::string(path.substr(dot + 1)));
+            std::string const ext = lower(path.substr(dot + 1));
             return ext == "csv" || ext == "tsv";
         }
 

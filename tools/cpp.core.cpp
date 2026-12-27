@@ -399,10 +399,13 @@ Examples:
                 if (row.key.empty()) {
                     continue;
                 }
-                auto const kind  = specific.contains(row.key)      ? "specific"
-                                   : cpp_core::title_has_code(row) ? "title"
-                                                                   : "category";
-                out             += std::format("{}: {}\n", row.key, kind);
+                auto const* kind = "category";
+                if (specific.contains(row.key)) {
+                    kind = "specific";
+                } else if (cpp_core::title_has_code(row)) {
+                    kind = "title";
+                }
+                out += std::format("{}: {}\n", row.key, kind);
             }
             co_yield out;
             co_return;

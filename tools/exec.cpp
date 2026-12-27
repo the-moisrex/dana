@@ -168,7 +168,7 @@ namespace dana {
             if (context.text().empty()) {
                 throw soft_error{"prompt exec: no accumulated context to extract a command from\n"};
             }
-            for (auto& line : command_lines(extract_text(*sel))) {
+            for (auto const& line : command_lines(extract_text(*sel))) {
                 commands.push_back(agent::split_command(line));
             }
             if (commands.empty()) {

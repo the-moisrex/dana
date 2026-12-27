@@ -51,7 +51,7 @@ namespace dana::agents {
         agent_view_(context.derive(access::all, false)) {}
 
     bool agent_session::prepare() {
-        dynamic_scope scope{*ctx_};
+        dynamic_scope const scope{*ctx_};
         if (flags_.provider.empty()) {
             throw usage_error{"ai.agent: no provider given and no chat found; name one, e.g. `.ai.gap.build`\n"};
         }
@@ -127,9 +127,9 @@ namespace dana::agents {
 
     void agent_session::configure(toolset base_tools, access const granted_mask, std::string instructions) {
         native_ = provider_info_ != nullptr && provider_info_->native_tools;
-        access granted;
+        access granted{};
         {
-            dynamic_scope scope{*ctx_};
+            dynamic_scope const scope{*ctx_};
             granted = context.granted() & granted_mask;
         }
         if (flags_.read_only) {
@@ -141,7 +141,7 @@ namespace dana::agents {
         if (native_) {
             catalog_.clear();
         } else {
-            dynamic_scope scope{agent_view_};
+            dynamic_scope const scope{agent_view_};
             catalog_ = build_chat_catalog(tools_, flags_.tools);
         }
         fingerprint_  = catalog_fingerprint(catalog_);
@@ -152,13 +152,13 @@ namespace dana::agents {
         if (!flags_.print_prompt) {
             return false;
         }
-        dynamic_scope scope{*ctx_};
+        dynamic_scope const scope{*ctx_};
         if (single_turn) {
             context.set_output(context.text());
         } else {
             std::string message;
             {
-                dynamic_scope view_scope{agent_view_};
+                dynamic_scope const view_scope{agent_view_};
                 message = build_agent_message(
                   tools_,
                   aliases_,
@@ -222,10 +222,10 @@ namespace dana::agents {
             prepared.options.context_tokens      = flags_.context_tokens;
             prepared.options.reserved_completion = flags_.reserved_completion;
             prepared.options.focus               = flags_.focus;
-            auto               session           = ai::open_sink_session(std::move(prepared));
-            chain_scope* const chain             = ctx_ != nullptr ? ctx_->scope() : nullptr;
+            auto                     session     = ai::open_sink_session(std::move(prepared));
+            chain_scope const* const chain       = ctx_ != nullptr ? ctx_->scope() : nullptr;
             if (chain != nullptr) {
-                chain->emit_progress(model_event{provider_, std::string(session.chat->model())});
+                chain->emit_progress(model_event{.provider = provider_, .model = std::string(session.chat->model())});
             }
             bridge_io wiring;
             wiring.out = [this](std::string_view chunk) {
@@ -256,9 +256,9 @@ namespace dana::agents {
     }
 
     void agent_session::start() {
-        dynamic_scope scope{*ctx_};
+        dynamic_scope const scope{*ctx_};
         {
-            dynamic_scope view_scope{agent_view_};
+            dynamic_scope const view_scope{agent_view_};
             native_defs_ = build_native_tools(tools_, flags_.tools);
             system_      = native_ ? build_agent_system(tools_, aliases_, native_, instructions_, model_, flags_.agents)
                                    : std::string{};
@@ -304,7 +304,7 @@ namespace dana::agents {
         bool const resumed         = transport_->owns_history() && !transport_->conversation().history().empty();
         bool const catalog_changed = transport_->conversation().catalog_fingerprint() != fingerprint_;
         if (resumed) {
-            dynamic_scope view_scope{agent_view_};
+            dynamic_scope const view_scope{agent_view_};
             initial_ = build_resume_message(
               tools_,
               aliases_,
@@ -332,7 +332,7 @@ namespace dana::agents {
 
         chat_policy_ = chat_context_policy(loop_.context_tokens, loop_.reserved_completion, loop_.safety_margin);
         if (chat_mode_) {
-            dynamic_scope view_scope{agent_view_};
+            dynamic_scope const view_scope{agent_view_};
             chat_setup_ =
               build_agent_system(tools_, aliases_, native_, instructions_, model_, flags_.agents) + "\n" + catalog_;
         } else {
@@ -343,8 +343,8 @@ namespace dana::agents {
     }
 
     void agent_session::run_single_turn() {
-        dynamic_scope scope{*ctx_};
-        auto          transport = open_transport({}, {}, false);
+        dynamic_scope const scope{*ctx_};
+        auto                transport = open_transport({}, {}, false);
         if (transport == nullptr) {
             throw soft_error{"ai.agent: agent: no provider bridge is open\n\n",
                              std::string(context.out()),
@@ -470,7 +470,7 @@ namespace dana::agents {
         }
     }
 
-    std::string agent_session::pending_background() const {
+    std::string agent_session::pending_background() {
         return collect_pending_background();
     }
 
@@ -494,7 +494,7 @@ namespace dana::agents {
     }
 
     resolved_permission agent_session::resolve(permission_gate gate) {
-        dynamic_scope scope{agent_view_};
+        dynamic_scope const scope{agent_view_};
         return compose_gate(std::move(gate), std::move(transport_policy_));
     }
 

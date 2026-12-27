@@ -65,7 +65,7 @@ namespace dana::lsp {
                         out.resize(newline);
                         return true;
                     }
-                    if (out.size() > 8U * 1024U * 1024U) {
+                    if (out.size() > std::size_t{8} * 1024U * 1024U) {
                         return false;
                     }
                     continue;
@@ -149,7 +149,7 @@ namespace dana::lsp {
                     ::_exit(0);
                 }
                 (void) ::setsid();
-                int const devnull = ::open("/dev/null", O_RDWR);
+                int const devnull = ::open("/dev/null", O_RDWR | O_CLOEXEC);
                 if (devnull >= 0) {
                     (void) ::dup2(devnull, STDIN_FILENO);
                     (void) ::dup2(devnull, STDOUT_FILENO);
@@ -231,12 +231,14 @@ namespace dana::lsp {
             return json{};
         }
 
-        std::string line = json{
-          {"method",method           },
-          {"params",
-           std::move(
-           params)}
-        }.dump();
+        std::string line =
+          json{
+            {"method", method},
+            {
+             "params", std::move(params),
+             },
+        }
+            .dump();
         line += '\n';
         write_all(m_fd, line);
 
@@ -274,11 +276,14 @@ namespace dana::lsp {
         if (fd < 0) {
             return false;
         }
-        std::string line = json{
-          {"method","shutdown"              },
-          {"params",
-           json::object()}
-        }.dump();
+        std::string line =
+          json{
+            {"method", "shutdown"},
+            {
+             "params", json::object(),
+             },
+        }
+            .dump();
         line += '\n';
         write_all(fd, line);
         std::string response;

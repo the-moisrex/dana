@@ -171,12 +171,9 @@ namespace dana::policy {
             // Repository metadata and the policy itself are not "current files":
             // writing `.git/hooks/*` or `.prompt/policy` would let a tool call
             // escalate its own permissions.
-            for (auto const& component : relative) {
-                if (component == ".git" || component == ".prompt") {
-                    return false;
-                }
-            }
-            return true;
+            return std::ranges::none_of(relative, [](std::filesystem::path const& component) {
+                return component == ".git" || component == ".prompt";
+            });
         }
 
         // `find` can write (`-fprint*`, `-fls`) and execute (`-exec*`, `-ok*`).
@@ -552,7 +549,7 @@ namespace dana::policy {
             if (!detail.empty()) {
                 message += "  matched: ";
                 message += detail;
-                message += "\n";
+                message += '\n';
             }
             message += "(edit ~/.config/prompt/policy or .prompt/policy to change this)\n";
             throw soft_error{std::move(message)};
@@ -952,16 +949,18 @@ namespace dana::policy {
             throw soft_error{"prompt: command cancelled: " + display + "\n"};
         }
 
-        std::FILE* tty = std::fopen("/dev/tty", "r+");
+        std::FILE* tty = std::fopen("/dev/tty", "re+");
         if (tty == nullptr) {
             throw soft_error{"prompt: command needs approval but no terminal is available: " + display +
                              "\n(add an `allow` rule to ~/.config/prompt/policy, or pass --yes)\n"};
         }
-        std::fprintf(tty, "prompt: run this command?\n  %s\n[y]es / [n]o / [a]lways / [d]eny > ", display.c_str());
-        std::fflush(tty);
+        (void) std::fprintf(tty,
+                            "prompt: run this command?\n  %s\n[y]es / [n]o / [a]lways / [d]eny > ",
+                            display.c_str());
+        (void) std::fflush(tty);
         std::array<char, 64> line{};
         bool const           read = std::fgets(line.data(), static_cast<int>(line.size()), tty) != nullptr;
-        std::fclose(tty);
+        (void) std::fclose(tty);
         if (!read) {
             throw soft_error{"prompt: command cancelled: " + display + "\n"};
         }

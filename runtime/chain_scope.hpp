@@ -40,7 +40,7 @@ namespace dana {
 
         // Cancellation. `should_cancel` is an optional transport poll (ACP reads
         // its connection for `session/cancel`); `cancel` is the cooperative token.
-        cancel_token          cancel{};
+        cancel_token          cancel;
         std::function<bool()> should_cancel;
 
         [[nodiscard]] bool is_cancelled() const {

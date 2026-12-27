@@ -11,7 +11,6 @@
 
 namespace dana::ai::session {
 
-    namespace fs = std::filesystem;
     using nlohmann::json;
 
     namespace {
@@ -77,13 +76,13 @@ namespace dana::ai::session {
               {  "expires",   cookie.expires},
               {   "secure",    cookie.secure},
               {"http_only", cookie.http_only},
-              {"same_site", cookie.same_site}
+              {"same_site", cookie.same_site},
             });
         }
 
         out.storage = {
           {  "localstorage", json::object()},
-          {"sessionstorage", json::object()}
+          {"sessionstorage", json::object()},
         };
         for (auto const& entry : found->storage) {
             out.storage[entry.kind][entry.key] = entry.value;
@@ -99,7 +98,7 @@ namespace dana::ai::session {
           {   "user_agent",    found->user_agent},
           {"cookie_header", found->cookie_header},
           {      "cookies",          out.cookies},
-          {      "storage",          out.storage}
+          {      "storage",          out.storage},
         };
         return out;
     }

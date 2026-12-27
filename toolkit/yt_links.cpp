@@ -74,7 +74,7 @@ namespace dana::toolkit {
                     continue;
                 }
                 std::string_view const ext = base.substr(dot + 1);
-                if (!ext.empty() && ext.find('.') == std::string_view::npos) {
+                if (!ext.empty() && !ext.contains('.')) {
                     return id;
                 }
             }
@@ -203,7 +203,7 @@ namespace dana::toolkit {
         }
 
         [[nodiscard]] std::string percent_decode(std::string_view text) {
-            auto hex = [](char const c) -> int {
+            auto const hex = [](char const c) -> int {
                 if (c >= '0' && c <= '9') {
                     return c - '0';
                 }
@@ -236,7 +236,7 @@ namespace dana::toolkit {
         enum struct [[nodiscard]] check_state : std::uint8_t {
             exists,
             not_found,
-            unchecked
+            unchecked,
         };
 
         [[nodiscard]] check_state check_video(std::string_view url, int timeout) {

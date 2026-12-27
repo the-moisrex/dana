@@ -32,7 +32,7 @@ namespace dana::agents {
            {.name = "plan", .description = "Read-only planning agent", .fn = &plan_node},
            {.name = "build", .description = "Full coding agent with read/write tools", .fn = &build_node},
            {.name = "explore", .description = "Read-only search specialist", .fn = &explore_node},
-           }
+           },
         };
         return kNodes;
     }

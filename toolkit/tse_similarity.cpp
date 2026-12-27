@@ -131,9 +131,7 @@ namespace dana::toolkit::tse {
             double            best     = 0.0;
             auto const        consider = [&](u32 const& window) {
                 double const score = ratio_u32(shorter, window);
-                if (score > best) {
-                    best = score;
-                }
+                best               = std::max(best, score);
             };
             for (std::size_t i = 1; i < len1; ++i) {
                 consider(longer.substr(0, i));
@@ -180,7 +178,7 @@ namespace dana::toolkit::tse {
             if (tokens_a.empty() || tokens_b.empty()) {
                 return 0.0;
             }
-            auto contains = [](std::vector<u32> const& list, u32 const& value) {
+            auto const contains = [](std::vector<u32> const& list, u32 const& value) {
                 return std::find(list.begin(), list.end(), value) != list.end();
             };
             std::vector<u32> intersect;
@@ -219,7 +217,7 @@ namespace dana::toolkit::tse {
             };
 
             std::size_t const dist   = ab_len + ba_len - 2 * lcs_length(diff_ab_joined, diff_ba_joined);
-            double            result = norm(dist, sect_ab_len + sect_ba_len);
+            double const      result = norm(dist, sect_ab_len + sect_ba_len);
             if (sect_len == 0) {
                 return result;
             }
@@ -240,7 +238,7 @@ namespace dana::toolkit::tse {
             if (tokens_a.empty() || tokens_b.empty()) {
                 return 0.0;
             }
-            auto contains = [](std::vector<u32> const& list, u32 const& value) {
+            auto const contains = [](std::vector<u32> const& list, u32 const& value) {
                 return std::find(list.begin(), list.end(), value) != list.end();
             };
             for (auto const& token : tokens_a) {
@@ -264,7 +262,7 @@ namespace dana::toolkit::tse {
             auto sorted_b = tokens_b;
             std::sort(sorted_a.begin(), sorted_a.end());
             std::sort(sorted_b.begin(), sorted_b.end());
-            double result = partial_ratio_u32(join_tokens(sorted_a), join_tokens(sorted_b));
+            double const result = partial_ratio_u32(join_tokens(sorted_a), join_tokens(sorted_b));
             if (tokens_a.size() == diff_ab.size() && tokens_b.size() == diff_ba.size()) {
                 return result;
             }

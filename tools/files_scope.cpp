@@ -45,12 +45,12 @@ namespace dana {
                 if (!resolved) {
                     throw usage_error{"files.scope: directory not found: " + wanted};
                 }
-                std::error_code ec;
-                if (!std::filesystem::is_directory(*resolved, ec) || ec) {
+                std::error_code error;
+                if (!std::filesystem::is_directory(*resolved, error) || error) {
                     throw usage_error{"files.scope: not a directory: " + wanted};
                 }
-                root = std::filesystem::absolute(*resolved, ec).lexically_normal();
-                if (ec) {
+                root = std::filesystem::absolute(*resolved, error).lexically_normal();
+                if (error) {
                     root = resolved->lexically_normal();
                 }
             } else {
@@ -59,9 +59,9 @@ namespace dana {
                     context.diagnostic_buffer() = "files.scope: no directory selected\n";
                     co_return;
                 }
-                std::error_code ec;
-                root = std::filesystem::absolute(picked.front(), ec).lexically_normal();
-                if (ec) {
+                std::error_code error;
+                root = std::filesystem::absolute(picked.front(), error).lexically_normal();
+                if (error) {
                     root = picked.front().lexically_normal();
                 }
             }

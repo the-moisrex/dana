@@ -32,7 +32,7 @@ namespace dana::lsp {
 
     namespace {
 
-        constexpr std::size_t kMaxRequest = 8U * 1024U * 1024U;
+        constexpr std::size_t kMaxRequest = std::size_t{8} * 1024U * 1024U;
 
         struct [[nodiscard]] broker_options {
             std::filesystem::path socket_path;
@@ -115,7 +115,7 @@ namespace dana::lsp {
             reply(fd,
                   json{
                     {   "ok",                false},
-                    {"error", std::string(message)}
+                    {"error", std::string(message)},
             });
         }
 
@@ -123,7 +123,7 @@ namespace dana::lsp {
             reply(fd,
                   json{
                     {    "ok",              true},
-                    {"result", std::move(result)}
+                    {"result", std::move(result)},
             });
         }
 
@@ -157,7 +157,7 @@ namespace dana::lsp {
 
             if (method == "encoding") {
                 return json{
-                  {"encoding", state.lsp_client->encoding()}
+                  {"encoding", state.lsp_client->encoding()},
                 };
             }
 
@@ -185,7 +185,7 @@ namespace dana::lsp {
             if (method == "shutdown") {
                 reply_ok(fd,
                          json{
-                           {"stopped", true}
+                           {"stopped", true},
                 });
                 state.stop = true;
                 return;
@@ -202,7 +202,7 @@ namespace dana::lsp {
             broker_options options;
             for (int i = 2; i < argc; ++i) {
                 std::string_view const arg(argv[i]);
-                auto const             value = [&]() -> std::string_view {
+                auto const             value = [&] -> std::string_view {
                     if (i + 1 >= argc) {
                         return {};
                     }

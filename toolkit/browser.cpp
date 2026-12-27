@@ -16,6 +16,7 @@
 #include <map>
 #include <openssl/evp.h>
 #include <optional>
+#include <ranges>
 #include <regex>
 #include <set>
 #include <span>
@@ -66,7 +67,7 @@ namespace dana::toolkit {
             if (!in) {
                 return {};
             }
-            return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         }
 
         [[nodiscard]] std::string home_dir() {
@@ -83,7 +84,7 @@ namespace dana::toolkit {
                 return {};
             }
             std::vector<std::string_view> dirs;
-            std::string_view              path(*path_env);
+            std::string_view const        path(*path_env);
             std::size_t                   start = 0;
             while (start <= path.size()) {
                 auto const colon = path.find(':', start);
@@ -98,7 +99,7 @@ namespace dana::toolkit {
                     if (dir.empty()) {
                         continue;
                     }
-                    fs::path        candidate = fs::path(dir) / name;
+                    fs::path const  candidate = fs::path(dir) / name;
                     std::error_code ec;
                     if (fs::is_regular_file(candidate, ec)) {
                         return candidate.string();
@@ -168,8 +169,10 @@ namespace dana::toolkit {
 
         [[nodiscard]] std::vector<std::string>
         dirs_firefox(std::string_view app, std::string_view flatpak = {}, std::string_view snap = {}) {
-            std::vector<std::string> dirs{(fs::path(home_dir()) / ".mozilla" / app).string(),
-                                          (xdg_config() / "mozilla" / app).string()};
+            std::vector<std::string> dirs{
+              (fs::path(home_dir()) / ".mozilla" / app).string(),
+              (xdg_config() / "mozilla" / app).string(),
+            };
             if (!flatpak.empty()) {
                 dirs.push_back((fs::path(home_dir()) / ".var/app" / flatpak / ".mozilla" / app).string());
             }
@@ -183,152 +186,176 @@ namespace dana::toolkit {
             std::vector<registry_entry> r;
 
             r.push_back({
-              "chromium",
-              "Chromium",
-              "chromium",
-              {"chromium", "chromium-browser"},
-              dirs_chromium("chromium", "org.chromium.Chromium"),
-              "chromium",
-              {"chromium"},
-              {"chromium"}
-            });
-            r.push_back(
-              {"chromium-headless",
-               "Chromium (headless)",
-               "chromium",
-               {},
-               dirs_chromium("chromium-headless"),
-               "chromium",
-               {},
-               {"chromium-headless"}});
-            r.push_back({
-              "chrome",
-              "Google Chrome",
-              "chromium",
-              {"google-chrome", "google-chrome-stable"},
-              dirs_chromium("google-chrome", "com.google.Chrome"),
-              "chrome",
-              {"google-chrome"},
-              {"google-chrome-stable", "google-chrome"}
+              .id            = "chromium",
+              .name          = "Chromium",
+              .family        = "chromium",
+              .exe_names     = {"chromium", "chromium-browser"},
+              .config_dirs   = dirs_chromium("chromium", "org.chromium.Chromium"),
+              .app_id        = "chromium",
+              .desktop_names = {"chromium"},
+              .proc_hints    = {"chromium"},
             });
             r.push_back({
-              "brave",
-              "Brave",
-              "chromium",
-              {"brave", "brave-browser"},
-              dirs_chromium("BraveSoftware/Brave-Browser", "com.brave.Browser", "brave"),
-              "brave",
-              {"brave-browser"},
-              {"brave"}
+              .id            = "chromium-headless",
+              .name          = "Chromium (headless)",
+              .family        = "chromium",
+              .exe_names     = {},
+              .config_dirs   = dirs_chromium("chromium-headless"),
+              .app_id        = "chromium",
+              .desktop_names = {},
+              .proc_hints    = {"chromium-headless"},
             });
             r.push_back({
-              "edge",
-              "Microsoft Edge",
-              "chromium",
-              {"microsoft-edge", "microsoft-edge-stable"},
-              dirs_chromium("microsoft-edge", "com.microsoft.Edge"),
-              "microsoft-edge",
-              {"microsoft-edge"},
-              {"microsoft-edge-stable", "microsoft-edge"}
+              .id            = "chrome",
+              .name          = "Google Chrome",
+              .family        = "chromium",
+              .exe_names     = {"google-chrome", "google-chrome-stable"},
+              .config_dirs   = dirs_chromium("google-chrome", "com.google.Chrome"),
+              .app_id        = "chrome",
+              .desktop_names = {"google-chrome"},
+              .proc_hints    = {"google-chrome-stable", "google-chrome"},
             });
             r.push_back({
-              "vivaldi",
-              "Vivaldi",
-              "chromium",
-              {"vivaldi", "vivaldi-stable"},
-              dirs_chromium("vivaldi", "com.vivaldi.Vivaldi"),
-              "vivaldi",
-              {"vivaldi-stable", "vivaldi"},
-              {"vivaldi"}
+              .id            = "brave",
+              .name          = "Brave",
+              .family        = "chromium",
+              .exe_names     = {"brave", "brave-browser"},
+              .config_dirs   = dirs_chromium("BraveSoftware/Brave-Browser", "com.brave.Browser", "brave"),
+              .app_id        = "brave",
+              .desktop_names = {"brave-browser"},
+              .proc_hints    = {"brave"},
             });
-            r.push_back(
-              {"opera",
-               "Opera",
-               "chromium",
-               {"opera"},
-               dirs_chromium("opera", "com.opera.Opera"),
-               "opera",
-               {"opera"},
-               {"opera"}});
-            r.push_back(
-              {"ungoogled-chromium",
-               "Ungoogled Chromium",
-               "chromium",
-               {"ungoogled-chromium"},
-               dirs_chromium("ungoogled-chromium", "io.github.ungoogled_software.ungoogled_chromium"),
-               "chromium",
-               {},
-               {"ungoogled-chromium"}});
-            r.push_back(
-              {"iridium", "Iridium", "chromium", {"iridium"}, dirs_chromium("iridium"), "iridium", {}, {"iridium"}});
-            r.push_back(
-              {"thorium", "Thorium", "chromium", {"thorium"}, dirs_chromium("thorium"), "thorium", {}, {"thorium"}});
+            r.push_back({
+              .id            = "edge",
+              .name          = "Microsoft Edge",
+              .family        = "chromium",
+              .exe_names     = {"microsoft-edge", "microsoft-edge-stable"},
+              .config_dirs   = dirs_chromium("microsoft-edge", "com.microsoft.Edge"),
+              .app_id        = "microsoft-edge",
+              .desktop_names = {"microsoft-edge"},
+              .proc_hints    = {"microsoft-edge-stable", "microsoft-edge"},
+            });
+            r.push_back({
+              .id            = "vivaldi",
+              .name          = "Vivaldi",
+              .family        = "chromium",
+              .exe_names     = {"vivaldi", "vivaldi-stable"},
+              .config_dirs   = dirs_chromium("vivaldi", "com.vivaldi.Vivaldi"),
+              .app_id        = "vivaldi",
+              .desktop_names = {"vivaldi-stable", "vivaldi"},
+              .proc_hints    = {"vivaldi"},
+            });
+            r.push_back({
+              .id            = "opera",
+              .name          = "Opera",
+              .family        = "chromium",
+              .exe_names     = {"opera"},
+              .config_dirs   = dirs_chromium("opera", "com.opera.Opera"),
+              .app_id        = "opera",
+              .desktop_names = {"opera"},
+              .proc_hints    = {"opera"},
+            });
+            r.push_back({
+              .id            = "ungoogled-chromium",
+              .name          = "Ungoogled Chromium",
+              .family        = "chromium",
+              .exe_names     = {"ungoogled-chromium"},
+              .config_dirs   = dirs_chromium("ungoogled-chromium", "io.github.ungoogled_software.ungoogled_chromium"),
+              .app_id        = "chromium",
+              .desktop_names = {},
+              .proc_hints    = {"ungoogled-chromium"},
+            });
+            r.push_back({
+              .id            = "iridium",
+              .name          = "Iridium",
+              .family        = "chromium",
+              .exe_names     = {"iridium"},
+              .config_dirs   = dirs_chromium("iridium"),
+              .app_id        = "iridium",
+              .desktop_names = {},
+              .proc_hints    = {"iridium"},
+            });
+            r.push_back({
+              .id            = "thorium",
+              .name          = "Thorium",
+              .family        = "chromium",
+              .exe_names     = {"thorium"},
+              .config_dirs   = dirs_chromium("thorium"),
+              .app_id        = "thorium",
+              .desktop_names = {},
+              .proc_hints    = {"thorium"},
+            });
 
-            r.push_back(
-              {"firefox",
-               "Firefox",
-               "firefox",
-               {"firefox"},
-               dirs_firefox("firefox", "org.mozilla.firefox", "firefox"),
-               {},
-               {"firefox"},
-               {"firefox"}});
             r.push_back({
-              "firefox-developer-edition",
-              "Firefox Developer Edition",
-              "firefox",
-              {"firefox-developer-edition"},
-              dirs_firefox("firefox", "org.mozilla.firefox", "firefox"),
-              {},
-              {"firefox-developer-edition"},
-              {"firefox-developer-edition", "dev-edition"}
+              .id            = "firefox",
+              .name          = "Firefox",
+              .family        = "firefox",
+              .exe_names     = {"firefox"},
+              .config_dirs   = dirs_firefox("firefox", "org.mozilla.firefox", "firefox"),
+              .app_id        = {},
+              .desktop_names = {"firefox"},
+              .proc_hints    = {"firefox"},
             });
-            r.push_back(
-              {"firefox-nightly",
-               "Firefox Nightly",
-               "firefox",
-               {"firefox-nightly"},
-               dirs_firefox("firefox", "org.mozilla.firefox", "firefox"),
-               {},
-               {"firefox-nightly"},
-               {"firefox-nightly"}});
-            r.push_back(
-              {"librewolf",
-               "LibreWolf",
-               "firefox",
-               {"librewolf"},
-               dirs_firefox("librewolf", "io.gitlab.librewolf-community"),
-               {},
-               {"librewolf"},
-               {"librewolf"}});
-            r.push_back(
-              {"waterfox",
-               "Waterfox",
-               "firefox",
-               {"waterfox"},
-               dirs_firefox("waterfox", "net.waterfox.waterfox"),
-               {},
-               {"waterfox"},
-               {"waterfox"}});
             r.push_back({
-              "zen",
-              "Zen Browser",
-              "firefox",
-              {"zen-browser", "zen"},
-              dirs_firefox("zen", "app.zen_browser.zen"),
-              {},
-              {"zen-browser", "zen"},
-              {"zen-browser"}
+              .id            = "firefox-developer-edition",
+              .name          = "Firefox Developer Edition",
+              .family        = "firefox",
+              .exe_names     = {"firefox-developer-edition"},
+              .config_dirs   = dirs_firefox("firefox", "org.mozilla.firefox", "firefox"),
+              .app_id        = {},
+              .desktop_names = {"firefox-developer-edition"},
+              .proc_hints    = {"firefox-developer-edition", "dev-edition"},
             });
-            r.push_back(
-              {"floorp",
-               "Floorp",
-               "firefox",
-               {"floorp"},
-               dirs_firefox("floorp", "one.ablaze.floorp"),
-               {},
-               {"floorp"},
-               {"floorp"}});
+            r.push_back({
+              .id            = "firefox-nightly",
+              .name          = "Firefox Nightly",
+              .family        = "firefox",
+              .exe_names     = {"firefox-nightly"},
+              .config_dirs   = dirs_firefox("firefox", "org.mozilla.firefox", "firefox"),
+              .app_id        = {},
+              .desktop_names = {"firefox-nightly"},
+              .proc_hints    = {"firefox-nightly"},
+            });
+            r.push_back({
+              .id            = "librewolf",
+              .name          = "LibreWolf",
+              .family        = "firefox",
+              .exe_names     = {"librewolf"},
+              .config_dirs   = dirs_firefox("librewolf", "io.gitlab.librewolf-community"),
+              .app_id        = {},
+              .desktop_names = {"librewolf"},
+              .proc_hints    = {"librewolf"},
+            });
+            r.push_back({
+              .id            = "waterfox",
+              .name          = "Waterfox",
+              .family        = "firefox",
+              .exe_names     = {"waterfox"},
+              .config_dirs   = dirs_firefox("waterfox", "net.waterfox.waterfox"),
+              .app_id        = {},
+              .desktop_names = {"waterfox"},
+              .proc_hints    = {"waterfox"},
+            });
+            r.push_back({
+              .id            = "zen",
+              .name          = "Zen Browser",
+              .family        = "firefox",
+              .exe_names     = {"zen-browser", "zen"},
+              .config_dirs   = dirs_firefox("zen", "app.zen_browser.zen"),
+              .app_id        = {},
+              .desktop_names = {"zen-browser", "zen"},
+              .proc_hints    = {"zen-browser"},
+            });
+            r.push_back({
+              .id            = "floorp",
+              .name          = "Floorp",
+              .family        = "firefox",
+              .exe_names     = {"floorp"},
+              .config_dirs   = dirs_firefox("floorp", "one.ablaze.floorp"),
+              .app_id        = {},
+              .desktop_names = {"floorp"},
+              .proc_hints    = {"floorp"},
+            });
             return r;
         }
 
@@ -405,9 +432,9 @@ namespace dana::toolkit {
             if (!current.empty()) {
                 tokens.push_back(std::move(current));
             }
-            for (auto it = tokens.rbegin(); it != tokens.rend(); ++it) {
-                if (!it->empty() && std::isdigit(static_cast<std::uint8_t>(it->front())) != 0) {
-                    std::string out = *it;
+            for (auto& token : std::views::reverse(tokens)) {
+                if (!token.empty() && std::isdigit(static_cast<std::uint8_t>(token.front())) != 0) {
+                    std::string out = token;
                     while (!out.empty() && (out.front() == '(' || out.back() == ')')) {
                         if (out.front() == '(') {
                             out.erase(out.begin());
@@ -444,13 +471,13 @@ namespace dana::toolkit {
             return exe_version(exe);
         }
 
-        [[nodiscard]] std::string platform_token() {
+        [[nodiscard]] std::string_view platform_token() {
             return "X11; Linux x86_64";
         }
 
         [[nodiscard]] std::string
         build_user_agent(std::string const& browser_id, std::string const& family, std::string const& version) {
-            std::string const plat = platform_token();
+            std::string const plat(platform_token());
             if (family == "firefox") {
                 std::string const rv = version.empty() ? "0" : version;
                 return std::format("Mozilla/5.0 ({}; rv:{}) Gecko/20100101 Firefox/{}", plat, rv, rv);
@@ -583,7 +610,7 @@ namespace dana::toolkit {
                     browser_profile profile;
                     profile.name       = entry.path().filename().string();
                     profile.path       = entry.path().string();
-                    profile.is_default = profile.name.find("default") != std::string::npos;
+                    profile.is_default = profile.name.contains("default");
                     if (fs::is_regular_file(entry.path() / "cookies.sqlite", fec)) {
                         profile.cookies_db = (entry.path() / "cookies.sqlite").string();
                     }
@@ -657,7 +684,7 @@ namespace dana::toolkit {
             bool const content = std::any_of(args.begin(), args.end(), [](std::string const& a) {
                 return a == "-contentproc";
             });
-            return !content && fs::path(exe).filename().string().find("crashhelper") == std::string::npos;
+            return !content && !fs::path(exe).filename().string().contains("crashhelper");
         }
 
         [[nodiscard]] registry_entry const* match_entry(
@@ -669,7 +696,7 @@ namespace dana::toolkit {
             std::size_t           best_len = 0;
             for (auto const& entry : entries) {
                 for (auto const& hint : entry.proc_hints) {
-                    if (hay.find(hint) != std::string::npos && hint.size() > best_len) {
+                    if (hay.contains(hint) && hint.size() > best_len) {
                         best     = &entry;
                         best_len = hint.size();
                     }
@@ -767,7 +794,7 @@ namespace dana::toolkit {
                {"xdg-settings", "get", "default-web-browser"},
                {"xdg-mime", "query", "default", "x-scheme-handler/https"},
                {"xdg-mime", "query", "default", "x-scheme-handler/http"},
-               }
+               },
             };
             for (auto const& cmd : commands) {
                 if (!process::tool_exists(cmd.front())) {
@@ -801,11 +828,9 @@ namespace dana::toolkit {
                     if (n.empty()) {
                         continue;
                     }
-                    if (n == norm || norm.find(n) != std::string::npos || n.find(norm) != std::string::npos) {
-                        if (n.size() > best_len) {
-                            best     = browser.id;
-                            best_len = n.size();
-                        }
+                    if ((n == norm || norm.contains(n) || n.contains(norm)) && n.size() > best_len) {
+                        best     = browser.id;
+                        best_len = n.size();
                     }
                 }
             }
@@ -860,7 +885,7 @@ namespace dana::toolkit {
                        SQLITE_OK;
             }
 
-            [[nodiscard]] std::vector<db_row> query(std::string const& sql) {
+            [[nodiscard]] std::vector<db_row> query(std::string const& sql) const {
                 std::vector<db_row> rows;
                 if (handle == nullptr) {
                     return rows;
@@ -873,8 +898,8 @@ namespace dana::toolkit {
                 while (sqlite3_step(stmt) == SQLITE_ROW) {
                     db_row row;
                     for (int i = 0; i < columns; ++i) {
-                        auto const name = sqlite3_column_name(stmt, i);
-                        db_value   value;
+                        auto const* const name = sqlite3_column_name(stmt, i);
+                        db_value          value;
                         value.type = sqlite3_column_type(stmt, i);
                         if (value.type == SQLITE_TEXT) {
                             auto const* text = sqlite3_column_text(stmt, i);
@@ -1078,7 +1103,7 @@ namespace dana::toolkit {
 
         [[nodiscard]] std::string domain_of(std::string_view target) {
             std::string t(trim_view(target));
-            if (t.find("://") != std::string::npos) {
+            if (t.contains("://")) {
                 t                = t.substr(t.find("://") + 3);
                 auto const slash = t.find('/');
                 if (slash != std::string::npos) {
@@ -1285,7 +1310,7 @@ namespace dana::toolkit {
                 return snappy_decompress(raw);
             }
             if (type == 2) {
-                uLongf      out_len = static_cast<uLongf>(raw.size() * 4 + 64);
+                auto        out_len = static_cast<uLongf>(raw.size() * 4 + 64);
                 std::string out(out_len, '\0');
                 auto const  rc = uncompress(
                   reinterpret_cast<Bytef*>(out.data()),
@@ -1302,14 +1327,14 @@ namespace dana::toolkit {
         }
 
         template <typename Fn>
-        void iter_block(std::string const& block, Fn&& fn) {
+        void iter_block(std::string const& block, Fn fn) {
             if (block.size() < 4) {
                 return;
             }
-            auto const num_restarts = static_cast<std::size_t>(
+            auto const num_restarts =
               byte_of(block[block.size() - 4]) | (static_cast<std::size_t>(byte_of(block[block.size() - 3])) << 8U) |
               (static_cast<std::size_t>(byte_of(block[block.size() - 2])) << 16U) |
-              (static_cast<std::size_t>(byte_of(block[block.size() - 1])) << 24U));
+              (static_cast<std::size_t>(byte_of(block[block.size() - 1])) << 24U);
             std::size_t restart_off = block.size() - 4 - num_restarts * 4;
             if (num_restarts == 0 || restart_off > block.size()) {
                 restart_off = block.size();
@@ -1329,9 +1354,9 @@ namespace dana::toolkit {
                 if (pos + value_len > block.size()) {
                     break;
                 }
-                std::string value  = block.substr(pos, value_len);
-                pos               += value_len;
-                last               = key;
+                std::string const value  = block.substr(pos, value_len);
+                pos                     += value_len;
+                last                     = key;
                 fn(key, value);
             }
         }
@@ -1394,8 +1419,8 @@ namespace dana::toolkit {
                     std::size_t const block_end = std::min(pos + block_size, data.size());
                     std::size_t       p         = pos;
                     while (p + 7 <= block_end) {
-                        auto const length = static_cast<std::size_t>(
-                          byte_of(data[p + 4]) | (static_cast<std::size_t>(byte_of(data[p + 5])) << 8U));
+                        auto const length =
+                          byte_of(data[p + 4]) | (static_cast<std::size_t>(byte_of(data[p + 5])) << 8U);
                         auto const rtype = byte_of(data[p + 6]);
                         if (length == 0 && rtype == 0) {
                             break;
@@ -1413,10 +1438,10 @@ namespace dana::toolkit {
                             if (record.size() < 12) {
                                 continue;
                             }
-                            auto const count = static_cast<std::size_t>(
+                            auto const count =
                               byte_of(record[8]) | (static_cast<std::size_t>(byte_of(record[9])) << 8U) |
                               (static_cast<std::size_t>(byte_of(record[10])) << 16U) |
-                              (static_cast<std::size_t>(byte_of(record[11])) << 24U));
+                              (static_cast<std::size_t>(byte_of(record[11])) << 24U);
                             rpos = 12;
                             for (std::size_t i = 0; i < count && rpos < record.size(); ++i) {
                                 auto const item = byte_of(record[rpos++]);
@@ -1424,8 +1449,8 @@ namespace dana::toolkit {
                                 if (rpos + klen > record.size()) {
                                     break;
                                 }
-                                std::string key  = record.substr(rpos, klen);
-                                rpos            += klen;
+                                std::string const key  = record.substr(rpos, klen);
+                                rpos                  += klen;
                                 if (item == 1) {
                                     auto const vlen = static_cast<std::size_t>(read_varint(record, rpos));
                                     if (rpos + vlen > record.size()) {
@@ -1451,10 +1476,10 @@ namespace dana::toolkit {
                             if (record.size() < 12) {
                                 continue;
                             }
-                            auto const count = static_cast<std::size_t>(
+                            auto const count =
                               byte_of(record[8]) | (static_cast<std::size_t>(byte_of(record[9])) << 8U) |
                               (static_cast<std::size_t>(byte_of(record[10])) << 16U) |
-                              (static_cast<std::size_t>(byte_of(record[11])) << 24U));
+                              (static_cast<std::size_t>(byte_of(record[11])) << 24U);
                             std::size_t rpos = 12;
                             for (std::size_t i = 0; i < count && rpos < record.size(); ++i) {
                                 auto const item = byte_of(record[rpos++]);
@@ -1462,8 +1487,8 @@ namespace dana::toolkit {
                                 if (rpos + klen > record.size()) {
                                     break;
                                 }
-                                std::string key  = record.substr(rpos, klen);
-                                rpos            += klen;
+                                std::string const key  = record.substr(rpos, klen);
+                                rpos                  += klen;
                                 if (item == 1) {
                                     auto const vlen = static_cast<std::size_t>(read_varint(record, rpos));
                                     if (rpos + vlen > record.size()) {
@@ -1528,7 +1553,7 @@ namespace dana::toolkit {
                 rest.resize(slash);
             }
             auto const colon = rest.rfind(':');
-            if (colon != std::string::npos && rest.find(']') == std::string::npos) {
+            if (colon != std::string::npos && !rest.contains(']')) {
                 auto const port_text = rest.substr(colon + 1);
                 if (!port_text.empty() &&
                     std::all_of(port_text.begin(),
@@ -1552,10 +1577,7 @@ namespace dana::toolkit {
 
         [[nodiscard]] bool origin_matches(std::string const& origin, std::string_view domain, bool exact) {
             auto const parsed = parse_origin(origin);
-            if (!host_matches(parsed.host, domain, exact)) {
-                return false;
-            }
-            return true;
+            return host_matches(parsed.host, domain, exact);
         }
 
         [[nodiscard]] std::vector<browser_storage_entry> read_chromium_storage(
@@ -1614,7 +1636,7 @@ namespace dana::toolkit {
                 return {};
             }
             auto const scheme = name.substr(0, plus);
-            auto       rest   = name.substr(plus + 3);
+            auto const rest   = name.substr(plus + 3);
             if (scheme == "file") {
                 std::string path;
                 for (char const c : rest) {
@@ -1681,8 +1703,10 @@ namespace dana::toolkit {
             std::vector<browser_storage_entry> out;
             std::vector<std::string>           roots;
             if (kind == "localstorage") {
-                roots = {(fs::path(profile.path) / "storage" / "default").string(),
-                         (fs::path(profile.path) / "storage" / "permanent").string()};
+                roots = {
+                  (fs::path(profile.path) / "storage" / "default").string(),
+                  (fs::path(profile.path) / "storage" / "permanent").string(),
+                };
             } else {
                 roots = {(fs::path(profile.path) / "storage" / "temporary").string()};
             }
@@ -1841,7 +1865,7 @@ namespace dana::toolkit {
             return std::nullopt;
         }
 
-        auto browsers = collect_browsers();
+        auto const browsers = collect_browsers();
 
         struct candidate {
             browser_info const*    browser = nullptr;
@@ -1879,7 +1903,7 @@ namespace dana::toolkit {
                 if (!seen.insert(real).second) {
                     continue;
                 }
-                candidates.push_back({&browser, &profile});
+                candidates.push_back({.browser = &browser, .profile = &profile});
             }
         }
 

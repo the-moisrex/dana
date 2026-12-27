@@ -164,7 +164,7 @@ namespace dana {
                       context.out() += "[tool] ";
                       context.out() += update.tool_call_id;
                       if (!update.title.empty()) {
-                          context.out() += " ";
+                          context.out() += ' ';
                           context.out() += update.title;
                       }
                       if (!update.status.empty()) {

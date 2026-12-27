@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -285,14 +286,14 @@ namespace dana::permission {
                     decision out;
                     out.action   = std::string(action);
                     out.resource = std::string(resource);
-                    for (auto it = node.rules.rbegin(); it != node.rules.rend(); ++it) {
-                        if (action_matches(it->action, action) &&
-                            wildcard_match(it->resource, resource, path || is_path_action(action)))
+                    for (auto const& rule : node.rules | std::views::reverse) {
+                        if (action_matches(rule.action, action) &&
+                            wildcard_match(rule.resource, resource, path || is_path_action(action)))
                         {
-                            out.verdict  = it->verdict;
+                            out.verdict  = rule.verdict;
                             out.matched  = true;
-                            out.resource = it->resource;
-                            out.matched_rules.push_back(*it);
+                            out.resource = rule.resource;
+                            out.matched_rules.push_back(rule);
                             break;
                         }
                     }
@@ -532,8 +533,8 @@ namespace dana::permission {
             // A patch names its files in the diff headers, not a `path` field.
             auto const text = input.find("patchText");
             if (text != input.end() && text->is_string()) {
-                std::string const& diff  = text->get_ref<std::string const&>();
-                std::size_t        start = 0;
+                auto const& diff  = text->get_ref<std::string const&>();
+                std::size_t start = 0;
                 while (start < diff.size()) {
                     auto const             newline = diff.find('\n', start);
                     std::string_view const line{diff.data() + start,
@@ -803,9 +804,12 @@ namespace dana::permission {
     }
 
     reply tty_ask(request const& req) {
-        std::FILE* tty = std::fopen("/dev/tty", "r+");
+        std::FILE* tty = std::fopen("/dev/tty", "re+");
         if (tty == nullptr) {
-            return {reply_kind::reject, "tool call needs approval but no terminal is available; pass --yes\n"};
+            return {
+              .kind     = reply_kind::reject,
+              .feedback = "tool call needs approval but no terminal is available; pass --yes\n",
+            };
         }
         std::string display;
         for (auto const& resource : req.resources) {
@@ -814,28 +818,28 @@ namespace dana::permission {
             }
             display += resource;
         }
-        std::fprintf(tty,
-                     "prompt: allow %s?\n  %s\n[y]es / [n]o / [a]lways / [d]eny > ",
-                     std::string(req.action).c_str(),
-                     display.c_str());
-        std::fflush(tty);
+        (void) std::fprintf(tty,
+                            "prompt: allow %s?\n  %s\n[y]es / [n]o / [a]lways / [d]eny > ",
+                            std::string(req.action).c_str(),
+                            display.c_str());
+        (void) std::fflush(tty);
         std::array<char, 64> line{};
         bool const           read = std::fgets(line.data(), static_cast<int>(line.size()), tty) != nullptr;
-        std::fclose(tty);
+        (void) std::fclose(tty);
         if (!read) {
-            return {reply_kind::reject, "tool call cancelled\n"};
+            return {.kind = reply_kind::reject, .feedback = "tool call cancelled\n"};
         }
         char const answer = static_cast<char>(std::tolower(static_cast<std::uint8_t>(line[0])));
         if (answer == 'y') {
-            return {reply_kind::once, {}};
+            return {.kind = reply_kind::once, .feedback = {}};
         }
         if (answer == 'a') {
-            return {reply_kind::always, {}};
+            return {.kind = reply_kind::always, .feedback = {}};
         }
         if (answer == 'd') {
-            return {reply_kind::reject, "denied for this session\n"};
+            return {.kind = reply_kind::reject, .feedback = "denied for this session\n"};
         }
-        return {reply_kind::reject, "tool call cancelled\n"};
+        return {.kind = reply_kind::reject, .feedback = "tool call cancelled\n"};
     }
 
     bool shell_input_is_read_only(nlohmann::json const& input) {

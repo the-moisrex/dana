@@ -282,7 +282,7 @@ namespace dana::clipboard {
                 // wl-copy occasionally loses the race with a compositor that is
                 // still starting; retry a couple of times unless it timed out.
                 for (int attempt = 0; attempt < 3; ++attempt) {
-                    auto result = run({"wl-copy", "--type", "text/plain"}, data, true);
+                    auto const result = run({"wl-copy", "--type", "text/plain"}, data, true);
                     if (result.exit_code == 0) {
                         error_text.clear();
                         return true;
@@ -300,7 +300,7 @@ namespace dana::clipboard {
             }
         } else {
             if (process::tool_exists("xclip")) {
-                auto result = run({"xclip", "-selection", "clipboard", "-i"}, data, true);
+                auto const result = run({"xclip", "-selection", "clipboard", "-i"}, data, true);
                 if (result.exit_code == 0) {
                     error_text.clear();
                     return true;
@@ -308,7 +308,7 @@ namespace dana::clipboard {
                 error_text = failure("xclip", result);
             }
             if (process::tool_exists("xsel")) {
-                auto result = run({"xsel", "--clipboard", "--input"}, data, true);
+                auto const result = run({"xsel", "--clipboard", "--input"}, data, true);
                 if (result.exit_code == 0) {
                     error_text.clear();
                     return true;
@@ -340,7 +340,7 @@ namespace dana::clipboard {
 
         if (config.session == family::wayland) {
             if (process::tool_exists("wl-copy")) {
-                auto result = run({"wl-copy", "--clear"}, {}, true);
+                auto const result = run({"wl-copy", "--clear"}, {}, true);
                 if (result.exit_code == 0) {
                     error_text.clear();
                     return true;
@@ -414,8 +414,8 @@ namespace dana::clipboard {
 
     std::optional<std::string> detect_identifier(std::string_view pasted) {
         std::string text(pasted);
-        text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
-        text.erase(std::remove(text.begin(), text.end(), '\n'), text.end());
+        std::erase(text, '\r');
+        std::erase(text, '\n');
         if (text.empty()) {
             return std::nullopt;
         }

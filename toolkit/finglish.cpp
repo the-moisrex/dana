@@ -81,7 +81,7 @@ namespace dana::toolkit {
         }
 
         [[nodiscard]] bool in_set(cp value, std::u32string_view set) noexcept {
-            return set.find(value) != std::u32string_view::npos;
+            return set.contains(value);
         }
 
         // The delimiter set the Python tool uses for word boundaries.
@@ -149,7 +149,7 @@ namespace dana::toolkit {
             static tables const instance = [] {
                 tables t;
 
-                auto add_fa = [&t](std::u32string_view keys, std::string_view value) {
+                auto const add_fa = [&t](std::u32string_view keys, std::string_view value) {
                     for (cp const key : keys) {
                         t.fa_to_finglish[key] = std::string(value);
                     }
@@ -235,7 +235,7 @@ namespace dana::toolkit {
                 add_fa(U"٬", ",");
 
                 // Finglish -> Persian. Later categories override earlier keys.
-                auto add_rev = [&t](std::string_view key, std::string_view value) {
+                auto const add_rev = [&t](std::string_view key, std::string_view value) {
                     t.finglish_to_fa[std::string(key)] = std::string(value);
                 };
                 add_rev("b", "ب");
@@ -318,7 +318,7 @@ namespace dana::toolkit {
             return instance;
         }
 
-        [[nodiscard]] std::string map_vav(std::vector<cp> const& text, std::size_t pos) {
+        [[nodiscard]] std::string_view map_vav(std::vector<cp> const& text, std::size_t pos) {
             if (pos == 0 || is_boundary(text[pos - 1])) {
                 return "v";
             }
@@ -335,7 +335,7 @@ namespace dana::toolkit {
             return "v";
         }
 
-        [[nodiscard]] std::string map_yeh(std::vector<cp> const& text, std::size_t pos) {
+        [[nodiscard]] std::string_view map_yeh(std::vector<cp> const& text, std::size_t pos) {
             if (pos == 0 || is_boundary(text[pos - 1])) {
                 return "y";
             }
@@ -356,8 +356,7 @@ namespace dana::toolkit {
         [[nodiscard]] std::string post_process_persian(std::vector<cp> const& text) {
             std::vector<cp> out;
             out.reserve(text.size());
-            for (std::size_t i = 0; i < text.size(); ++i) {
-                auto const value = text[i];
+            for (char32_t const value : text) {
                 if (!out.empty()) {
                     auto const last = out.back();
                     if (value == U'ا' && last == U'ا') {

@@ -183,9 +183,9 @@ namespace dana::cpp_core {
         [[nodiscard]] bool
         matches_pattern(std::vector<token> const& tokens, std::size_t index, pattern const& candidate) {
             std::size_t offset = 0;
-            for (; offset < candidate.tokens.size() && !candidate.tokens[offset].empty(); ++offset) {
+            for (; offset < candidate.tokens.size() && !candidate.tokens.at(offset).empty(); ++offset) {
                 if (index + offset >= tokens.size() ||
-                    std::string_view(tokens[index + offset].text) != candidate.tokens[offset])
+                    std::string_view(tokens.at(index + offset).text) != candidate.tokens.at(offset))
                 {
                     return false;
                 }

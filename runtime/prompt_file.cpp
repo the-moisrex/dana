@@ -24,7 +24,7 @@ namespace dana {
             std::size_t    line      = 1;
             std::size_t    opened_at = 1;
 
-            auto flush = [&] {
+            auto const flush = [&] {
                 if (!in_token) {
                     return;
                 }
@@ -153,7 +153,7 @@ namespace dana {
 
         std::optional<std::string> read_text(std::filesystem::path const& path, std::string& error) {
             errno = 0;
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream const in(path, std::ios::binary);
             if (!in) {
                 int const code = errno;
                 error          = "prompt: cannot read prompt file '" + path.string() +

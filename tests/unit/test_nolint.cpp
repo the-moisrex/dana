@@ -38,8 +38,8 @@ namespace {
     }
 
     std::optional<std::filesystem::path> resolve_existing(std::string_view wanted) {
-        std::filesystem::path const path{std::string(wanted)};
-        std::error_code             ec;
+        std::filesystem::path path{std::string(wanted)};
+        std::error_code       ec;
         if (std::filesystem::is_regular_file(path, ec)) {
             return path;
         }
@@ -67,13 +67,13 @@ namespace {
         for (std::string_view const arg : arguments) {
             argv.emplace_back(arg);
         }
-        text::string_views const args(argv);
-        basic_context            v("test", {}, ctx.prior, ctx.env, ctx.in);
-        dana::dynamic_scope      scope{v};
+        text::string_views const  args(argv);
+        basic_context             v("test", {}, ctx.prior, ctx.env, ctx.in);
+        dana::dynamic_scope const scope{v};
         try {
-            return {std::string(run_sub_tool("nolint", args, std::nullopt, nullptr, false).out()), {}};
+            return {.out = std::string(run_sub_tool("nolint", args, std::nullopt, nullptr, false).out()), .error = {}};
         } catch (tool_error const& err) {
-            return {{}, err.what()};
+            return {.out = {}, .error = err.what()};
         }
     }
 
@@ -83,7 +83,7 @@ namespace {
 
     std::string read_file(std::filesystem::path const& path) {
         std::ifstream file(path);
-        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     }
 
     std::filesystem::path temp_file(std::string_view name) {

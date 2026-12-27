@@ -42,46 +42,49 @@ namespace {
     // the fields a board does not have are literal nulls.
     json sample_document() {
         return {
-          {"skills_sh",
-           json::array({
-           {
-           {"board", "skills.sh"},
-           {"name", "alpha"},
-           {"summary", nullptr},
-           {"installs", 42},
-           {"stars", nullptr},
-           {"url", "https://www.skills.sh/o/r/alpha"},
-           {"repo", "o/r"},
-           {"slug", nullptr},
-           {"match", 100},
+          {
+           "skills_sh", json::array({
+ {
+ {"board", "skills.sh"},
+ {"name", "alpha"},
+ {"summary", nullptr},
+ {"installs", 42},
+ {"stars", nullptr},
+ {"url", "https://www.skills.sh/o/r/alpha"},
+ {"repo", "o/r"},
+ {"slug", nullptr},
+ {"match", 100},
+ },
+ }),
            },
-           })},
-          {  "clawhub",
-           json::array({
-           {
-           {"board", "clawhub"},
-           {"name", "beta"},
-           {"summary", "b"},
-           {"installs", 7},
-           {"stars", 3},
-           {"url", "https://clawhub.ai/skill/beta"},
-           {"repo", nullptr},
-           {"slug", "beta"},
-           {"match", 50},
+          {
+           "clawhub", json::array({
+ {
+ {"board", "clawhub"},
+ {"name", "beta"},
+ {"summary", "b"},
+ {"installs", 7},
+ {"stars", 3},
+ {"url", "https://clawhub.ai/skill/beta"},
+ {"repo", nullptr},
+ {"slug", "beta"},
+ {"match", 50},
+ },
+ }),
            },
-           })},
-          {   "github",
-           json::array({
-           {
-           {"board", "github"},
-           {"name", "o/gamma"},
-           {"summary", nullptr},
-           {"stars", 9},
-           {"url", "https://github.com/o/gamma"},
-           {"repo", "o/gamma"},
-           {"match", 10},
+          {
+           "github", json::array({
+ {
+ {"board", "github"},
+ {"name", "o/gamma"},
+ {"summary", nullptr},
+ {"stars", 9},
+ {"url", "https://github.com/o/gamma"},
+ {"repo", "o/gamma"},
+ {"match", 10},
+ },
+ }),
            },
-           })},
         };
     }
 
@@ -131,7 +134,7 @@ namespace {
         check(toolkit::flatten_skill_results(partial).empty(), "missing or non-array boards are skipped");
 
         json const sparse = {
-          {"skills_sh", json::array({json::object()})}
+          {"skills_sh", json::array({json::object()})},
         };
         json const out = toolkit::flatten_skill_results(sparse);
         check(out.is_array() && out.size() == 1, "a sparse row still flattens");
@@ -155,6 +158,6 @@ int main() {
         std::println(stderr, "{} check(s) failed", failures);
         return 1;
     }
-    std::printf("test_find_skills: all checks passed\n");
+    std::println("test_find_skills: all checks passed");
     return 0;
 }

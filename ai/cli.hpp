@@ -66,13 +66,13 @@ namespace dana::ai {
     };
 
     // Parse one provider's arguments (the same flags every `ai.*` command takes).
-    cli_options parse_cli_options(provider const& instance, text::string_views argv);
+    cli_options parse_cli_options(provider const& instance, text::string_views args);
 
     // `ai.<provider>`: the whole command.
-    int run_provider_cli(std::string_view provider_name, text::string_views argv);
+    int run_provider_cli(std::string_view provider_name, text::string_views args);
 
     // `ai.keys`: where each API provider's key would come from.
-    int run_keys_cli(text::string_views argv);
+    int run_keys_cli(text::string_views args);
 
     // `ai.debate`: the relay (implemented once the web providers land).
     int run_debate_cli(text::string_views argv);

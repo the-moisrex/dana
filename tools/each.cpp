@@ -544,7 +544,7 @@ namespace dana {
 
                 if (is_sink) {
                     sink_options options;
-                    if (auto parsed = parse_sink_args(text::string_views(args)); parsed.error.empty()) {
+                    if (auto const parsed = parse_sink_args(text::string_views(args)); parsed.error.empty()) {
                         options = parsed.options;
                     }
                     bool const append_context = desc->append_context;
@@ -634,7 +634,7 @@ namespace dana {
 
         std::vector<std::string> body_tokens;
         body_tokens.reserve(context.body().size());
-        for (auto token : context.body()) {
+        for (auto const token : context.body()) {
             body_tokens.emplace_back(token);
         }
 
@@ -756,7 +756,7 @@ namespace dana {
                   {   "stderr",       results[i].err},
                 });
             }
-            std::string json_out = array.dump(2) + "\n";
+            std::string const json_out = array.dump(2) + "\n";
             if (failed) {
                 throw tool_error{failure_code, failure, json_out};
             }

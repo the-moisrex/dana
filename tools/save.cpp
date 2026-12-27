@@ -27,15 +27,19 @@
 
 namespace dana {
 
-    static std::string render_help_save();
-    static std::string render_help_flush();
+    namespace {
+
+        static std::string render_help_save();
+        static std::string render_help_flush();
+
+    } // namespace
 
     namespace {
 
         enum struct [[nodiscard]] target_kind : std::uint8_t {
             auto_detect,
             directory,
-            file
+            file,
         };
 
         // `.flush` is `.save` followed by `.clear`: the same parsing, preflight and
@@ -252,7 +256,7 @@ namespace dana {
             auto        help    = [&] {
                 return cmd.render_help();
             };
-            auto set_kind = [&](target_kind kind) {
+            auto const set_kind = [&](target_kind kind) {
                 if (cfg.kind != target_kind::auto_detect && cfg.kind != kind) {
                     throw usage_error{std::format("{}--dir and --file cannot be combined\n{}", prefix(cmd), help())};
                 }
@@ -435,40 +439,38 @@ namespace dana {
             context.set_clear(cmd.clear_after);
         }
 
-    } // namespace
+        static node_task execute_save() {
+            run_save(kSave);
 
-    static node_task execute_save() {
-        run_save(kSave);
+            co_return;
+        }
 
-        co_return;
-    }
+        static node_task execute_flush() {
+            run_save(kFlush);
 
-    static node_task execute_flush() {
-        run_save(kFlush);
+            co_return;
+        }
 
-        co_return;
-    }
+        static std::string render_save_options() {
+            return render_sink_help() +
+                   "\nSave options:\n"
+                   "  --force         Overwrite an existing file (default: refuse)\n"
+                   "  --allow-empty   Write an empty file when the chain context is empty\n"
+                   "  --dir, --directory\n"
+                   "                  Treat the target as a directory and create it\n"
+                   "  --file          Treat the target as the exact file name\n"
+                   "  -h, --help      Show this help message\n"
+                   "\nNotes:\n"
+                   "  - The filename hint is only a basename; directories and unsafe characters\n"
+                   "    are sanitized.\n"
+                   "  - --with-context has no effect because this sink produces no answer.\n"
+                   "  - The saved text is the same sanitized context an AI sink would receive,\n"
+                   "    including --head trimming and the redaction legend when applicable.\n";
+        }
 
-    static std::string render_save_options() {
-        return render_sink_help() +
-               "\nSave options:\n"
-               "  --force         Overwrite an existing file (default: refuse)\n"
-               "  --allow-empty   Write an empty file when the chain context is empty\n"
-               "  --dir, --directory\n"
-               "                  Treat the target as a directory and create it\n"
-               "  --file          Treat the target as the exact file name\n"
-               "  -h, --help      Show this help message\n"
-               "\nNotes:\n"
-               "  - The filename hint is only a basename; directories and unsafe characters\n"
-               "    are sanitized.\n"
-               "  - --with-context has no effect because this sink produces no answer.\n"
-               "  - The saved text is the same sanitized context an AI sink would receive,\n"
-               "    including --head trimming and the redaction legend when applicable.\n";
-    }
-
-    static std::string render_help_save() {
-        std::string out =
-          R"EOF(Usage: prompt <other prompts...> .save [FILE|DIR] [--force] [--allow-empty] [--dir|--file]
+        static std::string render_help_save() {
+            std::string out =
+              R"EOF(Usage: prompt <other prompts...> .save [FILE|DIR] [--force] [--allow-empty] [--dir|--file]
 
 Save the accumulated chain context to a file. The sink is passthrough: it writes
 the file and leaves the chain context unchanged, so it can sit before another
@@ -497,13 +499,13 @@ Examples:
 See also: `.flush` saves and then clears, and `.clear` only clears.
 
 )EOF";
-        out += render_save_options();
-        return out;
-    }
+            out += render_save_options();
+            return out;
+        }
 
-    static std::string render_help_flush() {
-        std::string out =
-          R"EOF(Usage: prompt <other prompts...> .flush [FILE|DIR] [--force] [--allow-empty] [--dir|--file]
+        static std::string render_help_flush() {
+            std::string out =
+              R"EOF(Usage: prompt <other prompts...> .flush [FILE|DIR] [--force] [--allow-empty] [--dir|--file]
 
 Save the accumulated chain context to a file, then clear it so later prompts and
 sinks start a new, independent section. This is exactly `.save [FILE|DIR]
@@ -520,9 +522,10 @@ Examples:
   prompt .tse khodro .chat.grok .flush khodro.md .tse foolad .chat.grok .flush foolad.md
   prompt .note "review this" .files a.cpp .flush review.md .note "now fix it" .files a.cpp
 )EOF";
-        out += render_save_options();
-        return out;
-    }
+            out += render_save_options();
+            return out;
+        }
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

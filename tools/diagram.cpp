@@ -14,7 +14,7 @@ namespace dana {
     static node_task execute_diagram() {
         // diagram.sh runs init_prompt (which already validated --head) before its
         // own --type loop, so --head errors win.
-        auto opts = file_options_or_throw();
+        auto const opts = file_options_or_throw();
 
         // diagram.sh's loop walks the ORIGINAL arguments, not the parsed ARGS.
         std::string diagram_type = "mermaid";
@@ -49,7 +49,7 @@ If the code is complex, produce multiple focused diagrams rather than one overwh
         output += '\n';
 
         std::string error;
-        auto        sources = collect_file_args();
+        auto const  sources = collect_file_args();
         for (auto const& file : sources.files) {
             output += embed_file_block(file, opts, context.api_mode());
         }

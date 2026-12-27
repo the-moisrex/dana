@@ -201,7 +201,7 @@ namespace dana::toolkit::tse {
         if (meta.contains("total_universe")) {
             total = meta.at("total_universe");
         }
-        bool const has_total = !total.is_null() && !(total.is_number() && total.get<double>() == 0.0) &&
+        bool const has_total = !total.is_null() && (!total.is_number() || total.get<double>() != 0.0) &&
                                !(total.is_string() && total.get<std::string>().empty());
         if (has_total) {
             info.counts = std::format("{} matched / {} screened", matched, cell_text(total));

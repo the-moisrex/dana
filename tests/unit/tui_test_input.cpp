@@ -31,7 +31,7 @@ namespace {
         check(editor.backspace_word(), "backspace_word returns true");
         check(editor.text() == "hello ", "backspace_word removes the last word");
         check(editor.backspace_word(), "backspace_word eats trailing spaces");
-        check(editor.text() == "", "backspace_word removes the trailing space run");
+        check(editor.text().empty(), "backspace_word removes the trailing space run");
         check(!editor.backspace_word(), "backspace_word at the start is a no-op");
 
         editor.insert("one two");

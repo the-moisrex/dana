@@ -6,6 +6,7 @@
 #include "../../runtime/policy.hpp"
 #include "../../runtime/stage.hpp"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -39,7 +40,7 @@ namespace {
 
         scratch() {
             root = std::filesystem::temp_directory_path() /
-                   ("prompt-policy-test-" + std::to_string(static_cast<long>(::getpid())));
+                   ("prompt-policy-test-" + std::to_string(static_cast<std::int64_t>(::getpid())));
             std::error_code ec;
             std::filesystem::remove_all(root, ec);
             std::filesystem::create_directories(root / "repo" / "src");

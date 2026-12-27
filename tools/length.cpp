@@ -24,7 +24,7 @@ namespace dana {
             rough,
             exact,
             max,
-            min
+            min,
         };
 
         enum struct [[nodiscard]] length_unit : std::uint8_t {
@@ -33,7 +33,7 @@ namespace dana {
             sentences,
             paragraphs,
             characters,
-            tokens
+            tokens,
         };
 
         enum struct [[nodiscard]] length_preset : std::uint8_t {
@@ -404,185 +404,184 @@ namespace dana {
             return {};
         }
 
-        void complete_length(completion_request const& request, std::ostream& os) {
-            completion::write_values(os, request.prefix, kPresetNames);
+        void complete_length(completion_request const& request, std::ostream& out) {
+            completion::write_values(out, request.prefix, kPresetNames);
         }
 
-    } // namespace
-
-    static node_task execute_length() {
-        // Any argument may hold a whole phrase ("200 words", "a letter"), so every
-        // argv token is split into words and lower-cased before matching.
-        std::vector<std::string> tokens;
-        for (std::string_view arg : context.args()) {
-            for (auto& word : dana::text::words(arg)) {
-                std::ranges::transform(word, word.begin(), [](std::uint8_t c) {
-                    return static_cast<char>(std::tolower(c));
-                });
-                tokens.push_back(std::move(word));
-            }
-        }
-
-        length_spec                spec;
-        bool                       have_target = false;
-        std::optional<length_mode> requested_mode;
-
-        auto add_mode = [&](length_mode mode) {
-            if (requested_mode.has_value() && *requested_mode != mode) {
-                throw usage_error{"prompt length: conflicting length modes\n"};
-            }
-            requested_mode = mode;
-        };
-
-        auto set_amount = [&](std::size_t amount, length_unit unit) {
-            if (have_target) {
-                throw usage_error{"prompt length: more than one target given\n"};
-            }
-            spec.amount = amount;
-            spec.unit   = unit;
-            have_target = true;
-        };
-
-        auto set_preset = [&](length_preset preset) {
-            if (have_target) {
-                throw usage_error{"prompt length: more than one target given\n"};
-            }
-            spec.preset = preset;
-            have_target = true;
-        };
-
-        for (std::size_t i = 0; i < tokens.size(); ++i) {
-            std::string_view token = tokens[i];
-
-            if (token == "--exact" || token == "-e" || token == "exactly") {
-                add_mode(length_mode::exact);
-                continue;
-            }
-            if (token == "--rough" || token == "-r" || token == "roughly" || token == "about" || token == "around" ||
-                token == "approximately" || token == "approx" || token == "circa")
-            {
-                add_mode(length_mode::rough);
-                continue;
-            }
-            if (token == "--max" || token == "--at-most") {
-                add_mode(length_mode::max);
-                continue;
-            }
-            if (token == "--min" || token == "--at-least") {
-                add_mode(length_mode::min);
-                continue;
-            }
-            if (token == "at" && i + 1 < tokens.size() && (tokens[i + 1] == "most" || tokens[i + 1] == "least")) {
-                add_mode(tokens[++i] == "most" ? length_mode::max : length_mode::min);
-                continue;
-            }
-
-            if (auto const unit = unit_from_flag(token)) {
-                if (i + 1 >= tokens.size()) {
-                    throw usage_error{"prompt length: " + std::string(token) + " needs a number\n"};
+        static node_task execute_length() {
+            // Any argument may hold a whole phrase ("200 words", "a letter"), so every
+            // argv token is split into words and lower-cased before matching.
+            std::vector<std::string> tokens;
+            for (std::string_view const arg : context.args()) {
+                for (auto& word : dana::text::words(arg)) {
+                    std::ranges::transform(word, word.begin(), [](std::uint8_t character) {
+                        return static_cast<char>(std::tolower(character));
+                    });
+                    tokens.push_back(std::move(word));
                 }
-                auto const number = parse_number(tokens[++i], *unit);
-                if (!number) {
-                    throw usage_error{"prompt length: invalid length: " + tokens[i] + "\n"};
-                }
-                set_amount(number->value, number->unit);
-                continue;
             }
 
-            // "=200" / "~200": the mode prefix written onto the number itself.
-            if (token.starts_with('=') || token.starts_with('~')) {
-                add_mode(token.front() == '=' ? length_mode::exact : length_mode::rough);
-                token.remove_prefix(1);
-                if (token.empty()) {
+            length_spec                spec;
+            bool                       have_target = false;
+            std::optional<length_mode> requested_mode;
+
+            auto const add_mode = [&](length_mode mode) {
+                if (requested_mode.has_value() && *requested_mode != mode) {
+                    throw usage_error{"prompt length: conflicting length modes\n"};
+                }
+                requested_mode = mode;
+            };
+
+            auto const set_amount = [&](std::size_t amount, length_unit unit) {
+                if (have_target) {
+                    throw usage_error{"prompt length: more than one target given\n"};
+                }
+                spec.amount = amount;
+                spec.unit   = unit;
+                have_target = true;
+            };
+
+            auto const set_preset = [&](length_preset preset) {
+                if (have_target) {
+                    throw usage_error{"prompt length: more than one target given\n"};
+                }
+                spec.preset = preset;
+                have_target = true;
+            };
+
+            for (std::size_t i = 0; i < tokens.size(); ++i) {
+                std::string_view token = tokens[i];
+
+                if (token == "--exact" || token == "-e" || token == "exactly") {
+                    add_mode(length_mode::exact);
+                    continue;
+                }
+                if (token == "--rough" || token == "-r" || token == "roughly" || token == "about" ||
+                    token == "around" || token == "approximately" || token == "approx" || token == "circa")
+                {
+                    add_mode(length_mode::rough);
+                    continue;
+                }
+                if (token == "--max" || token == "--at-most") {
+                    add_mode(length_mode::max);
+                    continue;
+                }
+                if (token == "--min" || token == "--at-least") {
+                    add_mode(length_mode::min);
+                    continue;
+                }
+                if (token == "at" && i + 1 < tokens.size() && (tokens[i + 1] == "most" || tokens[i + 1] == "least")) {
+                    add_mode(tokens[++i] == "most" ? length_mode::max : length_mode::min);
+                    continue;
+                }
+
+                if (auto const unit = unit_from_flag(token)) {
                     if (i + 1 >= tokens.size()) {
-                        throw usage_error{"prompt length: " + std::string(tokens[i]) + " needs a number\n"};
+                        throw usage_error{"prompt length: " + std::string(token) + " needs a number\n"};
                     }
-                    token = tokens[++i];
+                    auto const number = parse_number(tokens[++i], *unit);
+                    if (!number) {
+                        throw usage_error{"prompt length: invalid length: " + tokens[i] + "\n"};
+                    }
+                    set_amount(number->value, number->unit);
+                    continue;
                 }
-            }
 
-            if (!token.empty() && std::isdigit(static_cast<std::uint8_t>(token.front())) != 0) {
-                auto const number = parse_number(token, length_unit::words);
-                if (!number) {
-                    throw usage_error{"prompt length: invalid length: " + std::string(token) + "\n"};
-                }
-                // The unit may follow as its own word: "10 lines" (the number
-                // itself may already carry it: "10l", "2k words").
-                length_unit unit = number->unit;
-                if (i + 1 < tokens.size()) {
-                    if (auto const next_unit = unit_from_word(tokens[i + 1])) {
-                        unit = *next_unit;
-                        ++i;
+                // "=200" / "~200": the mode prefix written onto the number itself.
+                if (token.starts_with('=') || token.starts_with('~')) {
+                    add_mode(token.front() == '=' ? length_mode::exact : length_mode::rough);
+                    token.remove_prefix(1);
+                    if (token.empty()) {
+                        if (i + 1 >= tokens.size()) {
+                            throw usage_error{"prompt length: " + std::string(tokens[i]) + " needs a number\n"};
+                        }
+                        token = tokens[++i];
                     }
                 }
-                set_amount(number->value, unit);
-                continue;
-            }
 
-            // Articles: "a paragraph" is one paragraph, "a letter"/"an email" is
-            // the article before a preset, "a couple of paragraphs" a number word.
-            if (token == "a" || token == "an") {
-                if (i + 1 >= tokens.size()) {
-                    throw usage_error{"prompt length: 'a' needs a unit or a preset\n"};
-                }
-                if (auto const unit = unit_from_word(tokens[i + 1])) {
-                    set_amount(1, *unit);
-                    ++i;
+                if (!token.empty() && std::isdigit(static_cast<std::uint8_t>(token.front())) != 0) {
+                    auto const number = parse_number(token, length_unit::words);
+                    if (!number) {
+                        throw usage_error{"prompt length: invalid length: " + std::string(token) + "\n"};
+                    }
+                    // The unit may follow as its own word: "10 lines" (the number
+                    // itself may already carry it: "10l", "2k words").
+                    length_unit unit = number->unit;
+                    if (i + 1 < tokens.size()) {
+                        if (auto const next_unit = unit_from_word(tokens[i + 1])) {
+                            unit = *next_unit;
+                            ++i;
+                        }
+                    }
+                    set_amount(number->value, unit);
                     continue;
                 }
-                if (number_word(tokens[i + 1]).has_value()) {
-                    continue;
-                }
-                if (preset_from_word(tokens[i + 1]).has_value()) {
-                    continue;
-                }
-                throw usage_error{"prompt length: 'a' needs a unit or a preset\n"};
-            }
 
-            if (auto const value = number_word(token)) {
-                if (i + 1 < tokens.size() && tokens[i + 1] == "of") {
-                    ++i;
-                }
-                if (i + 1 < tokens.size()) {
+                // Articles: "a paragraph" is one paragraph, "a letter"/"an email" is
+                // the article before a preset, "a couple of paragraphs" a number word.
+                if (token == "a" || token == "an") {
+                    if (i + 1 >= tokens.size()) {
+                        throw usage_error{"prompt length: 'a' needs a unit or a preset\n"};
+                    }
                     if (auto const unit = unit_from_word(tokens[i + 1])) {
-                        set_amount(*value, *unit);
+                        set_amount(1, *unit);
                         ++i;
                         continue;
                     }
+                    if (number_word(tokens[i + 1]).has_value()) {
+                        continue;
+                    }
+                    if (preset_from_word(tokens[i + 1]).has_value()) {
+                        continue;
+                    }
+                    throw usage_error{"prompt length: 'a' needs a unit or a preset\n"};
                 }
-                set_amount(*value, length_unit::words);
-                continue;
+
+                if (auto const value = number_word(token)) {
+                    if (i + 1 < tokens.size() && tokens[i + 1] == "of") {
+                        ++i;
+                    }
+                    if (i + 1 < tokens.size()) {
+                        if (auto const unit = unit_from_word(tokens[i + 1])) {
+                            set_amount(*value, *unit);
+                            ++i;
+                            continue;
+                        }
+                    }
+                    set_amount(*value, length_unit::words);
+                    continue;
+                }
+
+                if (auto const preset = preset_from_word(token)) {
+                    set_preset(*preset);
+                    continue;
+                }
+
+                throw usage_error{"prompt length: unknown argument: " + std::string(token) + "\n"};
             }
 
-            if (auto const preset = preset_from_word(token)) {
-                set_preset(*preset);
-                continue;
+            if (!have_target && requested_mode.has_value()) {
+                throw usage_error{"prompt length: no target given; --exact/--max/--min need a number\n"};
+            }
+            // No target: a balanced answer is the default (`medium`, about one or two
+            // paragraphs), so a bare `.length` still emits a useful instruction.
+            if (!have_target) {
+                spec.preset = length_preset::medium;
+            }
+            if (spec.preset != length_preset::none && requested_mode.has_value()) {
+                throw usage_error{
+                  "prompt length: presets are approximate; give a number for an exact or bounded target\n"};
             }
 
-            throw usage_error{"prompt length: unknown argument: " + std::string(token) + "\n"};
+            spec.mode = requested_mode.value_or(length_mode::rough);
+            if (spec.amount.has_value()) {
+                co_yield render_amount(*spec.amount, spec.unit, spec.mode);
+            } else {
+                co_yield std::string(preset_instruction(spec.preset)) + '\n';
+            }
         }
 
-        if (!have_target && requested_mode.has_value()) {
-            throw usage_error{"prompt length: no target given; --exact/--max/--min need a number\n"};
-        }
-        // No target: a balanced answer is the default (`medium`, about one or two
-        // paragraphs), so a bare `.length` still emits a useful instruction.
-        if (!have_target) {
-            spec.preset = length_preset::medium;
-        }
-        if (spec.preset != length_preset::none && requested_mode.has_value()) {
-            throw usage_error{"prompt length: presets are approximate; give a number for an exact or bounded target\n"};
-        }
-
-        spec.mode = requested_mode.value_or(length_mode::rough);
-        if (spec.amount.has_value()) {
-            co_yield render_amount(*spec.amount, spec.unit, spec.mode);
-        } else {
-            co_yield std::string(preset_instruction(spec.preset)) + '\n';
-        }
-    }
-
-    constexpr std::string_view help_length = R"HELP(Usage: prompt length [--exact|--rough] [--max|--min] <TARGET>
+        constexpr std::string_view help_length = R"HELP(Usage: prompt length [--exact|--rough] [--max|--min] <TARGET>
        prompt <name> ... .length <TARGET>
        some-command | prompt length <TARGET>
 
@@ -621,6 +620,7 @@ Examples:
   prompt .note "summarise this" .files report.md .length =5 sentences
   prompt .note "explain the design" .files a.cpp .length blog
 )HELP";
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

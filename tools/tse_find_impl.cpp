@@ -230,9 +230,9 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
             // else survives into this prompt's own loop.
             for (std::size_t i = 0; i < context.args().size();) {
                 if (context.args().at(i) == "--help" || context.args().at(i) == "-h") {
-                    std::string help  = render_help_tse_find_impl();
-                    parsed.wants_help = true;
-                    parsed.help_text  = help;
+                    std::string const help = render_help_tse_find_impl();
+                    parsed.wants_help      = true;
+                    parsed.help_text       = help;
                     return parsed;
                 }
                 if (context.args().at(i) != "--head") {
@@ -420,7 +420,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
                     out.exit_code = 2;
                     return out;
                 }
-                auto kind = toolkit::tse::classify_screen_text(out.review_payload);
+                auto const kind = toolkit::tse::classify_screen_text(out.review_payload);
                 if (kind == "empty") {
                     out.error     = no_query();
                     out.exit_code = 2;
@@ -584,7 +584,7 @@ you would run (attempt 1 = your first command, then one relaxation per rule 3) a
         auto const input          = classify_input(parsed);
         bool const stdin_consumed = input.read_stdin && context.input().piped();
         if (!input.error.empty()) {
-            throw tool_error{input.exit_code, std::move(input.error)};
+            throw tool_error{input.exit_code, input.error};
         }
 
         if (input.source_kind == "review") {

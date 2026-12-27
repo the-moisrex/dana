@@ -26,7 +26,9 @@ namespace {
           7,
           "textDocument/hover",
           {
-            {"x", 1}
+            {
+             "x", 1,
+             },
         }));
         check(encoded.starts_with("Content-Length: "), "the frame carries a Content-Length header");
 
@@ -34,13 +36,15 @@ namespace {
         decoder.feed(encoded);
         auto const message = decoder.next();
         check(message.has_value(), "one complete message decodes");
-        check(message->at("id") == 7, "the id survives");
-        check(message->at("method") == "textDocument/hover", "the method survives");
+        if (message.has_value()) {
+            check(message->at("id") == 7, "the id survives");
+            check(message->at("method") == "textDocument/hover", "the method survives");
+        }
         check(!decoder.next().has_value(), "no second message");
     }
 
     void test_two_messages_in_one_chunk() {
-        std::string chunk =
+        std::string const chunk =
           encode_message(make_notification("initialized")) + encode_message(make_notification("exit"));
         message_decoder decoder;
         decoder.feed(chunk);

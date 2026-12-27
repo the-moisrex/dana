@@ -111,19 +111,20 @@ namespace dana::ai {
         // The capability block the web client advertises in `session.create`.
         json capabilities() {
             return json{
-              {    "protocol_capabilities",
-               json::array({"conversation_attached", "custom_methods_v1", "workspace_servers_v1"})},
+              {
+               "protocol_capabilities", json::array({"conversation_attached", "custom_methods_v1", "workspace_servers_v1"}),
+               },
 
-              {                "use_chunk",                                                   true},
-              {"accept_interleaved_phases",                                                   true},
-              {     "client_side_toolsets",                         json::array({"connectors-v3"})},
-              {      "enable_side_by_side",                                                   true},
-              {       "force_side_by_side",                                                  false},
-              {  "enable_image_generation",                                                   true},
-              {   "image_generation_count",                                                      2},
-              {  "disable_text_follow_ups",                                                  false},
-              {         "disable_artifact",                                                   true},
-              {            "force_concise",                                                  false},
+              {"use_chunk", true},
+              {"accept_interleaved_phases", true},
+              {"client_side_toolsets", json::array({"connectors-v3"})},
+              {"enable_side_by_side", true},
+              {"force_side_by_side", false},
+              {"enable_image_generation", true},
+              {"image_generation_count", 2},
+              {"disable_text_follow_ups", false},
+              {"disable_artifact", true},
+              {"force_concise", false},
             };
         }
 

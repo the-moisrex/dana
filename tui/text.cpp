@@ -20,7 +20,7 @@ namespace dana::tui {
             if (!line.spans.empty() && line.spans.back().st == st) {
                 line.spans.back().text += bytes;
             } else {
-                line.spans.push_back(styled_span{bytes, st});
+                line.spans.push_back(styled_span{.text = bytes, .st = st});
             }
         }
 
@@ -55,7 +55,7 @@ namespace dana::tui {
         if (!spans.empty() && spans.back().st == st) {
             spans.back().text.append(text);
         } else {
-            spans.push_back(styled_span{std::string(text), st});
+            spans.push_back(styled_span{.text = std::string(text), .st = st});
         }
     }
 
@@ -75,7 +75,7 @@ namespace dana::tui {
             std::vector<flat_cell> cells;
             for (auto const& span : line.spans) {
                 for (char32_t const cp : decode_utf8(span.text)) {
-                    cells.push_back(flat_cell{cp, span.st, codepoint_width(cp)});
+                    cells.push_back(flat_cell{.cp = cp, .st = span.st, .w = codepoint_width(cp)});
                 }
             }
 
@@ -86,10 +86,10 @@ namespace dana::tui {
             for (auto const& cell : cells) {
                 if (column + cell.w > width && !current.empty()) {
                     if (last_space != std::string::npos) {
-                        std::vector<flat_cell> head(current.begin(),
-                                                    current.begin() + static_cast<std::ptrdiff_t>(last_space));
-                        std::vector<flat_cell> tail(current.begin() + static_cast<std::ptrdiff_t>(last_space) + 1,
-                                                    current.end());
+                        std::vector<flat_cell> const head(current.begin(),
+                                                          current.begin() + static_cast<std::ptrdiff_t>(last_space));
+                        std::vector<flat_cell>       tail(current.begin() + static_cast<std::ptrdiff_t>(last_space) + 1,
+                                                          current.end());
                         out.push_back(from_cells(head));
                         current = std::move(tail);
                     } else {

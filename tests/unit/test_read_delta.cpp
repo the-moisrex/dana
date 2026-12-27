@@ -23,14 +23,14 @@ namespace {
     int failures = 0;
 
     void check_contains(std::string const& haystack, std::string_view needle, char const* what) {
-        if (haystack.find(needle) == std::string::npos) {
+        if (!haystack.contains(needle)) {
             std::println(stderr, "FAIL: {} (missing '{}' in:\n{})", what, std::string(needle), haystack);
             ++failures;
         }
     }
 
     void check_not_contains(std::string const& haystack, std::string_view needle, char const* what) {
-        if (haystack.find(needle) != std::string::npos) {
+        if (haystack.contains(needle)) {
             std::println(stderr, "FAIL: {} (unexpected '{}')", what, std::string(needle));
             ++failures;
         }
@@ -39,8 +39,8 @@ namespace {
     // The dispatcher normally injects this; a unit test supplies the filesystem
     // fallback the real one uses for a plain path.
     std::optional<std::filesystem::path> resolve_existing(std::string_view wanted) {
-        std::filesystem::path const path{std::string(wanted)};
-        std::error_code             ec;
+        std::filesystem::path path{std::string(wanted)};
+        std::error_code       ec;
         if (std::filesystem::is_regular_file(path, ec) || std::filesystem::is_directory(path, ec)) {
             return path;
         }
@@ -69,8 +69,8 @@ namespace {
         text::string_views const args(argv);
         basic_context
           v("test", {}, ctx.prior, ctx.env, ctx.in, {}, 0, {}, nullptr, std::nullopt, access::all, api_mode);
-        dana::dynamic_scope scope{v};
-        auto const          child = run_sub_tool("read", args, std::nullopt, nullptr, false);
+        dana::dynamic_scope const scope{v};
+        auto const                child = run_sub_tool("read", args, std::nullopt, nullptr, false);
         return std::string(child.out());
     }
 
@@ -122,7 +122,7 @@ namespace {
         std::vector<std::string> const files_args{path.string()};
         basic_context
           files_ctx("test", {}, ctx.prior, ctx.env, ctx.in, {}, 0, {}, nullptr, std::nullopt, access::all, true);
-        dana::dynamic_scope scope{files_ctx};
+        dana::dynamic_scope const scope{files_ctx};
         auto const files_child = run_sub_tool("files", text::string_views(files_args), std::nullopt, nullptr, false);
         auto const files_out   = std::string(files_child.out());
         check_contains(files_out, "<file name=\"", "api files: open tag");

@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <iostream>
 #include <nlohmann/json.hpp>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,15 +46,15 @@ namespace dana::mcp {
                 return json{
                   {                "type",       "object"},
                   {          "properties", json::object()},
-                  {"additionalProperties",          false}
+                  {"additionalProperties",          false},
                 };
             }
             return schema::input_to_json(desc.name, tool_description(desc, ctx), *desc.input).at("input");
         }
 
         json tools_list(catalog_context const& ctx) {
-            json tools = json::array();
-            auto add   = [&](tool_descriptor const& desc) {
+            json       tools = json::array();
+            auto const add   = [&](tool_descriptor const& desc) {
                 if (!desc.input && desc.remote_input_schema_json.empty()) {
                     return;
                 }
@@ -83,14 +84,14 @@ namespace dana::mcp {
             if (!params.is_object()) {
                 return json{
                   {"content", json::array({{{"type", "text"}, {"text", "tools/call: params must be an object"}}})},
-                  {"isError",                                                                                true}
+                  {"isError",                                                                                true},
                 };
             }
             auto const name_it = params.find("name");
             if (name_it == params.end() || !name_it->is_string()) {
                 return json{
                   {"content", json::array({{{"type", "text"}, {"text", "tools/call: missing tool name"}}})},
-                  {"isError",                                                                         true}
+                  {"isError",                                                                         true},
                 };
             }
 
@@ -127,13 +128,13 @@ namespace dana::mcp {
                 return make_error_response(request_id.get<std::int64_t>(), code, message);
             }
             return json{
-              {"jsonrpc","2.0"                         },
-              {     "id", nullptr},
-              {  "error",
-               {
-               {"code", code},
-               {"message", message},
-               }                 },
+              {"jsonrpc", "2.0"},
+              {"id", nullptr},
+              {
+               "error", {
+                  {"code", code},
+                  {"message", message},
+                }, },
             };
         }
 
@@ -160,13 +161,13 @@ namespace dana::mcp {
                 return make_response(
                   request.at("id"),
                   json{
-                    {"protocolVersion",version                                       },
-                    {   "capabilities", json{{"tools", json::object()}}},
-                    {     "serverInfo",
-                     {
-                     {"name", kServerName},
-                     {"version", kServerVersion},
-                     }                                                 },
+                    {"protocolVersion", version},
+                    {"capabilities", json{{"tools", json::object()}}},
+                    {
+                     "serverInfo", {
+                        {"name", kServerName},
+                        {"version", kServerVersion},
+                      }, },
                 });
             }
             if (method == "ping") {
@@ -175,7 +176,7 @@ namespace dana::mcp {
             if (method == "tools/list") {
                 return make_response(request.at("id"),
                                      json{
-                                       {"tools", tools_list(ctx)}
+                                       {"tools", tools_list(ctx)},
                 });
             }
             if (method == "tools/call") {
@@ -190,8 +191,8 @@ namespace dana::mcp {
 
         std::size_t parse_size(std::string_view value, std::size_t fallback) {
             std::size_t parsed   = 0;
-            auto const [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed);
-            if (ec != std::errc{} || ptr != value.data() + value.size()) {
+            auto const [ptr, ec] = std::from_chars(value.begin(), value.end(), parsed);
+            if (ec != std::errc{} || ptr != value.end()) {
                 return fallback;
             }
             return parsed;
@@ -199,14 +200,15 @@ namespace dana::mcp {
 
     } // namespace
 
-    int run_stdio_server(int argc, char** argv) {
-        server_options opts;
-        for (int i = 2; i < argc; ++i) {
-            std::string_view const arg(argv[i]);
+    int run_stdio_server(int argc, char* const* argv) {
+        server_options               opts;
+        std::span<char* const> const args{argv, static_cast<std::size_t>(argc)};
+        for (std::size_t i = 2; i < args.size(); ++i) {
+            std::string_view const arg(args[i]);
             if (arg == "--yes") {
                 opts.yes = true;
-            } else if (arg == "--max-content-bytes" && i + 1 < argc) {
-                opts.max_content_bytes = parse_size(argv[++i], opts.max_content_bytes);
+            } else if (arg == "--max-content-bytes" && i + 1 < args.size()) {
+                opts.max_content_bytes = parse_size(args[++i], opts.max_content_bytes);
             } else if (arg.starts_with("--max-content-bytes=")) {
                 opts.max_content_bytes =
                   parse_size(arg.substr(std::string_view{"--max-content-bytes="}.size()), opts.max_content_bytes);
@@ -243,7 +245,7 @@ namespace dana::mcp {
             if (!has_id(request)) {
                 continue;
             }
-            dynamic_scope scope{current};
+            dynamic_scope const scope{current};
             std::cout << encode(handle(ctx, request, opts, &engine));
             std::cout.flush();
         }

@@ -23,11 +23,11 @@
 
 namespace dana::tool_call {
     struct call;
-}
+} // namespace dana::tool_call
 
 namespace dana::lsp {
     class transport;
-}
+} // namespace dana::lsp
 
 namespace dana::mcp {
 

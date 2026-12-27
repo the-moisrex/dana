@@ -193,13 +193,13 @@ namespace dana::mcp {
 
     bool mcp_client::initialize(std::string& error) {
         json const params{
-          {"protocolVersion",kProtocolVersion                             },
-          {   "capabilities",   json::object()},
-          {     "clientInfo",
-           {
-           {"name", "dana"},
-           {"version", "1"},
-           }                                  },
+          {"protocolVersion", kProtocolVersion},
+          {"capabilities", json::object()},
+          {
+           "clientInfo", {
+              {"name", "dana"},
+              {"version", "1"},
+            }, },
         };
         if (!request("initialize", params, error)) {
             return false;

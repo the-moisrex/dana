@@ -63,7 +63,7 @@ Options:
             }
 
             for (std::size_t i = 0; i < context.args().size(); ++i) {
-                std::string_view arg = context.args()[i];
+                std::string_view const arg = context.args()[i];
                 if (arg == "--head") {
                     ++i; // value consumed by parse_head_option
                     continue;
@@ -133,36 +133,35 @@ Options:
             return config;
         }
 
+        // Raw Codal dataset, without analysis instructions — so it can be piped or
+        // chained into any workflow. Codal is opt-in: `prompt tse` no longer fetches
+        // it. The analysis lens is the data-free `tse.analyze`.
+        static node_task execute_tse_codal() {
+            auto config = parse_tse_codal_args();
+            if (config.failed) {
+                throw tool_error{config.exit_code, std::move(config.error), ""};
+            }
+
+            // The prompt and the tool share a name on purpose: `prompt tse.codal`
+            // embeds exactly the Markdown the snapshot renderer prints.
+            toolkit::tse::codal_options options;
+            options.fund    = config.fund;
+            options.refresh = config.refresh;
+            if (!config.top.empty()) {
+                options.top = std::stoi(config.top);
+            }
+            std::string output;
+            try {
+                output = toolkit::tse::codal_snapshot(config.symbol, options);
+            } catch (toolkit::tse::error const& exc) {
+                throw soft_error{std::format("prompt tse.codal: {}\n", exc.what())};
+            }
+
+            context.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
+            tse_data::publish_identity(config.symbol);
+            co_yield trim_context(output, config.head_lines);
+        }
     } // namespace
-
-    // Raw Codal dataset, without analysis instructions — so it can be piped or
-    // chained into any workflow. Codal is opt-in: `prompt tse` no longer fetches
-    // it. The analysis lens is the data-free `tse.analyze`.
-    static node_task execute_tse_codal() {
-        auto config = parse_tse_codal_args();
-        if (config.failed) {
-            throw tool_error{config.exit_code, std::move(config.error), ""};
-        }
-
-        // The prompt and the tool share a name on purpose: `prompt tse.codal`
-        // embeds exactly the Markdown the snapshot renderer prints.
-        toolkit::tse::codal_options options;
-        options.fund    = config.fund;
-        options.refresh = config.refresh;
-        if (!config.top.empty()) {
-            options.top = std::stoi(config.top);
-        }
-        std::string output;
-        try {
-            output = toolkit::tse::codal_snapshot(config.symbol, options);
-        } catch (toolkit::tse::error const& exc) {
-            throw soft_error{std::format("prompt tse.codal: {}\n", exc.what())};
-        }
-
-        context.published().set(fact_keys::save_stem, tse_data::save_stem(config.symbol));
-        tse_data::publish_identity(config.symbol);
-        co_yield trim_context(output, config.head_lines);
-    }
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

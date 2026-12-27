@@ -24,20 +24,23 @@ namespace {
     nlohmann::json user(std::string text) {
         return {
           {   "role",          "user"},
-          {"content", std::move(text)}
+          {"content", std::move(text)},
         };
     }
 
     nlohmann::json assistant_call(std::string id, std::string name) {
         return {
-          {      "role","assistant"                        },
-          {   "content",          ""},
-          {"tool_calls",
-           nlohmann::json::array({
-           {{"id", std::move(id)},
-           {"type", "function"},
-           {"function", {{"name", std::move(name)}, {"arguments", "{}"}}}},
-           })                       },
+          {"role", "assistant"},
+          {"content", ""},
+          {
+           "tool_calls", nlohmann::json::array({
+              {
+                {"id", std::move(id)},
+                {"type", "function"},
+                {"function", {{"name", std::move(name)}, {"arguments", "{}"}}},
+              },
+            }),
+           },
         };
     }
 
@@ -45,7 +48,7 @@ namespace {
         return {
           {        "role",             "tool"},
           {"tool_call_id",      std::move(id)},
-          {     "content", std::move(content)}
+          {     "content", std::move(content)},
         };
     }
 
@@ -60,26 +63,25 @@ namespace {
     void test_repair_interrupted() {
         // The process died after the assistant tool_calls message but before the
         // tool result was persisted.
-        nlohmann::json messages = nlohmann::json::array({
+        nlohmann::json const messages = nlohmann::json::array({
           user("do it"),
           assistant_call("call_0", "read"),
         });
-        auto const     repaired = transcript::repair(messages);
+        auto const           repaired = transcript::repair(messages);
         check(repaired.size() == 3, "repair appends a synthetic tool result");
         check(repaired[2].value("role", "") == "tool", "the synthetic message is a tool result");
         check(repaired[2].value("tool_call_id", "") == "call_0", "the synthetic result answers the call id");
-        check(repaired[2].value("content", "").find("interrupted") != std::string::npos,
-              "the synthetic result is marked interrupted");
+        check(repaired[2].value("content", "").contains("interrupted"), "the synthetic result is marked interrupted");
         check(transcript::answered_call_ids(repaired) == std::vector<std::string>{"call_0"},
               "the repaired call is answered");
 
         // A complete pair is left untouched.
-        nlohmann::json complete = nlohmann::json::array({
+        nlohmann::json const complete = nlohmann::json::array({
           user("do it"),
           assistant_call("call_0", "read"),
           tool("call_0", "contents"),
         });
-        auto const     same     = transcript::repair(complete);
+        auto const           same     = transcript::repair(complete);
         check(same == complete, "a complete transcript is unchanged");
     }
 
@@ -89,10 +91,10 @@ namespace {
         message["tool_calls"].push_back({
           {      "id",                                "call_1"},
           {    "type",                              "function"},
-          {"function", {{"name", "glob"}, {"arguments", "{}"}}}
+          {"function", {{"name", "glob"}, {"arguments", "{}"}}},
         });
-        nlohmann::json messages = nlohmann::json::array({user("go"), message, tool("call_0", "ok")});
-        auto const     repaired = transcript::repair(messages);
+        nlohmann::json const messages = nlohmann::json::array({user("go"), message, tool("call_0", "ok")});
+        auto const           repaired = transcript::repair(messages);
         check(repaired.size() == 4, "repair adds only the missing result");
         check(repaired[3].value("tool_call_id", "") == "call_1", "the missing id is filled in");
     }
@@ -116,14 +118,14 @@ namespace {
     }
 
     void test_answered_ids() {
-        nlohmann::json messages = nlohmann::json::array({
+        nlohmann::json const messages = nlohmann::json::array({
           user("go"),
           assistant_call("call_0", "read"),
           tool("call_0", "a"),
           assistant_call("call_1", "glob"),
           tool("call_1", "b"),
         });
-        auto const     ids      = transcript::answered_call_ids(messages);
+        auto const           ids      = transcript::answered_call_ids(messages);
         check(ids.size() == 2, "answered ids collects every tool result");
         check(ids[0] == "call_0" && ids[1] == "call_1", "answered ids preserves order");
         check(transcript::answered_call_ids(nlohmann::json::array()).empty(), "no messages means no ids");

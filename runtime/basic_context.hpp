@@ -30,15 +30,15 @@ namespace dana {
     // number of steps through `run_step`, which owns the step boundary. A null
     // cursor (or a past-end cursor) makes `next*()` a defined no-op.
     struct [[nodiscard]] chain_cursor {
-        std::span<tool_descriptor const*> plan{};
+        std::span<tool_descriptor const*> plan;
         std::size_t                       index = 0;
         std::size_t                       end   = 0;
-        std::function<void(std::size_t)>  run_step{};
+        std::function<void(std::size_t)>  run_step;
 
         // Optional body sub-plan (D18): a body-taking node's invocation body is
         // its own linear plan with an explicit `.end` boundary.
-        std::span<prompt_invocation const> body_plan{};
-        std::span<tool_descriptor const*>  body_descs{};
+        std::span<prompt_invocation const> body_plan;
+        std::span<tool_descriptor const*>  body_descs;
         std::size_t                        body_index = 0;
         std::size_t                        body_end   = 0;
 
@@ -69,7 +69,7 @@ namespace dana {
         chain_state*               chain      = nullptr;
         chain_cursor*              cursor     = nullptr;
         std::optional<std::size_t> head_lines = std::nullopt;
-        cancel_token               cancel{};
+        cancel_token               cancel;
         executor*                  exec  = nullptr;
         chain_scope*               scope = nullptr;
     };
@@ -96,7 +96,7 @@ namespace dana {
           std::optional<std::size_t> head     = std::nullopt,
           access                     granted  = access::all,
           bool                       api_mode = false,
-          invocation_options         options  = {});
+          invocation_options const&  options  = {});
 
         // Owned-storage constructor used by in-process sub-tool invocations:
         // the returned context owns its prior facts, environment copy and stdin
@@ -114,12 +114,13 @@ namespace dana {
           std::optional<std::size_t> head,
           access                     granted,
           bool                       api_mode,
-          invocation_options         options = {});
+          invocation_options const&  options = {});
 
         basic_context(basic_context const&)            = delete;
         basic_context& operator=(basic_context const&) = delete;
         basic_context(basic_context&& other) noexcept;
         basic_context& operator=(basic_context&& other) noexcept;
+        ~basic_context() = default;
 
         // Read accessors (borrowed/read-only).
         [[nodiscard]] std::string_view name() const noexcept {
@@ -427,7 +428,7 @@ namespace dana {
         std::string_view            m_name;
         std::string_view            m_text;
         std::size_t                 m_index = 0;
-        text::string_views          m_body{};
+        text::string_views          m_body;
         facts const*                m_prior = nullptr;
         environment const*          m_env   = nullptr;
         stdin_source*               m_in    = nullptr;
@@ -456,7 +457,7 @@ namespace dana {
         // Invocation wiring.
         chain_state*                      m_chain  = nullptr;
         chain_cursor*                     m_cursor = nullptr;
-        cancel_token                      m_cancel{};
+        cancel_token                      m_cancel;
         executor*                         m_executor = nullptr;
         chain_scope*                      m_scope    = nullptr;
         presentation_options              m_presentation;
@@ -685,15 +686,15 @@ namespace dana {
         }
 
         void emit(output_event event) const {
-            ptr()->emit(std::move(event));
+            ptr()->emit(event);
         }
 
         void emit(out_event event) const {
-            ptr()->emit(std::move(event));
+            ptr()->emit(event);
         }
 
         void emit(err_event event) const {
-            ptr()->emit(std::move(event));
+            ptr()->emit(event);
         }
 
         void emit(std::string_view chunk) const {
@@ -761,6 +762,6 @@ namespace dana {
         }
     };
 
-    inline context_proxy context{};
+    inline context_proxy const context{};
 
 } // namespace dana

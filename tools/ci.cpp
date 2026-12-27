@@ -28,7 +28,7 @@ namespace dana {
             static std::string const needle = ".github/workflows/";
             std::string              lower;
             lower.reserve(line.size());
-            for (char c : line) {
+            for (char const c : line) {
                 lower += static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
             }
             return lower.contains(needle);
@@ -37,7 +37,7 @@ namespace dana {
     } // namespace
 
     static node_task execute_ci() {
-        auto opts = file_options_or_throw();
+        auto const opts = file_options_or_throw();
 
         std::string output;
         output +=
@@ -101,8 +101,8 @@ Searched for: GitHub Actions, GitLab CI, Jenkins, Docker, CircleCI, Travis CI.
                 if (opts.dedup && scope.seen(file)) {
                     continue;
                 }
-                std::filesystem::path p(file);
-                auto                  label = fs::relative_path(
+                std::filesystem::path const p(file);
+                auto const                  label = fs::relative_path(
                   p,
                   context.env().git_root.empty() ? std::nullopt : std::optional(context.env().git_root));
                 scope.mark(p);

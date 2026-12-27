@@ -28,12 +28,12 @@ namespace dana::toolkit::tse {
                     return *home / text.substr(text == "~" ? 1 : 2);
                 }
             }
-            return std::filesystem::path(text);
+            return {text};
         }
 
         [[nodiscard]] std::tm tehran_tm(std::int64_t unix_seconds) noexcept {
-            std::time_t const shifted = static_cast<std::time_t>(unix_seconds + 3LL * 3600 + 30LL * 60);
-            std::tm           out{};
+            auto const shifted = static_cast<std::time_t>(unix_seconds + 3LL * 3600 + 30LL * 60);
+            std::tm    out{};
             ::gmtime_r(&shifted, &out);
             return out;
         }
@@ -46,7 +46,7 @@ namespace dana::toolkit::tse {
                                            return c == ' ' || c == '\t';
                                        }),
                         value.end());
-            auto digits = [](std::string_view part) {
+            auto const digits = [](std::string_view part) {
                 return !part.empty() && std::all_of(part.begin(), part.end(), [](char c) {
                     return c >= '0' && c <= '9';
                 });
@@ -77,8 +77,8 @@ namespace dana::toolkit::tse {
         [[nodiscard]] std::int64_t civil_days(int year, int month, int day) noexcept {
             year                -= month <= 2 ? 1 : 0;
             long long const era  = (year >= 0 ? year : year - 399) / 400;
-            unsigned const  yoe  = static_cast<unsigned>(year - era * 400);
-            unsigned const  doy  = static_cast<unsigned>((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1);
+            auto const      yoe  = static_cast<unsigned>(year - era * 400);
+            auto const      doy  = static_cast<unsigned>((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1);
             unsigned const  doe  = yoe * 365 + yoe / 4 - yoe / 100 + doy;
             return static_cast<std::int64_t>(era) * 146'097 + static_cast<std::int64_t>(doe) - 719'468;
         }
@@ -137,8 +137,8 @@ namespace dana::toolkit::tse {
         if (!input) {
             return std::nullopt;
         }
-        std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-        auto        document = json::parse(text, nullptr, false);
+        std::string const text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        auto const        document = json::parse(text, nullptr, false);
         if (document.is_discarded() || !document.is_object()) {
             return std::nullopt;
         }
@@ -301,7 +301,7 @@ namespace dana::toolkit::tse {
 
     json merge_history_rows(json const& cached, json const& fetched) {
         std::map<std::string, json> by_date;
-        auto                        add = [&by_date](json const& rows) {
+        auto const                  add = [&by_date](json const& rows) {
             if (!rows.is_array()) {
                 return;
             }

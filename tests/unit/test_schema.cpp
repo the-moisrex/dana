@@ -143,7 +143,7 @@ Options:
         nlohmann::json const input = {
           { "fix",    true},
           { "all",    true},
-          {"file", "a.cpp"}
+          {"file", "a.cpp"},
         };
         auto const argv = schema::parse(tool, input);
         check(argv.size() == 3, "parse: two flags and one operand");
@@ -151,7 +151,7 @@ Options:
 
         nlohmann::json const off = {
           { "fix",   false},
-          {"file", "a.cpp"}
+          {"file", "a.cpp"},
         };
         check(schema::parse(tool, off) == std::vector<std::string>{"a.cpp"}, "parse: a false +flag is omitted");
     }
@@ -164,7 +164,7 @@ Options:
           schema::enum_flag("mode", "M", {"fast", "slow"}),
         });
 
-        auto complete = [&](std::string_view prefix, std::vector<std::string_view> const& prior) {
+        auto const complete = [&](std::string_view prefix, std::vector<std::string_view> const& prior) {
             std::ostringstream       out;
             completion_request const request{.prefix = prefix, .prior_args = prior, .git_root = {}};
             schema::complete(tool, request, out);

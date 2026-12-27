@@ -23,14 +23,14 @@ namespace {
     }
 
     void check_contains(std::string const& haystack, std::string_view needle, char const* what) {
-        if (haystack.find(needle) == std::string::npos) {
+        if (!haystack.contains(needle)) {
             std::println(stderr, "FAIL: {} (missing '{}' in:\n{})", what, std::string(needle), haystack);
             ++failures;
         }
     }
 
     void check_not_contains(std::string const& haystack, std::string_view needle, char const* what) {
-        if (haystack.find(needle) != std::string::npos) {
+        if (haystack.contains(needle)) {
             std::println(stderr, "FAIL: {} (unexpected '{}')", what, std::string(needle));
             ++failures;
         }

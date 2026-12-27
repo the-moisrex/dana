@@ -89,7 +89,7 @@ namespace dana::lsp {
         [[nodiscard]] json position_json(position pos) {
             return {
               {     "line",      pos.line},
-              {"character", pos.character}
+              {"character", pos.character},
             };
         }
 
@@ -134,11 +134,12 @@ namespace dana::lsp {
     }
 
     json workspace_symbols(client& c, std::string_view query, std::string& error) {
-        return c.request("workspace/symbol",
-                         {
-                           {"query", std::string(query)}
+        return c.request(
+          "workspace/symbol",
+          {
+            {"query", std::string(query)},
         },
-                         error);
+          error);
     }
 
     json
@@ -146,11 +147,12 @@ namespace dana::lsp {
         if (!c.open_document(path, language_id, error)) {
             return json{};
         }
-        return c.request("textDocument/documentSymbol",
-                         {
-                           {"textDocument", {{"uri", path_to_uri(path)}}}
+        return c.request(
+          "textDocument/documentSymbol",
+          {
+            {"textDocument", {{"uri", path_to_uri(path)}}},
         },
-                         error);
+          error);
     }
 
     json definition(client&                      c,
@@ -251,7 +253,7 @@ namespace dana::lsp {
             auto pulled = c.request(
               "textDocument/diagnostic",
               {
-                {"textDocument", {{"uri", path_to_uri(path)}}}
+                {"textDocument", {{"uri", path_to_uri(path)}}},
             },
               error);
             if (!error.empty()) {
@@ -286,7 +288,7 @@ namespace dana::lsp {
             if (!params.contains("path") || !params.at("path").is_string()) {
                 return {};
             }
-            return std::filesystem::path(params.at("path").get<std::string>());
+            return {params.at("path").get<std::string>()};
         }
 
         [[nodiscard]] position param_position(json const& params) {
@@ -346,7 +348,7 @@ namespace dana::lsp {
                 return json{};
             }
             return json{
-              {"opened", true}
+              {"opened", true},
             };
         }
         if (method == "sync") {
@@ -354,7 +356,7 @@ namespace dana::lsp {
                 return json{};
             }
             return json{
-              {"synced", true}
+              {"synced", true},
             };
         }
 
@@ -364,14 +366,14 @@ namespace dana::lsp {
 
     std::vector<location> collect_locations(json const& result) {
         std::vector<location> out;
-        auto                  add = [&](json const& value) {
+        auto const            add = [&](json const& value) {
             if (!value.is_object()) {
                 return;
             }
             location loc;
             if (value.contains("targetUri")) {
                 loc.path = location_path(json{
-                  {"uri", value.at("targetUri")}
+                  {"uri", value.at("targetUri")},
                 });
                 if (value.contains("targetSelectionRange")) {
                     (void) parse_range(value.at("targetSelectionRange"), loc.range);

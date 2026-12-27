@@ -152,7 +152,7 @@ namespace dana::extract {
                     ++i;
                     continue;
                 }
-                auto end = brace_end(lines, i);
+                auto const end = brace_end(lines, i);
                 out.push_back(join_lines(lines, i, end));
                 i = end + 1;
             }
@@ -187,7 +187,7 @@ namespace dana::extract {
             }
 
             std::vector<block> sources;
-            auto               blocks = parse_document(text, "");
+            auto const         blocks = parse_document(text, "");
             for (auto const& b : blocks) {
                 if (b.kind == "code") {
                     sources.push_back(b);

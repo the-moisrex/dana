@@ -60,7 +60,7 @@ namespace {
             }
             std::string request;
             char        buffer[4096];
-            while (request.find("\r\n\r\n") == std::string::npos) {
+            while (!request.contains("\r\n\r\n")) {
                 auto const n = ::read(client, buffer, sizeof(buffer));
                 if (n <= 0) {
                     break;

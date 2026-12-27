@@ -34,28 +34,28 @@ namespace dana {
 
         mcp_options parse_args(text::string_views args) {
             mcp_options opts;
-            std::size_t i = 0;
-            if (i < args.size() && (args[i] == "connect" || args[i] == "list" || args[i] == "call")) {
-                std::string_view const sub = args[i++];
+            std::size_t index = 0;
+            if (index < args.size() && (args[index] == "connect" || args[index] == "list" || args[index] == "call")) {
+                std::string_view const sub = args[index++];
                 if (sub == "list") {
                     opts.mode = mcp_options::mode::list;
                 } else if (sub == "call") {
                     opts.mode = mcp_options::mode::call;
-                    if (i >= args.size()) {
+                    if (index >= args.size()) {
                         throw usage_error{"prompt mcp: call needs a tool name\n"};
                     }
-                    opts.tool = args[i++];
-                    if (i < args.size() && !std::string_view(args[i]).starts_with('-')) {
-                        opts.input = args[i++];
+                    opts.tool = args[index++];
+                    if (index < args.size() && !std::string_view(args[index]).starts_with('-')) {
+                        opts.input = args[index++];
                     }
                 }
             }
-            for (; i < args.size(); ++i) {
-                std::string_view const arg = args[i];
+            for (; index < args.size(); ++index) {
+                std::string_view const arg = args[index];
                 if (arg == "--yes" || arg == "-y") {
                     opts.yes = true;
-                } else if (arg == "--server" && i + 1 < args.size()) {
-                    opts.servers.emplace_back(args[++i]);
+                } else if (arg == "--server" && index + 1 < args.size()) {
+                    opts.servers.emplace_back(args[++index]);
                 } else if (arg.starts_with("--server=")) {
                     opts.servers.emplace_back(arg.substr(std::string_view{"--server="}.size()));
                 } else if (arg.starts_with('-')) {

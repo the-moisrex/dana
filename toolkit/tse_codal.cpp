@@ -84,8 +84,6 @@ namespace dana::toolkit::tse {
 
         using dana::text::is_space;
 
-        using dana::text::trim_view;
-
         using dana::text::trim;
 
         using dana::text::lower;
@@ -119,7 +117,7 @@ namespace dana::toolkit::tse {
         // `90`, `30m`, `6h`, `2d` -> seconds.
         [[nodiscard]] std::optional<double> parse_duration(std::string_view text) {
             static std::regex const re(R"(^\s*(\d+(?:\.\d+)?)\s*([smhd]?)\s*$)");
-            std::string             owned(text);
+            std::string const       owned(text);
             std::smatch             match;
             if (!std::regex_match(owned, match, re)) {
                 return std::nullopt;
@@ -271,7 +269,7 @@ namespace dana::toolkit::tse {
         }
 
         [[nodiscard]] std::string sha1_hex(std::string_view data) {
-            std::uint32_t             h[5] = {0x6745'2301u, 0xEFCD'AB89u, 0x98BA'DCFEu, 0x1032'5476u, 0xC3D2'E1F0u};
+            std::uint32_t             h[5] = {0x6745'2301U, 0xEFCD'AB89U, 0x98BA'DCFEU, 0x1032'5476U, 0xC3D2'E1F0U};
             std::vector<std::uint8_t> message(data.begin(), data.end());
             auto const                bit_len = static_cast<std::uint64_t>(message.size()) * 8;
             message.push_back(0x80);
@@ -306,16 +304,16 @@ namespace dana::toolkit::tse {
                     std::uint32_t k = 0;
                     if (i < 20) {
                         f = (b & c) | (~b & d);
-                        k = 0x5A82'7999u;
+                        k = 0x5A82'7999U;
                     } else if (i < 40) {
                         f = b ^ c ^ d;
-                        k = 0x6ED9'EBA1u;
+                        k = 0x6ED9'EBA1U;
                     } else if (i < 60) {
                         f = (b & c) | (b & d) | (c & d);
-                        k = 0x8F1B'BCDCu;
+                        k = 0x8F1B'BCDCU;
                     } else {
                         f = b ^ c ^ d;
-                        k = 0xCA62'C1D6u;
+                        k = 0xCA62'C1D6U;
                     }
                     auto const temp = rol(a, 5) + f + e + k + w[i];
                     e               = d;
@@ -477,7 +475,7 @@ namespace dana::toolkit::tse {
                     return *home / text.substr(text == "~" ? 1 : 2);
                 }
             }
-            return std::filesystem::path(text);
+            return {text};
         }
 
         [[nodiscard]] std::filesystem::path cache_root() {
@@ -517,8 +515,8 @@ namespace dana::toolkit::tse {
             if (!in) {
                 return std::nullopt;
             }
-            std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            auto        entry = json::parse(text, nullptr, false);
+            std::string const text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            auto              entry = json::parse(text, nullptr, false);
             if (entry.is_discarded() || !entry.is_object()) {
                 return std::nullopt;
             }
@@ -630,13 +628,13 @@ namespace dana::toolkit::tse {
 
         [[nodiscard]] bool transient_failure(std::string_view text) {
             return std::any_of(transient_markers.begin(), transient_markers.end(), [text](std::string_view marker) {
-                return text.find(marker) != std::string_view::npos;
+                return text.contains(marker);
             });
         }
 
         [[nodiscard]] bool retryable_failure(std::string_view text) {
             return std::any_of(retry_markers.begin(), retry_markers.end(), [text](std::string_view marker) {
-                return text.find(marker) != std::string_view::npos;
+                return text.contains(marker);
             });
         }
 
@@ -671,23 +669,31 @@ namespace dana::toolkit::tse {
                 auto const age   = cache_age(*entry);
                 bool const fresh = age.has_value() && *age <= policy.max_age;
                 if (fresh || policy.cache_only) {
-                    return {(*entry)["payload"],
-                            as_optional(cache_note(*entry, policy.cache_only && !fresh, std::nullopt))};
+                    return {
+                      .payload = (*entry)["payload"],
+                      .note    = as_optional(cache_note(*entry, policy.cache_only && !fresh, std::nullopt)),
+                    };
                 }
             }
             if (policy.cache_only) {
                 if (entry) {
-                    return {(*entry)["payload"], as_optional(cache_note(*entry, true, std::nullopt))};
+                    return {
+                      .payload = (*entry)["payload"],
+                      .note    = as_optional(cache_note(*entry, true, std::nullopt)),
+                    };
                 }
                 throw error(std::format("No cached Codal data for {} and --cache-only was given", label));
             }
             try {
                 auto payload = fetch();
                 cache_write(path, kind, key, payload);
-                return {std::move(payload), std::nullopt};
+                return {.payload = std::move(payload), .note = std::nullopt};
             } catch (error const& exc) {
                 if (entry && !policy.refresh) {
-                    return {(*entry)["payload"], as_optional(cache_note(*entry, true, std::string(exc.what())))};
+                    return {
+                      .payload = (*entry)["payload"],
+                      .note    = as_optional(cache_note(*entry, true, std::string(exc.what()))),
+                    };
                 }
                 throw;
             }
@@ -709,9 +715,9 @@ namespace dana::toolkit::tse {
             using clock = std::chrono::steady_clock;
             std::chrono::milliseconds wait{0};
             {
-                std::lock_guard const lock(pace_global().mutex);
-                auto&                 last = pace_global().last[host];
-                auto const            now  = clock::now();
+                std::scoped_lock const lock(pace_global().mutex);
+                auto&                  last = pace_global().last[host];
+                auto const             now  = clock::now();
                 auto const next = last + std::chrono::milliseconds(static_cast<long long>(host_spacing_seconds * 1000));
                 wait            = next > now ? std::chrono::duration_cast<std::chrono::milliseconds>(next - now)
                                              : std::chrono::milliseconds{0};
@@ -724,8 +730,8 @@ namespace dana::toolkit::tse {
 
         void penalize(std::string const& host) {
             using clock = std::chrono::steady_clock;
-            std::lock_guard const lock(pace_global().mutex);
-            auto&                 last = pace_global().last[host];
+            std::scoped_lock const lock(pace_global().mutex);
+            auto&                  last = pace_global().last[host];
             auto const target = clock::now() + std::chrono::milliseconds(static_cast<long long>(host_cooldown * 1000));
             if (last < target) {
                 last = target;
@@ -733,7 +739,7 @@ namespace dana::toolkit::tse {
         }
 
         template <typename Operation>
-        auto codal_retry(std::string const& host, Operation&& operation) -> std::invoke_result_t<Operation> {
+        std::invoke_result_t<Operation> codal_retry(std::string const& host, Operation operation) {
             using clock        = std::chrono::steady_clock;
             auto const started = clock::now();
             auto const deadline =
@@ -865,7 +871,7 @@ namespace dana::toolkit::tse {
             return std::nullopt;
         }
 
-        [[nodiscard]] std::string unit_name(long long unit) {
+        [[nodiscard]] std::string_view unit_name(long long unit) {
             switch (unit) {
                 case 1: return "rial";
                 case 1000: return "thousand_rial";
@@ -944,7 +950,7 @@ namespace dana::toolkit::tse {
                 derived["debt_to_equity"] = round_to(*liabilities_num / *equity_num, 2);
             }
             if (auto const factor = unit_factor(shares, capital)) {
-                derived["unit_detection"] = unit_name(*factor);
+                derived["unit_detection"] = std::string(unit_name(*factor));
                 auto const shares_num     = as_double(shares);
                 if (equity_num && shares_num && *shares_num != 0.0) {
                     double const book_value              = *equity_num * static_cast<double>(*factor) / *shares_num;
@@ -1020,7 +1026,7 @@ namespace dana::toolkit::tse {
                                 if (!label.empty() && !amount.is_null()) {
                                     result.push_back(json{
                                       {          "item",  label},
-                                      {"current_period", amount}
+                                      {"current_period", amount},
                                     });
                                 }
                             }
@@ -1048,13 +1054,11 @@ namespace dana::toolkit::tse {
         }
 
         [[nodiscard]] bool verification_page(std::string_view html) {
-            if (
-              html.find("تأیید کاربر") != std::string_view::npos || html.find("تایید کاربر") != std::string_view::npos)
-            {
+            if (html.contains("تأیید کاربر") || html.contains("تایید کاربر")) {
                 return true;
             }
             auto const lowered = lower(html);
-            return lowered.find("captcha") != std::string::npos || lowered.find("verify") != std::string::npos;
+            return lowered.contains("captcha") || lowered.contains("verify");
         }
 
         // Python's `JSONDecoder().raw_decode` from an offset: scan the balanced
@@ -1121,10 +1125,10 @@ namespace dana::toolkit::tse {
                 json report          = metadata;
                 report["financials"] = nullptr;
                 report["reason"]     = "No supported machine-readable report URL";
-                return {std::move(report), std::nullopt};
+                return {.payload = std::move(report), .note = std::nullopt};
             }
 
-            auto const fetch = [&]() -> json {
+            auto const fetch = [&] -> json {
                 json                     financials = json::object();
                 json                     details    = json::object();
                 std::vector<std::string> failures;
@@ -1136,9 +1140,9 @@ namespace dana::toolkit::tse {
                 };
                 static constexpr std::array<sheet_request, 2> sheets{
                   {
-                   {1, "IncomeStatement", "income_statement"},
-                   {0, "BalanceSheet", "balance_sheet"},
-                   }
+                   {.sheet_id = 1, .alias = "IncomeStatement", .name = "income_statement"},
+                   {.sheet_id = 0, .alias = "BalanceSheet", .name = "balance_sheet"},
+                   },
                 };
 
                 for (auto const& sheet : sheets) {
@@ -1170,9 +1174,7 @@ namespace dana::toolkit::tse {
                     } catch (std::exception const& exc) {
                         auto const message = std::string(exc.what());
                         failures.push_back(std::format("{}: {}", sheet.name, message));
-                        if (message.find("requires browser verification") != std::string::npos ||
-                            message.find("Rate limited") != std::string::npos)
-                        {
+                        if (message.contains("requires browser verification") || message.contains("Rate limited")) {
                             break;
                         }
                     }
@@ -1254,7 +1256,7 @@ namespace dana::toolkit::tse {
             symbol         = normalize_symbol(symbol);
             auto const url = search_url(symbol, letter_type, category);
 
-            auto const query = [&]() -> std::vector<json> {
+            auto const query = [&] -> std::vector<json> {
                 auto const payload = codal_json(http, url);
                 auto const rows    = pick(payload, {"Letters"});
                 if (!rows.is_array()) {
@@ -1272,7 +1274,7 @@ namespace dana::toolkit::tse {
                 return out;
             };
 
-            auto const fetch = [&]() -> json {
+            auto const fetch = [&] -> json {
                 auto rows = query();
                 if (rows.empty()) {
                     // Without a live cookie session Codal answers zero rows
@@ -1356,7 +1358,7 @@ namespace dana::toolkit::tse {
         detect_fund(json const& isin, json const& industry, json const& sub_industry, json const& units) {
             auto const label     = normal(scalar_text(industry)) + " " + normal(scalar_text(sub_industry));
             bool const isin_text = isin.is_string();
-            bool const labelled  = label.find("صندوق") != std::string::npos;
+            bool const labelled  = label.contains("صندوق");
             if (!isin_text && !truthy(units) && !labelled) {
                 return false;
             }
@@ -1540,9 +1542,8 @@ namespace dana::toolkit::tse {
                         seen_periods.insert(period_key);
                         statements.push_back(result.payload);
                         auto const reason = scalar_text(pick(result.payload, {"reason"}));
-                        if (!reason.empty() && (reason.find("requires browser verification") != std::string::npos ||
-                                                reason.find("Rate limited") != std::string::npos ||
-                                                reason.find("Cannot reach") != std::string::npos))
+                        if (!reason.empty() && (reason.contains("requires browser verification") ||
+                                                reason.contains("Rate limited") || reason.contains("Cannot reach")))
                         {
                             page_errors["codal_financials"] = reason;
                             break;
@@ -1587,7 +1588,7 @@ namespace dana::toolkit::tse {
                 result["cache"] = cache;
             }
 
-            for (auto const key : {"codal_announcements", "codal_portfolio", "codal_financials"}) {
+            for (auto const* const key : {"codal_announcements", "codal_portfolio", "codal_financials"}) {
                 if (found_errors.contains(key)) {
                     errors[key] = found_errors[key];
                 }
@@ -1602,7 +1603,7 @@ namespace dana::toolkit::tse {
                {"announcements", "codal_announcements"},
                {"portfolio_reports", "codal_portfolio"},
                {"financials", "codal_financials"},
-               }
+               },
             };
             for (auto const& [name, error_key] : cache_errors) {
                 auto const note       = cache.contains(std::string(name)) ? cache[std::string(name)] : json::object();
@@ -1673,7 +1674,7 @@ namespace dana::toolkit::tse {
             std::vector<std::string> seen;
             std::string              out;
             for (auto it = errors.begin(); it != errors.end(); ++it) {
-                auto text = scalar_text(it.value());
+                auto const text = scalar_text(it.value());
                 if (std::find(seen.begin(), seen.end(), text) != seen.end()) {
                     continue;
                 }
@@ -1723,7 +1724,7 @@ namespace dana::toolkit::tse {
                     resolved               = true;
                 } catch (error const&) {
                     instrument = json{
-                      {"symbol", fallback}
+                      {"symbol", fallback},
                     };
                 }
             }
@@ -1869,13 +1870,13 @@ namespace dana::toolkit::tse {
             lines.push_back(
               std::format("Market session open by schedule: {} (does not guarantee an instrument is trading)",
                           truthy(data["market_session_open"]) ? "True" : "False"));
-            lines.push_back("Prices and traded value are in rial, not toman. Missing values are unknown, not zero.");
+            lines.emplace_back("Prices and traded value are in rial, not toman. Missing values are unknown, not zero.");
 
             static constexpr std::array<std::pair<std::string_view, std::string_view>, 2> sections{
               {
                {"Symbol / نماد", "instrument"},
                {"Codal / اطلاعیه‌ها و صورت‌های مالی", "codal"},
-               }
+               },
             };
             for (auto const& [heading, key] : sections) {
                 auto const value = pick(data, {key});

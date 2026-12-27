@@ -16,6 +16,7 @@
 #include "../runtime/basic_context.hpp"
 #include "../runtime/catalog_context.hpp"
 #include "../runtime/chain_runner.hpp"
+#include "../runtime/chain_session.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
@@ -23,6 +24,7 @@
 #include "../runtime/policy.hpp"
 #include "../runtime/question.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/terminal.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_exec.hpp"
 #include "../runtime/tool_registry.hpp"
@@ -30,6 +32,7 @@
 #include "protocol.hpp"
 #include "session.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cerrno>
@@ -116,7 +119,7 @@ namespace dana::acp {
                     if (auto message = m_decoder.next()) {
                         return message;
                     }
-                    pollfd    descriptor{m_in, POLLIN, 0};
+                    pollfd    descriptor{.fd = m_in, .events = POLLIN, .revents = 0};
                     int const ready = ::poll(&descriptor, 1, timeout_ms);
                     if (ready == 0) {
                         return std::nullopt;
@@ -128,8 +131,8 @@ namespace dana::acp {
                         m_eof = true;
                         return std::nullopt;
                     }
-                    char    buffer[8192];
-                    ssize_t count = ::read(m_in, buffer, sizeof(buffer));
+                    char          buffer[8192];
+                    ssize_t const count = ::read(m_in, buffer, sizeof(buffer));
                     if (count == 0) {
                         m_eof = true;
                         return std::nullopt;
@@ -190,7 +193,8 @@ namespace dana::acp {
             std::vector<permission::rule> grants;
             grants.reserve(saved.size());
             for (auto const& entry : saved) {
-                grants.push_back({entry.action, entry.resource, permission::effect::allow});
+                grants.push_back(
+                  {.action = entry.action, .resource = entry.resource, .verdict = permission::effect::allow});
             }
             auto        base         = permission::default_agent_policy();
             std::string config_error = {};
@@ -325,7 +329,7 @@ namespace dana::acp {
               json{
                    {"type", "content"},
                    {"content", json{{"type", "text"}, {"text", text}}},
-                   }
+                   },
             });
         }
 
@@ -424,7 +428,7 @@ namespace dana::acp {
 
         [[nodiscard]] json usage_payload(ai::token_usage const& usage) {
             if (usage.empty()) {
-                return json();
+                return {};
             }
             return json{
               {    "promptTokens",     usage.prompt_tokens},
@@ -572,7 +576,7 @@ namespace dana::acp {
 
         [[nodiscard]] std::string build_catalog(session_state& session, std::string_view mode) {
             std::vector<std::string> const args = catalog_args(mode);
-            dynamic_scope                  scope{*session.current};
+            dynamic_scope const            scope{*session.current};
             return run_sub_tool("tools", text::string_views(args)).out();
         }
 
@@ -636,7 +640,7 @@ namespace dana::acp {
 
         [[nodiscard]] bool open_conversation(session_state& session, std::string& error) {
             try {
-                auto setup =
+                auto const setup =
                   ai::prepare_sink(session.options->provider, text::string_views(session.options->provider_args));
                 session.instance = setup.instance;
                 session.cli      = setup.options;
@@ -824,34 +828,40 @@ namespace dana::acp {
                     return make_response(
                       request.at("id"),
                       json{
-                        {  "protocolVersion",version                                             },
-                        {"agentCapabilities",
-                         {
-                         {"loadSession", true},
-                         {"promptCapabilities",
-                         {
-                         {"image", false},
-                         {"audio", false},
-                         {"embeddedContext", true},
-                         }},
-                         {"mcpCapabilities",
-                         {
-                         {"http", false},
-                         {"sse", false},
-                         }},
-                         {"sessionCapabilities",
-                         {
-                         {"resume", json::object()},
-                         {"close", json::object()},
-                         }},
-                         }                           },
-                        {        "agentInfo",
-                         {
-                         {"name", "dana"},
-                         {"title", "Dana"},
-                         {"version", "1"},
-                         }                           },
-                        {           "agents",  agents},
+                        {"protocolVersion", version},
+                        {
+                         "agentCapabilities", {
+                            {"loadSession", true},
+                            {
+                              "promptCapabilities",
+                              {
+                                {"image", false},
+                                {"audio", false},
+                                {"embeddedContext", true},
+                              },
+                            },
+                            {
+                              "mcpCapabilities",
+                              {
+                                {"http", false},
+                                {"sse", false},
+                              },
+                            },
+                            {
+                              "sessionCapabilities",
+                              {
+                                {"resume", json::object()},
+                                {"close", json::object()},
+                              },
+                            },
+                          }, },
+                        {
+                         "agentInfo", {
+                            {"name", "dana"},
+                            {"title", "Dana"},
+                            {"version", "1"},
+                          }, },
+                        {"agents", agents},
                     });
                 }
                 if (!m_initialized) {
@@ -928,6 +938,7 @@ namespace dana::acp {
                     session.last_actor.clear();
                     session.last_answer.clear();
                     session.chain_facts.clear();
+                    dana::chain_session::clear(dana::terminal::current(), session.record.cwd);
                     session.record.history        = json::array();
                     session.record.messages       = json::array();
                     session.record.timeline       = json::array();
@@ -963,6 +974,15 @@ namespace dana::acp {
                 session->record.created =
                   std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
                 session->record.updated = session->record.created;
+                // A fresh TUI session can continue the chain state a standalone
+                // `prompt ...` invocation left in this terminal (and cwd).
+                if (params.value("continue_terminal", false)) {
+                    if (auto const stored = dana::chain_session::load(dana::terminal::current(), session->record.cwd)) {
+                        session->chain_context = stored->context;
+                        session->last_actor    = stored->actor;
+                        session->last_answer   = stored->answer;
+                    }
+                }
                 session->bind();
 
                 if (!m_options.echo && !m_options.chain) {
@@ -1072,16 +1092,16 @@ namespace dana::acp {
                     m_connection.write(session_update(id, agent_message_update(text, "agent_" + ai::uuid4())));
                     session.record.history.push_back(json{
                       {"role", "user"},
-                      {"text",   text}
+                      {"text",   text},
                     });
                     session.record.history.push_back(json{
                       {"role", "assistant"},
-                      {"text",        text}
+                      {"text",        text},
                     });
                     persist(session);
                     return make_response(request.at("id"),
                                          json{
-                                           {"stopReason", "end_turn"}
+                                           {"stopReason", "end_turn"},
                     });
                 }
 
@@ -1093,7 +1113,7 @@ namespace dana::acp {
                 }
                 return make_response(request.at("id"),
                                      json{
-                                       {"stopReason", reason}
+                                       {"stopReason", reason},
                 });
             }
 
@@ -1121,16 +1141,16 @@ namespace dana::acp {
                   json{ {"optionId", "reject-once"},                 {"name", "Reject"},  {"kind", "reject_once"}},
                 });
                 json const params{
-                  {"sessionId",session.record.id                               },
-                  { "toolCall",
-                   {
-                   {"toolCallId", call.id},
-                   {"title", title.empty() ? tool_title(call) : title},
-                   {"name", call.name},
-                   {"kind", kind_for(call.name)},
-                   {"rawInput", call.input},
-                   }                             },
-                  {  "options",           options},
+                  {"sessionId", session.record.id},
+                  {
+                   "toolCall", {
+                      {"toolCallId", call.id},
+                      {"title", title.empty() ? tool_title(call) : title},
+                      {"name", call.name},
+                      {"kind", kind_for(call.name)},
+                      {"rawInput", call.input},
+                    }, },
+                  {"options", options},
                 };
                 std::int64_t const request_id = m_next_request_id++;
                 m_connection.write(make_request(request_id, "session/request_permission", params));
@@ -1290,14 +1310,19 @@ namespace dana::acp {
                 req.save      = permission::save_for(call.name, call.input);
                 req.message   = "allow " + req.action + "?";
 
-                permission::ask_fn ask = [this, &session, &call](permission::request const&) -> permission::reply {
+                permission::ask_fn const ask =
+                  [this, &session, &call](permission::request const&) -> permission::reply {
                     switch (request_permission(session, call)) {
-                        case permission_result::allow_once: return {permission::reply_kind::once, {}};
-                        case permission_result::allow_always: return {permission::reply_kind::always, {}};
-                        case permission_result::reject: return {permission::reply_kind::reject, "rejected by the user"};
-                        case permission_result::cancelled: return {permission::reply_kind::reject, "cancelled"};
+                        case permission_result::allow_once:
+                            return {.kind = permission::reply_kind::once, .feedback = {}};
+                        case permission_result::allow_always:
+                            return {.kind = permission::reply_kind::always, .feedback = {}};
+                        case permission_result::reject:
+                            return {.kind = permission::reply_kind::reject, .feedback = "rejected by the user"};
+                        case permission_result::cancelled:
+                            return {.kind = permission::reply_kind::reject, .feedback = "cancelled"};
                     }
-                    return {permission::reply_kind::reject, "rejected by the user"};
+                    return {.kind = permission::reply_kind::reject, .feedback = "rejected by the user"};
                 };
                 auto const persist_grant = [&session](permission::request const& granted) {
                     std::string error;
@@ -1368,7 +1393,7 @@ namespace dana::acp {
                 auto const  tool_start = std::chrono::steady_clock::now();
                 tool_result executed;
                 {
-                    dynamic_scope scope{*session.current};
+                    dynamic_scope const scope{*session.current};
                     executed = execute_tool(call, session.ctx, run_options);
                 }
                 auto const duration_ms = elapsed_ms(tool_start);
@@ -1567,9 +1592,7 @@ namespace dana::acp {
                     while (start < output.size() && (output.at(start) == '\n' || output.at(start) == '\r')) {
                         ++start;
                     }
-                    if (sent < start) {
-                        sent = start;
-                    }
+                    sent = std::max(sent, start);
                     if (output.size() <= sent) {
                         return;
                     }
@@ -1709,12 +1732,16 @@ namespace dana::acp {
                     call.input              = json::object();
                     call.input["resources"] = req.resources;
                     switch (request_permission(session, call, req.message)) {
-                        case permission_result::allow_once: return {permission::reply_kind::once, {}};
-                        case permission_result::allow_always: return {permission::reply_kind::always, {}};
-                        case permission_result::reject: return {permission::reply_kind::reject, "rejected by the user"};
-                        case permission_result::cancelled: return {permission::reply_kind::reject, "cancelled"};
+                        case permission_result::allow_once:
+                            return {.kind = permission::reply_kind::once, .feedback = {}};
+                        case permission_result::allow_always:
+                            return {.kind = permission::reply_kind::always, .feedback = {}};
+                        case permission_result::reject:
+                            return {.kind = permission::reply_kind::reject, .feedback = "rejected by the user"};
+                        case permission_result::cancelled:
+                            return {.kind = permission::reply_kind::reject, .feedback = "cancelled"};
                     }
-                    return {permission::reply_kind::reject, "rejected by the user"};
+                    return {.kind = permission::reply_kind::reject, .feedback = "rejected by the user"};
                 };
                 scope.question_ask = [this, &session](std::vector<question::item> const& items) {
                     return request_question(session, items);
@@ -1741,9 +1768,9 @@ namespace dana::acp {
                     errors.append(chunk);
                 };
                 request.output.copy_clipboard = [](std::string_view) {};
-                auto const result             = dana::run_chain(std::move(request));
-                int const  status             = result.exit_code;
-                facts      next_facts         = result.effective_facts;
+                auto const  result            = dana::run_chain(std::move(request));
+                int const   status            = result.exit_code;
+                facts const next_facts        = result.effective_facts;
                 if (session.cancelled || result.cancelled) {
                     session.cancelled = true;
                     persist(session);
@@ -1804,7 +1831,7 @@ namespace dana::acp {
 
                 session.record.history.push_back(json{
                   {"role",       "user"},
-                  {"text", command_line}
+                  {"text", command_line},
                 });
                 // Store the delta for display and the full context for replay, so
                 // reloading a chain session shows each turn's new output instead
@@ -1819,7 +1846,7 @@ namespace dana::acp {
                   {   "role", "assistant"},
                   {   "text",       delta},
                   {   "kind",        kind},
-                  {"context",      output}
+                  {"context",      output},
                 });
                 if (kind == "context") {
                     // Notes are already shown as the user's message.
@@ -1935,8 +1962,8 @@ namespace dana::acp {
                         }
                     };
                     auto const turn_start = std::chrono::steady_clock::now();
-                    auto       out        = [](std::string_view) {};
-                    auto       err        = [](std::string_view) {};
+                    auto const out        = [](std::string_view) {};
+                    auto const err        = [](std::string_view) {};
                     auto       result = ai::run_turn(*session.chat, *session.instance, prompt, turn_options, out, err);
                     auto const duration_ms = elapsed_ms(turn_start);
                     auto const usage_json  = usage_payload(result.usage);
@@ -1991,7 +2018,7 @@ namespace dana::acp {
                         if (session.cancelled) {
                             return std::nullopt;
                         }
-                        results.push_back({native.id, result.content});
+                        results.push_back({.call_id = native.id, .content = result.content});
                         text::append_block(
                           blocks,
                           tool_call::format_result(call, result.content, to_exit_code(result.status), ok(result)));
@@ -2000,12 +2027,12 @@ namespace dana::acp {
                     return blocks;
                 };
                 io.run_tools = [&](std::string_view answer) -> std::optional<std::string> {
-                    auto calls = tool_call::extract(answer);
+                    auto const calls = tool_call::extract(answer);
                     if (plain || calls.empty()) {
                         return std::nullopt;
                     }
                     std::string blocks;
-                    for (auto& call : calls) {
+                    for (auto const& call : calls) {
                         if (poll_cancel(session)) {
                             return std::nullopt;
                         }

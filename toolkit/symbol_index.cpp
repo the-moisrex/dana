@@ -174,8 +174,8 @@ namespace dana::toolkit {
             std::vector<std::string_view> fields;
             std::size_t                   start = 0;
             while (start <= line.size()) {
-                auto const       tab = line.find('\t', start);
-                std::string_view field =
+                auto const             tab = line.find('\t', start);
+                std::string_view const field =
                   line.substr(start, tab == std::string_view::npos ? std::string_view::npos : tab - start);
                 fields.push_back(field);
                 if (tab == std::string_view::npos) {
@@ -227,8 +227,8 @@ namespace dana::toolkit {
             std::vector<symbol_entry> entries;
             std::size_t               start = 0;
             while (start < output.size()) {
-                auto const       nl = output.find('\n', start);
-                std::string_view line =
+                auto const             nl = output.find('\n', start);
+                std::string_view const line =
                   std::string_view(output).substr(start, nl == std::string::npos ? nl : nl - start);
                 start = nl == std::string::npos ? output.size() : nl + 1;
                 if (line.empty()) {
@@ -534,7 +534,7 @@ namespace dana::toolkit {
 
             std::vector<symbol_entry> entries;
             if (reusable) {
-                std::unordered_set<std::string> changed_set(changed.begin(), changed.end());
+                std::unordered_set<std::string> const changed_set(changed.begin(), changed.end());
                 for (auto const& entry : cached->entries) {
                     if (current.contains(entry.path) && !changed_set.contains(entry.path)) {
                         entries.push_back(entry);
@@ -700,8 +700,8 @@ namespace dana::toolkit {
             std::size_t line_no = 0;
             std::size_t start   = 0;
             while (start <= content.size()) {
-                auto const       nl = content.find('\n', start);
-                std::string_view line =
+                auto const             nl = content.find('\n', start);
+                std::string_view const line =
                   std::string_view(content).substr(start, nl == std::string::npos ? nl : nl - start);
                 ++line_no;
                 if (line_no >= start_line && line_no <= end_line) {
@@ -719,7 +719,7 @@ namespace dana::toolkit {
         }
 
         template <typename Fn>
-        void for_each_identifier(std::string_view text, Fn&& fn) {
+        void for_each_identifier(std::string_view text, Fn fn) {
             std::string const code = compress::cpp::structural_view(text);
             std::size_t       i    = 0;
             while (i < code.size()) {
@@ -793,8 +793,9 @@ namespace dana::toolkit {
             std::size_t                     line_no = 0;
             std::size_t                     start   = 0;
             while (start <= code.size()) {
-                auto const       nl   = code.find('\n', start);
-                std::string_view line = std::string_view(code).substr(start, nl == std::string::npos ? nl : nl - start);
+                auto const             nl = code.find('\n', start);
+                std::string_view const line =
+                  std::string_view(code).substr(start, nl == std::string::npos ? nl : nl - start);
                 ++line_no;
 
                 for (std::size_t pos = line.find(name); pos != std::string_view::npos; pos = line.find(name, pos + 1)) {
@@ -1055,8 +1056,8 @@ namespace dana::toolkit {
                 if (in_file == by_file.end()) {
                     continue;
                 }
-                auto found = callers_in_file(in_file->second, file, current.name, root, target);
-                for (auto& caller : found) {
+                auto const found = callers_in_file(in_file->second, file, current.name, root, target);
+                for (auto const& caller : found) {
                     if (result.size() >= options.max_symbols) {
                         return result;
                     }

@@ -69,7 +69,7 @@ namespace dana::toolkit::tse {
             if (value.is_null()) {
                 return nullptr;
             }
-            auto       text  = as_string(value);
+            auto const text  = as_string(value);
             auto const first = text.find_first_not_of(" \t\n\r\f\v");
             if (first == std::string::npos) {
                 return nullptr;
@@ -137,7 +137,7 @@ namespace dana::toolkit::tse {
           std::string_view name) {
             static finglish_transliterator const transliterator;
 
-            auto tokenize = [](std::string_view text, std::size_t min_len) {
+            auto const tokenize = [](std::string_view text, std::size_t min_len) {
                 std::set<std::string> keys;
                 if (text.empty()) {
                     return keys;
@@ -172,8 +172,8 @@ namespace dana::toolkit::tse {
                 return keys;
             };
 
-            auto symbol_keys = tokenize(symbol, 2);
-            auto name_keys   = tokenize(name, 4);
+            auto const symbol_keys = tokenize(symbol, 2);
+            auto       name_keys   = tokenize(name, 4);
             for (auto const& key : symbol_keys) {
                 name_keys.erase(key);
             }
@@ -212,26 +212,24 @@ namespace dana::toolkit::tse {
                 return "bond";
             }
             auto const text = normal(name);
-            if (text.find("اختيار") != std::string::npos || text.find("اختیار") != std::string::npos) {
+            if (text.contains("اختيار") || text.contains("اختیار")) {
                 return "option";
             }
-            if (text.find("صندوق") != std::string::npos) {
+            if (text.contains("صندوق")) {
                 return "fund";
             }
-            if (text.find("سلف") != std::string::npos) {
+            if (text.contains("سلف")) {
                 return "forward";
             }
-            for (auto const word : {"مرابحه", "مشاركت", "مشارکت", "صكوك", "صکوک", "اراد", "گام"}) {
-                if (text.find(word) != std::string::npos) {
+            for (auto const* const word : {"مرابحه", "مشاركت", "مشارکت", "صكوك", "صکوک", "اراد", "گام"}) {
+                if (text.contains(word)) {
                     return "bond";
                 }
             }
-            if (text.find("آتي") != std::string::npos || text.find("آتی") != std::string::npos) {
+            if (text.contains("آتي") || text.contains("آتی")) {
                 return "future";
             }
-            if (text.find("تسه") != std::string::npos || text.find("امتياز") != std::string::npos ||
-                text.find("امتیاز") != std::string::npos)
-            {
+            if (text.contains("تسه") || text.contains("امتياز") || text.contains("امتیاز")) {
                 return "mortgage";
             }
             if (text.starts_with("ح.") || text.starts_with("ح ")) {
@@ -276,7 +274,7 @@ namespace dana::toolkit::tse {
                       {6, 1.0},
                       {7, 1.0},
                       {4, 2.0},
-                      {3, 3.0}
+                      {3, 3.0},
                     };
                     auto const it = ranks.find(*value);
                     return it != ranks.end() ? it->second : 2.5;
@@ -352,7 +350,7 @@ namespace dana::toolkit::tse {
               {"T2",    "بازار ابزارهاي نوين مالي فرابورس"},
               {"V1",                 "بازار نوآفرین - رشد"},
               {"W1",          "بازار نوآفرین - دانش بنیان"},
-              {"Z1",                   "بازار دوم فرابورس"}
+              {"Z1",                   "بازار دوم فرابورس"},
             };
             auto upper = std::string(code);
             for (char& c : upper) {
@@ -362,7 +360,7 @@ namespace dana::toolkit::tse {
             return it != titles.end() ? it->second : std::string{};
         }
 
-        [[nodiscard]] std::string flow_name(json const& flow) {
+        [[nodiscard]] std::string_view flow_name(json const& flow) {
             auto const value = as_int(flow);
             if (!value) {
                 return {};
@@ -414,10 +412,10 @@ namespace dana::toolkit::tse {
             record["name"]       = name;
             record["isin"]       = isin;
             record["flow"]       = flow;
-            auto market          = clean(pick(row, {"flowTitle"}));
-            record["market"]     = market.is_null() ? json(flow_name(flow)) : market;
+            auto const market    = clean(pick(row, {"flowTitle"}));
+            record["market"]     = market.is_null() ? json(std::string(flow_name(flow))) : market;
             record["board_code"] = board_code;
-            auto board           = clean(pick(row, {"cgrValCotTitle"}));
+            auto const board     = clean(pick(row, {"cgrValCotTitle"}));
             record["board"]      = board.is_null() ? json(board_title(as_string(board_code))) : board;
             record["kind"]       = kind;
             if (kind.is_null()) {
@@ -451,7 +449,7 @@ namespace dana::toolkit::tse {
                   {201,    "other"},
                   {801,    "other"},
                   {802,    "other"},
-                  {803,    "other"}
+                  {803,    "other"},
                 };
                 auto const kind_value = as_int(kind);
                 auto const it         = kind_value ? kinds.find(*kind_value) : kinds.end();
@@ -484,10 +482,10 @@ namespace dana::toolkit::tse {
             record["name"]       = name;
             record["isin"]       = isin;
             record["flow"]       = flow;
-            auto market          = clean(pick(row, {"flowTitle"}));
-            record["market"]     = market.is_null() ? json(flow_name(flow)) : market;
+            auto const market    = clean(pick(row, {"flowTitle"}));
+            record["market"]     = market.is_null() ? json(std::string(flow_name(flow))) : market;
             record["board_code"] = board_code;
-            auto board           = clean(pick(row, {"cgrValCotTitle"}));
+            auto const board     = clean(pick(row, {"cgrValCotTitle"}));
             record["board"]      = board.is_null() ? json(board_title(as_string(board_code))) : board;
             record["kind"]       = nullptr;
             record["type"]       = guess_type(isin, name);
@@ -554,27 +552,27 @@ namespace dana::toolkit::tse {
             int        minute     = 0;
             int        second     = 0;
             auto const after_year = read_field(0, year);
-            if (!after_year || text[after_year] != '-') {
+            if (after_year == 0 || text[after_year] != '-') {
                 return std::nullopt;
             }
             auto const after_month = read_field(after_year + 1, month);
-            if (!after_month || text[after_month] != '-') {
+            if (after_month == 0 || text[after_month] != '-') {
                 return std::nullopt;
             }
             auto const after_day = read_field(after_month + 1, day);
-            if (!after_day || text[after_day] != 'T') {
+            if (after_day == 0 || text[after_day] != 'T') {
                 return std::nullopt;
             }
             auto const after_hour = read_field(after_day + 1, hour);
-            if (!after_hour || text[after_hour] != ':') {
+            if (after_hour == 0 || text[after_hour] != ':') {
                 return std::nullopt;
             }
             auto const after_minute = read_field(after_hour + 1, minute);
-            if (!after_minute || text[after_minute] != ':') {
+            if (after_minute == 0 || text[after_minute] != ':') {
                 return std::nullopt;
             }
             auto const after_second = read_field(after_minute + 1, second);
-            if (!after_second || after_second != 19) {
+            if (after_second != 19) {
                 return std::nullopt;
             }
             std::tm tm{};
@@ -689,7 +687,7 @@ namespace dana::toolkit::tse {
                 return best;
             }
             for (auto const& key : keys) {
-                if (key.find(query) != std::string::npos && (best.empty() || key.size() < best.size())) {
+                if (key.contains(query) && (best.empty() || key.size() < best.size())) {
                     best = key;
                 }
             }
@@ -931,27 +929,33 @@ namespace dana::toolkit::tse {
             bool const fresh = cache_fresh(*data, std::max(options.ttl_days, 0));
             if (fresh || options.offline) {
                 return {
-                  field(*data, "instruments").get<std::vector<json>>(),
-                  json{{"source", "cache"},
-                       {"fresh", fresh},
-                       {"fetched_at", field(*data, "fetched_at")},
-                       {"path", path.string()}}
+                  .instruments = field(*data, "instruments").get<std::vector<json>>(),
+                  .meta =
+                    json{
+                         {"source", "cache"},
+                         {"fresh", fresh},
+                         {"fetched_at", field(*data, "fetched_at")},
+                         {"path", path.string()},
+                         },
                 };
             }
         }
         if (options.offline) {
             if (data) {
                 return {
-                  field(*data, "instruments").get<std::vector<json>>(),
-                  json{{"source", "cache-stale"},
-                       {"fresh", false},
-                       {"fetched_at", field(*data, "fetched_at")},
-                       {"path", path.string()}}
+                  .instruments = field(*data, "instruments").get<std::vector<json>>(),
+                  .meta =
+                    json{
+                         {"source", "cache-stale"},
+                         {"fresh", false},
+                         {"fetched_at", field(*data, "fetched_at")},
+                         {"path", path.string()},
+                         },
                 };
             }
             return {
-              {},
-              json{{"source", "none"}, {"fresh", false}, {"path", path.string()}}
+              .instruments = {},
+              .meta        = json{{"source", "none"}, {"fresh", false}, {"path", path.string()}},
             };
         }
         std::vector<json> instruments;
@@ -960,19 +964,22 @@ namespace dana::toolkit::tse {
         } catch (...) {
             if (data) {
                 return {
-                  field(*data, "instruments").get<std::vector<json>>(),
-                  json{{"source", "cache-stale"},
-                       {"fresh", false},
-                       {"fetched_at", field(*data, "fetched_at")},
-                       {"path", path.string()}}
+                  .instruments = field(*data, "instruments").get<std::vector<json>>(),
+                  .meta =
+                    json{
+                         {"source", "cache-stale"},
+                         {"fresh", false},
+                         {"fetched_at", field(*data, "fetched_at")},
+                         {"path", path.string()},
+                         },
                 };
             }
             throw;
         }
         (void) write_cache(path, instruments, "marketwatch");
         return {
-          instruments,
-          json{{"source", "marketwatch"}, {"fresh", true}, {"path", path.string()}}
+          .instruments = instruments,
+          .meta        = json{{"source", "marketwatch"}, {"fresh", true}, {"path", path.string()}},
         };
     }
 
@@ -984,7 +991,7 @@ namespace dana::toolkit::tse {
       std::optional<std::vector<json>>     index) {
         auto const path = cache_path ? *cache_path : default_cache_path();
         json       meta{
-          {"fetched_at", nullptr}
+          {"fetched_at", nullptr},
         };
         std::vector<json> instruments;
         if (index) {
@@ -1014,7 +1021,7 @@ namespace dana::toolkit::tse {
               {      "حق",    "right"},
               {  "future",   "future"},
               { "futures",   "future"},
-              {"mortgage", "mortgage"}
+              {"mortgage", "mortgage"},
             };
             std::unordered_set<std::string> wanted;
             for (auto item : options.types) {
@@ -1047,7 +1054,7 @@ namespace dana::toolkit::tse {
               { "moshtaghe",       {3}},
               {         "3",       {3}},
               {         "6",       {6}},
-              {         "7",       {7}}
+              {         "7",       {7}},
             };
             std::unordered_set<long long> wanted_flows;
             for (auto item : options.markets) {
@@ -1071,8 +1078,8 @@ namespace dana::toolkit::tse {
 
         auto const [kind, value] = parse_identifier(query);
         if (kind == "isin" || kind == "ins_code") {
-            auto const key   = kind == "isin" ? "isin" : "ins_code";
-            auto       upper = value;
+            auto const* const key   = kind == "isin" ? "isin" : "ins_code";
+            auto              upper = value;
             for (char& c : upper) {
                 c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
@@ -1149,9 +1156,9 @@ namespace dana::toolkit::tse {
                      std::string const&                   query,
                      resolve_options const&               options_in,
                      std::optional<std::filesystem::path> cache_path) {
-        auto options      = options_in;
-        options.min_score = fuzzy_accept_score;
-        auto candidates   = resolve_query(http, query, options, std::move(cache_path));
+        auto options          = options_in;
+        options.min_score     = fuzzy_accept_score;
+        auto const candidates = resolve_query(http, query, options, std::move(cache_path));
         if (candidates.empty()) {
             throw not_found(std::format("no instrument matches '{}'", query));
         }
@@ -1180,7 +1187,7 @@ namespace dana::toolkit::tse {
         std::optional<std::string> isin_suffix;
         std::optional<std::string> name_part;
 
-        auto upper_of = [](std::string text) {
+        auto const upper_of = [](std::string text) {
             for (char& c : text) {
                 c = static_cast<char>(std::toupper(static_cast<std::uint8_t>(c)));
             }
@@ -1241,7 +1248,7 @@ namespace dana::toolkit::tse {
         for (auto const& instrument : index) {
             auto const symbol = field_text(instrument, "symbol");
             auto const name   = field_text(instrument, "name");
-            auto       isin   = upper_of(field_text(instrument, "isin"));
+            auto const isin   = upper_of(field_text(instrument, "isin"));
             auto const code   = field_text(instrument, "ins_code");
             auto const keys   = query_latin ? [&] {
                 auto all = string_list(field(instrument, "latin"));
@@ -1252,14 +1259,14 @@ namespace dana::toolkit::tse {
             }()
                                             : std::vector<std::string>{};
 
-            auto any_starts = [&keys](std::string const& q) {
+            auto const any_starts = [&keys](std::string const& q) {
                 return std::any_of(keys.begin(), keys.end(), [&q](std::string const& key) {
                     return key.starts_with(q);
                 });
             };
-            auto any_contains = [&keys](std::string const& q) {
+            auto const any_contains = [&keys](std::string const& q) {
                 return std::any_of(keys.begin(), keys.end(), [&q](std::string const& key) {
-                    return key.find(q) != std::string::npos;
+                    return key.contains(q);
                 });
             };
 
@@ -1282,13 +1289,11 @@ namespace dana::toolkit::tse {
                 score = 2;
             } else if (!normalized.empty() && name.starts_with(normalized)) {
                 score = 3;
-            } else if (!normalized.empty() && symbol.find(normalized) != std::string::npos) {
+            } else if (!normalized.empty() && symbol.contains(normalized)) {
                 score = 4;
-            } else if (
-              (query_latin && any_contains(*query_latin)) || (reverse && symbol.find(*reverse) != std::string::npos))
-            {
+            } else if ((query_latin && any_contains(*query_latin)) || (reverse && symbol.contains(*reverse))) {
                 score = 5;
-            } else if (!normalized.empty() && name.find(normalized) != std::string::npos) {
+            } else if (!normalized.empty() && name.contains(normalized)) {
                 score = 6;
             } else if (query_latin && query_latin->size() >= finglish_query_min) {
                 double best = 0.0;
@@ -1315,11 +1320,13 @@ namespace dana::toolkit::tse {
             if (token.empty() || !seen.insert(token).second) {
                 continue;
             }
-            rows.push_back(row{score,
-                               market_rank(field(instrument, "flow"), field(instrument, "isin")),
-                               -as_double(field(instrument, "value")).value_or(0.0),
-                               token,
-                               description_for(instrument)});
+            rows.push_back(row{
+              .score       = score,
+              .market_rank = market_rank(field(instrument, "flow"), field(instrument, "isin")),
+              .value       = -as_double(field(instrument, "value")).value_or(0.0),
+              .token       = token,
+              .description = description_for(instrument),
+            });
         }
 
         std::stable_sort(rows.begin(), rows.end(), [](row const& a, row const& b) {

@@ -145,7 +145,7 @@ Reason: Casts are dangerous.
         }
         check(section_row != nullptr, "parse: non-rule heading exists");
         if (section_row != nullptr) {
-            check(section_row->slug.find('/') != std::string::npos, "parse: non-rule slug is parent-prefixed");
+            check(section_row->slug.contains('/'), "parse: non-rule slug is parent-prefixed");
         }
     }
 
@@ -189,7 +189,7 @@ Reason: Casts are dangerous.
         }
         auto const text = render_section(kDocument, *r, false);
         check(text.starts_with("### <a name=\"ri-pre\"></a>I.5:"), "render: whole subtree starts at heading");
-        check(text.find("Reason: Preconditions should be stated.") != std::string::npos, "render: body included");
+        check(text.contains("Reason: Preconditions should be stated."), "render: body included");
 
         auto const body = render_section(kDocument, *r, true);
         check(!body.starts_with("###"), "render: body-only excludes the heading");
@@ -212,8 +212,8 @@ File: src/f.cpp:12
         }
         check_eq(blocks.front().label, "src/f.cpp", "extract: file label");
         check(blocks.front().first_line == 12, "extract: first line from .spp prefix");
-        check(blocks.front().code.find("   12:") == std::string::npos, "extract: line prefix stripped");
-        check(blocks.front().code.find("new int") != std::string::npos, "extract: code kept");
+        check(!blocks.front().code.contains("   12:"), "extract: line prefix stripped");
+        check(blocks.front().code.contains("new int"), "extract: code kept");
     }
 
     void test_extract_untagged_and_plain() {
@@ -430,22 +430,23 @@ File: src/f.cpp:12
     }
 
     void test_more_rules() {
-        auto const idx = parse(rule_document(
-          {"ES.71",
-           "ES.74",
-           "ES.79",
-           "ES.76",
-           "T.43",
-           "Enum.3",
-           "SF.6",
-           "ES.30",
-           "ES.31",
-           "SL.io.50",
-           "C.90",
-           "SL.con.4",
-           "ES.45",
-           "ES.9",
-           "NL.9"}));
+        auto const idx = parse(rule_document({
+          "ES.71",
+          "ES.74",
+          "ES.79",
+          "ES.76",
+          "T.43",
+          "Enum.3",
+          "SF.6",
+          "ES.30",
+          "ES.31",
+          "SL.io.50",
+          "C.90",
+          "SL.con.4",
+          "ES.45",
+          "ES.9",
+          "NL.9",
+        }));
 
         auto const loop = analyze(idx, extract_cpp_blocks("```cpp\nfor (int i = 0; i < n; ++i) { a[i] = 0; }\n```\n"));
         check(has_rule(loop, "ES.71"), "rules: index loop maps to ES.71");

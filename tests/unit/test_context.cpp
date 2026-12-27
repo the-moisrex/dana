@@ -46,21 +46,20 @@ namespace {
         dana::basic_context make_context(
           std::vector<std::string_view> const& args,
           std::size_t                          index   = 0,
-          dana::invocation_options             options = {}) {
-            return dana::basic_context(
-              name,
-              dana::text::string_views(args),
-              prior,
-              env,
-              input,
-              text,
-              index,
-              dana::text::string_views{},
-              &chain,
-              std::nullopt,
-              dana::access::all,
-              false,
-              options);
+          dana::invocation_options const&      options = {}) {
+            return {name,
+                    dana::text::string_views(args),
+                    prior,
+                    env,
+                    input,
+                    text,
+                    index,
+                    dana::text::string_views{},
+                    &chain,
+                    std::nullopt,
+                    dana::access::all,
+                    false,
+                    options};
         }
     };
 
@@ -114,7 +113,7 @@ namespace {
         auto const* next = context.next_tool();
         std::string out;
         out += prev != nullptr ? prev->name : "none";
-        out += "|";
+        out += '|';
         out += next != nullptr ? next->name : "none";
         out += context.at_end() ? "|end" : "|not-end";
         out += context.at_body_end() ? "|body-end" : "|body-not-end";
@@ -131,10 +130,10 @@ namespace {
     }
 
     void test_emit_and_accessors() {
-        fixture                       f;
-        std::vector<std::string_view> args = {"alpha", "beta"};
-        auto                          ctx  = f.make_context(args);
-        dana::stream_config           stream;
+        fixture                             f;
+        std::vector<std::string_view> const args = {"alpha", "beta"};
+        auto                                ctx  = f.make_context(args);
+        dana::stream_config                 stream;
         stream.stream_stdout = true;
         stream.stream_stderr = true;
         std::string streamed_out;
@@ -147,7 +146,7 @@ namespace {
         };
         ctx.set_stream(std::move(stream));
 
-        dana::tool_descriptor desc{.name = "probe", .step_fn = &echo_node};
+        dana::tool_descriptor const desc{.name = "probe", .step_fn = &echo_node};
         dana::invoke_tool(desc, ctx);
 
         check_equal(ctx.out(), "out:probe", "emit routes stdout");
@@ -158,37 +157,37 @@ namespace {
     }
 
     void test_head_presentation() {
-        fixture                       f;
-        std::vector<std::string_view> args = {"--head", "2", "keep", "--", "--head", "9"};
-        auto                          ctx  = f.make_context(args);
-        dana::tool_descriptor         desc{.name = "head", .step_fn = &head_node};
+        fixture                             f;
+        std::vector<std::string_view> const args = {"--head", "2", "keep", "--", "--head", "9"};
+        auto                                ctx  = f.make_context(args);
+        dana::tool_descriptor const         desc{.name = "head", .step_fn = &head_node};
         dana::invoke_tool(desc, ctx);
         check_equal(ctx.out(), "a\nb\n", "--head keeps the first N output lines");
 
-        fixture                       zero;
-        std::vector<std::string_view> zero_args = {"--head=0"};
-        auto                          zero_ctx  = zero.make_context(zero_args);
+        fixture                             zero;
+        std::vector<std::string_view> const zero_args = {"--head=0"};
+        auto                                zero_ctx  = zero.make_context(zero_args);
         dana::invoke_tool(desc, zero_ctx);
         check_equal(zero_ctx.out(), "", "--head=0 drops all output");
 
-        fixture                       large;
-        std::vector<std::string_view> large_args = {"--head", "10"};
-        auto                          large_ctx  = large.make_context(large_args);
+        fixture                             large;
+        std::vector<std::string_view> const large_args = {"--head", "10"};
+        auto                                large_ctx  = large.make_context(large_args);
         dana::invoke_tool(desc, large_ctx);
         check_equal(large_ctx.out(), "a\nb\nc\nd\n", "--head larger than output keeps everything");
 
-        fixture                       args_f;
-        std::vector<std::string_view> raw      = {"one", "--head", "2", "two", "--", "--head", "3"};
-        auto                          args_ctx = args_f.make_context(raw);
-        dana::tool_descriptor         args_desc{.name = "args", .step_fn = &args_node};
+        fixture                             args_f;
+        std::vector<std::string_view> const raw      = {"one", "--head", "2", "two", "--", "--head", "3"};
+        auto                                args_ctx = args_f.make_context(raw);
+        dana::tool_descriptor const         args_desc{.name = "args", .step_fn = &args_node};
         dana::invoke_tool(args_desc, args_ctx);
         check_equal(args_ctx.out(), "one|two|--|--head|3", "--head stripped from args, -- stops parsing");
 
         bool missing_threw = false;
         try {
-            fixture                       bad;
-            std::vector<std::string_view> missing = {"--head"};
-            auto                          bad_ctx = bad.make_context(missing);
+            fixture                             bad;
+            std::vector<std::string_view> const missing = {"--head"};
+            auto                                bad_ctx = bad.make_context(missing);
             dana::invoke_tool(args_desc, bad_ctx);
         } catch (dana::usage_error const&) {
             missing_threw = true;
@@ -197,9 +196,9 @@ namespace {
 
         bool invalid_threw = false;
         try {
-            fixture                       bad;
-            std::vector<std::string_view> invalid = {"--head=abc"};
-            auto                          bad_ctx = bad.make_context(invalid);
+            fixture                             bad;
+            std::vector<std::string_view> const invalid = {"--head=abc"};
+            auto                                bad_ctx = bad.make_context(invalid);
             dana::invoke_tool(args_desc, bad_ctx);
         } catch (dana::usage_error const&) {
             invalid_threw = true;
@@ -208,17 +207,17 @@ namespace {
     }
 
     void test_cursor() {
-        fixture                       f;
-        std::vector<std::string_view> args;
-        std::vector<std::size_t>      steps;
-        dana::chain_cursor            cursor;
+        fixture                             f;
+        std::vector<std::string_view> const args;
+        std::vector<std::size_t>            steps;
+        dana::chain_cursor                  cursor;
         cursor.index    = 0;
         cursor.end      = 3;
         cursor.run_step = [&](std::size_t i) {
             steps.push_back(i);
         };
         auto ctx = f.make_context(args, 0, dana::invocation_options{.chain = &f.chain, .cursor = &cursor});
-        dana::tool_descriptor desc{.name = "cursor", .step_fn = &cursor_node};
+        dana::tool_descriptor const desc{.name = "cursor", .step_fn = &cursor_node};
         dana::invoke_tool(desc, ctx);
         check_equal(ctx.out(), "not-end|not-end|all-end|done", "cursor advances monotonically");
         check(steps.size() == 3 && steps[0] == 0 && steps[1] == 1 && steps[2] == 2,
@@ -231,17 +230,17 @@ namespace {
         f.chain.text       = "old";
         f.chain.redacted   = true;
         f.chain.incomplete = true;
-        std::vector<std::string_view> args;
-        auto                          ctx = f.make_context(args, 0, dana::invocation_options{.chain = &f.chain});
-        dana::tool_descriptor         desc{.name = "chain", .step_fn = &chain_node};
+        std::vector<std::string_view> const args;
+        auto                                ctx = f.make_context(args, 0, dana::invocation_options{.chain = &f.chain});
+        dana::tool_descriptor const         desc{.name = "chain", .step_fn = &chain_node};
         dana::invoke_tool(desc, ctx);
         check_equal(f.chain.text, "after-clear\n", "append/replace/clear mutate chain directly");
         check(f.chain.redacted, "append_context records redaction");
         check(!f.chain.incomplete, "replace_context clears taint");
         check(ctx.clear_requested(), "clear sets legacy dispatcher marker");
 
-        dana::chain_state   snapshot{.text = "snap\n", .known = {}, .redacted = false, .incomplete = false};
-        dana::basic_context ctx2(
+        dana::chain_state const snapshot{.text = "snap\n", .known = {}, .redacted = false, .incomplete = false};
+        dana::basic_context     ctx2(
           f.name,
           dana::text::string_views(args),
           f.prior,
@@ -260,10 +259,10 @@ namespace {
     }
 
     void test_adapter_parity() {
-        fixture                       f;
-        std::vector<std::string_view> args = {"alpha"};
-        auto                          ctx  = f.make_context(args);
-        dana::tool_descriptor         desc{.name = "probe", .step_fn = &middleware_echo};
+        fixture                             f;
+        std::vector<std::string_view> const args = {"alpha"};
+        auto                                ctx  = f.make_context(args);
+        dana::tool_descriptor const         desc{.name = "probe", .step_fn = &middleware_echo};
         dana::invoke_tool(desc, ctx);
 
         check_equal(ctx.out(), "out:probe", "middleware stdout");
@@ -274,23 +273,23 @@ namespace {
         auto const* note_desc = dana::find_tool("note");
         check(note_desc != nullptr, "note is a middleware node");
         if (note_desc != nullptr) {
-            fixture                       f;
-            std::vector<std::string_view> args = {"hello"};
-            auto                          ctx  = f.make_context(args);
+            fixture                             f;
+            std::vector<std::string_view> const args = {"hello"};
+            auto                                ctx  = f.make_context(args);
             dana::invoke_tool(*note_desc, ctx);
             check_equal(ctx.out(), "\nhello\n\n", "note emits note text");
 
             fixture head_f;
             head_f.input.load("piped\n");
-            std::vector<std::string_view> head_args = {"--head", "1"};
-            auto                          head_ctx  = head_f.make_context(head_args);
+            std::vector<std::string_view> const head_args = {"--head", "1"};
+            auto                                head_ctx  = head_f.make_context(head_args);
             dana::invoke_tool(*note_desc, head_ctx);
             check_equal(head_ctx.out(), "piped\n", "note --head filters output only");
 
             fixture prepend_f;
             prepend_f.input.load("piped\n");
-            std::vector<std::string_view> prepend_args = {"--prepend", "before"};
-            auto                          prepend_ctx  = prepend_f.make_context(prepend_args);
+            std::vector<std::string_view> const prepend_args = {"--prepend", "before"};
+            auto                                prepend_ctx  = prepend_f.make_context(prepend_args);
             dana::invoke_tool(*note_desc, prepend_ctx);
             check_equal(prepend_ctx.out(), "before\n\npiped\n\n", "note --prepend orders note before stdin");
         }
@@ -301,8 +300,8 @@ namespace {
             fixture f;
             f.chain.text     = "to clear\n";
             f.chain.redacted = true;
-            std::vector<std::string_view> args;
-            auto                          ctx = f.make_context(args, 0, dana::invocation_options{.chain = &f.chain});
+            std::vector<std::string_view> const args;
+            auto ctx = f.make_context(args, 0, dana::invocation_options{.chain = &f.chain});
             dana::invoke_tool(*clear_desc, ctx);
             check(f.chain.text.empty(), "clear empties chain text directly");
             check(!f.chain.redacted, "clear resets chain flags");
@@ -310,9 +309,9 @@ namespace {
 
             bool args_threw = false;
             try {
-                fixture                       bad;
-                std::vector<std::string_view> bad_args = {"extra"};
-                auto                          bad_ctx  = bad.make_context(bad_args);
+                fixture                             bad;
+                std::vector<std::string_view> const bad_args = {"extra"};
+                auto                                bad_ctx  = bad.make_context(bad_args);
                 dana::invoke_tool(*clear_desc, bad_ctx);
             } catch (dana::usage_error const&) {
                 args_threw = true;
@@ -323,37 +322,37 @@ namespace {
 
     void test_introspection_and_body_plan() {
         fixture                                   f;
-        std::vector<std::string_view>             args;
-        dana::tool_descriptor                     d0{.name = "first"};
-        dana::tool_descriptor                     d1{.name = "second"};
-        dana::tool_descriptor                     d2{.name = "third"};
+        std::vector<std::string_view> const       args;
+        dana::tool_descriptor const               d0{.name = "first"};
+        dana::tool_descriptor const               d1{.name = "second"};
+        dana::tool_descriptor const               d2{.name = "third"};
         std::vector<dana::tool_descriptor const*> plan{&d0, &d1, &d2};
         dana::chain_cursor                        cursor;
-        cursor.plan               = plan;
-        cursor.index              = 2;
-        cursor.end                = 3;
-        cursor.run_step           = [](std::size_t) {};
-        auto                  ctx = f.make_context(args, 1, dana::invocation_options{.cursor = &cursor});
-        dana::tool_descriptor desc{.name = "second", .step_fn = &introspect_node};
+        cursor.plan                     = plan;
+        cursor.index                    = 2;
+        cursor.end                      = 3;
+        cursor.run_step                 = [](std::size_t) {};
+        auto                        ctx = f.make_context(args, 1, dana::invocation_options{.cursor = &cursor});
+        dana::tool_descriptor const desc{.name = "second", .step_fn = &introspect_node};
         dana::invoke_tool(desc, ctx);
         check_equal(ctx.out(), "first|third|not-end|body-end", "neighbors and end introspection");
         check(cursor.index == 3, "cursor advanced to end");
 
-        fixture                 body_f;
-        dana::prompt_invocation body_inv[2];
+        fixture                                body_f;
+        std::array<dana::prompt_invocation, 2> body_inv;
         body_inv[0].name = "first";
         body_inv[1].name = "second";
         dana::chain_cursor body_cursor;
         body_cursor.plan      = plan;
         body_cursor.index     = 1;
         body_cursor.end       = 3;
-        body_cursor.body_plan = std::span<dana::prompt_invocation const>(body_inv, 2);
+        body_cursor.body_plan = std::span<dana::prompt_invocation const>(body_inv);
         std::vector<dana::tool_descriptor const*> body_descs{&d0, &d1};
-        body_cursor.body_descs         = body_descs;
-        body_cursor.body_index         = 0;
-        body_cursor.body_end           = 2;
-        auto                  body_ctx = body_f.make_context(args, 0, dana::invocation_options{.cursor = &body_cursor});
-        dana::tool_descriptor body_desc{.name = "second", .step_fn = &introspect_node};
+        body_cursor.body_descs = body_descs;
+        body_cursor.body_index = 0;
+        body_cursor.body_end   = 2;
+        auto body_ctx          = body_f.make_context(args, 0, dana::invocation_options{.cursor = &body_cursor});
+        dana::tool_descriptor const body_desc{.name = "second", .step_fn = &introspect_node};
         dana::invoke_tool(body_desc, body_ctx);
         check_equal(body_ctx.out(), "none|second|not-end|body-not-end", "body plan neighbors and boundary");
     }

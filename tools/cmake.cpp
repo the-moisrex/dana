@@ -18,7 +18,7 @@ namespace dana {
             std::vector<std::string> lines;
             std::size_t              start = 0;
             while (start <= text.size()) {
-                std::size_t end = text.find('\n', start);
+                std::size_t const end = text.find('\n', start);
                 if (end == std::string::npos) {
                     if (start < text.size()) {
                         lines.emplace_back(text.substr(start));
@@ -121,8 +121,8 @@ Please review the build setup, dependencies, and target structures.
                 continue;
             }
 
-            std::filesystem::path file_path = std::filesystem::path(search_dir) / f;
-            std::error_code       ec;
+            std::filesystem::path const file_path = std::filesystem::path(search_dir) / f;
+            std::error_code             ec;
             if (!std::filesystem::is_regular_file(file_path, ec)) {
                 continue;
             }

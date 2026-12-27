@@ -24,7 +24,7 @@ namespace {
         nlohmann::json const message{
           {"jsonrpc",  "2.0"},
           {     "id",      1},
-          { "method", "ping"}
+          { "method", "ping"},
         };
         std::string const encoded = encode(message);
         check(!encoded.empty() && encoded.back() == '\n', "a message is newline-terminated");
@@ -71,7 +71,7 @@ namespace {
           5,
           "session/new",
           nlohmann::json{
-            {"cwd", "/tmp"}
+            {"cwd", "/tmp"},
         });
         check(request.value("jsonrpc", "") == "2.0", "a request names JSON-RPC 2.0");
         check(request.value("id", 0) == 5, "a request carries its id");
@@ -83,7 +83,7 @@ namespace {
         auto const response = make_response(
           5,
           nlohmann::json{
-            {"ok", true}
+            {"ok", true},
         });
         check(response.value("id", 0) == 5, "a response echoes the id");
         check(response.at("result").value("ok", false), "a response carries the result");
@@ -129,7 +129,7 @@ namespace {
           "execute",
           "in_progress",
           nlohmann::json{
-            {"x", 1}
+            {"x", 1},
         });
         check(tool.value("sessionUpdate", "") == "tool_call", "a tool call update is typed");
         check(tool.value("toolCallId", "") == "t1", "a tool call update carries its id");
@@ -148,7 +148,7 @@ namespace {
           nlohmann::json{
             {    "promptTokens", 10},
             {"completionTokens",  2},
-            {     "totalTokens", 12}
+            {     "totalTokens", 12},
         });
         check(timed.value("agent", "") == "build", "a tool status update can carry its agent");
         check(timed.value("durationMs", 0) == 300, "a tool status update can carry its duration");
@@ -161,7 +161,7 @@ namespace {
           nlohmann::json{
             {    "promptTokens", 1100},
             {"completionTokens",  100},
-            {     "totalTokens", 1200}
+            {     "totalTokens", 1200},
         },
           "gpt-4o");
         check(meta.value("sessionUpdate", "") == "message_meta", "message metadata is typed");

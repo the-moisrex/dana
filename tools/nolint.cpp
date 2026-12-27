@@ -121,7 +121,7 @@ namespace dana {
             if (!input) {
                 throw soft_error{"nolint: cannot open " + path.string() + "\n"};
             }
-            return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+            return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
         }
 
         std::vector<std::string> split_lines(std::string_view text) {
@@ -144,11 +144,11 @@ namespace dana {
         }
 
         std::string indent_of(std::string const& line) {
-            std::size_t i = 0;
-            while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) {
-                ++i;
+            std::size_t index = 0;
+            while (index < line.size() && (line[index] == ' ' || line[index] == '\t')) {
+                ++index;
             }
-            return line.substr(0, i);
+            return line.substr(0, index);
         }
 
         bool already_suppressed(std::string_view line) {
@@ -188,91 +188,90 @@ namespace dana {
                    tool_extra_contains(ctx, "nolint");
         }
 
-    } // namespace
+        static node_task execute_nolint() {
+            nolint_options const opts = parse_nolint_args();
+            auto const           path = std::filesystem::path{opts.file};
 
-    static node_task execute_nolint() {
-        nolint_options const opts = parse_nolint_args();
-        auto const           path = std::filesystem::path{opts.file};
+            auto const        text  = read_all(path);
+            auto const        lines = split_lines(text);
+            std::size_t const last  = lines.size();
 
-        auto const        text  = read_all(path);
-        auto const        lines = split_lines(text);
-        std::size_t const last  = lines.size();
+            auto const in_range = [&](std::size_t line) {
+                return line >= 1 && line <= last;
+            };
 
-        auto const in_range = [&](std::size_t line) {
-            return line >= 1 && line <= last;
-        };
+            if (!in_range(*opts.line) || (opts.end && !in_range(*opts.end))) {
+                throw soft_error{"nolint: " + opts.file + " has only " + std::to_string(last) + " lines\n"};
+            }
 
-        if (!in_range(*opts.line) || (opts.end && !in_range(*opts.end))) {
-            throw soft_error{"nolint: " + opts.file + " has only " + std::to_string(last) + " lines\n"};
-        }
+            std::string const bare = opts.checks.empty() ? "NOLINT" : "NOLINT(" + opts.checks + ")";
 
-        std::string const bare = opts.checks.empty() ? "NOLINT" : "NOLINT(" + opts.checks + ")";
+            if (!opts.end) {
+                std::string const& old_line = lines[*opts.line - 1];
+                if (already_suppressed(old_line)) {
+                    co_yield "nolint: " + opts.file + ":" + std::to_string(*opts.line) +
+                      " already carries a NOLINT comment; no change.\n";
+                    co_return;
+                }
+                std::string const new_line = old_line + " " + comment("NOLINT", opts.checks);
+                if (!opts.dry_run) {
+                    run_edit(opts.file, *opts.line, old_line, new_line);
+                }
+                co_yield std::string{opts.dry_run ? "nolint (dry-run): would add " : "nolint: added "} + bare + " to " +
+                  opts.file + ":" + std::to_string(*opts.line) + "\n" + new_line + "\n";
+                co_return;
+            }
 
-        if (!opts.end) {
-            std::string const& old_line = lines[*opts.line - 1];
-            if (already_suppressed(old_line)) {
-                co_yield "nolint: " + opts.file + ":" + std::to_string(*opts.line) +
+            std::string const& first = lines[*opts.line - 1];
+            std::string const& back  = lines[*opts.end - 1];
+            if (already_suppressed(first) || already_suppressed(back)) {
+                co_yield "nolint: " + opts.file + ":" + std::to_string(*opts.line) + "-" + std::to_string(*opts.end) +
                   " already carries a NOLINT comment; no change.\n";
                 co_return;
             }
-            std::string const new_line = old_line + " " + comment("NOLINT", opts.checks);
+
+            std::string const begin_line =
+              indent_of(first) +
+              comment(
+                "NOLINT"
+                "BEGIN",
+                opts.checks);
+            std::string const end_line =
+              indent_of(back) +
+              comment(
+                "NOLINT"
+                "END",
+                opts.checks);
             if (!opts.dry_run) {
-                run_edit(opts.file, *opts.line, old_line, new_line);
+                // END first, then BEGIN: inserting before `--line` shifts every later line.
+                run_edit(opts.file, *opts.end, back, back + "\n" + end_line);
+                run_edit(opts.file, *opts.line, first, begin_line + "\n" + first);
             }
-            co_yield std::string{opts.dry_run ? "nolint (dry-run): would add " : "nolint: added "} + bare + " to " +
-              opts.file + ":" + std::to_string(*opts.line) + "\n" + new_line + "\n";
-            co_return;
-        }
-
-        std::string const& first = lines[*opts.line - 1];
-        std::string const& back  = lines[*opts.end - 1];
-        if (already_suppressed(first) || already_suppressed(back)) {
-            co_yield "nolint: " + opts.file + ":" + std::to_string(*opts.line) + "-" + std::to_string(*opts.end) +
-              " already carries a NOLINT comment; no change.\n";
-            co_return;
-        }
-
-        std::string const begin_line =
-          indent_of(first) +
-          comment(
-            "NOLINT"
-            "BEGIN",
-            opts.checks);
-        std::string const end_line =
-          indent_of(back) +
-          comment(
-            "NOLINT"
-            "END",
-            opts.checks);
-        if (!opts.dry_run) {
-            // END first, then BEGIN: inserting before `--line` shifts every later line.
-            run_edit(opts.file, *opts.end, back, back + "\n" + end_line);
-            run_edit(opts.file, *opts.line, first, begin_line + "\n" + first);
-        }
-        std::string const wrap = opts.checks.empty() ? std::string{"NOLINT" "BEGIN/NOLINT" "END"}
+            std::string const wrap = opts.checks.empty() ? std::string{"NOLINT" "BEGIN/NOLINT" "END"}
                                                      : "NOLINT" "BEGIN/NOLINT" "END(" + opts.checks + ")";
-        co_yield std::string{opts.dry_run ? "nolint (dry-run): would wrap " : "nolint: wrapped "} + opts.file + ":" +
-          std::to_string(*opts.line) + "-" + std::to_string(*opts.end) + " in " + wrap + "\n";
-    }
+            co_yield std::string{opts.dry_run ? "nolint (dry-run): would wrap " : "nolint: wrapped "} + opts.file +
+              ":" + std::to_string(*opts.line) + "-" + std::to_string(*opts.end) + " in " + wrap + "\n";
+        }
 
-    static std::string render_help_nolint() {
-        std::string out;
-        out +=
-          "Usage: prompt nolint <file> --line N [--end M] [--check NAME[,NAME...]] [--dry-run]\n"
-          "\n"
-          "Add the proper clang-tidy suppression comment for a diagnostic without a full\n"
-          "`edit` call: `// NOLINT(check)` at the end of line N, or wrap lines N..M in a\n"
-          "NOLINT block directive when `--end` is given. The line is left untouched if it\n"
-          "already carries a NOLINT comment.\n"
-          "\n"
-          "Options:\n"
-          "  --line N      The 1-based line the diagnostic is reported on (required)\n"
-          "  --end M       Last line of a range; wraps N..M in a NOLINT block directive\n"
-          "  --check NAME  clang-tidy check name(s) to allow, comma-separated (bare NOLINT if omitted)\n"
-          "  --dry-run     Report the placement without writing\n"
-          "  -h, --help    Show this help\n";
-        return out;
-    }
+        static std::string render_help_nolint() {
+            std::string out;
+            out +=
+              "Usage: prompt nolint <file> --line N [--end M] [--check NAME[,NAME...]] [--dry-run]\n"
+              "\n"
+              "Add the proper clang-tidy suppression comment for a diagnostic without a full\n"
+              "`edit` call: `// NOLINT(check)` at the end of line N, or wrap lines N..M in a\n"
+              "NOLINT block directive when `--end` is given. The line is left untouched if it\n"
+              "already carries a NOLINT comment.\n"
+              "\n"
+              "Options:\n"
+              "  --line N      The 1-based line the diagnostic is reported on (required)\n"
+              "  --end M       Last line of a range; wraps N..M in a NOLINT block directive\n"
+              "  --check NAME  clang-tidy check name(s) to allow, comma-separated (bare NOLINT if omitted)\n"
+              "  --dry-run     Report the placement without writing\n"
+              "  -h, --help    Show this help\n";
+            return out;
+        }
+    } // namespace
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_TOOL({

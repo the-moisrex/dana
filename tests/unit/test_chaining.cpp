@@ -64,7 +64,7 @@ namespace {
         // `.dfsgfdsgfdgfds` has no owning prompt: the head must be a hard error so
         // the typo never falls through to auto's argument list.
         std::array<char const*, 2> argv  = {"prompt", ".dfsgfdsgfdgfds"};
-        auto                       chain = parse_chain(argv, all_tools());
+        auto const                 chain = parse_chain(argv, all_tools());
         check(!chain.error.empty(), "unknown shorthand: error is set");
         check(chain.invocations.empty(), "unknown shorthand: no invocation was built");
     }
@@ -73,7 +73,7 @@ namespace {
         // The single-dash form is the same documented shorthand, so it gets the
         // same head-of-chain diagnostic.
         std::array<char const*, 2> argv  = {"prompt", "-dfsgfdsgfdgfds"};
-        auto                       chain = parse_chain(argv, all_tools());
+        auto const                 chain = parse_chain(argv, all_tools());
         check(!chain.error.empty(), "unknown dash shorthand: error is set");
         check(chain.invocations.empty(), "unknown dash shorthand: no invocation was built");
     }
@@ -138,8 +138,7 @@ namespace {
         check(all_tools().size() < tool_registry_capacity, "the catalog fits the fixed registry");
 
         for (auto const& desc : all_tools()) {
-            std::string exec_msg    = "prompt has an executor: " + std::string(desc.name);
-            std::string summary_msg = "prompt has a summary: " + std::string(desc.name);
+            std::string const summary_msg = "prompt has a summary: " + std::string(desc.name);
             // check(desc.step_fn != nullptr, exec_msg.c_str());
             check(!desc.summary.empty(), summary_msg.c_str());
         }
@@ -172,7 +171,7 @@ namespace {
         // `.tse foolad .tse.codal` gives the symbol once: the first declaration
         // publishes it and the sibling borrows it from `prior`, so both orders work
         // and every segment sees the same instrument.
-        environment                     env;
+        environment const               env;
         std::array<std::string_view, 1> foolad = {"foolad"};
         std::array<std::string_view, 0> none{};
         facts                           declared;
@@ -184,9 +183,9 @@ namespace {
 
         stdin_source in;
         {
-            basic_context       sibling("tse.codal", none, declared, env, in);
-            dana::dynamic_scope scope{sibling};
-            auto const          id = tse_data::prior_identifier();
+            basic_context             sibling("tse.codal", none, declared, env, in);
+            dana::dynamic_scope const scope{sibling};
+            auto const                id = tse_data::prior_identifier();
             check(id && *id == "foolad", "tse declare: a sibling with no identifier borrows the declared one");
         }
 
@@ -220,9 +219,9 @@ namespace {
 
     void test_clipboard_prompts_registered() {
         // Paste stays a source; `.c.p` is its alias with the same role.
-        for (std::string_view name : {"clipboard", "c.p"}) {
-            auto const* desc = find_tool(name);
-            std::string msg  = "paste prompt registered: " + std::string(name);
+        for (std::string_view const name : {"clipboard", "c.p"}) {
+            auto const*       desc = find_tool(name);
+            std::string const msg  = "paste prompt registered: " + std::string(name);
             check(desc != nullptr, msg.c_str());
             if (desc != nullptr) {
                 check(desc->role == chain_role::normal, "paste prompt role");
@@ -243,15 +242,15 @@ namespace {
 
     void test_ai_sinks_registered() {
         for (
-          std::string_view name :
+          std::string_view const name :
           {
             "chat.chatgpt",    "chat.claude", "chat.dseek",    "chat.gap",  "chat.gemini", "chat.grok", "chat.kimi",
             "chat.perplexity", "chat.avalai", "ai.chatgpt",    "ai.claude", "ai.dseek",    "ai.gap",    "ai.gemini",
             "ai.grok",         "ai.kimi",     "ai.perplexity", "ai.avalai", "ai.lms",      "ai.openai", "ai.openrouter",
           })
         {
-            auto const* desc = find_tool(name);
-            std::string msg  = "ai sink registered: " + std::string(name);
+            auto const*       desc = find_tool(name);
+            std::string const msg  = "ai sink registered: " + std::string(name);
             check(desc != nullptr, msg.c_str());
             if (desc != nullptr) {
                 check(desc->role == chain_role::sink, "ai sink role");
@@ -309,8 +308,8 @@ namespace {
 
     chain_result synthetic_chain(std::initializer_list<std::string_view> names) {
         chain_result chain;
-        for (auto name : names) {
-            chain.invocations.push_back({.name = name, .args = {}, .body = {}});
+        for (auto const name : names) {
+            chain.invocations.push_back({.name = name, .args = {}, .body = {}, .body_invocations = {}});
         }
         return chain;
     }
@@ -411,7 +410,7 @@ namespace {
         check(spec.command.size() == 2 && spec.command[1] == "status", "agent: program arguments are kept");
 
         constexpr std::array<std::string_view, 1> table_symbol{"table:symbol"};
-        auto                                      selector = agent::parse_exec_args(table_symbol);
+        auto const                                selector = agent::parse_exec_args(table_symbol);
         check(selector.selector == "table:symbol" && selector.command.empty(), "agent: a selector is not a command");
 
         constexpr std::array<std::string_view, 2> echo_ver{"echo", "--version"};
@@ -482,7 +481,7 @@ int main() {
     test_plan_chain();
 
     if (failures == 0) {
-        std::printf("all chaining tests passed\n");
+        std::println("all chaining tests passed");
         return 0;
     }
     return 1;

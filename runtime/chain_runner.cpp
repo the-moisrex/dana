@@ -1,5 +1,6 @@
 #include "chain_runner.hpp"
 
+#include "../agents/naming.hpp"
 #include "../core/clipboard.hpp"
 #include "../core/env.hpp"
 #include "../core/environment.hpp"
@@ -9,6 +10,7 @@
 #include "../core/strings.hpp"
 #include "basic_context.hpp"
 #include "batch_executor.hpp"
+#include "chain_session.hpp"
 #include "chain_state.hpp"
 #include "chaining.hpp"
 #include "embed.hpp"
@@ -484,15 +486,15 @@ namespace dana {
           std::function<dana::basic_context(segment const&)> const& make_context) {
             std::vector<dana::batch_job> jobs;
             jobs.reserve(segs.size());
-            for (std::size_t i = 0; i < segs.size(); ++i) {
+            for (auto const& seg : segs) {
                 dana::batch_job job;
-                job.name = segs[i].name;
-                if (wants_help(segs[i].args)) {
+                job.name = seg.name;
+                if (wants_help(seg.args)) {
                     job.has_precomputed = true;
-                    job.precomputed     = render_help_result(*segs[i].desc);
+                    job.precomputed     = render_help_result(*seg.desc);
                 } else {
-                    job.run = [&, i] {
-                        return run_prompt(make_context(segs[i]), *segs[i].desc);
+                    job.run = [&] {
+                        return run_prompt(make_context(seg), *seg.desc);
                     };
                 }
                 jobs.push_back(std::move(job));
@@ -502,8 +504,27 @@ namespace dana {
 
         dana::chain_run_result run_chain_impl(dana::chain_request request) {
             dana::chain_scope        local_scope;
-            dana::chain_scope* const scope = request.scope != nullptr ? request.scope : &local_scope;
-            bool const               inner = scope->inner;
+            dana::chain_scope* const scope         = request.scope != nullptr ? request.scope : &local_scope;
+            bool const               inner         = scope->inner;
+            bool const               cli_top_level = request.scope == nullptr;
+            auto const               terminal_id   = dana::terminal::current();
+            auto const               run_cwd       = current_directory();
+
+            // A standalone `prompt ...` invocation has no long-lived session to
+            // carry the last actor/answer, so continue the one this terminal left
+            // behind. The accumulated context stays in the store for a TUI session
+            // to pick up; a CLI chain starts from its own stdin/notes so a new
+            // actor in the same command does not inherit stale context.
+            if (cli_top_level) {
+                if (auto const stored = dana::chain_session::load(terminal_id, run_cwd)) {
+                    if (scope->reply_actor.empty()) {
+                        scope->reply_actor = stored->actor;
+                    }
+                    if (scope->reply_answer.empty()) {
+                        scope->reply_answer = stored->answer;
+                    }
+                }
+            }
 
             if (!request.output.write_stdout) {
                 request.output.write_stdout = [](std::string_view text) {
@@ -562,7 +583,8 @@ namespace dana {
                   .exit_code       = 2,
                   .effective_facts = {},
                   .incomplete      = false,
-                  .cancelled       = false};
+                  .cancelled       = false,
+                };
             }
 
             // Functions: a `.func NAME(params) … .end` block defines a named,
@@ -578,7 +600,8 @@ namespace dana {
                   .exit_code       = 2,
                   .effective_facts = {},
                   .incomplete      = false,
-                  .cancelled       = false};
+                  .cancelled       = false,
+                };
             }
             expanded = dana::expand_functions(expanded.storage, functions, true);
             if (!expanded.error.empty()) {
@@ -588,7 +611,8 @@ namespace dana {
                   .exit_code       = 2,
                   .effective_facts = {},
                   .incomplete      = false,
-                  .cancelled       = false};
+                  .cancelled       = false,
+                };
             }
             std::vector<char const*> const     argv_pointers = expanded.argv();
             std::span<char const* const> const argv_span(argv_pointers.data(), argv_pointers.size());
@@ -603,7 +627,8 @@ namespace dana {
                   .exit_code       = 2,
                   .effective_facts = {},
                   .incomplete      = false,
-                  .cancelled       = false};
+                  .cancelled       = false,
+                };
             }
 
             // If no prompts found, default to "auto"
@@ -629,7 +654,8 @@ namespace dana {
                       .exit_code       = 3,
                       .effective_facts = {},
                       .incomplete      = false,
-                      .cancelled       = false};
+                      .cancelled       = false,
+                    };
                 }
                 segments.at(i).desc = desc;
                 segments.at(i).name = inv.name;
@@ -647,7 +673,8 @@ namespace dana {
                       .exit_code       = 2,
                       .effective_facts = {},
                       .incomplete      = false,
-                      .cancelled       = false};
+                      .cancelled       = false,
+                    };
                 }
                 show_context        = show_context || parsed.options.show_context;
                 segments.at(i).args = parsed.rest;
@@ -661,7 +688,8 @@ namespace dana {
                   .exit_code       = 2,
                   .effective_facts = {},
                   .incomplete      = false,
-                  .cancelled       = false};
+                  .cancelled       = false,
+                };
             }
 
             // A sink asking for help is a terminal help request, not an AI call with
@@ -670,7 +698,7 @@ namespace dana {
                 if (
                   segments.at(i).desc->role == dana::chain_role::sink && invocation_wants_help(chain.invocations.at(i)))
                 {
-                    auto outcome = render_help_result(*segments.at(i).desc);
+                    auto const outcome = render_help_result(*segments.at(i).desc);
                     request.output.write_stdout(outcome.out);
                     if (!inner && !outcome.out.empty()) {
                         request.output.copy_clipboard(outcome.out);
@@ -679,7 +707,8 @@ namespace dana {
                       .exit_code       = 0,
                       .effective_facts = {},
                       .incomplete      = false,
-                      .cancelled       = false};
+                      .cancelled       = false,
+                    };
                 }
             }
 
@@ -690,9 +719,9 @@ namespace dana {
             dana::recorder history{
               dana::recorder::info{
                                    .argv       = argv_strings(argv_span),
-                                   .cwd        = current_directory(),
+                                   .cwd        = run_cwd,
                                    .git_root   = env.git_root,
-                                   .terminal   = dana::terminal::current(),
+                                   .terminal   = terminal_id,
                                    .tty        = ::isatty(STDOUT_FILENO) != 0,
                                    .inner      = inner,
                                    .parent     = scope->history_parent,
@@ -733,6 +762,28 @@ namespace dana {
                     },
                     input);
               };
+
+            // Track the last `.ai.*`/`.chat.*` actor and its answer as the chain
+            // runs, so an in-chain `.reply` (and the state persisted below) sees
+            // the segment that just finished instead of only the session seed.
+            auto update_reply_scope = [&](std::string_view name, dana::segment_outcome const& outcome) {
+                if (outcome.failed) {
+                    return;
+                }
+                bool const is_reply = name == "reply" || name == "ai.reply" || name == "chat.reply";
+                bool const is_agent = dana::agents::is_agent_prompt_name(name);
+                if (!is_agent && !is_reply) {
+                    return;
+                }
+                if (is_reply) {
+                    if (scope->reply_actor.empty()) {
+                        scope->reply_actor = std::string(name);
+                    }
+                } else {
+                    scope->reply_actor = std::string(name);
+                }
+                scope->reply_answer = outcome.out;
+            };
 
             // Cheap declarations run in this (parent) process before any batch forks,
             // so parallel siblings can agree on argv-derived identity. A failing
@@ -782,7 +833,7 @@ namespace dana {
                 nlohmann::json        set       = nlohmann::json::object();
                 std::set<std::string> present;
                 for (auto const& item : effective.entries()) {
-                    std::string key(dana::to_string(item.key));
+                    std::string const key(dana::to_string(item.key));
                     if (key.empty()) {
                         continue;
                     }
@@ -794,7 +845,7 @@ namespace dana {
                 }
                 nlohmann::json unset = nlohmann::json::array();
                 for (auto const& item : inherited_facts.entries()) {
-                    std::string key(dana::to_string(item.key));
+                    std::string const key(dana::to_string(item.key));
                     if (!key.empty() && !present.contains(key)) {
                         unset.push_back(key);
                     }
@@ -863,7 +914,7 @@ namespace dana {
                 try {
                     auto ctx =
                       make_context(chain.invocations.at(i).name, segments.at(i).args, segments.at(i).body, prior, i);
-                    dana::dynamic_scope active_scope{ctx};
+                    dana::dynamic_scope const active_scope{ctx};
                     segments.at(i).desc->preflight();
                 } catch (dana::tool_error const& err) {
                     if (!err.partial_output().empty()) {
@@ -874,13 +925,26 @@ namespace dana {
                       .exit_code       = err.exit_code(),
                       .effective_facts = {},
                       .incomplete      = false,
-                      .cancelled       = false};
+                      .cancelled       = false,
+                    };
                 }
             }
 
             output_emitter emitter{request.output, inner};
             int            exit_code = 0;
             bool           cancelled = false;
+
+            auto const persist_terminal_state = [&](std::string_view context, bool incomplete) {
+                if (inner || exit_code != 0 || cancelled || incomplete) {
+                    return;
+                }
+                dana::chain_session::state stored;
+                stored.actor   = scope->reply_actor;
+                stored.answer  = std::string(dana::text::strip_newlines(scope->reply_answer));
+                stored.context = std::string(dana::text::strip_newlines(context));
+                dana::chain_session::save(terminal_id, run_cwd, stored);
+            };
+
 
             auto report_result = [&](dana::segment_outcome const& outcome) {
                 if (!outcome.err.empty()) {
@@ -976,6 +1040,7 @@ namespace dana {
                             cursor.body_plan = {};
                         }
                         auto const& outcome = outcomes.at(i);
+                        update_reply_scope(inv.name, outcome);
                         report_result(outcome);
                         report_folded(outcome);
                         if (outcome.stdout_streamed) {
@@ -1003,7 +1068,9 @@ namespace dana {
                 output_accumulator accumulator;
                 bool               redacted = false;
                 if (parallel) {
-                    for (auto const& outcome : outcomes) {
+                    for (std::size_t i = 0; i < outcomes.size(); ++i) {
+                        auto const& outcome = outcomes.at(i);
+                        update_reply_scope(segments.at(i).name, outcome);
                         redacted = redacted || outcome.redacted;
                         accumulator.add(outcome.out, outcome.no_clipboard);
                         report_result(outcome);
@@ -1057,6 +1124,13 @@ namespace dana {
 
                 history.set_facts(facts_delta_json(final_known));
                 history.finish(exit_code, false);
+                std::string final_context;
+                for (auto const& outcome : outcomes) {
+                    if (!outcome.failed) {
+                        dana::text::append_block(final_context, outcome.out);
+                    }
+                }
+                persist_terminal_state(final_context, false);
                 dana::run_exit_hooks(dana::exit_info{
                   .env        = &env,
                   .known      = &final_known,
@@ -1202,6 +1276,7 @@ namespace dana {
                             }
                             normal_cursor.body_plan = {};
                         }
+                        update_reply_scope(segments.at(i).name, batch.at(k));
                         if (emitted_during_run) {
                             auto const& outcome = batch.at(k);
                             report_result(outcome);
@@ -1231,6 +1306,9 @@ namespace dana {
                 for (std::size_t k = 0; k < batch.size(); ++k) {
                     std::size_t const i       = run.begin + k;
                     auto const&       outcome = batch.at(k);
+                    if (parallel) {
+                        update_reply_scope(segments.at(i).name, outcome);
+                    }
                     if (!emitted_during_run) {
                         report_result(outcome);
                     }
@@ -1387,6 +1465,7 @@ namespace dana {
                     emitter.begin_stream();
                 }
                 auto const outcome = run_sink(i, input, stream);
+                update_reply_scope(segments.at(i).name, outcome);
                 report_result(outcome);
                 emit_sink(outcome);
                 if (outcome.failed && exit_code == 0) {
@@ -1435,6 +1514,7 @@ namespace dana {
             }
             history.set_facts(facts_delta_json(state.known));
             history.finish(exit_code, state.incomplete);
+            persist_terminal_state(state.text, state.incomplete);
             dana::run_exit_hooks(dana::exit_info{
               .env        = &env,
               .state      = &state,

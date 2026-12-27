@@ -21,6 +21,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -34,7 +35,7 @@ namespace dana::toolkit::tse {
 
     namespace {
 
-        using json = dana::toolkit::tse::json;
+        using dana::toolkit::tse::json;
 
         // ------------------------------------------------------------------ errors
 
@@ -259,47 +260,47 @@ namespace dana::toolkit::tse {
 
         [[nodiscard]] std::unordered_map<std::string_view, column_info> const& columns_table() {
             static std::unordered_map<std::string_view, column_info> const table{
-              {    "symbol",  {"Symbol", "text"}},
-              {      "name",    {"Name", "text"}},
-              {      "type",    {"Type", "text"}},
-              {    "market",  {"Market", "text"}},
-              {     "board",   {"Board", "text"}},
-              {    "sector",  {"Sector", "text"}},
-              {      "code", {"insCode", "text"}},
-              {      "isin",    {"ISIN", "text"}},
-              {     "state",   {"State", "text"}},
-              {      "macd",    {"MACD", "text"}},
-              {       "chg",     {"Chg%", "pct"}},
-              {   "to_ceil",  {"ToCeil%", "pct"}},
-              {  "to_floor", {"ToFloor%", "pct"}},
-              {"spread_pct",     {"Spr%", "pct"}},
-              {      "y52h",   {"To52H%", "pct"}},
-              {      "y52l",   {"To52L%", "pct"}},
-              {     "price",    {"Price", "int"}},
-              {      "last",     {"Last", "int"}},
-              {      "open",     {"Open", "int"}},
-              {       "low",       {"Lo", "int"}},
-              {      "high",       {"Hi", "int"}},
-              {       "eps",      {"EPS", "int"}},
-              {    "spread",   {"Spread", "int"}},
-              {    "trades",   {"Trades", "int"}},
-              {        "pe",    {"P/E", "float"}},
-              { "sector_pe", {"SecP/E", "float"}},
-              {       "psr",    {"P/S", "float"}},
-              {       "rsi",    {"RSI", "float"}},
-              {     "sma20",    {"SMA20", "int"}},
-              {     "sma50",    {"SMA50", "int"}},
-              {    "sma200",   {"SMA200", "int"}},
-              {    "streak",     {"Strk", "int"}},
-              {     "surge",  {"Surge", "float"}},
-              { "imbalance",  {"Imbal", "float"}},
-              {       "vol",   {"Volume", "amt"}},
-              {     "value",    {"Value", "amt"}},
-              {      "mcap",   {"MktCap", "amt"}},
-              {     "avg5d",    {"Avg5d", "amt"}},
-              {  "bid_wall",  {"BidWall", "amt"}},
-              {  "ask_wall",  {"AskWall", "amt"}},
-              {"free_float",      {"FF%", "pct"}},
+              {    "symbol",  {.title = "Symbol", .kind = "text"}},
+              {      "name",    {.title = "Name", .kind = "text"}},
+              {      "type",    {.title = "Type", .kind = "text"}},
+              {    "market",  {.title = "Market", .kind = "text"}},
+              {     "board",   {.title = "Board", .kind = "text"}},
+              {    "sector",  {.title = "Sector", .kind = "text"}},
+              {      "code", {.title = "insCode", .kind = "text"}},
+              {      "isin",    {.title = "ISIN", .kind = "text"}},
+              {     "state",   {.title = "State", .kind = "text"}},
+              {      "macd",    {.title = "MACD", .kind = "text"}},
+              {       "chg",     {.title = "Chg%", .kind = "pct"}},
+              {   "to_ceil",  {.title = "ToCeil%", .kind = "pct"}},
+              {  "to_floor", {.title = "ToFloor%", .kind = "pct"}},
+              {"spread_pct",     {.title = "Spr%", .kind = "pct"}},
+              {      "y52h",   {.title = "To52H%", .kind = "pct"}},
+              {      "y52l",   {.title = "To52L%", .kind = "pct"}},
+              {     "price",    {.title = "Price", .kind = "int"}},
+              {      "last",     {.title = "Last", .kind = "int"}},
+              {      "open",     {.title = "Open", .kind = "int"}},
+              {       "low",       {.title = "Lo", .kind = "int"}},
+              {      "high",       {.title = "Hi", .kind = "int"}},
+              {       "eps",      {.title = "EPS", .kind = "int"}},
+              {    "spread",   {.title = "Spread", .kind = "int"}},
+              {    "trades",   {.title = "Trades", .kind = "int"}},
+              {        "pe",    {.title = "P/E", .kind = "float"}},
+              { "sector_pe", {.title = "SecP/E", .kind = "float"}},
+              {       "psr",    {.title = "P/S", .kind = "float"}},
+              {       "rsi",    {.title = "RSI", .kind = "float"}},
+              {     "sma20",    {.title = "SMA20", .kind = "int"}},
+              {     "sma50",    {.title = "SMA50", .kind = "int"}},
+              {    "sma200",   {.title = "SMA200", .kind = "int"}},
+              {    "streak",     {.title = "Strk", .kind = "int"}},
+              {     "surge",  {.title = "Surge", .kind = "float"}},
+              { "imbalance",  {.title = "Imbal", .kind = "float"}},
+              {       "vol",   {.title = "Volume", .kind = "amt"}},
+              {     "value",    {.title = "Value", .kind = "amt"}},
+              {      "mcap",   {.title = "MktCap", .kind = "amt"}},
+              {     "avg5d",    {.title = "Avg5d", .kind = "amt"}},
+              {  "bid_wall",  {.title = "BidWall", .kind = "amt"}},
+              {  "ask_wall",  {.title = "AskWall", .kind = "amt"}},
+              {"free_float",      {.title = "FF%", .kind = "pct"}},
             };
             return table;
         }
@@ -364,7 +365,7 @@ namespace dana::toolkit::tse {
         }
 
         [[nodiscard]] bool contains(std::string_view haystack, std::string_view needle) noexcept {
-            return haystack.find(needle) != std::string_view::npos;
+            return haystack.contains(needle);
         }
 
         using dana::text::join;
@@ -373,11 +374,11 @@ namespace dana::toolkit::tse {
             std::vector<std::string> out;
             std::size_t              index = 0;
             while (index < text.size()) {
-                while (index < text.size() && separators.find(text[index]) != std::string_view::npos) {
+                while (index < text.size() && separators.contains(text[index])) {
                     ++index;
                 }
                 auto const start = index;
-                while (index < text.size() && separators.find(text[index]) == std::string_view::npos) {
+                while (index < text.size() && !separators.contains(text[index])) {
                     ++index;
                 }
                 if (index > start) {
@@ -457,16 +458,16 @@ namespace dana::toolkit::tse {
 
         [[nodiscard]] json sub(json const& a, json const& b) {
             if (a.is_number_integer() && b.is_number_integer()) {
-                return json(a.get<long long>() - b.get<long long>());
+                return {a.get<long long>() - b.get<long long>()};
             }
-            return json(num(a) - num(b));
+            return {num(a) - num(b)};
         }
 
         [[nodiscard]] json mul(json const& a, json const& b) {
             if (a.is_number_integer() && b.is_number_integer()) {
-                return json(a.get<long long>() * b.get<long long>());
+                return {a.get<long long>() * b.get<long long>()};
             }
-            return json(num(a) * num(b));
+            return {num(a) * num(b)};
         }
 
         // Truncate a JSON number toward zero (an integer cast).
@@ -474,7 +475,7 @@ namespace dana::toolkit::tse {
             if (value.is_null()) {
                 return nullptr;
             }
-            return json(as_ll(value));
+            return {as_ll(value)};
         }
 
         // ------------------------------------------------------------------ number parsing
@@ -659,8 +660,8 @@ namespace dana::toolkit::tse {
             auto const isin   = trim(text_of(pick(row, {"insID"})));
             auto const symbol = normal(text_of(pick(row, {"lva"})));
             auto const name   = normal(text_of(pick(row, {"lvc"})));
-            auto       kind   = number(pick(row, {"yVal"}));
-            auto       flow   = number(pick(row, {"flow"}));
+            auto const kind   = number(pick(row, {"yVal"}));
+            auto const flow   = number(pick(row, {"flow"}));
             auto       close  = price(pick(row, {"pcl"}));
             if (close.is_null()) {
                 close = price(pick(row, {"pdv"}));
@@ -779,7 +780,7 @@ namespace dana::toolkit::tse {
             if (!levels.is_array()) {
                 levels = json::array();
             }
-            return record{std::move(data), std::move(levels)};
+            return record{.data = std::move(data), .levels = std::move(levels)};
         }
 
         // ------------------------------------------------------------------ filters
@@ -940,7 +941,7 @@ namespace dana::toolkit::tse {
                 }
                 for (auto const& candidate : candidates) {
                     auto const instrument = field_of(candidate, "instrument");
-                    for (auto const key : {"ins_code", "isin", "symbol"}) {
+                    for (auto const* const key : {"ins_code", "isin", "symbol"}) {
                         auto const value = field_of(instrument, key);
                         if (truthy(value)) {
                             symbols.insert(upper_ascii(text_of(value)));
@@ -970,28 +971,29 @@ namespace dana::toolkit::tse {
           std::vector<filter>& info,
           std::vector<filter>& hist,
           std::vector<filter>& book) {
-            auto add_numeric = [](std::vector<filter>&         bucket,
-                                  std::string const&           label,
-                                  std::string const&           key,
-                                  std::optional<double> const& value,
-                                  bool                         at_least) {
-                if (!value) {
-                    return;
-                }
-                double const threshold = *value;
-                bucket.emplace_back(std::format("{} {}", label, py_number_text(threshold)),
-                                    [key, threshold, at_least](json const& data) {
-                                        auto const it = data.find(key);
-                                        if (it == data.end() || it->is_null()) {
-                                            return false;
-                                        }
-                                        auto const number = as_double(*it);
-                                        if (!number) {
-                                            return false;
-                                        }
-                                        return at_least ? *number >= threshold : *number <= threshold;
-                                    });
-            };
+            auto const add_numeric =
+              [](std::vector<filter>&         bucket,
+                 std::string const&           label,
+                 std::string const&           key,
+                 std::optional<double> const& value,
+                 bool                         at_least) {
+                  if (!value) {
+                      return;
+                  }
+                  double const threshold = *value;
+                  bucket.emplace_back(std::format("{} {}", label, py_number_text(threshold)),
+                                      [key, threshold, at_least](json const& data) {
+                                          auto const it = data.find(key);
+                                          if (it == data.end() || it->is_null()) {
+                                              return false;
+                                          }
+                                          auto const number = as_double(*it);
+                                          if (!number) {
+                                              return false;
+                                          }
+                                          return at_least ? *number >= threshold : *number <= threshold;
+                                      });
+              };
 
             // --type
             std::set<std::string> wanted_types;
@@ -1238,7 +1240,7 @@ namespace dana::toolkit::tse {
                 });
             }
 
-            auto add_cross = [&hist](std::optional<std::string> const& spec, std::string_view direction) {
+            auto const add_cross = [&hist](std::optional<std::string> const& spec, std::string_view direction) {
                 if (!spec || spec->empty()) {
                     return;
                 }
@@ -1301,8 +1303,8 @@ namespace dana::toolkit::tse {
                 throw error("No instrument info");
             }
             auto const earnings  = pick(row, {"eps"});
-            json       sector_pe = earnings.is_object() ? value_of(earnings, {"sectorPE"}) : json(nullptr);
-            json       psr       = earnings.is_object() ? value_of(earnings, {"psr"}) : json(nullptr);
+            json const sector_pe = earnings.is_object() ? value_of(earnings, {"sectorPE"}) : json(nullptr);
+            json const psr       = earnings.is_object() ? value_of(earnings, {"psr"}) : json(nullptr);
             auto const sector    = pick(row, {"sector"});
 
             item.data["sector_pe"]  = !sector_pe.is_null() ? sector_pe : value_of(row, {"sectorPE"});
@@ -1377,10 +1379,10 @@ namespace dana::toolkit::tse {
                 sum += values[i];
             }
             double previous = sum / static_cast<double>(period);
-            series.push_back(previous);
+            series.emplace_back(previous);
             for (std::size_t i = count; i < values.size(); ++i) {
                 previous = values[i] * factor + previous * (1.0 - factor);
-                series.push_back(previous);
+                series.emplace_back(previous);
             }
             return series;
         }
@@ -1460,7 +1462,7 @@ namespace dana::toolkit::tse {
             };
 
             std::map<std::string, bar> by_date;
-            auto                       add_rows = [&by_date](json const& rows) {
+            auto const                 add_rows = [&by_date](json const& rows) {
                 if (!rows.is_array()) {
                     return;
                 }
@@ -1493,10 +1495,11 @@ namespace dana::toolkit::tse {
                 }
             }
 
-            auto const now        = tehran_now();
-            auto const have       = static_cast<long long>(by_date.size());
-            bool const covered    = have_cache && have >= days &&
-                                    cache_fresh(*cached, market_day_active(now) ? live_ttl_seconds : 6 * 3600, now);
+            auto const now  = tehran_now();
+            auto const have = static_cast<long long>(by_date.size());
+            bool const covered =
+              have_cache && have >= days &&
+              cache_fresh(*cached, market_day_active(now) ? live_ttl_seconds : std::int64_t{6} * 3600, now);
             bool const need_fetch = !covered && !cache_opts.offline;
             if (cache_opts.offline && !have_cache) {
                 throw error("No cached daily history for this instrument and --offline was given");
@@ -1529,14 +1532,14 @@ namespace dana::toolkit::tse {
                     normalized.push_back(json{
                       {  "date",                                               date},
                       { "close", closing.is_null() ? json(0.0) : json(num(closing))},
-                      {"volume",   volume.is_null() ? json(0.0) : json(num(volume))}
+                      {"volume",   volume.is_null() ? json(0.0) : json(num(volume))},
                     });
                 }
                 add_rows(normalized);
                 if (!cache_opts.no_cache) {
                     json store = json::array();
                     auto it    = by_date.begin();
-                    if (days > 0 && static_cast<long long>(by_date.size()) > days) {
+                    if (days > 0 && by_date.size() > static_cast<std::size_t>(days)) {
                         auto const skip = static_cast<std::ptrdiff_t>(static_cast<long long>(by_date.size()) - days);
                         std::advance(it, skip);
                     }
@@ -1544,13 +1547,14 @@ namespace dana::toolkit::tse {
                         store.push_back(json{
                           {  "date",   it->second.date},
                           { "close",  it->second.close},
-                          {"volume", it->second.volume}
+                          {"volume", it->second.volume},
                         });
                     }
-                    (void) write_part("find_history/" + code,
-                                      "history",
-                                      json{
-                                        {"rows", store}
+                    (void) write_part(
+                      "find_history/" + code,
+                      "history",
+                      json{
+                        {"rows", store},
                     });
                 }
             }
@@ -1737,11 +1741,11 @@ namespace dana::toolkit::tse {
                             try {
                                 worker(*targets[index]);
                             } catch (std::exception const& exc) {
-                                std::lock_guard<std::mutex> guard(mutex);
+                                std::scoped_lock const guard(mutex);
                                 failures.push_back(
                                   std::format("{}: {}", text_of(field_of(targets[index]->data, "symbol")), exc.what()));
                             } catch (...) {
-                                std::lock_guard<std::mutex> guard(mutex);
+                                std::scoped_lock const guard(mutex);
                                 failures.push_back(
                                   std::format("{}: unknown error", text_of(field_of(targets[index]->data, "symbol"))));
                             }
@@ -1760,7 +1764,7 @@ namespace dana::toolkit::tse {
                   targets.size(),
                   failures.front());
             }
-            return {targets.size() - failures.size(), skipped};
+            return {.fetched = targets.size() - failures.size(), .skipped = skipped};
         }
 
         // ------------------------------------------------------------------ sorting
@@ -1768,7 +1772,7 @@ namespace dana::toolkit::tse {
         [[nodiscard]] int compare_values(json const& a, json const& b) {
             if (a.is_string() && b.is_string()) {
                 auto const order = a.get_ref<std::string const&>().compare(b.get_ref<std::string const&>());
-                return (order > 0) - (order < 0);
+                return (order > 0 ? 1 : 0) - (order < 0 ? 1 : 0);
             }
             auto const left  = as_double(a);
             auto const right = as_double(b);
@@ -1782,7 +1786,7 @@ namespace dana::toolkit::tse {
                 return 0;
             }
             auto const order = scalar_text(a).compare(scalar_text(b));
-            return (order > 0) - (order < 0);
+            return (order > 0 ? 1 : 0) - (order < 0 ? 1 : 0);
         }
 
         void sort_records(std::vector<record>& records, std::string const& key, bool ascending) {
@@ -1827,11 +1831,11 @@ namespace dana::toolkit::tse {
             std::string grouped;
             grouped.reserve(digits.size() + digits.size() / 3);
             int count = 0;
-            for (auto it = digits.rbegin(); it != digits.rend(); ++it) {
+            for (char const digit : std::views::reverse(digits)) {
                 if (count != 0 && count % 3 == 0) {
                     grouped.push_back(',');
                 }
-                grouped.push_back(*it);
+                grouped.push_back(digit);
                 ++count;
             }
             std::reverse(grouped.begin(), grouped.end());
@@ -1850,11 +1854,11 @@ namespace dana::toolkit::tse {
             };
 
             static constexpr unit units[] = {
-              {1e15, 'P'},
-              {1e12, 'T'},
-              { 1e9, 'B'},
-              { 1e6, 'M'},
-              { 1e3, 'K'},
+              {.divisor = 1e15, .suffix = 'P'},
+              {.divisor = 1e12, .suffix = 'T'},
+              { .divisor = 1e9, .suffix = 'B'},
+              { .divisor = 1e6, .suffix = 'M'},
+              { .divisor = 1e3, .suffix = 'K'},
             };
             for (auto const& entry : units) {
                 if (std::abs(amount) >= entry.divisor) {
@@ -2215,7 +2219,7 @@ namespace dana::toolkit::tse {
                 token,
                 quoted,
                 escaped,
-                escaped_quoted
+                escaped_quoted,
             };
             std::vector<std::string> out;
             std::string              token;
@@ -2402,7 +2406,8 @@ namespace dana::toolkit::tse {
             options     opts;
             std::size_t index = 0;
 
-            auto value_of = [&](std::string_view name, std::optional<std::string> const& inline_value) -> std::string {
+            auto const value_of =
+              [&](std::string_view name, std::optional<std::string> const& inline_value) -> std::string {
                 if (inline_value) {
                     return *inline_value;
                 }
@@ -2411,33 +2416,33 @@ namespace dana::toolkit::tse {
                 }
                 return argv[++index];
             };
-            auto reject_inline = [](std::string_view name, std::optional<std::string> const& inline_value) {
+            auto const reject_inline = [](std::string_view name, std::optional<std::string> const& inline_value) {
                 if (inline_value) {
                     throw arg_error(std::format("argument {}: ignored explicit argument '{}'", name, *inline_value));
                 }
             };
-            auto int_arg = [](std::string_view name, std::string const& text) {
+            auto const int_arg = [](std::string_view name, std::string const& text) {
                 long long value = 0;
                 if (!parse_int_text(text, value)) {
                     throw arg_error(std::format("argument {}: invalid int value: '{}'", name, text));
                 }
                 return value;
             };
-            auto amount_arg = [](std::string_view name, std::string const& text) {
+            auto const amount_arg = [](std::string_view name, std::string const& text) {
                 try {
                     return parse_amount(text);
                 } catch (error const& exc) {
                     throw arg_error(std::format("argument {}: {}", name, exc.what()));
                 }
             };
-            auto ratio_arg = [](std::string_view name, std::string const& text) {
+            auto const ratio_arg = [](std::string_view name, std::string const& text) {
                 try {
                     return parse_ratio(text);
                 } catch (error const& exc) {
                     throw arg_error(std::format("argument {}: {}", name, exc.what()));
                 }
             };
-            auto imbalance_arg = [](std::string_view name, std::string const& text) {
+            auto const imbalance_arg = [](std::string_view name, std::string const& text) {
                 try {
                     return resolve_imbalance(text);
                 } catch (error const& exc) {
@@ -2684,8 +2689,8 @@ namespace dana::toolkit::tse {
             if (!input) {
                 throw error(std::format("{}: [Errno 2] No such file or directory", path));
             }
-            std::string text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-            auto const  stripped = lstrip(text);
+            std::string const text((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            auto const        stripped = lstrip(text);
             if (!stripped.empty() && (stripped.front() == '{' || stripped.front() == '[')) {
                 json payload;
                 try {
@@ -2753,7 +2758,7 @@ namespace dana::toolkit::tse {
             return {strip_format_args(file_args), rest};
         }
 
-        [[nodiscard]] std::string help_text() {
+        [[nodiscard]] std::string_view help_text() {
             return R"EOF(usage: tse.find [options] [FILE]
 
 Screen the whole Tehran Stock Exchange (TSETMC) against filters.
@@ -2899,7 +2904,7 @@ are applied first; flags given on the command line override them.)EOF";
             if (payload.is_array()) {
                 list = std::move(payload);
             } else if (payload.is_object()) {
-                for (auto const key : {"marketwatch", "instruments", "results"}) {
+                for (auto const* const key : {"marketwatch", "instruments", "results"}) {
                     auto const it = payload.find(std::string(key));
                     if (it != payload.end() && it->is_array()) {
                         list = *it;
@@ -3008,24 +3013,24 @@ are applied first; flags given on the command line override them.)EOF";
             std::vector<long long> const sma_list(sma_periods.begin(), sma_periods.end());
 
             std::vector<cross_spec> cross_specs;
-            auto const              add_cross_spec =
-              [&cross_specs](std::optional<std::string> const& spec, std::string_view direction) {
-                  if (!spec || spec->empty()) {
-                      return;
-                  }
-                  auto const parts = split_on_any(*spec, ", \t\n\r\f\v");
-                  if (parts.size() != 2) {
-                      return;
-                  }
-                  long long fast = 0;
-                  long long slow = 0;
-                  if (!parse_int_text(parts[0], fast) || !parse_int_text(parts[1], slow)) {
-                      return;
-                  }
-                  if (fast < slow) {
-                      cross_specs.push_back(cross_spec{fast, slow, std::string(direction)});
-                  }
-              };
+            auto const              add_cross_spec = [&cross_specs](std::optional<std::string> const& spec,
+                                                                    std::string_view                  direction) {
+                if (!spec || spec->empty()) {
+                    return;
+                }
+                auto const parts = split_on_any(*spec, ", \t\n\r\f\v");
+                if (parts.size() != 2) {
+                    return;
+                }
+                long long fast = 0;
+                long long slow = 0;
+                if (!parse_int_text(parts[0], fast) || !parse_int_text(parts[1], slow)) {
+                    return;
+                }
+                if (fast < slow) {
+                    cross_specs.push_back(cross_spec{.fast = fast, .slow = slow, .direction = std::string(direction)});
+                }
+            };
             add_cross_spec(opts.cross, "bull");
             add_cross_spec(opts.cross_below, "bear");
 
@@ -3042,8 +3047,8 @@ are applied first; flags given on the command line override them.)EOF";
                               needed_bars));
             }
 
-            client            http;
-            std::vector<json> rows =
+            client                  http;
+            std::vector<json> const rows =
               stdin_data.empty() ? fetch_market_watch(http, need_book) : rows_from_stdin(stdin_data);
             std::vector<record> records;
             records.reserve(rows.size());
@@ -3191,7 +3196,7 @@ are applied first; flags given on the command line override them.)EOF";
             } else if (!opts.quiet) {
                 err += std::format("matched {} / {} instruments\n", records.size(), total);
             }
-            return {std::move(out), std::move(err), 0};
+            return {.out = std::move(out), .err = std::move(err), .code = 0};
         }
 
     } // namespace
@@ -3203,18 +3208,18 @@ are applied first; flags given on the command line override them.)EOF";
             merged.insert(merged.end(), rest.begin(), rest.end());
             auto opts = parse_args(merged);
             if (opts.help) {
-                return {help_text() + "\n", {}, 0};
+                return {.out = std::string(help_text()) + "\n", .err = {}, .code = 0};
             }
             return run_screen(std::move(opts), file_args, rest, stdin_data);
         } catch (arg_error const& exc) {
-            return {"", std::format("tse.find: error: {}\n", exc.what()), 2};
+            return {.out = "", .err = std::format("tse.find: error: {}\n", exc.what()), .code = 2};
         } catch (std::exception const& exc) {
-            return {"", std::format("tse.find: {}\n", exc.what()), 1};
+            return {.out = "", .err = std::format("tse.find: {}\n", exc.what()), .code = 1};
         }
     }
 
     std::string find_run(std::vector<std::string> const& args, std::string const& stdin_data) {
-        auto result = find_run_full(args, stdin_data);
+        find_output const result = find_run_full(args, stdin_data);
         if (result.code != 0) {
             auto message = result.err;
             while (!message.empty() && (message.back() == '\n' || message.back() == '\r')) {

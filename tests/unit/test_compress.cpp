@@ -14,7 +14,8 @@
 #include <string_view>
 #include <vector>
 
-using namespace dana;
+namespace compress = dana::compress;
+namespace signals  = dana::signals;
 
 namespace {
 

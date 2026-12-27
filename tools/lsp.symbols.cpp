@@ -54,10 +54,10 @@ namespace dana {
                       "documentSymbols",
                       json{
                         {       "path", file.string()},
-                        {"language_id",      language}
+                        {"language_id",      language},
                     });
                     for (auto& symbol : lsp::collect_symbols(result, file)) {
-                        if (query.empty() || symbol.name.find(query) != std::string::npos) {
+                        if (query.empty() || symbol.name.contains(query)) {
                             symbols.push_back(std::move(symbol));
                         }
                     }
@@ -68,7 +68,7 @@ namespace dana {
                   resolved,
                   "symbols",
                   json{
-                    {"query", query}
+                    {"query", query},
                 });
                 symbols = lsp::collect_symbols(result);
             }

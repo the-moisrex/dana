@@ -86,19 +86,20 @@ namespace {
             if (nul == std::string_view::npos) {
                 break;
             }
-            auto const nl   = raw.find('\n', nul + 1);
-            auto const path = raw.substr(begin, nul - begin);
-            auto const rest = raw.substr(nul + 1, (nl == std::string_view::npos ? raw.size() : nl) - (nul + 1));
+            auto const newline = raw.find('\n', nul + 1);
+            auto const path    = raw.substr(begin, nul - begin);
+            auto const rest =
+              raw.substr(nul + 1, (newline == std::string_view::npos ? raw.size() : newline) - (nul + 1));
 
-            std::error_code ec;
-            auto const      absolute = std::filesystem::absolute(std::string(path), ec);
-            if (!ec && filter.selected(absolute)) {
+            std::error_code error;
+            auto const      absolute = std::filesystem::absolute(std::string(path), error);
+            if (!error && filter.selected(absolute)) {
                 out.append(path);
                 out.push_back(':');
                 out.append(rest);
                 out.push_back('\n');
             }
-            begin = nl == std::string_view::npos ? raw.size() : nl + 1;
+            begin = newline == std::string_view::npos ? raw.size() : newline + 1;
         }
         return out;
     }
@@ -170,10 +171,10 @@ namespace {
         return filtered ? filter_grep_output(res.stdout_data, filter) : res.stdout_data;
     }
 
-    void complete_grep(dana::completion_request const& req, std::ostream& os) {
+    void complete_grep(dana::completion_request const& req, std::ostream& out) {
         auto const* desc = dana::find_tool("grep");
         if (desc != nullptr && desc->input.has_value()) {
-            dana::schema::complete(*desc->input, req, os);
+            dana::schema::complete(*desc->input, req, out);
         }
     }
 
@@ -181,17 +182,16 @@ namespace {
       "Search file contents for a pattern with ripgrep (like opencode's grep tool), printing path:line:text.";
 
     dana::schema::input grep_schema() {
-        using namespace dana;
-        return schema::make_input(
+        return dana::schema::make_input(
           {
-            schema::bool_flag("ignore-case", "Case-insensitive search", "i"),
-            schema::multi_flag("include", "Only search files matching this glob (repeatable)", "GLOB"),
-            schema::int_flag("max", "Stop after N matches per file"),
-            schema::int_flag("head", "Keep only the first N matching lines"),
+            dana::schema::bool_flag("ignore-case", "Case-insensitive search", "i"),
+            dana::schema::multi_flag("include", "Only search files matching this glob (repeatable)", "GLOB"),
+            dana::schema::int_flag("max", "Stop after N matches per file"),
+            dana::schema::int_flag("head", "Keep only the first N matching lines"),
           },
           {
-            schema::argument("PATTERN", "Regular expression to search for", true),
-            schema::argument("PATH", "File or directory to search (default: the current directory)"),
+            dana::schema::argument("PATTERN", "Regular expression to search for", true),
+            dana::schema::argument("PATH", "File or directory to search (default: the current directory)"),
           });
     }
 

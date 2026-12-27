@@ -276,10 +276,10 @@ namespace {
         }
 
         std::string out;
-        for (char const ch : stem) {
-            auto const c = static_cast<std::uint8_t>(ch);
-            if (std::isalnum(c) != 0 || c >= 0x80U || ch == '-' || ch == '_' || ch == '.') {
-                out.push_back(ch);
+        for (char const character : stem) {
+            auto const code = static_cast<std::uint8_t>(character);
+            if (std::isalnum(code) != 0 || code >= 0x80U || character == '-' || character == '_' || character == '.') {
+                out.push_back(character);
             } else if (!out.empty() && out.back() != '-') {
                 out.push_back('-');
             }
@@ -630,7 +630,7 @@ namespace {
 
     dana::node_task execute_history_list() {
         list_options const opts = parse_list();
-        auto               runs = dana::load_all();
+        auto const         runs = dana::load_all();
         auto const         now  = std::chrono::system_clock::now();
         auto const         who  = dana::terminal::current();
         std::string        out;
@@ -721,9 +721,9 @@ namespace {
     }
 
     void complete_history(dana::completion_request const& request, std::ostream& out) {
-        for (auto const& id : dana::run_ids()) {
-            if (dana::completion::matches(request.prefix, id)) {
-                dana::completion::write_item(out, id, {});
+        for (auto const& run_id : dana::run_ids()) {
+            if (dana::completion::matches(request.prefix, run_id)) {
+                dana::completion::write_item(out, run_id, {});
             }
         }
     }
@@ -745,9 +745,9 @@ namespace {
                 dana::completion::write_item(out, provider, "AI provider");
             }
         }
-        for (auto const& id : dana::run_ids()) {
-            if (dana::completion::matches(request.prefix, id)) {
-                dana::completion::write_item(out, id, {});
+        for (auto const& run_id : dana::run_ids()) {
+            if (dana::completion::matches(request.prefix, run_id)) {
+                dana::completion::write_item(out, run_id, {});
             }
         }
     }

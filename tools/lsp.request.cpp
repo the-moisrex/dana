@@ -48,10 +48,11 @@ namespace dana {
             steps.reserve(files.size() + 1);
             for (auto const& file : files) {
                 auto const language = lsp::language_id_for(resolved.server, file.string());
-                steps.emplace_back("open",
-                                   json{
-                                     {       "path", file.string()},
-                                     {"language_id",      language}
+                steps.emplace_back(
+                  "open",
+                  json{
+                    {       "path", file.string()},
+                    {"language_id",      language},
                 });
             }
             steps.emplace_back(

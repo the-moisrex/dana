@@ -22,7 +22,7 @@ namespace dana {
         std::vector<std::string_view> body;
         // Structured body sub-plan (D18): the body parsed as its own linear
         // chain with an explicit `.end` boundary. Empty for non-body prompts.
-        std::vector<prompt_invocation> body_invocations{};
+        std::vector<prompt_invocation> body_invocations;
     };
 
     struct [[nodiscard]] chain_result {

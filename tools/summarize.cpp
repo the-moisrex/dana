@@ -63,44 +63,43 @@ namespace dana {
             return strip_trailing_newlines(toolkit::srt_to_text(*subtitle.text));
         }
 
-    } // namespace
-
-    static node_task execute_summarize() {
-        // bash checks `[ -t 0 ]`: a piped stdin wins over the clipboard.
-        std::string input;
-        if (context.input().piped()) {
-            input = strip_trailing_newlines(context.input().text());
-        } else {
-            input = strip_trailing_newlines(clipboard_content(context.env()));
-            if (input.empty()) {
-                throw soft_error{"No input. Pipe a URL or clipboard content.\n"};
+        static node_task execute_summarize() {
+            // bash checks `[ -t 0 ]`: a piped stdin wins over the clipboard.
+            std::string input;
+            if (context.input().piped()) {
+                input = strip_trailing_newlines(context.input().text());
+            } else {
+                input = strip_trailing_newlines(clipboard_content(context.env()));
+                if (input.empty()) {
+                    throw soft_error{"No input. Pipe a URL or clipboard content.\n"};
+                }
             }
+
+            std::string output;
+            output += "Summarize this and remove the ads, repetition, meaningless stuff: \n\n";
+
+            auto const trimmed = trim_lines(input);
+            if (is_url(trimmed)) {
+                bool       is_ok  = false;
+                auto const result = transform_url(trimmed, is_ok);
+                if (is_ok) {
+                    output += result;
+                    co_yield output;
+                    co_return;
+                }
+                // transform_url failed: fall back to the raw input.
+            }
+
+            output += input;
+            co_yield output;
         }
 
-        std::string output;
-        output += "Summarize this and remove the ads, repetition, meaningless stuff: \n\n";
-
-        auto const trimmed = trim_lines(input);
-        if (is_url(trimmed)) {
-            bool       is_ok  = false;
-            auto const result = transform_url(trimmed, is_ok);
-            if (is_ok) {
-                output += result;
-                co_yield output;
-                co_return;
-            }
-            // transform_url failed: fall back to the raw input.
-        }
-
-        output += input;
-        co_yield output;
-    }
-
-    constexpr std::string_view help_summarize = R"HELP(Usage: prompt summarize
+        constexpr std::string_view help_summarize = R"HELP(Usage: prompt summarize
 
 Builds a prompt that summarizes stdin.
 If stdin is a single URL, it tries to fetch subtitles/text first.
 )HELP";
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

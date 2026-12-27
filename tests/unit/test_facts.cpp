@@ -117,7 +117,7 @@ namespace {
         // f.set("note", "first line\nsecond line");
 
         // Encode/decode through a string, exactly like the fork wire.
-        auto decoded = facts::decode(f.encode());
+        auto const decoded = facts::decode(f.encode());
         check(decoded.size() == f.size(), "wire: every entry survives");
         check_opt(decoded.get(fact_keys::tse_symbol), "فولاد", "wire: a UTF-8 value survives");
         check_opt(decoded.get(fact_keys::included_files), "src\n\n*.cpp\n", "wire: include groups survive");
@@ -125,7 +125,7 @@ namespace {
 
         // A truncated blob must not read past its end; the codec stops cleanly at
         // the cut (ASan enforces the "no read past the end" half of this).
-        auto              blob = f.encode();
+        auto const        blob = f.encode();
         std::string const truncated(blob.substr(0, blob.size() - 1));
         (void) facts::decode(truncated);
         check(facts::decode({}).empty(), "wire: decoding an empty blob yields no facts");

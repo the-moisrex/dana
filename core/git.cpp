@@ -55,9 +55,9 @@ namespace {
             return {};
         }
 
-        std::string_view         rest = line.substr(prefix.size());
+        std::string_view const   rest = line.substr(prefix.size());
         std::vector<std::string> paths;
-        auto                     add = [&paths](std::string_view token) {
+        auto const               add = [&paths](std::string_view token) {
             token = strip_quotes(token);
             if (token.size() >= 2 && (token.starts_with("a/") || token.starts_with("b/"))) {
                 token.remove_prefix(2);
@@ -272,7 +272,7 @@ dana::git::filter_diff_by_path(std::string_view diff, text::string_views include
                 if (path == raw || path.starts_with(std::string(raw) + "/")) {
                     return true;
                 }
-                if (raw.find('/') == std::string_view::npos && has_path_component(path, raw)) {
+                if (!raw.contains('/') && has_path_component(path, raw)) {
                     return true;
                 }
             }

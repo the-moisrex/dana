@@ -132,7 +132,7 @@ int main() {
     test_no_hooks_is_a_noop();
 
     if (failures == 0) {
-        std::printf("all finalize tests passed\n");
+        std::println("all finalize tests passed");
         return 0;
     }
     return 1;

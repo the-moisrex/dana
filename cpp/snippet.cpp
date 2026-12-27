@@ -227,7 +227,8 @@ namespace dana::cpp_core {
             stripped.reserve(end - begin);
 
             // Define a subrange view for the requested slice of lines
-            auto const selected = std::ranges::subrange(lines.begin() + begin, lines.begin() + end);
+            auto const selected = std::ranges::subrange(lines.begin() + static_cast<std::ptrdiff_t>(begin),
+                                                        lines.begin() + static_cast<std::ptrdiff_t>(end));
 
             // Replace first index-based loop with a range-for loop (ES.71)
             for (auto const line : selected) {

@@ -7,7 +7,13 @@
 #include <print>
 #include <string>
 
-using namespace dana::mcp;
+using dana::mcp::encode;
+using dana::mcp::kMethodNotFound;
+using dana::mcp::make_error_response;
+using dana::mcp::make_notification;
+using dana::mcp::make_request;
+using dana::mcp::make_response;
+using dana::mcp::message_decoder;
 
 namespace {
 
@@ -24,7 +30,7 @@ namespace {
         nlohmann::json const message{
           {"jsonrpc",  "2.0"},
           {     "id",      1},
-          { "method", "ping"}
+          { "method", "ping"},
         };
         std::string const encoded = encode(message);
         check(!encoded.empty() && encoded.back() == '\n', "a message is newline-terminated");
@@ -71,7 +77,7 @@ namespace {
           5,
           "tools/list",
           nlohmann::json{
-            {"cursor", "x"}
+            {"cursor", "x"},
         });
         check(request.value("jsonrpc", "") == "2.0", "a request names JSON-RPC 2.0");
         check(request.value("id", 0) == 5, "a request carries its id");
@@ -83,7 +89,7 @@ namespace {
         auto const response = make_response(
           5,
           nlohmann::json{
-            {"ok", true}
+            {"ok", true},
         });
         check(response.value("id", 0) == 5, "a response echoes the id");
         check(response.at("result").value("ok", false), "a response carries the result");

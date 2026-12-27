@@ -107,15 +107,15 @@ namespace dana::tse_data {
         if (token.empty() || token.starts_with('-')) {
             return false;
         }
-        std::filesystem::path path{std::string(token)};
-        std::error_code       ec;
+        std::filesystem::path const path{std::string(token)};
+        std::error_code             ec;
         if (path.extension() == ".stock" || std::filesystem::is_regular_file(path, ec)) {
             return false;
         }
 
         bool has_letter = false;
         bool all_digits = true;
-        for (char raw : token) {
+        for (char const raw : token) {
             auto const c = static_cast<std::uint8_t>(raw);
             // Bytes >= 0x80 cover Persian/Arabic letters: names are accepted even
             // though std::isalpha is locale-dependent.
@@ -131,7 +131,7 @@ namespace dana::tse_data {
 
     inline std::optional<std::string> identifier_in_args(text::string_views args) {
         for (std::size_t i = 0; i < args.size(); ++i) {
-            std::string_view arg = args[i];
+            std::string_view const arg = args[i];
             if (arg == "--") {
                 continue;
             }
@@ -192,7 +192,7 @@ namespace dana::tse_data {
         std::vector<std::string> lines;
         std::size_t              start = 0;
         while (start <= text.size()) {
-            std::size_t end = text.find('\n', start);
+            std::size_t const end = text.find('\n', start);
             if (end == std::string_view::npos) {
                 lines.emplace_back(text.substr(start));
                 break;
@@ -204,8 +204,8 @@ namespace dana::tse_data {
     }
 
     inline snapshot_info parse_snapshot_info(std::string_view output) {
-        auto lines = split_lines(rstrip_newlines(output));
-        auto at    = [&lines](std::size_t i) -> std::string {
+        auto       lines = split_lines(rstrip_newlines(output));
+        auto const at    = [&lines](std::size_t i) -> std::string {
             return i < lines.size() ? lines[i] : std::string{};
         };
         snapshot_info info;
@@ -263,10 +263,10 @@ namespace dana::tse_data {
                     cfg.error  = std::format("{}--without requires a section name\n", pfx);
                     return cfg;
                 }
-                std::string_view names = context.args()[++i];
-                std::size_t      start = 0;
+                std::string_view const names = context.args()[++i];
+                std::size_t            start = 0;
                 while (start <= names.size()) {
-                    auto             end = names.find(',', start);
+                    auto const       end = names.find(',', start);
                     std::string_view section =
                       names.substr(start, end == std::string_view::npos ? names.size() - start : end - start);
                     while (!section.empty() && (section.front() == ' ' || section.front() == '\t')) {
@@ -343,7 +343,7 @@ namespace dana::tse_data {
         std::vector<std::string> file_inputs;
         std::vector<std::string> ident_inputs;
         for (auto const& input : cfg.inputs) {
-            std::filesystem::path p(input);
+            std::filesystem::path const p(input);
             if (std::filesystem::is_regular_file(p) || p.extension() == ".stock") {
                 file_inputs.push_back(input);
             } else {
@@ -386,7 +386,7 @@ namespace dana::tse_data {
                 if (std::filesystem::is_regular_file(input)) {
                     resolved = input;
                 } else if (git_root) {
-                    auto candidate = *git_root / input;
+                    auto const candidate = *git_root / input;
                     if (std::filesystem::is_regular_file(candidate)) {
                         resolved = candidate;
                     }
@@ -520,7 +520,9 @@ namespace dana::tse_data {
             {
                 os << token << '\t' << description << '\n';
             }
-        } catch (...) {}
+        } catch (...) {
+            (void) 0;
+        }
     }
 
 } // namespace dana::tse_data

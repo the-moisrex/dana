@@ -10,6 +10,7 @@
 #include <format>
 #include <mutex>
 #include <nlohmann/json.hpp>
+#include <ranges>
 #include <sqlite3.h>
 #include <string>
 #include <system_error>
@@ -36,8 +37,8 @@ namespace dana::state {
             if (g_db == nullptr) {
                 return false;
             }
-            char* message = nullptr;
-            int   rc      = sqlite3_exec(g_db, std::string(sql).c_str(), nullptr, nullptr, &message);
+            char*     message = nullptr;
+            int const rc      = sqlite3_exec(g_db, std::string(sql).c_str(), nullptr, nullptr, &message);
             if (message != nullptr) {
                 sqlite3_free(message);
             }
@@ -50,6 +51,8 @@ namespace dana::state {
             statement()                            = default;
             statement(statement const&)            = delete;
             statement& operator=(statement const&) = delete;
+            statement(statement&&)                 = delete;
+            statement& operator=(statement&&)      = delete;
 
             ~statement() {
                 if (ptr != nullptr) {
@@ -62,11 +65,11 @@ namespace dana::state {
                        sqlite3_prepare_v2(g_db, sql.data(), static_cast<int>(sql.size()), &ptr, nullptr) == SQLITE_OK;
             }
 
-            [[nodiscard]] bool step() {
+            [[nodiscard]] bool step() const {
                 return sqlite3_step(ptr) == SQLITE_ROW;
             }
 
-            [[nodiscard]] bool done() {
+            [[nodiscard]] bool done() const {
                 return sqlite3_step(ptr) == SQLITE_DONE;
             }
         };
@@ -142,11 +145,11 @@ namespace dana::state {
 
         template <typename Fn>
         bool with_write(Fn&& fn, std::string& error) {
-            std::lock_guard lock(g_mutex);
+            std::scoped_lock const lock(g_mutex);
             if (!ensure_open_locked(error) || !begin_locked(error)) {
                 return false;
             }
-            bool const ok = fn();
+            bool const ok = std::forward<Fn>(fn)();
             if (!ok && error.empty()) {
                 error = "state: write failed: " + sqlite_error();
             }
@@ -155,8 +158,8 @@ namespace dana::state {
 
         template <typename Fn>
         bool with_read(Fn&& fn, std::string& error) {
-            std::lock_guard lock(g_mutex);
-            return ensure_open_locked(error) && fn();
+            std::scoped_lock const lock(g_mutex);
+            return ensure_open_locked(error) && std::forward<Fn>(fn)();
         }
 
         // ---- time / ids ----------------------------------------------------
@@ -182,7 +185,7 @@ namespace dana::state {
             localtime_r(&t, &local);
 
             std::array<char, 32> stamp{};
-            std::strftime(stamp.data(), stamp.size(), "%Y%m%d-%H%M%S", &local);
+            (void) std::strftime(stamp.data(), stamp.size(), "%Y%m%d-%H%M%S", &local);
 
             auto const                   millis = static_cast<unsigned>(now_millis() % 1000);
             static std::atomic<unsigned> counter{0};
@@ -612,7 +615,7 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
     }
 
     bool open(std::string& error) {
-        std::lock_guard lock(g_mutex);
+        std::scoped_lock const lock(g_mutex);
         if (g_opened && g_db != nullptr) {
             return true;
         }
@@ -655,7 +658,7 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
     }
 
     void close() {
-        std::lock_guard lock(g_mutex);
+        std::scoped_lock const lock(g_mutex);
         if (g_db != nullptr) {
             sqlite3_close(g_db);
             g_db = nullptr;
@@ -666,12 +669,12 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
     }
 
     bool available() {
-        std::lock_guard lock(g_mutex);
+        std::scoped_lock const lock(g_mutex);
         return g_opened && g_db != nullptr;
     }
 
     bool transaction(std::function<bool()> const& fn, std::string& error) {
-        std::lock_guard lock(g_mutex);
+        std::scoped_lock const lock(g_mutex);
         if (!ensure_open_locked(error) || !begin_locked(error)) {
             return false;
         }
@@ -863,9 +866,9 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
                   if (!message.step()) {
                       continue;
                   }
-                  auto const  data  = json::parse(column_text(message.ptr, 0), nullptr, false);
-                  std::string text  = data.is_object() ? data.value("text", std::string{}) : std::string{};
-                  std::string title = text::title_from_input(text);
+                  auto const        data  = json::parse(column_text(message.ptr, 0), nullptr, false);
+                  std::string const text  = data.is_object() ? data.value("text", std::string{}) : std::string{};
+                  std::string const title = text::title_from_input(text);
                   if (title.empty()) {
                       continue;
                   }
@@ -1274,20 +1277,20 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
             return {};
         }
         json facts = json::object();
-        for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-            if (it->empty()) {
+        for (auto const& entry : std::views::reverse(chain)) {
+            if (entry.empty()) {
                 continue;
             }
-            json delta = json::parse(*it, nullptr, false);
+            json delta = json::parse(entry, nullptr, false);
             if (delta.is_discarded() || !delta.is_object()) {
                 continue;
             }
-            if (auto set = delta.find("set"); set != delta.end() && set->is_object()) {
+            if (auto const set = delta.find("set"); set != delta.end() && set->is_object()) {
                 for (auto const& [key, value] : set->items()) {
                     facts[key] = value;
                 }
             }
-            if (auto unset = delta.find("unset"); unset != delta.end() && unset->is_array()) {
+            if (auto const unset = delta.find("unset"); unset != delta.end() && unset->is_array()) {
                 for (auto const& key : *unset) {
                     if (key.is_string()) {
                         facts.erase(key.get<std::string>());
@@ -1716,7 +1719,7 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
     }
 
     bool vacuum(std::string& error) {
-        std::lock_guard lock(g_mutex);
+        std::scoped_lock const lock(g_mutex);
         if (!ensure_open_locked(error)) {
             return false;
         }

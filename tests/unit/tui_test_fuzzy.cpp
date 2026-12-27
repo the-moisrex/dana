@@ -18,7 +18,7 @@ namespace {
     void test_prefix_and_subsequence() {
         check(fuzzy_match("Model", "mod").matched, "case-insensitive prefix");
         check(fuzzy_match("New session", "ns").matched, "subsequence");
-        check(fuzzy_match("Model", "xyz").matched == false, "non-match");
+        check(!fuzzy_match("Model", "xyz").matched, "non-match");
         check(fuzzy_match("Model", "").matched, "empty query matches");
     }
 

@@ -119,9 +119,9 @@ namespace dana {
             }
             if (!force) {
                 auto const      base = context.env().git_root.empty() ? resolved.root : context.env().git_root;
-                std::error_code ec;
-                auto const      canonical_base = std::filesystem::weakly_canonical(base, ec);
-                auto const      base_path      = ec ? base : canonical_base;
+                std::error_code error;
+                auto const      canonical_base = std::filesystem::weakly_canonical(base, error);
+                auto const      base_path      = error ? base : canonical_base;
                 for (auto const& operation : operations) {
                     std::error_code path_ec;
                     auto const      canonical = std::filesystem::weakly_canonical(operation.path, path_ec);

@@ -41,7 +41,7 @@ namespace {
     bool dies_with_abort(std::function<void()> const& action) {
         pid_t const pid = ::fork();
         if (pid == 0) {
-            int const devnull = ::open("/dev/null", O_WRONLY);
+            int const devnull = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
             if (devnull >= 0) {
                 ::dup2(devnull, STDERR_FILENO);
                 ::close(devnull);
@@ -65,7 +65,7 @@ namespace {
         dana::stdin_source in;
 
         dana::basic_context make(std::string_view name = "probe", std::vector<std::string_view> const& args = {}) {
-            return dana::basic_context(name, dana::text::string_views(args), prior, env, in);
+            return {name, dana::text::string_views(args), prior, env, in};
         }
     };
 
@@ -85,11 +85,11 @@ namespace {
 
         check(dana::basic_context::instance() == nullptr, "no context is bound initially");
         {
-            dana::dynamic_scope outer{first};
+            dana::dynamic_scope const outer{first};
             check(dana::basic_context::instance() == &first, "scope binds the first context");
             context.emit("a");
             {
-                dana::dynamic_scope inner{second};
+                dana::dynamic_scope const inner{second};
                 check(dana::basic_context::instance() == &second, "nested scope overrides the binding");
                 context.emit("b");
             }
@@ -105,7 +105,7 @@ namespace {
         using binding        = dana::basic_context::binding;
         auto* const previous = binding::exchange(nullptr);
         check(binding::instance() == nullptr, "exchange sets the active pointer");
-        dana::basic_context* const sentinel = reinterpret_cast<dana::basic_context*>(std::uintptr_t{1});
+        auto* const sentinel = reinterpret_cast<dana::basic_context*>(std::uintptr_t{1});
         check(binding::exchange(sentinel) == nullptr, "exchange returns the previous pointer");
         check(binding::instance() == sentinel, "exchange leaves the new pointer active");
         (void) binding::exchange(previous);
@@ -120,29 +120,29 @@ namespace {
 
     void test_bound_move_asserts() {
         check(dies_with_abort([] {
-                  fixture             f;
-                  auto                bound = f.make("bound");
-                  dana::dynamic_scope scope{bound};
-                  dana::basic_context moved(std::move(bound));
+                  fixture                   f;
+                  auto                      bound = f.make("bound");
+                  dana::dynamic_scope const scope{bound};
+                  dana::basic_context const moved(std::move(bound));
                   (void) moved;
               }),
               "moving a bound context asserts");
 
         check(dies_with_abort([] {
-                  fixture             f;
-                  auto                bound = f.make("bound");
-                  auto                other = f.make("other");
-                  dana::dynamic_scope scope{bound};
+                  fixture                   f;
+                  auto                      bound = f.make("bound");
+                  auto                      other = f.make("other");
+                  dana::dynamic_scope const scope{bound};
                   bound = std::move(other);
               }),
               "overwriting a bound context asserts");
     }
 
     void test_nested_invocation_restores_parent() {
-        fixture                       f;
-        std::vector<std::string_view> args;
-        auto                          parent = f.make("parent", args);
-        dana::tool_descriptor         desc{.name = "nested", .step_fn = &nested_node};
+        fixture                             f;
+        std::vector<std::string_view> const args;
+        auto                                parent = f.make("parent", args);
+        dana::tool_descriptor const         desc{.name = "nested", .step_fn = &nested_node};
         dana::invoke_tool(desc, parent);
         check_equal(parent.out(), "child=\nhello\n\n|parent=parent", "sub-tool output returns to the parent node");
         check(dana::basic_context::instance() == nullptr, "invocation leaves no context bound");

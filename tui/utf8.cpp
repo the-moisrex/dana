@@ -47,9 +47,9 @@ namespace dana::tui {
         out.reserve(text.size());
         std::size_t index = 0;
         while (index < text.size()) {
-            std::uint8_t const lead   = static_cast<std::uint8_t>(text[index]);
-            std::size_t        length = 0;
-            char32_t           cp     = kReplacement;
+            auto const  lead   = static_cast<std::uint8_t>(text[index]);
+            std::size_t length = 0;
+            char32_t    cp     = kReplacement;
             if (lead < 0x80U) {
                 length = 1;
                 cp     = lead;
@@ -74,7 +74,7 @@ namespace dana::tui {
             }
             bool valid = true;
             for (std::size_t offset = 1; offset < length; ++offset) {
-                std::uint8_t const next = static_cast<std::uint8_t>(text[index + offset]);
+                auto const next = static_cast<std::uint8_t>(text[index + offset]);
                 if (!is_continuation(next)) {
                     valid = false;
                     break;

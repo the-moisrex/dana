@@ -143,13 +143,13 @@ namespace dana::schema {
 
     nlohmann::ordered_json to_json_value(std::string_view name, std::string_view summary, input const& value) {
         auto schema     = build_json(name, summary, value, true);
-        schema["input"] = schema_normalize::normalize(std::move(schema["input"]));
+        schema["input"] = schema_normalize::normalize(schema["input"]);
         return schema;
     }
 
     nlohmann::ordered_json input_to_json(std::string_view name, std::string_view summary, input const& value) {
         auto schema     = build_json(name, summary, value, false);
-        schema["input"] = schema_normalize::normalize(std::move(schema["input"]));
+        schema["input"] = schema_normalize::normalize(schema["input"]);
         return schema;
     }
 
@@ -560,7 +560,7 @@ namespace dana::tool_call {
                 return std::string(raw);
             }
             std::string_view value = trim_view(raw);
-            auto             parse = [](std::string_view candidate) -> nlohmann::json {
+            auto const       parse = [](std::string_view candidate) -> nlohmann::json {
                 return nlohmann::json::parse(candidate, nullptr, false);
             };
             if (auto parsed = parse(value); !parsed.is_discarded()) {
@@ -788,7 +788,7 @@ namespace dana::tool_call {
                 if (close == std::string::npos) {
                     break;
                 }
-                invokes.push_back({invoke, close + 9});
+                invokes.push_back({.begin = invoke, .end = close + 9});
                 pos = close + 9;
             }
             if (invokes.empty()) {
@@ -874,7 +874,9 @@ namespace dana::tool_call {
         std::vector<call> calls;
 
         // A bare JSON document (the whole answer is one call or an array of them).
-        if (auto parsed = nlohmann::json::parse(repair_json_escapes(text), nullptr, false); !parsed.is_discarded()) {
+        if (
+          auto const parsed = nlohmann::json::parse(repair_json_escapes(text), nullptr, false); !parsed.is_discarded())
+        {
             append_call(calls, parsed, text, call_source::text_json);
             if (!calls.empty()) {
                 dedupe(calls);
@@ -900,7 +902,7 @@ namespace dana::tool_call {
             if (!block.lang.empty() && block.lang != "json") {
                 continue;
             }
-            auto parsed = nlohmann::json::parse(repair_json_escapes(block.body), nullptr, false);
+            auto const parsed = nlohmann::json::parse(repair_json_escapes(block.body), nullptr, false);
             if (parsed.is_discarded()) {
                 continue;
             }
@@ -975,7 +977,7 @@ namespace dana::tool_call {
         // Only read/edit take a line range; `head` on grep/glob/cli is a match or
         // output limit, not a line span.
         if (name == "read") {
-            auto const head = [&input]() {
+            auto const head = [&input] {
                 if (auto const value = integer_at(input, "head")) {
                     return value;
                 }
@@ -1088,10 +1090,10 @@ namespace dana::tool_call {
                 pos = newline == std::string_view::npos ? text.size() : newline + 1;
                 continue;
             }
-            std::size_t cursor      = newline == std::string_view::npos ? text.size() : newline + 1;
-            std::size_t body_start  = cursor;
-            std::size_t close_start = text.size();
-            std::size_t close_end   = text.size();
+            std::size_t       cursor      = newline == std::string_view::npos ? text.size() : newline + 1;
+            std::size_t const body_start  = cursor;
+            std::size_t       close_start = text.size();
+            std::size_t       close_end   = text.size();
             while (cursor < text.size()) {
                 auto const inner_nl  = text.find('\n', cursor);
                 auto const inner_end = inner_nl == std::string_view::npos ? text.size() : inner_nl;
@@ -1103,7 +1105,7 @@ namespace dana::tool_call {
                 cursor = inner_nl == std::string_view::npos ? text.size() : inner_nl + 1;
             }
             if (!extract(text.substr(body_start, close_start - body_start)).empty()) {
-                spans.push_back({pos, close_end});
+                spans.push_back({.begin = pos, .end = close_end});
             }
             pos = close_end;
         }
@@ -1111,7 +1113,7 @@ namespace dana::tool_call {
         // DSML markup is normalized before parsing, so locate its spans against
         // the original answer explicitly (including full-width dialect tokens).
         for (auto const& range : dsml_call_spans(text)) {
-            spans.push_back({range.first, range.second});
+            spans.push_back({.begin = range.first, .end = range.second});
         }
 
         // Bare JSON or inline markup: remove each call's own block text.
@@ -1121,7 +1123,7 @@ namespace dana::tool_call {
                     continue;
                 }
                 if (auto const at = text.find(call.block); at != std::string_view::npos) {
-                    spans.push_back({at, at + call.block.size()});
+                    spans.push_back({.begin = at, .end = at + call.block.size()});
                 }
             }
         }

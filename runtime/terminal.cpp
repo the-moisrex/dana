@@ -34,7 +34,7 @@ namespace dana::terminal {
         // descriptors are the fallback for setups where `/dev/tty` is unavailable but
         // one of them is still a terminal.
         std::string controlling_tty() {
-            auto name_of = [](int fd) {
+            auto const name_of = [](int fd) {
                 std::array<char, 256> buffer{};
                 if (::ttyname_r(fd, buffer.data(), buffer.size()) != 0) {
                     return std::string{};

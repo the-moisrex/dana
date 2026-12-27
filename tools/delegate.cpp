@@ -33,7 +33,7 @@ namespace dana {
         // tool_descriptor_less so it matches `prompt list`. The registry is the
         // complete prompt catalog, so no tools/ directory is needed.
         std::string build_prompt_list() {
-            auto                                prompts = dana::all_tools();
+            auto const                          prompts = dana::all_tools();
             std::vector<tool_descriptor const*> sorted;
             sorted.reserve(prompts.size());
             for (auto const& desc : prompts) {
@@ -58,7 +58,7 @@ namespace dana {
     } // namespace
 
     static node_task execute_delegate() {
-        auto head_lines = head_lines_or_throw();
+        auto const head_lines = head_lines_or_throw();
         (void) head_lines; // the command-construction prompt embeds no head-capped files
 
         // `.save` without an explicit target declares that it needs a derived file

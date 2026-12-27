@@ -67,8 +67,8 @@ namespace dana::tui::acp {
     }
 
     std::string find_prompt_binary() {
-        char    buffer[4096];
-        ssize_t length = ::readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
+        char          buffer[4096];
+        ssize_t const length = ::readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
         if (length > 0) {
             buffer[length] = '\0';
             std::filesystem::path const self(buffer);
@@ -185,8 +185,8 @@ namespace dana::tui::acp {
         }
 
         pollfd descriptors[2] = {
-          {out_fd_, POLLIN, 0},
-          {err_fd_, POLLIN, 0}
+          {.fd = out_fd_, .events = POLLIN, .revents = 0},
+          {.fd = err_fd_, .events = POLLIN, .revents = 0},
         };
         int const ready = ::poll(descriptors, 2, timeout_ms);
         if (ready == 0) {
@@ -247,8 +247,8 @@ namespace dana::tui::acp {
             return;
         }
         pollfd descriptors[2] = {
-          {out_fd_, POLLIN, 0},
-          {err_fd_, POLLIN, 0}
+          {.fd = out_fd_, .events = POLLIN, .revents = 0},
+          {.fd = err_fd_, .events = POLLIN, .revents = 0},
         };
         int const ready = ::poll(descriptors, 2, timeout_ms);
         if (ready <= 0) {
@@ -313,7 +313,7 @@ namespace dana::tui::acp {
             std::int64_t const id = message["id"].get<std::int64_t>();
             auto const         it = pending_.find(id);
             if (it != pending_.end()) {
-                auto callback = std::move(it->second);
+                auto const callback = std::move(it->second);
                 pending_.erase(it);
                 callback(message);
             }
@@ -337,9 +337,9 @@ namespace dana::tui::acp {
                 if (auto const options = params.find("options"); options != params.end() && options->is_array()) {
                     for (auto const& option : *options) {
                         request.options.push_back(permission_option{
-                          option.value("optionId", std::string{}),
-                          option.value("name", std::string{}),
-                          option.value("kind", std::string{}),
+                          .id   = option.value("optionId", std::string{}),
+                          .name = option.value("name", std::string{}),
+                          .kind = option.value("kind", std::string{}),
                         });
                     }
                 }
@@ -365,8 +365,8 @@ namespace dana::tui::acp {
                         if (auto const options = raw.find("options"); options != raw.end() && options->is_array()) {
                             for (auto const& option : *options) {
                                 item.options.push_back(question_option{
-                                  option.value("label", std::string{}),
-                                  option.value("description", std::string{}),
+                                  .label       = option.value("label", std::string{}),
+                                  .description = option.value("description", std::string{}),
                                 });
                             }
                         }
@@ -380,7 +380,6 @@ namespace dana::tui::acp {
                 }
                 return;
             }
-            std::string ignored;
             (void) write(dana::acp::make_error_response(id, dana::acp::kMethodNotFound, "not supported"));
             return;
         }
@@ -511,7 +510,7 @@ namespace dana::tui::acp {
         auto const result = request_sync(
           "initialize",
           nlohmann::json{
-            {"protocolVersion", dana::acp::kProtocolVersion}
+            {"protocolVersion", dana::acp::kProtocolVersion},
         },
           error);
         if (!result) {
@@ -535,19 +534,26 @@ namespace dana::tui::acp {
         return true;
     }
 
-    std::optional<std::string>
-    client::new_session(std::string const& cwd, std::string& error, std::string const& agent, std::string* model) {
+    std::optional<std::string> client::new_session(
+      std::string const& cwd,
+      std::string&       error,
+      std::string const& agent,
+      std::string*       model,
+      bool               continue_terminal) {
         nlohmann::json params{
-          {"cwd", cwd}
+          {"cwd", cwd},
         };
         if (!agent.empty()) {
             params["agent"] = agent;
+        }
+        if (continue_terminal) {
+            params["continue_terminal"] = true;
         }
         auto const result = request_sync("session/new", params, error);
         if (!result) {
             return std::nullopt;
         }
-        std::string const id = result->value("sessionId", std::string{});
+        std::string id = result->value("sessionId", std::string{});
         if (id.empty()) {
             error = "dana-tui: the agent returned no session id";
             return std::nullopt;
@@ -562,7 +568,7 @@ namespace dana::tui::acp {
     client::load_session(std::string const& id, std::string const& cwd, std::string& error, std::string const& agent) {
         nlohmann::json params{
           {"sessionId",  id},
-          {      "cwd", cwd}
+          {      "cwd", cwd},
         };
         if (!agent.empty()) {
             params["agent"] = agent;
@@ -577,7 +583,7 @@ namespace dana::tui::acp {
       std::string const& agent) {
         nlohmann::json params{
           {"sessionId",  id},
-          {      "cwd", cwd}
+          {      "cwd", cwd},
         };
         if (!agent.empty()) {
             params["agent"] = agent;
@@ -588,7 +594,7 @@ namespace dana::tui::acp {
     bool client::close_session(std::string const& id, std::string& error) {
         return request_sync("session/close",
                             nlohmann::json{
-                              {"sessionId", id}
+                              {"sessionId", id},
         },
                             error)
           .has_value();
@@ -597,7 +603,7 @@ namespace dana::tui::acp {
     bool client::reset_session(std::string const& id, std::string& error) {
         return request_sync("session/reset",
                             nlohmann::json{
-                              {"sessionId", id}
+                              {"sessionId", id},
         },
                             error)
           .has_value();
@@ -607,7 +613,7 @@ namespace dana::tui::acp {
         return request_sync("session/rename",
                             nlohmann::json{
                               {"sessionId",    id},
-                              {    "title", title}
+                              {    "title", title},
         },
                             error)
           .has_value();
@@ -617,7 +623,7 @@ namespace dana::tui::acp {
         return request_sync("session/set_agent",
                             nlohmann::json{
                               {"sessionId",    id},
-                              {    "agent", agent}
+                              {    "agent", agent},
         },
                             error)
           .has_value();
@@ -655,7 +661,7 @@ namespace dana::tui::acp {
         nlohmann::json const notification = dana::acp::make_notification(
           "session/cancel",
           nlohmann::json{
-            {"sessionId", session}
+            {"sessionId", session},
         });
         if (!write(notification)) {
             error = "dana-tui: could not cancel";
@@ -666,7 +672,7 @@ namespace dana::tui::acp {
 
     void client::respond_permission(std::int64_t request_id, std::string const& option_id) {
         nlohmann::json const result{
-          {"outcome", nlohmann::json{{"outcome", "selected"}, {"optionId", option_id}}}
+          {"outcome", nlohmann::json{{"outcome", "selected"}, {"optionId", option_id}}},
         };
         (void) write(dana::acp::make_response(request_id, result));
     }
@@ -680,9 +686,10 @@ namespace dana::tui::acp {
     }
 
     void client::cancel_question(std::int64_t request_id) {
-        (void) write(dana::acp::make_response(request_id,
-                                              nlohmann::json{
-                                                {"cancelled", true}
+        (void) write(dana::acp::make_response(
+          request_id,
+          nlohmann::json{
+            {"cancelled", true},
         }));
     }
 

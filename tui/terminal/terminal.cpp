@@ -49,7 +49,7 @@ namespace dana::tui {
                 // stdout shares its description with the non-blocking stdin, so
                 // wait for room instead of dropping terminal mode changes.
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                    pollfd descriptor{fd, POLLOUT, 0};
+                    pollfd descriptor{.fd = fd, .events = POLLOUT, .revents = 0};
                     int    ready = -1;
                     do {
                         ready = ::poll(&descriptor, 1, -1);
@@ -173,13 +173,10 @@ namespace dana::tui {
     }
 
     bool terminal_session::read_input(std::vector<key_event>& events) {
-        char    buffer[4096];
-        ssize_t count = ::read(STDIN_FILENO, buffer, sizeof(buffer));
+        char          buffer[4096];
+        ssize_t const count = ::read(STDIN_FILENO, buffer, sizeof(buffer));
         if (count < 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
-                return true;
-            }
-            return false;
+            return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
         }
         if (count == 0) {
             return false;
@@ -229,10 +226,9 @@ namespace dana::tui {
     }
 
     bool terminal_session::consume_resize() {
-        char    buffer[64];
-        bool    changed = false;
-        ssize_t count   = 0;
-        while ((count = ::read(winch_pipe_[0], buffer, sizeof(buffer))) > 0) {
+        char buffer[64];
+        bool changed = false;
+        while (::read(winch_pipe_[0], buffer, sizeof(buffer)) > 0) {
             changed = true;
         }
         if (changed) {

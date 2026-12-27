@@ -96,13 +96,13 @@ namespace dana::mcp {
 
     json make_error_response(std::int64_t request_id, int code, std::string_view message) {
         return json{
-          {"jsonrpc","2.0"                     },
-          {     "id", request_id},
-          {  "error",
-           {
-           {"code", code},
-           {"message", message},
-           }                    },
+          {"jsonrpc", "2.0"},
+          {"id", request_id},
+          {
+           "error", {
+              {"code", code},
+              {"message", message},
+            }, },
         };
     }
 

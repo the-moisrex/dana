@@ -28,14 +28,14 @@ namespace dana {
 
             std::size_t start = 0;
             while (start <= text.size()) {
-                std::size_t      end  = text.find('\n', start);
-                std::string_view line = text.substr(start, end == std::string_view::npos ? end : end - start);
+                std::size_t const end  = text.find('\n', start);
+                std::string_view  line = text.substr(start, end == std::string_view::npos ? end : end - start);
                 if (!line.empty() && line.back() == '\r') {
                     line.remove_suffix(1);
                 }
 
-                std::smatch match;
-                std::string line_str(line);
+                std::smatch       match;
+                std::string const line_str(line);
                 if (std::regex_search(line_str, match, failed_re)) {
                     std::string test = match[1];
                     if (test.contains('.') && seen.insert(test).second) {
@@ -67,103 +67,101 @@ namespace dana {
             }
         }
 
-    } // namespace
+        static node_task execute_run() {
+            auto head_lines = head_lines_or_throw();
 
-    static node_task execute_run() {
-        auto head_lines = head_lines_or_throw();
-
-        bool                     include_gtest = false;
-        std::vector<std::string> run_args;
-        for (std::size_t i = 0; i < context.args().size(); ++i) {
-            if (context.args()[i] == "--head") {
-                ++i;
-            } else if (context.args()[i] == "--gtest") {
-                include_gtest = true;
-            } else {
-                run_args.emplace_back(context.args()[i]);
+            bool                     include_gtest = false;
+            std::vector<std::string> run_args;
+            for (std::size_t i = 0; i < context.args().size(); ++i) {
+                if (context.args()[i] == "--head") {
+                    ++i;
+                } else if (context.args()[i] == "--gtest") {
+                    include_gtest = true;
+                } else {
+                    run_args.emplace_back(context.args()[i]);
+                }
             }
-        }
 
-        std::string run_output;
-        std::string status_text;
-        std::string description;
+            std::string run_output;
+            std::string status_text;
+            std::string description;
 
-        if (!run_args.empty()) {
-            bool const had_stdin = context.input().available();
+            if (!run_args.empty()) {
+                bool const had_stdin = context.input().available();
 
-            auto result = toolkit::run_target(run_args);
-            if (had_stdin) {
+                auto const result = toolkit::run_target(run_args);
+                if (had_stdin) {
+                    context.input().spend();
+                }
+                run_output = dana::sanitize::strip_osc(result.output);
+                while (!run_output.empty() && run_output.back() == '\n') {
+                    run_output.pop_back();
+                }
+                status_text = std::to_string(result.exit_code);
+                description = "the `run` command";
+            } else if (context.input().available()) {
+                // Piped input is the run output: `make test 2>&1 | prompt run`.
+                run_output = std::string(context.input().text());
                 context.input().spend();
-            }
-            run_output = dana::sanitize::strip_osc(result.output);
-            while (!run_output.empty() && run_output.back() == '\n') {
-                run_output.pop_back();
-            }
-            status_text = std::to_string(result.exit_code);
-            description = "the `run` command";
-        } else if (context.input().available()) {
-            // Piped input is the run output: `make test 2>&1 | prompt run`.
-            run_output = std::string(context.input().text());
-            context.input().spend();
-            while (!run_output.empty() && run_output.back() == '\n') {
-                run_output.pop_back();
-            }
-            status_text = "unknown";
-            description = "the piped `run` output";
-        } else {
-            status_text = "unknown";
-            description = "the piped `run` output";
-        }
-
-        std::string search_output = run_output;
-        if (head_lines) {
-            run_output = head_n(run_output, *head_lines);
-        }
-
-        // The failed tests and error sites are the chain's focus: `.compress` keeps
-        // those regions whole. Published as an artifact because it needs the output.
-        auto const focus = dana::signals::extract_focus(search_output);
-        if (!focus.empty()) {
-            context.published().set(fact_keys::focus, dana::signals::join_focus(focus));
-        }
-
-        std::string output;
-        std::string error;
-        output += "Debug the output from " + description +
-                  ". Identify the root cause, explain the failure clearly, and suggest the smallest "
-                  "useful fix. If the build succeeded but the program failed at runtime, focus on the "
-                  "runtime issue.\n\n";
-        output += std::format("Exit status: {}\n\n```text\n{}\n```\n", status_text, run_output);
-
-        if (include_gtest) {
-            auto failed = extract_failed_gtests(search_output);
-            if (!failed.empty()) {
-                output += '\n';
-                std::vector<std::string> gtest_args;
-                gtest_args.emplace_back("--exact");
-                for (auto const& name : failed) {
-                    gtest_args.push_back(name);
+                while (!run_output.empty() && run_output.back() == '\n') {
+                    run_output.pop_back();
                 }
-
-                // Native gtest-case prompt, invoked in-process exactly as the
-                // script would be (`gtest-case` with --exact + the test names).
-                std::vector<std::string_view> sub_args;
-                sub_args.reserve(gtest_args.size());
-                for (auto const& a : gtest_args) {
-                    sub_args.push_back(a);
-                }
-                auto sub  = run_sub_tool("gtest-case", sub_args);
-                output   += sub.out();
-                error    += sub.err();
+                status_text = "unknown";
+                description = "the piped `run` output";
             } else {
-                output += "\nNo failed Google Test cases were detected in the output.\n";
+                status_text = "unknown";
+                description = "the piped `run` output";
             }
+
+            std::string const search_output = run_output;
+            if (head_lines) {
+                run_output = head_n(run_output, *head_lines);
+            }
+
+            // The failed tests and error sites are the chain's focus: `.compress` keeps
+            // those regions whole. Published as an artifact because it needs the output.
+            auto const focus = dana::signals::extract_focus(search_output);
+            if (!focus.empty()) {
+                context.published().set(fact_keys::focus, dana::signals::join_focus(focus));
+            }
+
+            std::string output;
+            std::string error;
+            output += "Debug the output from " + description +
+                      ". Identify the root cause, explain the failure clearly, and suggest the smallest "
+                      "useful fix. If the build succeeded but the program failed at runtime, focus on the "
+                      "runtime issue.\n\n";
+            output += std::format("Exit status: {}\n\n```text\n{}\n```\n", status_text, run_output);
+
+            if (include_gtest) {
+                auto const failed = extract_failed_gtests(search_output);
+                if (!failed.empty()) {
+                    output += '\n';
+                    std::vector<std::string> gtest_args;
+                    gtest_args.emplace_back("--exact");
+                    for (auto const& name : failed) {
+                        gtest_args.push_back(name);
+                    }
+
+                    // Native gtest-case prompt, invoked in-process exactly as the
+                    // script would be (`gtest-case` with --exact + the test names).
+                    std::vector<std::string_view> sub_args;
+                    sub_args.reserve(gtest_args.size());
+                    for (auto const& a : gtest_args) {
+                        sub_args.push_back(a);
+                    }
+                    auto sub  = run_sub_tool("gtest-case", sub_args);
+                    output   += sub.out();
+                    error    += sub.err();
+                } else {
+                    output += "\nNo failed Google Test cases were detected in the output.\n";
+                }
+            }
+
+            co_yield output;
         }
 
-        co_yield output;
-    }
-
-    constexpr std::string_view help_run = R"HELP(Usage: prompt run [--head N] [--gtest] [run-args...]
+        constexpr std::string_view help_run = R"HELP(Usage: prompt run [--head N] [--gtest] [run-args...]
        run target | prompt run [--head N] [--gtest]
 
 Runs `bin/run` with the provided arguments and builds a debugging prompt from its output.
@@ -175,29 +173,30 @@ Options:
   -h, --help Show this help
 )HELP";
 
-    // The `bin/run` subcommands `run.sh`/the old fish completions offered, plus the
-    // CMake targets `bin/run print-targets` knows (empty outside a build tree).
-    static void complete_run(completion_request const& req, std::ostream& os) {
-        if (req.prefix.starts_with('-')) {
-            return;
-        }
-        static constexpr std::array<dana::completion::item, 5> kRunArgs = {
-          {
-           {.value = "lldb", .description = "Debug in lldb"},
-           {.value = "gdb", .description = "Debug in gdb"},
-           {.value = "watch", .description = "Watch for changes"},
-           {.value = "print-targets", .description = "Print CMake targets"},
-           {.value = "help", .description = "Print bin/run help"},
-           },
-        };
-        auto const targets = toolkit::list_targets();
-        for (auto const& target : targets) {
-            if (!target.empty() && completion::matches(req.prefix, target)) {
-                completion::write_item(os, target, {});
+        // The `bin/run` subcommands `run.sh`/the old fish completions offered, plus the
+        // CMake targets `bin/run print-targets` knows (empty outside a build tree).
+        static void complete_run(completion_request const& req, std::ostream& os) {
+            if (req.prefix.starts_with('-')) {
+                return;
             }
+            static constexpr std::array<dana::completion::item, 5> kRunArgs = {
+              {
+               {.value = "lldb", .description = "Debug in lldb"},
+               {.value = "gdb", .description = "Debug in gdb"},
+               {.value = "watch", .description = "Watch for changes"},
+               {.value = "print-targets", .description = "Print CMake targets"},
+               {.value = "help", .description = "Print bin/run help"},
+               },
+            };
+            auto const targets = toolkit::list_targets();
+            for (auto const& target : targets) {
+                if (!target.empty() && completion::matches(req.prefix, target)) {
+                    completion::write_item(os, target, {});
+                }
+            }
+            completion::write_items(os, req.prefix, kRunArgs);
         }
-        completion::write_items(os, req.prefix, kRunArgs);
-    }
+    } // namespace
 
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
 

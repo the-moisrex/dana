@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstring>
 #include <fcntl.h>
+#include <memory>
 #include <netdb.h>
 #include <poll.h>
 #include <string>
@@ -22,12 +23,14 @@ namespace dana::lsp {
 
     namespace {
 
-        constexpr std::size_t kStderrCap = 64U * 1024U;
+        constexpr std::size_t kStderrCap = std::size_t{64} * 1024U;
 
         void set_nonblocking(int fd) {
             int const flags = ::fcntl(fd, F_GETFL, 0);
             if (flags >= 0) {
-                (void) ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+                (void) ::fcntl(fd,
+                               F_SETFL,
+                               static_cast<int>(static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK)));
             }
         }
 
@@ -80,7 +83,7 @@ namespace dana::lsp {
             argv_c.push_back(nullptr);
 
             std::vector<char*> envp;
-            for (char** entry = ::environ; entry != nullptr && *entry != nullptr; ++entry) {
+            for (char* const* entry = ::environ; entry != nullptr && *entry != nullptr; ++entry) {
                 envp.push_back(*entry);
             }
             for (auto const& entry : opts.env) {
@@ -128,7 +131,7 @@ namespace dana::lsp {
             set_nonblocking(in_pipe[1]);
             set_nonblocking(out_pipe[0]);
             set_nonblocking(err_pipe[0]);
-            auto result = std::unique_ptr<transport>(new transport());
+            auto result = std::make_unique<transport>();
             result->adopt(in_pipe[1], out_pipe[0], err_pipe[0], static_cast<int>(pid), true);
             return result;
         }
@@ -137,7 +140,9 @@ namespace dana::lsp {
         connect_with_timeout(int fd, sockaddr const* address, socklen_t length, std::chrono::milliseconds timeout) {
             int const flags = ::fcntl(fd, F_GETFL, 0);
             if (flags >= 0) {
-                (void) ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+                (void) ::fcntl(fd,
+                               F_SETFL,
+                               static_cast<int>(static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK)));
             }
 
             int const rc = ::connect(fd, address, length);
@@ -187,7 +192,7 @@ namespace dana::lsp {
                 return nullptr;
             }
 
-            auto result = std::unique_ptr<transport>(new transport());
+            auto result = std::make_unique<transport>();
             result->adopt(fd, fd, -1, -1, false);
             return result;
         }
@@ -207,8 +212,11 @@ namespace dana::lsp {
             }
 
             int fd = -1;
-            for (addrinfo* it = addresses; it != nullptr; it = it->ai_next) {
-                fd = ::socket(it->ai_family, it->ai_socktype | SOCK_CLOEXEC, it->ai_protocol);
+            for (addrinfo const* it = addresses; it != nullptr; it = it->ai_next) {
+                fd = ::socket(
+                  it->ai_family,
+                  static_cast<int>(static_cast<unsigned>(it->ai_socktype) | static_cast<unsigned>(SOCK_CLOEXEC)),
+                  it->ai_protocol);
                 if (fd < 0) {
                     continue;
                 }
@@ -225,7 +233,7 @@ namespace dana::lsp {
                 return nullptr;
             }
 
-            auto result = std::unique_ptr<transport>(new transport());
+            auto result = std::make_unique<transport>();
             result->adopt(fd, fd, -1, -1, false);
             return result;
         }
@@ -281,7 +289,10 @@ namespace dana::lsp {
                 error = std::string("lsp: poll failed: ") + std::strerror(errno);
                 return io_status::error;
             }
-            if ((entry.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            if ((static_cast<unsigned>(entry.revents) &
+                 (static_cast<unsigned>(POLLERR) | static_cast<unsigned>(POLLHUP) | static_cast<unsigned>(POLLNVAL))) !=
+                0U)
+            {
                 error = "lsp: server closed the write pipe";
                 return io_status::eof;
             }
@@ -314,12 +325,12 @@ namespace dana::lsp {
             nfds_t                count     = 0;
             int                   out_index = -1;
             int                   err_index = -1;
-            entries[count]                  = pollfd{.fd = m_out, .events = POLLIN, .revents = 0};
+            entries.at(count)               = pollfd{.fd = m_out, .events = POLLIN, .revents = 0};
             out_index                       = static_cast<int>(count);
             ++count;
             if (m_err >= 0) {
-                entries[count] = pollfd{.fd = m_err, .events = POLLIN, .revents = 0};
-                err_index      = static_cast<int>(count);
+                entries.at(count) = pollfd{.fd = m_err, .events = POLLIN, .revents = 0};
+                err_index         = static_cast<int>(count);
                 ++count;
             }
 
@@ -335,7 +346,9 @@ namespace dana::lsp {
                 return io_status::error;
             }
 
-            if (err_index >= 0 && (entries[static_cast<std::size_t>(err_index)].revents & POLLIN) != 0) {
+            if (err_index >= 0 && (static_cast<unsigned>(entries.at(static_cast<std::size_t>(err_index)).revents) &
+                                   static_cast<unsigned>(POLLIN)) != 0U)
+            {
                 std::array<char, 8192> buffer{};
                 auto const             n = ::read(m_err, buffer.data(), buffer.size());
                 if (n > 0) {
@@ -345,8 +358,8 @@ namespace dana::lsp {
                 }
             }
 
-            auto const& out_entry = entries[static_cast<std::size_t>(out_index)];
-            if ((out_entry.revents & POLLIN) != 0) {
+            auto const& out_entry = entries.at(static_cast<std::size_t>(out_index));
+            if ((static_cast<unsigned>(out_entry.revents) & static_cast<unsigned>(POLLIN)) != 0U) {
                 std::array<char, 8192> buffer{};
                 auto const             n = ::read(m_out, buffer.data(), buffer.size());
                 if (n > 0) {
@@ -362,7 +375,10 @@ namespace dana::lsp {
                 error = std::string("lsp: read failed: ") + std::strerror(errno);
                 return io_status::error;
             }
-            if ((out_entry.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            if ((static_cast<unsigned>(out_entry.revents) &
+                 (static_cast<unsigned>(POLLERR) | static_cast<unsigned>(POLLHUP) | static_cast<unsigned>(POLLNVAL))) !=
+                0U)
+            {
                 return io_status::eof;
             }
         }

@@ -26,27 +26,30 @@ namespace {
     nlohmann::json user(std::string text) {
         return {
           {   "role",          "user"},
-          {"content", std::move(text)}
+          {"content", std::move(text)},
         };
     }
 
     nlohmann::json assistant(std::string text) {
         return {
           {   "role",     "assistant"},
-          {"content", std::move(text)}
+          {"content", std::move(text)},
         };
     }
 
     nlohmann::json assistant_call(std::string id, std::string name) {
         return {
-          {      "role","assistant"                        },
-          {   "content",          ""},
-          {"tool_calls",
-           nlohmann::json::array({
-           {{"id", std::move(id)},
-           {"type", "function"},
-           {"function", {{"name", std::move(name)}, {"arguments", "{}"}}}},
-           })                       },
+          {"role", "assistant"},
+          {"content", ""},
+          {
+           "tool_calls", nlohmann::json::array({
+              {
+                {"id", std::move(id)},
+                {"type", "function"},
+                {"function", {{"name", std::move(name)}, {"arguments", "{}"}}},
+              },
+            }),
+           },
         };
     }
 
@@ -54,7 +57,7 @@ namespace {
         return {
           {        "role",             "tool"},
           {"tool_call_id",      std::move(id)},
-          {     "content", std::move(content)}
+          {     "content", std::move(content)},
         };
     }
 
@@ -127,7 +130,7 @@ namespace {
         check(no_orphans(report.messages), "no tool result is orphaned");
         check(report.dropped_messages > 0, "the report counts dropped messages");
         check(report.messages.front().value("role", "") == "user" &&
-                report.messages.front().value("content", "").find("compacted") != std::string::npos,
+                report.messages.front().value("content", "").contains("compacted"),
               "a summary records the dropped material");
     }
 
@@ -151,8 +154,8 @@ namespace {
 
         auto const report = compaction::compact_messages(messages, small_budget(300), opt);
         check(calls == 1, "the summarizer is called once");
-        check(seen.find("task 0") != std::string::npos, "the summarizer sees the dropped units");
-        check(report.messages.front().value("content", "").find("SUMMARY: keep going") != std::string::npos,
+        check(seen.contains("task 0"), "the summarizer sees the dropped units");
+        check(report.messages.front().value("content", "").contains("SUMMARY: keep going"),
               "the summary replaces the dropped units");
         check(no_orphans(report.messages), "summarization does not orphan tool results");
     }
@@ -172,7 +175,7 @@ namespace {
         };
 
         auto const report = compaction::compact_messages(messages, small_budget(300), opt);
-        check(report.messages.front().value("content", "").find("compacted") != std::string::npos,
+        check(report.messages.front().value("content", "").contains("compacted"),
               "an empty summary falls back to the deterministic marker");
     }
 
@@ -192,9 +195,9 @@ namespace {
 
         auto const report = compaction::compact_text(text, small_budget(120), opt);
         check(calls == 1, "the chat summarizer is called once");
-        check(report.text.find("### Tool: summary") != std::string::npos, "old blocks become a summary block");
-        check(report.text.find("CHAT SUMMARY") != std::string::npos, "the LLM summary is used");
-        check(report.text.find("result 5") != std::string::npos, "the newest tool block is kept");
+        check(report.text.contains("### Tool: summary"), "old blocks become a summary block");
+        check(report.text.contains("CHAT SUMMARY"), "the LLM summary is used");
+        check(report.text.contains("result 5"), "the newest tool block is kept");
     }
 
     void test_focal_result_is_pinned() {
@@ -214,9 +217,7 @@ namespace {
         check(report.changed, "the focal transcript is compacted");
         bool kept = false;
         for (auto const& message : report.messages) {
-            if (message.value("role", "") == "tool" &&
-                message.value("content", "").find("src/focus.cpp") != std::string::npos)
-            {
+            if (message.value("role", "") == "tool" && message.value("content", "").contains("src/focus.cpp")) {
                 kept = true;
             }
         }
@@ -229,8 +230,7 @@ namespace {
         auto const           report   = compaction::compact_messages(messages, small_budget(200));
         check(report.changed, "an oversized message is compacted");
         check(report.after <= 200, "the hard budget is enforced");
-        check(report.messages.back().value("content", "").find("truncated") != std::string::npos,
-              "the truncation is explicit");
+        check(report.messages.back().value("content", "").contains("truncated"), "the truncation is explicit");
     }
 
     void test_text_blocks() {
@@ -242,11 +242,11 @@ namespace {
 
         auto const report = compaction::compact_text(text, small_budget(120));
         check(report.changed, "an over-budget chat transcript is compacted");
-        check(report.text.find("intro prose") != std::string::npos, "leading prose is untouched");
-        check(report.text.find("closing prose") != std::string::npos, "trailing prose is untouched");
-        check(report.text.find("### Tool: compacted") != std::string::npos, "old blocks become one summary");
-        check(report.text.find("result 5") != std::string::npos, "the newest tool block is kept");
-        check(report.text.find("result 0") == std::string::npos, "the oldest tool block is dropped");
+        check(report.text.contains("intro prose"), "leading prose is untouched");
+        check(report.text.contains("closing prose"), "trailing prose is untouched");
+        check(report.text.contains("### Tool: compacted"), "old blocks become one summary");
+        check(report.text.contains("result 5"), "the newest tool block is kept");
+        check(!report.text.contains("result 0"), "the oldest tool block is dropped");
         check(report.dropped_blocks > 0, "the report counts dropped blocks");
     }
 
@@ -258,8 +258,8 @@ namespace {
     }
 
     void test_compress_without_fences() {
-        compaction::options opt;
-        std::string const   text = "plain tool output\n";
+        compaction::options const opt;
+        std::string const         text = "plain tool output\n";
         check(compaction::compress_fenced(text, opt) == text, "text without fences is not compressed");
     }
 

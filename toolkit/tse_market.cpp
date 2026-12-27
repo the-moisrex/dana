@@ -165,7 +165,7 @@ namespace dana::toolkit::tse {
                   {       "bid_orders",   value_of(row,   {"zOrdMeDem"})},
                   {   "ask_price_rial", price(pick(row,      {"pMeOf"}))},
                   {"ask_volume_shares",   value_of(row,    {"qTitMeOf"})},
-                  {       "ask_orders",   value_of(row,    {"zOrdMeOf"})}
+                  {       "ask_orders",   value_of(row,    {"zOrdMeOf"})},
                 });
             }
             return out;
@@ -193,7 +193,7 @@ namespace dana::toolkit::tse {
 
         [[nodiscard]] json book_level(json const& row) {
             auto const level = value_of(row, {"number", "n"});
-            if (level.is_null() || !(num_or(level) >= 1.0 && num_or(level) <= static_cast<double>(book_levels))) {
+            if (level.is_null() || num_or(level) < 1.0 || num_or(level) > static_cast<double>(book_levels)) {
                 return nullptr;
             }
             auto const stamp = value_of(row, {"hEven"});
@@ -208,7 +208,7 @@ namespace dana::toolkit::tse {
               {"bid_orders", value_of(row, {"zOrdMeDem"})},
               {"ask_rial", price(pick(row, {"pMeOf"}))},
               {"ask_shares", value_of(row, {"qTitMeOf"})},
-              {"ask_orders", value_of(row, {"zOrdMeOf"})}
+              {"ask_orders", value_of(row, {"zOrdMeOf"})},
             };
         }
 
@@ -272,10 +272,11 @@ namespace dana::toolkit::tse {
                         book_close_seconds)
                     {
                         if (!cache_opts.no_cache) {
-                            (void) write_part("books/" + code,
-                                              greg,
-                                              json{
-                                                {"updates", updates}
+                            (void) write_part(
+                              "books/" + code,
+                              greg,
+                              json{
+                                {"updates", updates},
                             });
                         }
                         return updates;
@@ -412,13 +413,15 @@ namespace dana::toolkit::tse {
           "individual_sell_shares",
           "legal_buy_shares",
           "legal_sell_shares",
-          "legal_net_shares"};
+          "legal_net_shares",
+        };
         inline constexpr std::array<std::string_view, 5> client_type_value_fields{
           "individual_buy_value_rial",
           "individual_sell_value_rial",
           "legal_buy_value_rial",
           "legal_sell_value_rial",
-          "legal_net_value_rial"};
+          "legal_net_value_rial",
+        };
         inline constexpr std::array<std::string_view, 14> client_type_history_fields{
           "individual_buy_shares",
           "individual_sell_shares",
@@ -433,7 +436,8 @@ namespace dana::toolkit::tse {
           "individual_buyers",
           "individual_sellers",
           "legal_buyers",
-          "legal_sellers"};
+          "legal_sellers",
+        };
 
         [[nodiscard]] json attach_session_values(json flow_row, json const& hist_rows) {
             if (flow_row.is_null() || !flow_row.is_object() || !hist_rows.is_array() || hist_rows.empty()) {
@@ -485,22 +489,24 @@ namespace dana::toolkit::tse {
                   {"individual_sell_shares", sell_i},
                   {"legal_buy_shares", buy_n},
                   {"legal_sell_shares", sell_n},
-                  {"legal_net_shares",
-                   (!buy_n.is_null() && !sell_n.is_null())
-                     ? json(static_cast<long long>(num_or(buy_n) - num_or(sell_n)))
-                     : json(nullptr)},
+                  {
+                   "legal_net_shares", (!buy_n.is_null() && !sell_n.is_null())
+                      ? json(static_cast<long long>(num_or(buy_n) - num_or(sell_n)))
+                      : json(nullptr),
+                   },
                   {"individual_buy_value_rial", buy_i_value},
                   {"individual_sell_value_rial", sell_i_value},
                   {"legal_buy_value_rial", buy_n_value},
                   {"legal_sell_value_rial", sell_n_value},
-                  {"legal_net_value_rial",
-                   (!buy_n_value.is_null() && !sell_n_value.is_null())
-                     ? json(static_cast<long long>(num_or(buy_n_value) - num_or(sell_n_value)))
-                     : json(nullptr)},
+                  {
+                   "legal_net_value_rial", (!buy_n_value.is_null() && !sell_n_value.is_null())
+                      ? json(static_cast<long long>(num_or(buy_n_value) - num_or(sell_n_value)))
+                      : json(nullptr),
+                   },
                   {"individual_buyers", value_of(row, {"buy_I_Count"})},
                   {"individual_sellers", value_of(row, {"sell_I_Count"})},
                   {"legal_buyers", value_of(row, {"buy_N_Count"})},
-                  {"legal_sellers", value_of(row, {"sell_N_Count"})}
+                  {"legal_sellers", value_of(row, {"sell_N_Count"})},
                 };
             }
             return out;
@@ -524,7 +530,7 @@ namespace dana::toolkit::tse {
                       {        "date",                      date},
                       {"pClosing_adj",                       adj},
                       {"pClosing_raw",                       raw},
-                      {   "adj_ratio", num_or(adj) / num_or(raw)}
+                      {   "adj_ratio", num_or(adj) / num_or(raw)},
                     });
                 }
             }
@@ -558,7 +564,7 @@ namespace dana::toolkit::tse {
                       {      "date",                       date},
                       {"old_shares",                        old},
                       {"new_shares",                       new_},
-                      {     "ratio", num_or(old) / num_or(new_)}
+                      {     "ratio", num_or(old) / num_or(new_)},
                     });
                 }
             }
@@ -595,7 +601,7 @@ namespace dana::toolkit::tse {
                     }
                 }
                 json adj_row = row;
-                for (auto const name : {"first_rial", "high_rial", "low_rial", "closing_rial", "last_rial"}) {
+                for (auto const* const name : {"first_rial", "high_rial", "low_rial", "closing_rial", "last_rial"}) {
                     auto const value = field(row, name);
                     adj_row[std::string("adj_") + name] =
                       value.is_null() ? json(nullptr) : round2(num_or(value) * factor);
@@ -635,7 +641,7 @@ namespace dana::toolkit::tse {
                   {"last_rial", price(pick(row, {"pDrCotVal", "pl"}))},
                   {"volume_shares", value_of(row, {"qTotTran5J", "tvol"})},
                   {"value_rial", value_of(row, {"qTotCap", "tval"})},
-                  {"trade_count", value_of(row, {"zTotTran", "tno"})}
+                  {"trade_count", value_of(row, {"zTotTran", "tno"})},
                 });
             }
             std::stable_sort(unadjusted.begin(), unadjusted.end(), [](json const& a, json const& b) {
@@ -645,8 +651,8 @@ namespace dana::toolkit::tse {
         }
 
         [[nodiscard]] json merge_flow_maps(json const& cached, json const& fetched) {
-            json merged = json::object();
-            auto add    = [&merged](json const& source) {
+            json       merged = json::object();
+            auto const add    = [&merged](json const& source) {
                 if (!source.is_object()) {
                     return;
                 }
@@ -794,13 +800,13 @@ namespace dana::toolkit::tse {
                               code,
                               "adjustments",
                               json{
-                                {"rows", pa}
+                                {"rows", pa},
                             });
                             (void) write_market_part(
                               code,
                               "share_changes",
                               json{
-                                {"rows", sc}
+                                {"rows", sc},
                             });
                         }
                     } catch (error const& exc) {
@@ -836,23 +842,32 @@ namespace dana::toolkit::tse {
             }
 
             json cache_meta;
-            cache_meta["source"]      = plan.fetch_history ? (history_entry ? "delta" : "live") : "cache";
+            if (plan.fetch_history) {
+                cache_meta["source"] = history_entry ? "delta" : "live";
+            } else {
+                cache_meta["source"] = "cache";
+            }
             cache_meta["newest_date"] = rows.empty() ? json(nullptr) : json(field_text(rows.back(), "date"));
             cache_meta["delta_rows"]  = delta_rows;
-            cache_meta["fetched_at"] =
-              plan.fetch_history ? jalali_stamp(now) : (history_entry ? history_entry->fetched_at : std::string{});
+            if (plan.fetch_history) {
+                cache_meta["fetched_at"] = jalali_stamp(now);
+            } else if (history_entry) {
+                cache_meta["fetched_at"] = history_entry->fetched_at;
+            } else {
+                cache_meta["fetched_at"] = std::string{};
+            }
 
             if (!adjusted) {
                 return json{
                   {"unadjusted",       view},
-                  {     "cache", cache_meta}
+                  {     "cache", cache_meta},
                 };
             }
             return json{
               {"unadjusted", view},
               {"adjusted", adjust_history_impl(view, pa, sc)},
               {"adjustment_events", json{{"price_adjustments", pa}, {"share_changes", sc}}},
-              {"cache", cache_meta}
+              {"cache", cache_meta},
             };
         }
 
@@ -866,16 +881,16 @@ namespace dana::toolkit::tse {
                 auto const amount = field(row, adjusted);
                 return amount.is_null() ? field(row, raw) : amount;
             };
-            auto closing = [&](json const& row) {
+            auto const closing = [&](json const& row) {
                 return adjusted_or(row, "adj_closing_rial", "closing_rial");
             };
-            auto opening = [&](json const& row) {
+            auto const opening = [&](json const& row) {
                 return adjusted_or(row, "adj_first_rial", "first_rial");
             };
-            auto high = [&](json const& row) {
+            auto const high = [&](json const& row) {
                 return adjusted_or(row, "adj_high_rial", "high_rial");
             };
-            auto low = [&](json const& row) {
+            auto const low = [&](json const& row) {
                 return adjusted_or(row, "adj_low_rial", "low_rial");
             };
 
@@ -900,7 +915,7 @@ namespace dana::toolkit::tse {
             result["closing_rial"] = last;
 
             static constexpr std::array<std::pair<std::string_view, int>, 5> periods{
-              {{"1w", 5}, {"1m", 21}, {"3m", 63}, {"6m", 126}, {"1y", 250}}
+              {{"1w", 5}, {"1m", 21}, {"3m", 63}, {"6m", 126}, {"1y", 250}},
             };
             for (auto const& [label, window] : periods) {
                 result[std::format("change_{}_pct", label)] =
@@ -908,7 +923,7 @@ namespace dana::toolkit::tse {
                     ? round2((last / closes[closes.size() - 1 - static_cast<std::size_t>(window)] - 1.0) * 100.0)
                     : json(nullptr);
             }
-            auto volatility = [&](std::size_t window) -> json {
+            auto const volatility = [&](std::size_t window) -> json {
                 if (closes.size() <= window) {
                     return nullptr;
                 }
@@ -932,9 +947,11 @@ namespace dana::toolkit::tse {
                     continue;
                 }
                 double const previous = closes[i - 1];
-                true_ranges.push_back(std::max({num_or(day_high) - num_or(day_low),
-                                                std::abs(num_or(day_high) - previous),
-                                                std::abs(num_or(day_low) - previous)}));
+                true_ranges.push_back(std::max({
+                  num_or(day_high) - num_or(day_low),
+                  std::abs(num_or(day_high) - previous),
+                  std::abs(num_or(day_low) - previous),
+                }));
             }
             std::optional<double> atr;
             if (true_ranges.size() == 14) {
@@ -991,7 +1008,7 @@ namespace dana::toolkit::tse {
                 ? round1((last - *year_low) / (*year_high - *year_low) * 100.0)
                 : json(nullptr);
 
-            auto drawdown = [&](std::size_t window) -> json {
+            auto const drawdown = [&](std::size_t window) -> json {
                 std::vector<double> values(closes.end() - static_cast<std::ptrdiff_t>(window), closes.end());
                 double              peak  = values.front();
                 double              worst = 0.0;
@@ -1057,14 +1074,14 @@ namespace dana::toolkit::tse {
             averages.reserve(closes.size());
             for (std::size_t i = 0; i < closes.size(); ++i) {
                 if (i + 1 < window) {
-                    averages.push_back(std::nullopt);
+                    averages.emplace_back(std::nullopt);
                     continue;
                 }
                 double sum = 0.0;
                 for (std::size_t j = i + 1 - window; j <= i; ++j) {
                     sum += closes[j];
                 }
-                averages.push_back(sum / static_cast<double>(window));
+                averages.emplace_back(sum / static_cast<double>(window));
             }
             return averages;
         }
@@ -1096,11 +1113,11 @@ namespace dana::toolkit::tse {
         }
 
         [[nodiscard]] json corr_flow(json const& rows, std::size_t start, std::size_t end) {
-            std::size_t sessions = end - start + 1;
-            long long   buy      = 0;
-            long long   sell     = 0;
-            long long   volume   = 0;
-            std::size_t covered  = 0;
+            std::size_t const sessions = end - start + 1;
+            long long         buy      = 0;
+            long long         sell     = 0;
+            long long         volume   = 0;
+            std::size_t       covered  = 0;
             for (std::size_t i = start; i <= end; ++i) {
                 auto const& row        = rows[i];
                 auto const  legal_buy  = field(row, "legal_buy_shares");
@@ -1120,18 +1137,19 @@ namespace dana::toolkit::tse {
                   {      "net_legal_shares", nullptr},
                   {"net_flow_pct_of_volume", nullptr},
                   {         "volume_shares", nullptr},
-                  {     "flow_coverage_pct",     0.0}
+                  {     "flow_coverage_pct",     0.0},
                 };
             }
             long long const net = buy - sell;
             return json{
-              {      "legal_buy_shares",                                  buy                                        },
-              {     "legal_sell_shares",                                                                         sell},
-              {      "net_legal_shares",                                                                          net},
-              {"net_flow_pct_of_volume",
-               volume != 0 ? round2(static_cast<double>(net) / static_cast<double>(volume) * 100.0) : json(nullptr)  },
-              {         "volume_shares",                                                                       volume},
-              {     "flow_coverage_pct", round1(static_cast<double>(covered) / static_cast<double>(sessions) * 100.0)}
+              {"legal_buy_shares", buy},
+              {"legal_sell_shares", sell},
+              {"net_legal_shares", net},
+              {
+               "net_flow_pct_of_volume", volume != 0 ? round2(static_cast<double>(net) / static_cast<double>(volume) * 100.0) : json(nullptr),
+               },
+              {"volume_shares", volume},
+              {"flow_coverage_pct", round1(static_cast<double>(covered) / static_cast<double>(sessions) * 100.0)},
             };
         }
 
@@ -1337,7 +1355,7 @@ namespace dana::toolkit::tse {
                     }
                 }
             }
-            auto share_positive = [](std::vector<double> const& values) -> json {
+            auto const share_positive = [](std::vector<double> const& values) -> json {
                 if (values.empty()) {
                     return nullptr;
                 }
@@ -1350,15 +1368,16 @@ namespace dana::toolkit::tse {
                 return round1(100.0 * static_cast<double>(positive) / static_cast<double>(values.size()));
             };
             return json{
-              {              "uptrend_sessions",          uptrend_sessions                                                },
-              {         "median_forward_60_pct",   forward_60.empty() ? json(nullptr) : round2(median(forward_60) * 100.0)},
-              { "share_positive_forward_60_pct",                                                share_positive(forward_60)},
-              {        "median_forward_250_pct", forward_250.empty() ? json(nullptr) : round2(median(forward_250) * 100.0)},
-              {"share_positive_forward_250_pct",                                               share_positive(forward_250)},
-              { "share_new_high_within_250_pct",
-               uptrend_sessions != 0
-               ? round1(100.0 * static_cast<double>(new_high) / static_cast<double>(uptrend_sessions))
-               : json(nullptr)                                                                                            }
+              {"uptrend_sessions", uptrend_sessions},
+              {"median_forward_60_pct", forward_60.empty() ? json(nullptr) : round2(median(forward_60) * 100.0)},
+              {"share_positive_forward_60_pct", share_positive(forward_60)},
+              {"median_forward_250_pct", forward_250.empty() ? json(nullptr) : round2(median(forward_250) * 100.0)},
+              {"share_positive_forward_250_pct", share_positive(forward_250)},
+              {
+               "share_new_high_within_250_pct", uptrend_sessions != 0
+                  ? round1(100.0 * static_cast<double>(new_high) / static_cast<double>(uptrend_sessions))
+                  : json(nullptr),
+               },
             };
         }
 
@@ -1380,11 +1399,11 @@ namespace dana::toolkit::tse {
             for (auto const& row : rows) {
                 closes.push_back(corr_closing(row));
             }
-            auto                       averages     = corr_ma(closes);
-            auto                       long_average = corr_ma(closes, 200);
+            auto const                 averages     = corr_ma(closes);
+            auto const                 long_average = corr_ma(closes, 200);
             json                       episodes     = json::array();
             std::optional<std::size_t> last_trough;
-            for (std::size_t high : corr_swing_highs(closes)) {
+            for (std::size_t const high : corr_swing_highs(closes)) {
                 if (last_trough && high <= *last_trough + 5) {
                     continue;
                 }
@@ -1475,15 +1494,17 @@ namespace dana::toolkit::tse {
                 }
             }
             return json{
-              {"window",
-               json{{"first", field(rows.front(), "date")},
-                    {"last", field(rows.back(), "date")},
-                    {"sessions", rows.size()}}},
+              {
+               "window", json{
+                  {"first", field(rows.front(), "date")},
+                  {"last", field(rows.back(), "date")},
+                  {"sessions", rows.size()},
+                }, },
               {"flow_from", flow_history_first_date},
               {"corrections", episodes},
               {"consolidations", consolidations},
               {"current", corr_current(rows, closes, averages, long_average)},
-              {"baseline", corr_baseline(closes, averages)}
+              {"baseline", corr_baseline(closes, averages)},
             };
         }
 
@@ -1494,11 +1515,11 @@ namespace dana::toolkit::tse {
             auto const label       = normal(text_of(industry)) + " " + normal(text_of(sub_industry));
             bool const isin_string = isin.is_string();
             bool const has_units   = !units.is_null() && !(units.is_object() && units.empty());
-            if (!isin_string && !has_units && label.find("صندوق") == std::string::npos) {
+            if (!isin_string && !has_units && !label.contains("صندوق")) {
                 return nullptr;
             }
-            bool const fund = (isin_string && isin.get<std::string>().starts_with("IRT")) || has_units ||
-                              label.find("صندوق") != std::string::npos;
+            bool const fund =
+              (isin_string && isin.get<std::string>().starts_with("IRT")) || has_units || label.contains("صندوق");
             return fund;
         }
 
@@ -1537,10 +1558,12 @@ namespace dana::toolkit::tse {
                 }
                 static constexpr std::array<std::pair<std::string_view, std::array<std::string_view, 2>>, 4>
                   alias_table{
-                    {{"pe", {"pe", ""}},
+                    {
+                     {"pe", {"pe", ""}},
                      {"sector_pe", {"sectorPE", ""}},
                      {"share_count", {"shareCount", "zTitad"}},
-                     {"free_float_pct", {"freeFloatPercent", "floatPercent"}}}
+                     {"free_float_pct", {"freeFloatPercent", "floatPercent"}},
+                     },
                 };
                 for (auto const& [key, aliases] : alias_table) {
                     json amount = nullptr;
@@ -1603,7 +1626,7 @@ namespace dana::toolkit::tse {
                 if (!low_week.is_null() || !high_week.is_null()) {
                     result["week_range_rial"] = json{
                       { "low",  low_week},
-                      {"high", high_week}
+                      {"high", high_week},
                     };
                 }
                 auto const low_year  = value_of(row, {"minYear"});
@@ -1611,7 +1634,7 @@ namespace dana::toolkit::tse {
                 if (!low_year.is_null() || !high_year.is_null()) {
                     result["year_range_rial"] = json{
                       { "low",  low_year},
-                      {"high", high_year}
+                      {"high", high_year},
                     };
                 }
                 result["avg_volume_5d_shares"] = value_of(row, {"qTotTran5JAvg"});
@@ -1622,7 +1645,7 @@ namespace dana::toolkit::tse {
                     if (!low_limit.is_null() || !high_limit.is_null()) {
                         result["daily_price_limits_rial"] = json{
                           { "low",  low_limit},
-                          {"high", high_limit}
+                          {"high", high_limit},
                         };
                     }
                 }
@@ -1630,7 +1653,7 @@ namespace dana::toolkit::tse {
                 if (!units.is_null() && num_or(units) != 0.0) {
                     result["fund_units"] = json{
                       {"units", units},
-                      {"date", trade_date(pick(row, {"etfUnitDeven"}))}
+                      {"date", trade_date(pick(row, {"etfUnitDeven"}))},
                     };
                 }
             } catch (error const& exc) {
@@ -1716,7 +1739,7 @@ namespace dana::toolkit::tse {
                 throw error(std::format("No cached {} data and --offline was given", key));
             }
             try {
-                auto payload = fetch();
+                auto payload = std::forward<Fetch>(fetch)();
                 if (!cache_opts.no_cache) {
                     (void) write_part(kind, key, payload);
                 }
@@ -1729,7 +1752,7 @@ namespace dana::toolkit::tse {
             }
         }
 
-        [[nodiscard]] json market_currencies(client& http, cache_options const& cache_opts) {
+        [[nodiscard]] json market_currencies(client const& http, cache_options const& cache_opts) {
             (void) http;
             return cached_json("context", "currencies", cache_opts, currencies_ttl_seconds, [] {
                 ai::http_request request;
@@ -1746,7 +1769,7 @@ namespace dana::toolkit::tse {
                     throw error(std::format("Cannot reach tasnimnews.ir: {}", exc.what()));
                 }
                 auto const response = std::string_view(body);
-                auto       outer    = json::parse(response, nullptr, false);
+                auto const outer    = json::parse(response, nullptr, false);
                 if (outer.is_discarded()) {
                     throw error("Non-JSON output from tasnim currency feed");
                 }
@@ -1762,7 +1785,8 @@ namespace dana::toolkit::tse {
                   "price_dollar_rl", "price_eur", "price_gbp", "price_aed", "price_try", "price_cny", "price_jpy",
                   "price_cad",       "price_aud", "price_chf", "price_sar", "price_kwd", "price_qar", "price_omr",
                   "price_iqd",       "price_afn", "price_sek", "price_dkk", "price_nok", "price_hkd", "price_krw",
-                  "price_myr",       "price_thb", "price_rub", "price_azn", "price_bhd"};
+                  "price_myr",       "price_thb", "price_rub", "price_azn", "price_bhd",
+                };
                 static std::set<std::string> const gold_titles{"geram18", "geram24", "silver_999"};
                 static std::set<std::string> const coin_titles{
                   "sekee",
@@ -1774,7 +1798,8 @@ namespace dana::toolkit::tse {
                   "retail_sekeb",
                   "retail_nim",
                   "retail_rob",
-                  "retail_gerami"};
+                  "retail_gerami",
+                };
                 json currencies = json::array();
                 json gold       = json::array();
                 json coins      = json::array();
@@ -1790,7 +1815,7 @@ namespace dana::toolkit::tse {
                 }
                 return json{
                   {    "source",                                        "tasnimnews.ir/fa/currency"},
-                  {"categories", json{{"currencies", currencies}, {"gold", gold}, {"coins", coins}}}
+                  {"categories", json{{"currencies", currencies}, {"gold", gold}, {"coins", coins}}},
                 };
             });
         }
@@ -1814,7 +1839,7 @@ namespace dana::toolkit::tse {
                     }
                     series.push_back(json{
                       {"year",        number(field(row,   "date"))},
-                      { "pct", round2(num_or(field(row, "value")))}
+                      { "pct", round2(num_or(field(row, "value")))},
                     });
                 }
             }
@@ -1829,7 +1854,7 @@ namespace dana::toolkit::tse {
                 return json{
                   {"source", "World Bank (annual data)"},
                   {"inflation_cpi_annual_pct", world_bank_series(http, "FP.CPI.TOTL.ZG")},
-                  {"gdp_growth_annual_pct", world_bank_series(http, "NY.GDP.MKTP.KD.ZG")}
+                  {"gdp_growth_annual_pct", world_bank_series(http, "NY.GDP.MKTP.KD.ZG")},
                 };
             });
         }
@@ -1858,7 +1883,7 @@ namespace dana::toolkit::tse {
                   {{70, 11}, "avg_individual_sell_volume_3m_shares"},
                   {{74, 11},      "avg_legal_sell_volume_3m_shares"},
                   {{78, 11},            "avg_individual_sellers_3m"},
-                  {{82, 11},                 "avg_legal_sellers_3m"}
+                  {{82, 11},                 "avg_legal_sellers_3m"},
                 };
                 json rows = json::array();
                 for (int attempt = 0; attempt < 3; ++attempt) {
@@ -1938,7 +1963,7 @@ namespace dana::toolkit::tse {
                     }
                     changes.push_back(json{
                       {"ins_code", text_of(pick(row, {"insCode"}))},
-                      {"pct", pct}
+                      {"pct", pct},
                     });
                 }
                 if (changes.empty()) {
@@ -1952,7 +1977,7 @@ namespace dana::toolkit::tse {
                       json{
                         {   "date", trade_date(json(greg))},
                         {"skipped",                skipped},
-                        {"changes",           changes_rows}
+                        {"changes",           changes_rows},
                     });
                 }
             }
@@ -1975,7 +2000,7 @@ namespace dana::toolkit::tse {
                     ++flat;
                 }
                 if (code && text_of(pick(item, {"ins_code"})) == *code) {
-                    own = *pct;
+                    own = pct;
                 }
             }
             if (changes.empty()) {
@@ -2010,7 +2035,7 @@ namespace dana::toolkit::tse {
             static std::vector<std::pair<std::string, std::string>> const components{
               {"32357363984168442", "فولاد"},
               {"46348559193224090", "خودرو"},
-              {"27922860956133067",  "مبین"}
+              {"27922860956133067",  "مبین"},
             };
             json results  = json::array();
             json failures = json::array();
@@ -2018,12 +2043,12 @@ namespace dana::toolkit::tse {
                 try {
                     results.push_back(json{
                       {"symbol", symbol},
-                      {"quote", quote_impl(http, code)}
+                      {"quote", quote_impl(http, code)},
                     });
                 } catch (error const& exc) {
                     failures.push_back(json{
                       {"symbol",     symbol},
-                      { "error", exc.what()}
+                      { "error", exc.what()},
                     });
                 }
             }
@@ -2067,14 +2092,14 @@ namespace dana::toolkit::tse {
             std::sort(ranked.begin(), ranked.end(), [](json const& a, json const& b) {
                 return num_or(field(a, "change_pct")) > num_or(field(b, "change_pct"));
             });
-            auto top = [](std::vector<json> const& list, bool gainers) {
+            auto const top = [](std::vector<json> const& list, bool gainers) {
                 json out = json::array();
                 for (auto const& row : list) {
                     double const pct = num_or(field(row, "change_pct"));
                     if (gainers ? pct > 0.01 : pct < -0.01) {
                         out.push_back(json{
                           {    "symbol", field(row,     "symbol")},
-                          {"change_pct", field(row, "change_pct")}
+                          {"change_pct", field(row, "change_pct")},
                         });
                         if (out.size() >= 3) {
                             break;
@@ -2083,9 +2108,9 @@ namespace dana::toolkit::tse {
                 }
                 return out;
             };
-            std::vector<json> reversed(ranked.rbegin(), ranked.rend());
-            long long         total_volume = 0;
-            long long         total_value  = 0;
+            std::vector<json> const reversed(ranked.rbegin(), ranked.rend());
+            long long               total_volume = 0;
+            long long               total_value  = 0;
             for (auto const& row : traded) {
                 total_volume += static_cast<long long>(num_or(field(row, "volume_shares")));
                 total_value  += static_cast<long long>(num_or(field(row, "value_rial")));
@@ -2095,7 +2120,7 @@ namespace dana::toolkit::tse {
                 if (field(row, "volume_shares").is_null() || num_or(field(row, "volume_shares")) == 0.0) {
                     non_trading.push_back(json{
                       {"symbol", field(row, "symbol")},
-                      { "state", field(row,  "state")}
+                      { "state", field(row,  "state")},
                     });
                 }
             }
@@ -2202,7 +2227,7 @@ namespace dana::toolkit::tse {
                   {     "value",        value_of(row, {"xDrNivJIdx004"})},
                   {"change_pct",        value_of(row,   {"xVarIdxJRfV"})},
                   {    "change",        value_of(row,   {"indexChange"})},
-                  {      "time", trade_time(pick(row,        {"hEven"}))}
+                  {      "time", trade_time(pick(row,        {"hEven"}))},
                 });
             }
             return out;
@@ -2319,7 +2344,8 @@ namespace dana::toolkit::tse {
           "outcome_window_complete",
           "prior_high_raw_rial",
           "low_close_raw_rial",
-          "low_low_raw_rial"};
+          "low_low_raw_rial",
+        };
         inline constexpr std::array<std::string_view, 13> consolidation_columns{
           "start_date",
           "end_date",
@@ -2333,7 +2359,8 @@ namespace dana::toolkit::tse {
           "volume_vs_before_pct",
           "breakout_pct",
           "breakout_date",
-          "breakout_held"};
+          "breakout_held",
+        };
         inline constexpr std::array<std::string_view, 16> current_columns{
           "status",
           "start_date",
@@ -2350,7 +2377,8 @@ namespace dana::toolkit::tse {
           "price_vs_ma_200_pct",
           "prior_high_raw_rial",
           "last_close_raw_rial",
-          "last_low_raw_rial"};
+          "last_low_raw_rial",
+        };
 
         [[nodiscard]] std::vector<std::string> corrections_markdown(json const& value) {
             std::vector<std::string> lines{"", "## Historical corrections / اصلاحات تاریخی"};
@@ -2370,44 +2398,44 @@ namespace dana::toolkit::tse {
               text_of(field(window, "sessions")),
               field_text(value, "flow_from")));
             auto const episodes = field(value, "corrections");
-            lines.push_back("");
+            lines.emplace_back("");
             lines.push_back(std::format("### Corrections ({})", episodes.is_array() ? episodes.size() : 0));
             if (episodes.is_array() && !episodes.empty()) {
-                std::vector<json> rows(episodes.begin(), episodes.end());
-                auto const        block = csv_block(rows, {correction_columns.begin(), correction_columns.end()});
-                lines.push_back("```csv");
+                std::vector<json> const rows(episodes.begin(), episodes.end());
+                auto const              block = csv_block(rows, {correction_columns.begin(), correction_columns.end()});
+                lines.emplace_back("```csv");
                 lines.insert(lines.end(), block.begin(), block.end());
-                lines.push_back("```");
+                lines.emplace_back("```");
             } else {
-                lines.push_back("None met the structural definition in this window.");
+                lines.emplace_back("None met the structural definition in this window.");
             }
             auto const consolidations = field(value, "consolidations");
-            lines.push_back("");
+            lines.emplace_back("");
             lines.push_back(
               std::format("### Consolidations ({})", consolidations.is_array() ? consolidations.size() : 0));
             if (consolidations.is_array() && !consolidations.empty()) {
-                std::vector<json> rows(consolidations.begin(), consolidations.end());
-                auto const        block = csv_block(rows, {consolidation_columns.begin(), consolidation_columns.end()});
-                lines.push_back("```csv");
+                std::vector<json> const rows(consolidations.begin(), consolidations.end());
+                auto const block = csv_block(rows, {consolidation_columns.begin(), consolidation_columns.end()});
+                lines.emplace_back("```csv");
                 lines.insert(lines.end(), block.begin(), block.end());
-                lines.push_back("```");
+                lines.emplace_back("```");
             } else {
-                lines.push_back("None met the structural definition in this window.");
+                lines.emplace_back("None met the structural definition in this window.");
             }
-            lines.push_back("");
-            lines.push_back("### Current episode");
+            lines.emplace_back("");
+            lines.emplace_back("### Current episode");
             auto const current = field(value, "current");
             if (!current.is_null()) {
                 auto const block = csv_block({current}, {current_columns.begin(), current_columns.end()});
-                lines.push_back("```csv");
+                lines.emplace_back("```csv");
                 lines.insert(lines.end(), block.begin(), block.end());
-                lines.push_back("```");
+                lines.emplace_back("```");
             } else {
-                lines.push_back("Not available: the history is too short.");
+                lines.emplace_back("Not available: the history is too short.");
             }
             auto const baseline = field(value, "baseline");
             if (num_or(field(baseline, "uptrend_sessions")) != 0.0) {
-                lines.push_back("");
+                lines.emplace_back("");
                 lines.push_back(std::format(
                   "Baseline over {} uptrend sessions: median forward 60-session return {}% ({}% positive), "
                   "median forward 250-session return {}% ({}% positive), {}% reached a new 60-session high "
@@ -2429,7 +2457,7 @@ namespace dana::toolkit::tse {
             static std::map<std::string, std::string> const labels{
               {    "announcements",        "announcements"},
               {       "financials", "financial statements"},
-              {"portfolio_reports",    "portfolio reports"}
+              {"portfolio_reports",    "portfolio reports"},
             };
             std::vector<std::string> items;
             for (auto it = cache.begin(); it != cache.end(); ++it) {
@@ -2482,10 +2510,10 @@ namespace dana::toolkit::tse {
               {    "name",      ""},
               {    "isin", nullptr},
               {    "flow", nullptr},
-              {  "market", nullptr}
+              {  "market", nullptr},
             };
         }
-        resolve_options options;
+        resolve_options const options;
         try {
             auto const instrument = resolve_one(http, normalized, options);
             return json{
@@ -2494,7 +2522,7 @@ namespace dana::toolkit::tse {
               {"name", field(instrument, "name").is_null() ? json("") : field(instrument, "name")},
               {"isin", field(instrument, "isin")},
               {"flow", field(instrument, "flow")},
-              {"market", field(instrument, "market")}
+              {"market", field(instrument, "market")},
             };
         } catch (ambiguous_error const& exc) {
             throw error(std::format("Expected one exact symbol for '{}'; candidates: {}. Use an insCode if ambiguous",
@@ -2595,7 +2623,7 @@ namespace dana::toolkit::tse {
         auto const change       = number(pick(row, {"indexChange"}));
         auto const equal        = number(pick(row, {"indexEqualWeightedLastValue"}));
         auto const equal_change = number(pick(row, {"indexEqualWeightedChange"}));
-        auto       change_pct   = [](json const& current, json const& delta) -> json {
+        auto const change_pct   = [](json const& current, json const& delta) -> json {
             if (current.is_null() || delta.is_null()) {
                 return nullptr;
             }
@@ -2616,7 +2644,7 @@ namespace dana::toolkit::tse {
           {"trades", number(pick(row, {"marketActivityZTotTran"}))},
           {"volume_shares", number(pick(row, {"marketActivityQTotTran"}))},
           {"value_rial", number(pick(row, {"marketActivityQTotCap"}))},
-          {"state", pick(row, {"marketStateTitle"})}
+          {"state", pick(row, {"marketStateTitle"})},
         };
     }
 
@@ -2655,22 +2683,22 @@ namespace dana::toolkit::tse {
           {"industry", nullptr},
           {"sub_industry", nullptr},
           {"board", nullptr},
-          {"share_count", nullptr}
+          {"share_count", nullptr},
         };
 
         json       errors = json::object();
         std::mutex err_mutex;
         auto       note_error = [&](std::string const& key, std::string const& message) {
-            std::lock_guard lock(err_mutex);
+            std::scoped_lock const lock(err_mutex);
             errors[key] = message;
         };
         std::map<std::string, std::future<json>> futures;
-        auto                                     submit = [&](std::string key, auto fn) {
-            futures.emplace(std::move(key), std::async(std::launch::async, [fn = std::move(fn)]() -> json {
+        auto const                               submit = [&](std::string key, auto fn) {
+            futures.emplace(std::move(key), std::async(std::launch::async, [fn = std::move(fn)] -> json {
                                 return fn();
                             }));
         };
-        auto take = [&](std::string const& key) -> json {
+        auto const take = [&](std::string const& key) -> json {
             auto const it = futures.find(key);
             if (it == futures.end()) {
                 return nullptr;
@@ -2734,7 +2762,7 @@ namespace dana::toolkit::tse {
             for (auto it = updated.begin(); it != updated.end(); ++it) {
                 ident[it.key()] = it.value();
             }
-            for (auto const name : {"symbol", "name", "isin"}) {
+            for (auto const* const name : {"symbol", "name", "isin"}) {
                 if (field(instrument, name).is_null() || field_text(instrument, name).empty()) {
                     output["instrument"][name] = field(ident, name);
                 }
@@ -2751,7 +2779,7 @@ namespace dana::toolkit::tse {
             auto result =
               history_impl(http, code, options.days, options.adjusted, history_errors, options.cache, latest_session);
             if (!history_errors.empty()) {
-                std::lock_guard lock(err_mutex);
+                std::scoped_lock const lock(err_mutex);
                 for (auto it = history_errors.begin(); it != history_errors.end(); ++it) {
                     errors[it.key()] = it.value();
                 }
@@ -2766,7 +2794,7 @@ namespace dana::toolkit::tse {
             auto result =
               info_impl(http, code, ident, quote_snapshot.is_null() ? json::object() : quote_snapshot, local_errors);
             if (!local_errors.empty()) {
-                std::lock_guard lock(err_mutex);
+                std::scoped_lock const lock(err_mutex);
                 for (auto it = local_errors.begin(); it != local_errors.end(); ++it) {
                     errors[it.key()] = it.value();
                 }
@@ -2795,9 +2823,9 @@ namespace dana::toolkit::tse {
                   options.adjusted
                     ? corrections_impl(rows)
                     : json{
-                        {"note",
-                         "corrections need split/dividend-adjusted prices: run without "
-                         "--unadjusted"}
+                        {
+                         "note", "corrections need split/dividend-adjusted prices: run without "
+                          "--unadjusted", },
                 };
             }
         }
@@ -2864,7 +2892,8 @@ namespace dana::toolkit::tse {
                       field(data, "market_session_open").is_boolean() && field(data, "market_session_open").get<bool>()
                         ? "True"
                         : "False"),
-          "Prices and traded value are in rial, not toman. Missing values are unknown, not zero."};
+          "Prices and traded value are in rial, not toman. Missing values are unknown, not zero.",
+        };
         if (auto const cache = field(data, "cache"); cache.is_object()) {
             auto const source = field_text(cache, "source");
             auto const newest = field_text(cache, "newest_date");
@@ -2890,22 +2919,22 @@ namespace dana::toolkit::tse {
            {"Technicals / تحلیل تکنیکال", "technicals"},
            {"Fundamentals / اطلاعات بنیادی", "fundamentals"},
            {"Codal / اطلاعیه‌ها و صورت‌های مالی", "codal"},
-           }
+           },
         };
         for (auto const& [heading, key] : sections) {
             auto const value = field(data, key);
             if (value.is_null()) {
                 continue;
             }
-            lines.push_back("");
+            lines.emplace_back("");
             lines.push_back(std::format("## {}", heading));
             if (key == "codal" && value.is_object()) {
                 auto const cache_lines = codal_cache_lines(field(value, "cache"));
                 lines.insert(lines.end(), cache_lines.begin(), cache_lines.end());
             }
-            lines.push_back("```json");
+            lines.emplace_back("```json");
             lines.push_back(json_compact(value));
-            lines.push_back("```");
+            lines.emplace_back("```");
         }
         auto const hist = field(data, "history");
         if (!hist.is_null()) {
@@ -2931,19 +2960,22 @@ namespace dana::toolkit::tse {
                       "corporate_action",
                       "volume_shares",
                       "value_rial",
-                      "trade_count"};
+                      "trade_count",
+                    };
                     rows.assign(adjusted_rows.begin(), adjusted_rows.end());
                     heading = "## Price history / تاریخچه قیمت";
                 } else {
-                    columns               = {"date",
-                                             "first_rial",
-                                             "high_rial",
-                                             "low_rial",
-                                             "closing_rial",
-                                             "last_rial",
-                                             "volume_shares",
-                                             "value_rial",
-                                             "trade_count"};
+                    columns = {
+                      "date",
+                      "first_rial",
+                      "high_rial",
+                      "low_rial",
+                      "closing_rial",
+                      "last_rial",
+                      "volume_shares",
+                      "value_rial",
+                      "trade_count",
+                    };
                     auto const unadjusted = field(hist, "unadjusted");
                     rows.assign(unadjusted.begin(), unadjusted.end());
                     heading = "## Price history / تاریخچه قیمت (بدون تعدیل)";
@@ -2951,12 +2983,12 @@ namespace dana::toolkit::tse {
                 for (auto const name : client_type_history_fields) {
                     columns.emplace_back(name);
                 }
-                lines.push_back("");
+                lines.emplace_back("");
                 lines.push_back(heading);
-                lines.push_back("```csv");
+                lines.emplace_back("```csv");
                 auto const block = csv_block(rows, columns);
                 lines.insert(lines.end(), block.begin(), block.end());
-                lines.push_back("```");
+                lines.emplace_back("```");
                 auto const events = field(hist, "adjustment_events");
                 auto const pa     = field(events, "price_adjustments");
                 auto const sc     = field(events, "share_changes");
@@ -2966,51 +2998,55 @@ namespace dana::toolkit::tse {
                         event_rows.push_back(json{
                           {"date", field(a, "date")},
                           {"type", "price_adjustment"},
-                          {"details",
-                           std::format("adj_ratio={:.4f} (pClosing_adj={}, pClosing_raw={})",
+                          {
+                           "details", std::format("adj_ratio={:.4f} (pClosing_adj={}, pClosing_raw={})",
                            num_or(field(a, "adj_ratio")),
                            text_of(field(a, "pClosing_adj")),
-                           text_of(field(a, "pClosing_raw")))}
+                           text_of(field(a, "pClosing_raw"))),
+                           },
                         });
                     }
                     for (auto const& s : sc) {
                         event_rows.push_back(json{
                           {"date", field(s, "date")},
                           {"type", "share_change"},
-                          {"details",
-                           std::format("ratio={:.4f} (old={:.0f}, new={:.0f})",
+                          {
+                           "details", std::format("ratio={:.4f} (old={:.0f}, new={:.0f})",
                            num_or(field(s, "ratio")),
                            num_or(field(s, "old_shares")),
-                           num_or(field(s, "new_shares")))}
+                           num_or(field(s, "new_shares"))),
+                           },
                         });
                     }
-                    lines.push_back("");
-                    lines.push_back("## Corporate action events / رویدادهای اقدامات شرکتی");
-                    lines.push_back("```csv");
+                    lines.emplace_back("");
+                    lines.emplace_back("## Corporate action events / رویدادهای اقدامات شرکتی");
+                    lines.emplace_back("```csv");
                     auto const block2 = csv_block(event_rows, {"date", "type", "details"});
                     lines.insert(lines.end(), block2.begin(), block2.end());
-                    lines.push_back("```");
+                    lines.emplace_back("```");
                 }
             } else {
-                columns = {"date",
-                           "first_rial",
-                           "high_rial",
-                           "low_rial",
-                           "closing_rial",
-                           "last_rial",
-                           "volume_shares",
-                           "value_rial",
-                           "trade_count"};
+                columns = {
+                  "date",
+                  "first_rial",
+                  "high_rial",
+                  "low_rial",
+                  "closing_rial",
+                  "last_rial",
+                  "volume_shares",
+                  "value_rial",
+                  "trade_count",
+                };
                 for (auto const name : client_type_history_fields) {
                     columns.emplace_back(name);
                 }
                 rows.assign(hist.begin(), hist.end());
-                lines.push_back("");
-                lines.push_back("## Price history / تاریخچه قیمت (unadjusted)");
-                lines.push_back("```csv");
+                lines.emplace_back("");
+                lines.emplace_back("## Price history / تاریخچه قیمت (unadjusted)");
+                lines.emplace_back("```csv");
                 auto const block = csv_block(rows, columns);
                 lines.insert(lines.end(), block.begin(), block.end());
-                lines.push_back("```");
+                lines.emplace_back("```");
             }
         }
         if (!field(data, "corrections").is_null()) {
@@ -3019,11 +3055,11 @@ namespace dana::toolkit::tse {
         }
         auto const errors = field(data, "errors");
         if (errors.is_object() && !errors.empty()) {
-            lines.push_back("");
-            lines.push_back("## Missing or failed sources / داده‌های ناموجود");
-            lines.push_back("```json");
+            lines.emplace_back("");
+            lines.emplace_back("## Missing or failed sources / داده‌های ناموجود");
+            lines.emplace_back("```json");
             lines.push_back(json_compact(errors));
-            lines.push_back("```");
+            lines.emplace_back("```");
         }
         std::string out;
         for (std::size_t i = 0; i < lines.size(); ++i) {
@@ -3049,7 +3085,7 @@ namespace dana::toolkit::tse {
         } else {
             stale = fetched.empty() ? "" : "?";
         }
-        auto        note = field_text(meta, "note");
+        auto const  note = field_text(meta, "note");
         std::string collapsed;
         bool        in_space = false;
         for (char const c : note) {
@@ -3068,12 +3104,14 @@ namespace dana::toolkit::tse {
         std::vector<std::string> bits;
         for (auto const& [value, label] :
              std::array<std::pair<json, std::string_view>, 6>{
-               {{field(meta, "symbol"), ""},
+               {
+                {field(meta, "symbol"), ""},
                 {field(meta, "name"), ""},
                 {field(meta, "isin"), "ISIN "},
                 {field(meta, "ins_code"), "insCode "},
                 {field(meta, "market"), ""},
-                {field(meta, "source"), "source: "}}
+                {field(meta, "source"), "source: "},
+                },
         })
         {
             if (!value.is_null() && !text_of(value).empty()) {
@@ -3098,7 +3136,8 @@ namespace dana::toolkit::tse {
             json doc;
             try {
                 if (path == "-") {
-                    std::string input((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
+                    std::string const input((std::istreambuf_iterator<char>(std::cin)),
+                                            std::istreambuf_iterator<char>());
                     doc = json::parse(input);
                 } else {
                     std::ifstream stream(path);

@@ -109,8 +109,9 @@ namespace dana::tui::acp {
         std::optional<std::string> new_session(
           std::string const& cwd,
           std::string&       error,
-          std::string const& agent = {},
-          std::string*       model = nullptr);
+          std::string const& agent             = {},
+          std::string*       model             = nullptr,
+          bool               continue_terminal = false);
         bool
         load_session(std::string const& id, std::string const& cwd, std::string& error, std::string const& agent = {});
         // Restore a session's state without replaying its history (the TUI already

@@ -82,7 +82,7 @@ namespace dana::tui {
                     bool const last_flex = index + 1 == count;
                     height               = last_flex ? std::max(0, inner.y + inner.h - y) : share;
                 }
-                layout(child, rect{inner.x, y, inner.w, std::max(0, height)});
+                layout(child, rect{.x = inner.x, .y = y, .w = inner.w, .h = std::max(0, height)});
                 y += height;
                 ++index;
             }
@@ -109,7 +109,7 @@ namespace dana::tui {
                 bool const last_flex = index + 1 == count;
                 width                = last_flex ? std::max(0, inner.x + inner.w - x) : share;
             }
-            layout(child, rect{x, inner.y, std::max(0, width), inner.h});
+            layout(child, rect{.x = x, .y = inner.y, .w = std::max(0, width), .h = inner.h});
             x += width;
             ++index;
         }
@@ -137,7 +137,7 @@ namespace dana::tui {
             target.vline(x + w - 1, y + 1, h - 2, U'│', st);
 
             if (!node.title.empty() && w > 4) {
-                std::string label = " " + node.title + " ";
+                std::string const label = " " + node.title + " ";
                 target.text(x + 1, y, label, st, w - 2);
             }
         }
@@ -152,14 +152,11 @@ namespace dana::tui {
             if (node.bottom) {
                 start = std::max(0, static_cast<int>(lines.size()) - node.r.h - node.scroll);
             }
-            if (start < 0) {
-                start = 0;
-            }
+            start = std::max(0, start);
 
             int row   = node.r.y;
             int drawn = 0;
-            for (std::size_t index = static_cast<std::size_t>(start); index < lines.size() && drawn < node.r.h; ++index)
-            {
+            for (auto index = static_cast<std::size_t>(start); index < lines.size() && drawn < node.r.h; ++index) {
                 int column = node.r.x;
                 for (auto const& span : lines[index].spans) {
                     if (column >= node.r.x + node.r.w) {

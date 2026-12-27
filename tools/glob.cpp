@@ -111,10 +111,10 @@ namespace dana {
             return kept;
         }
 
-        void complete_glob(completion_request const& req, std::ostream& os) {
+        void complete_glob(completion_request const& req, std::ostream& out) {
             auto const* desc = find_tool("glob");
             if (desc != nullptr && desc->input.has_value()) {
-                schema::complete(*desc->input, req, os);
+                schema::complete(*desc->input, req, out);
             }
         }
 
@@ -133,36 +133,34 @@ namespace dana {
               });
         }
 
-    } // namespace
-
-    static node_task execute_glob() {
-        file_filter const filter = file_filter::from(context.prior(), context.env());
-        glob_options      opts   = parse_glob();
-        if (opts.path.empty()) {
-            opts.path = filter.has_root() ? filter.root().string() : ".";
-        }
-        std::string out = run_glob(opts, filter);
-
-        if (opts.head > 0) {
-            std::size_t lines = 0;
-            std::size_t cut   = out.size();
-            for (std::size_t i = 0; i < out.size(); ++i) {
-                if (out[i] != '\n') {
-                    continue;
-                }
-                if (++lines >= opts.head) {
-                    cut = i + 1;
-                    break;
-                }
+        static node_task execute_glob() {
+            file_filter const filter = file_filter::from(context.prior(), context.env());
+            glob_options      opts   = parse_glob();
+            if (opts.path.empty()) {
+                opts.path = filter.has_root() ? filter.root().string() : ".";
             }
-            out.resize(cut);
-        }
-        co_yield out;
-    }
+            std::string out = run_glob(opts, filter);
 
-    static std::string render_help_glob() {
-        std::string out;
-        out += R"EOF(Usage: prompt glob [--path DIR] [--head N] [PATTERN]
+            if (opts.head > 0) {
+                std::size_t lines = 0;
+                std::size_t cut   = out.size();
+                for (std::size_t i = 0; i < out.size(); ++i) {
+                    if (out[i] != '\n') {
+                        continue;
+                    }
+                    if (++lines >= opts.head) {
+                        cut = i + 1;
+                        break;
+                    }
+                }
+                out.resize(cut);
+            }
+            co_yield out;
+        }
+
+        static std::string render_help_glob() {
+            std::string out;
+            out += R"EOF(Usage: prompt glob [--path DIR] [--head N] [PATTERN]
 
 List the files matching PATTERN, sorted by path, using ripgrep (`rg --files -g`)
 and falling back to `find`. With no PATTERN every file is listed. Paths are
@@ -175,9 +173,10 @@ Examples:
   prompt glob --head 50
 
 )EOF";
-        out += schema::render_options(glob_schema());
-        return out;
-    }
+            out += schema::render_options(glob_schema());
+            return out;
+        }
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp). The summary is a

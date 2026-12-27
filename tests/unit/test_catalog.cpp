@@ -37,8 +37,8 @@ namespace {
     }
 
     std::optional<std::filesystem::path> resolve_existing(std::string_view wanted) {
-        std::filesystem::path const path{std::string(wanted)};
-        std::error_code             ec;
+        std::filesystem::path path{std::string(wanted)};
+        std::error_code       ec;
         if (std::filesystem::is_regular_file(path, ec) || std::filesystem::is_directory(path, ec)) {
             return path;
         }
@@ -55,7 +55,7 @@ namespace {
         }
 
         [[nodiscard]] basic_context make(dana::access granted = dana::access::all) {
-            return basic_context("test", {}, prior, env, in, {}, 0, {}, nullptr, std::nullopt, granted);
+            return {"test", {}, prior, env, in, {}, 0, {}, nullptr, std::nullopt, granted};
         }
 
         [[nodiscard]] catalog_context context(dana::access granted = dana::access::all) {
@@ -69,8 +69,8 @@ namespace {
 
         template <typename Fn>
         decltype(auto) with_context(dana::access granted, Fn&& fn) {
-            auto                c = make(granted);
-            dana::dynamic_scope scope{c};
+            auto                      c = make(granted);
+            dana::dynamic_scope const scope{c};
             return std::forward<Fn>(fn)();
         }
 
@@ -142,7 +142,7 @@ namespace {
     void test_capability_filters_catalog() {
         fixture ctx;
 
-        auto read_names =
+        auto const read_names =
           [&](dana::access granted, std::vector<std::string> args = {"--for", "chat", "--format", "names"}) {
               text::string_views const views(args);
               return ctx.with_context(granted, [&] {
@@ -199,7 +199,7 @@ namespace {
         call.id    = "call_0";
         call.name  = "read";
         call.input = {
-          {"file", path.string()}
+          {"file", path.string()},
         };
 
         tool_execute_options opts;
@@ -237,7 +237,7 @@ namespace {
 
         // A tool never advertised is not rejected by the snapshot: it still goes
         // through the executor (and its policy allow rule).
-        catalog_snapshot empty;
+        catalog_snapshot const empty;
         opts.snapshot       = &empty;
         auto const open_res = ctx.with_context([&] {
             return execute_tool(call, ctx.context(), opts);
@@ -263,7 +263,7 @@ namespace {
         tidy_call.id    = "call_2";
         tidy_call.name  = "clang-tidy";
         tidy_call.input = {
-          {"FILE", path.string()}
+          {"FILE", path.string()},
         };
         auto const tidy_res = plain.with_context([&] {
             return execute_tool(tidy_call, plain.context(), direct);
@@ -305,7 +305,7 @@ namespace {
         call.id    = "call_0";
         call.name  = "read";
         call.input = {
-          {"file", path.string()}
+          {"file", path.string()},
         };
 
         tool_execute_options opts;

@@ -48,7 +48,7 @@ namespace dana {
                 }
                 m_callbacks.clear();
             }
-            for (auto& callback : callbacks) {
+            for (auto const& callback : callbacks) {
                 if (callback) {
                     callback();
                 }
@@ -102,7 +102,7 @@ namespace dana {
                 }
                 m_callbacks.clear();
             }
-            for (auto& callback : callbacks) {
+            for (auto const& callback : callbacks) {
                 if (callback) {
                     callback();
                 }
@@ -136,7 +136,7 @@ namespace dana {
             }
         }
 
-        [[nodiscard]] std::size_t on_cancel(std::function<void()> callback) const {
+        [[nodiscard]] std::size_t on_cancel(std::function<void()> const& callback) const {
             if (m_state == nullptr) {
                 if (callback && interrupt_requested()) {
                     callback();
@@ -188,9 +188,9 @@ namespace dana {
       public:
         cancel_subscription() = default;
 
-        cancel_subscription(cancel_token token, std::function<void()> callback)
+        cancel_subscription(cancel_token token, std::function<void()> const& callback)
           : m_token(std::move(token)),
-            m_id(m_token.on_cancel(std::move(callback))) {}
+            m_id(m_token.on_cancel(callback)) {}
 
         cancel_subscription(cancel_subscription const&)            = delete;
         cancel_subscription& operator=(cancel_subscription const&) = delete;

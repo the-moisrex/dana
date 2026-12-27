@@ -6,13 +6,13 @@
 namespace dana {
 
     std::string file_key(std::filesystem::path const& path) {
-        std::error_code ec;
-        auto const      canonical = std::filesystem::weakly_canonical(path, ec);
-        if (!ec) {
+        std::error_code error;
+        auto const      canonical = std::filesystem::weakly_canonical(path, error);
+        if (!error) {
             return canonical.string();
         }
-        auto const absolute = std::filesystem::absolute(path, ec);
-        if (!ec) {
+        auto const absolute = std::filesystem::absolute(path, error);
+        if (!error) {
             return absolute.lexically_normal().string();
         }
         return path.lexically_normal().string();

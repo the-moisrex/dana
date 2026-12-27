@@ -14,6 +14,7 @@
 #include <ctime>
 #include <format>
 #include <limits>
+#include <ranges>
 #include <regex>
 #include <string>
 #include <string_view>
@@ -22,8 +23,6 @@
 namespace dana::toolkit::tse {
 
     namespace {
-
-        using dana::text::is_space;
 
         using dana::text::trim_view;
 
@@ -103,8 +102,8 @@ namespace dana::toolkit::tse {
         }
 
         [[nodiscard]] std::tm tehran_tm(std::int64_t unix_seconds) noexcept {
-            std::time_t const shifted = static_cast<std::time_t>(unix_seconds + 3LL * 3600 + 30LL * 60);
-            std::tm           out{};
+            auto const shifted = static_cast<std::time_t>(unix_seconds + 3LL * 3600 + 30LL * 60);
+            std::tm    out{};
             ::gmtime_r(&shifted, &out);
             return out;
         }
@@ -112,8 +111,8 @@ namespace dana::toolkit::tse {
         [[nodiscard]] std::int64_t days_from_civil(int year, int month, int day) noexcept {
             year                -= month <= 2 ? 1 : 0;
             long long const era  = (year >= 0 ? year : year - 399) / 400;
-            unsigned const  yoe  = static_cast<unsigned>(year - era * 400);
-            unsigned const  doy  = static_cast<unsigned>((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1);
+            auto const      yoe  = static_cast<unsigned>(year - era * 400);
+            auto const      doy  = static_cast<unsigned>((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1);
             unsigned const  doe  = yoe * 365 + yoe / 4 - yoe / 100 + doy;
             return static_cast<std::int64_t>(era) * 146'097 + static_cast<std::int64_t>(doe) - 719'468;
         }
@@ -151,15 +150,9 @@ namespace dana::toolkit::tse {
             if (!levels.is_array()) {
                 return false;
             }
-            for (auto const& level : levels) {
-                if (!level.is_object()) {
-                    continue;
-                }
-                if (!pick(level, {"qmd", "qmo", "pmd", "pmo"}).is_null()) {
-                    return true;
-                }
-            }
-            return false;
+            return std::ranges::any_of(levels, [](json const& level) {
+                return level.is_object() && !pick(level, {"qmd", "qmo", "pmd", "pmo"}).is_null();
+            });
         }
 
     } // namespace
@@ -244,15 +237,15 @@ namespace dana::toolkit::tse {
         if (value.is_number_float()) {
             double const d = value.get<double>();
             if (std::isfinite(d) && std::floor(d) == d && std::abs(d) < 9.2e18) {
-                return json(static_cast<long long>(d));
+                return {static_cast<long long>(d)};
             }
             return value;
         }
         if (!value.is_string()) {
             return nullptr;
         }
-        std::string text = normal(value.get<std::string>());
-        std::string cleaned;
+        std::string const text = normal(value.get<std::string>());
+        std::string       cleaned;
         cleaned.reserve(text.size());
         for (char const c : text) {
             if (c == ',' || c == ' ') {
@@ -279,7 +272,7 @@ namespace dana::toolkit::tse {
         if (!stripped.empty() && stripped.front() == '+') {
             stripped.erase(stripped.begin());
         }
-        if (stripped.find('.') != std::string::npos) {
+        if (stripped.contains('.')) {
             double parsed = 0.0;
             if (!parse_double(stripped, parsed)) {
                 return nullptr;
@@ -357,11 +350,11 @@ namespace dana::toolkit::tse {
     }
 
     json jint(long long value) {
-        return json(value);
+        return {value};
     }
 
     json jnum(double value) {
-        return json(value);
+        return {value};
     }
 
     double round_to(double value, int digits) {
@@ -406,7 +399,7 @@ namespace dana::toolkit::tse {
             jm = static_cast<int>(7 + (days - 186) / 30);
             jd = static_cast<int>(1 + (days - 186) % 30);
         }
-        return {static_cast<int>(jy), jm, jd};
+        return {.year = static_cast<int>(jy), .month = jm, .day = jd};
     }
 
     gdate jalali_to_gregorian(int jy, int jm, int jd) noexcept {
@@ -444,7 +437,7 @@ namespace dana::toolkit::tse {
             gd -= limit;
             ++gm;
         }
-        return {static_cast<int>(gy), gm, gd};
+        return {.year = static_cast<int>(gy), .month = gm, .day = gd};
     }
 
     std::string jalali_day(std::int64_t unix_seconds) {
@@ -503,7 +496,7 @@ namespace dana::toolkit::tse {
             return std::nullopt;
         }
         static std::regex const jalali_re(R"(^(\d{4})/(\d{2})/(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$)");
-        std::string             owned(trimmed);
+        std::string const       owned(trimmed);
         std::smatch             match;
         if (std::regex_match(owned, match, jalali_re)) {
             auto const g =
@@ -528,7 +521,7 @@ namespace dana::toolkit::tse {
         if (zone == "Z" || zone == "z") {
             return seconds;
         }
-        int         sign    = zone[0] == '-' ? -1 : 1;
+        int const   sign    = zone[0] == '-' ? -1 : 1;
         int         hours   = 0;
         int         minutes = 0;
         std::string digits;
@@ -564,7 +557,7 @@ namespace dana::toolkit::tse {
         request.url     = url;
         request.headers = {
           {"User-Agent", std::string(user_agent)},
-          {    "Accept",     std::string(accept)}
+          {    "Accept",     std::string(accept)},
         };
         request.timeout_seconds = 30;
         request.retries         = 2;
@@ -574,14 +567,11 @@ namespace dana::toolkit::tse {
                 throw error(std::format("Response too large: {}", url));
             }
             auto const host = host_of(url);
-            if (response.body.find("تأیید کاربر") != std::string::npos ||
-                response.body.find("تایید کاربر") != std::string::npos)
-            {
+            if (response.body.contains("تأیید کاربر") || response.body.contains("تایید کاربر")) {
                 throw error(std::format("{} requires browser verification; try again later", host));
             }
-            if (response.body.find("دسترسی شما") != std::string::npos ||
-                response.body.find("مسدود") != std::string::npos ||
-                response.body.find("General Error Detected") != std::string::npos)
+            if (response.body.contains("دسترسی شما") || response.body.contains("مسدود") ||
+                response.body.contains("General Error Detected"))
             {
                 throw error(std::format("Access blocked by {}; try an Iranian IP without a VPN", host));
             }
@@ -694,7 +684,7 @@ namespace dana::toolkit::tse {
               {"name", normal(scalar_text(pick(row, {"lvc", "lVal30"})))},
               {"isin", isin},
               {"flow", nullptr},
-              {"market", nullptr}
+              {"market", nullptr},
             };
         }
         return nullptr;
@@ -725,7 +715,7 @@ namespace dana::toolkit::tse {
               {    "name", normal(scalar_text(pick(row,              {"lVal30"})))},
               {    "isin",                    pick(row,                 {"cIsin"})},
               {    "flow",                value_of(row,                  {"flow"})},
-              {  "market",                    pick(row,             {"flowTitle"})}
+              {  "market",                    pick(row,             {"flowTitle"})},
             });
         }
         return out;

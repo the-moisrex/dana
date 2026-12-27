@@ -50,7 +50,7 @@ namespace {
         cache.rows = tse::json::array();
         for (std::size_t i = 0; i < rows; ++i) {
             cache.rows.push_back(tse::json{
-              {"date", newest}
+              {"date", newest},
             });
         }
         cache.newest_date            = std::move(newest);
@@ -121,7 +121,7 @@ namespace {
         check(!tse::cache_read(path).has_value(), "missing file reads as empty");
         check(tse::cache_write(path,
                                tse::json{
-                                 {"rows", tse::json::array()}
+                                 {"rows", tse::json::array()},
         }),
               "cache write succeeds");
 

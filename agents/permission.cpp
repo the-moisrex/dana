@@ -16,7 +16,8 @@ namespace dana::agents {
         std::vector<permission::rule> grants;
         grants.reserve(saved.size());
         for (auto const& record : saved) {
-            grants.push_back({record.action, record.resource, permission::effect::allow});
+            grants.push_back(
+              {.action = record.action, .resource = record.resource, .verdict = permission::effect::allow});
         }
         auto base = permission::default_agent_policy();
 

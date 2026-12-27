@@ -41,15 +41,15 @@ namespace dana::cpp_core {
 
                 std::size_t   length = 0;
                 std::uint32_t point  = 0;
-                if ((lead & 0xE0) == 0xC0) {
+                if ((static_cast<unsigned>(lead) & 0xE0U) == 0xC0U) {
                     length = 2;
-                    point  = lead & 0x1FU;
-                } else if ((lead & 0xF0) == 0xE0) {
+                    point  = static_cast<unsigned>(lead) & 0x1FU;
+                } else if ((static_cast<unsigned>(lead) & 0xF0U) == 0xE0U) {
                     length = 3;
-                    point  = lead & 0x0FU;
-                } else if ((lead & 0xF8) == 0xF0) {
+                    point  = static_cast<unsigned>(lead) & 0x0FU;
+                } else if ((static_cast<unsigned>(lead) & 0xF8U) == 0xF0U) {
                     length = 4;
-                    point  = lead & 0x07U;
+                    point  = static_cast<unsigned>(lead) & 0x07U;
                 } else {
                     return false;
                 }
@@ -59,10 +59,10 @@ namespace dana::cpp_core {
                 }
                 for (std::size_t k = 1; k < length; ++k) {
                     auto const next = static_cast<std::uint8_t>(text[i + k]);
-                    if ((next & 0xC0) != 0x80) {
+                    if ((static_cast<unsigned>(next) & 0xC0U) != 0x80U) {
                         return false;
                     }
-                    point = (point << 6U) | (next & 0x3FU);
+                    point = (point << 6U) | (static_cast<unsigned>(next) & 0x3FU);
                 }
 
                 if ((length == 2 && point < 0x80) || (length == 3 && point < 0x800) ||

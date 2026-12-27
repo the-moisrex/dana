@@ -94,8 +94,7 @@ namespace dana {
 
     // ---- event_loop_executor ----------------------------------------------
 
-    event_loop_executor::event_loop_executor() {
-        m_epoll_fd = ::epoll_create1(EPOLL_CLOEXEC);
+    event_loop_executor::event_loop_executor() : m_epoll_fd(::epoll_create1(EPOLL_CLOEXEC)) {
         if (m_epoll_fd < 0) {
             throw std::runtime_error(std::string("epoll_create1: ") + std::strerror(errno));
         }
@@ -118,7 +117,7 @@ namespace dana {
     }
 
     event_loop_executor::~event_loop_executor() {
-        for (auto& child : m_children) {
+        for (auto const& child : m_children) {
             if (child.pidfd >= 0) {
                 ::close(child.pidfd);
             }
@@ -131,7 +130,7 @@ namespace dana {
         }
     }
 
-    void event_loop_executor::wake() {
+    void event_loop_executor::wake() const {
         if (m_wake_fd < 0) {
             return;
         }
@@ -140,7 +139,7 @@ namespace dana {
         (void) rc;
     }
 
-    void event_loop_executor::drain_wake() {
+    void event_loop_executor::drain_wake() const {
         std::uint64_t value = 0;
         while (::read(m_wake_fd, &value, sizeof(value)) > 0) {}
     }
@@ -273,7 +272,7 @@ namespace dana {
                   });
                 return;
             }
-            auto callback = std::move(it->callback);
+            auto const callback = std::move(it->callback);
             m_children.erase(it);
             if (callback) {
                 callback();
@@ -305,7 +304,7 @@ namespace dana {
                 ++it;
             }
         }
-        for (auto& callback : due) {
+        for (auto const& callback : due) {
             if (callback) {
                 callback();
             }

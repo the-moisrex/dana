@@ -20,7 +20,7 @@ namespace {
 } // namespace
 
 int main(int argc, char** argv) {
-    std::signal(SIGPIPE, SIG_DFL);
+    (void) std::signal(SIGPIPE, SIG_DFL);
 
     std::string              command = argc > 0 ? std::string(base_name(argv[0])) : "ai.cli";
     std::vector<std::string> args;
@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
                  "       ai.keys [PROVIDER...]\n"
                  "       ai.debate PROVIDER... [OPTIONS] [PROMPT...]\n"
                  "Providers:";
-    for (auto* instance : dana::ai::all_providers()) {
+    for (auto const* instance : dana::ai::all_providers()) {
         std::cerr << ' ' << instance->info().name;
     }
     std::cerr << '\n';

@@ -58,17 +58,18 @@ namespace {
         check(positional.error.empty(), "param: no error");
         check(same(positional.storage, {"prompt", ".note", "hi world dseek"}), "param: positional + default");
 
-        auto const named = expand(
-          {"prompt",
-           ".func",
-           "greet(who,ai=dseek)",
-           ".note",
-           "hi {who} {ai}",
-           ".end",
-           ".greet",
-           "--ai",
-           "grok",
-           "bob"});
+        auto const named = expand({
+          "prompt",
+          ".func",
+          "greet(who,ai=dseek)",
+          ".note",
+          "hi {who} {ai}",
+          ".end",
+          ".greet",
+          "--ai",
+          "grok",
+          "bob",
+        });
         check(named.error.empty(), "param: named flag binds by name, positional fills the rest");
         check(same(named.storage, {"prompt", ".note", "hi bob grok"}), "param: named + positional");
     }

@@ -34,8 +34,8 @@ namespace {
 
     void reset_store() {
         auto const      dir = scratch();
-        std::error_code ec;
-        std::filesystem::remove_all(dir, ec);
+        std::error_code error;
+        std::filesystem::remove_all(dir, error);
         ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
     }
 

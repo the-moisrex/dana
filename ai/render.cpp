@@ -63,7 +63,7 @@ namespace dana::ai {
         enum struct [[nodiscard]] inline_style : std::uint8_t {
             bold,
             italic,
-            strike
+            strike,
         };
 
         std::string_view code_for(inline_style style) {
@@ -76,7 +76,7 @@ namespace dana::ai {
         }
 
         void append_styles(std::string& out, std::vector<inline_style> const& stack) {
-            for (auto style : stack) {
+            for (auto const style : stack) {
                 out.append(code_for(style));
             }
         }
@@ -86,7 +86,7 @@ namespace dana::ai {
         std::string style_inline(std::string_view text) {
             std::string               out;
             std::vector<inline_style> stack;
-            auto                      reapply = [&] {
+            auto const                reapply = [&] {
                 append_styles(out, stack);
             };
             std::size_t index = 0;
@@ -199,9 +199,9 @@ namespace dana::ai {
     renderer::renderer(render_options const& options, writer out, writer err)
       : m_options(options),
         m_out(std::move(out)),
-        m_err(std::move(err)) {
-        m_tty     = m_options.force_tty || stdout_is_tty();
-        m_err_tty = m_options.force_tty || stderr_is_tty();
+        m_err(std::move(err)),
+        m_tty(m_options.force_tty || stdout_is_tty()),
+        m_err_tty(m_options.force_tty || stderr_is_tty()) {
         if (env::exists("NO_COLOR")) {
             m_options.color = false;
         }
@@ -315,7 +315,7 @@ namespace dana::ai {
             if (newline == std::string::npos) {
                 break;
             }
-            std::string line = m_line_buffer.substr(0, newline);
+            std::string const line = m_line_buffer.substr(0, newline);
             m_line_buffer.erase(0, newline + 1);
             write_out(style_line(line));
             write_out("\n");
@@ -323,8 +323,8 @@ namespace dana::ai {
     }
 
     std::string renderer::style_line(std::string_view line) {
-        std::string_view trimmed = lstrip_view(line);
-        bool const       fence   = starts_with(trimmed, "```") || starts_with(trimmed, "~~~");
+        std::string_view const trimmed = lstrip_view(line);
+        bool const             fence   = starts_with(trimmed, "```") || starts_with(trimmed, "~~~");
         if (fence) {
             m_in_code_fence = !m_in_code_fence;
             if (m_options.color) {
@@ -360,7 +360,7 @@ namespace dana::ai {
         if (trimmed.size() >= 3 && (trimmed[0] == '-' || trimmed[0] == '*' || trimmed[0] == '_')) {
             char const mark = trimmed[0];
             bool       rule = true;
-            for (char value : trimmed) {
+            for (char const value : trimmed) {
                 if (value != mark && !is_space(value)) {
                     rule = false;
                     break;

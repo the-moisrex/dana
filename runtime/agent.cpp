@@ -33,7 +33,7 @@ namespace dana::agent {
                 return std::string(word);
             }
             std::string out = "'";
-            for (char c : word) {
+            for (char const c : word) {
                 if (c == '\'') {
                     out += "'\\''";
                 } else {
@@ -51,7 +51,7 @@ namespace dana::agent {
             if (inv.name == "each" && !inv.body.empty()) {
                 std::vector<std::string> body;
                 body.reserve(inv.body.size());
-                for (auto token : inv.body) {
+                for (auto const token : inv.body) {
                     body.emplace_back(token);
                 }
                 walk_tokens(body, commands);
@@ -64,7 +64,7 @@ namespace dana::agent {
                 if (spec.command.empty()) {
                     return;
                 }
-                std::string program = program_name(spec.command.front());
+                std::string const program = program_name(spec.command.front());
                 commands.push_back(spec.command);
                 if (program == "prompt") {
                     std::vector<std::string> inner(spec.command.begin() + 1, spec.command.end());
@@ -110,7 +110,7 @@ namespace dana::agent {
                 if (inv.name == "each" && !inv.body.empty()) {
                     std::vector<std::string> body;
                     body.reserve(inv.body.size());
-                    for (auto token : inv.body) {
+                    for (auto const token : inv.body) {
                         body.emplace_back(token);
                     }
                     validate_tokens(body);

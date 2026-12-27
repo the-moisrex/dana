@@ -5,6 +5,7 @@
 #include "render.hpp"
 
 #include <cctype>
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <string>
@@ -27,7 +28,7 @@ namespace dana::extract {
         std::size_t header_index(text::string_views headers, std::string_view name) {
             auto const wanted = lowered(name);
             for (std::size_t i = 0; i < headers.size(); ++i) {
-                if (lowered(headers[i]) == wanted) {
+                if (lowered(headers[static_cast<std::ptrdiff_t>(i)]) == wanted) {
                     return i;
                 }
             }

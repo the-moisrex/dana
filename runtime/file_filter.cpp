@@ -63,7 +63,7 @@ namespace dana {
         // The absolute, lexically normalized form of `path` (never touches the disk).
         fs_std::path absolute_normal(fs_std::path const& path) {
             std::error_code ec;
-            auto            absolute = fs_std::absolute(path, ec);
+            auto const      absolute = fs_std::absolute(path, ec);
             if (ec) {
                 return path.lexically_normal();
             }
@@ -143,7 +143,7 @@ namespace dana {
                 std::size_t const      end  = output.find('\n', start);
                 std::string_view const line = output.substr(start, end == std::string_view::npos ? end : end - start);
                 if (!line.empty()) {
-                    fs_std::path path{std::string(line)};
+                    fs_std::path const path{std::string(line)};
                     picked.push_back(path.is_absolute() ? path : base / path);
                 }
                 if (end == std::string_view::npos) {
@@ -221,9 +221,7 @@ namespace dana {
                 if (!rel_root.empty() && (rel_root == literal || rel_root.starts_with(literal + "/"))) {
                     return true;
                 }
-                if (pattern.find('/') == std::string_view::npos &&
-                    (has_component(rel_git, pattern) || has_component(abs, pattern)))
-                {
+                if (!pattern.contains('/') && (has_component(rel_git, pattern) || has_component(abs, pattern))) {
                     return true;
                 }
             }
@@ -239,12 +237,9 @@ namespace dana {
         if (include_groups_.empty()) {
             return true;
         }
-        for (auto const& group : include_groups_) {
-            if (!matches(path, group)) {
-                return false;
-            }
-        }
-        return true;
+        return std::ranges::all_of(include_groups_, [&](auto const& group) {
+            return matches(path, group);
+        });
     }
 
     bool file_filter::selected(fs_std::path const& path) const {
@@ -282,7 +277,7 @@ namespace dana {
         if (!root_.empty()) {
             fs_std::path const input{std::string(arg)};
             if (!input.is_absolute()) {
-                auto const      candidate = (root_ / input).lexically_normal();
+                auto            candidate = (root_ / input).lexically_normal();
                 std::error_code ec;
                 auto const      status = fs_std::status(candidate, ec);
                 if (!ec && (fs_std::is_regular_file(status) || fs_std::is_directory(status))) {
@@ -296,7 +291,10 @@ namespace dana {
     std::vector<fs_std::path> file_filter::candidates() const {
         std::vector<fs_std::path> files;
 
-        auto const base = !root_.empty() ? root_ : (!git_root_.empty() ? git_root_ : fs_std::current_path());
+        auto base = root_;
+        if (base.empty()) {
+            base = git_root_.empty() ? fs_std::current_path() : git_root_;
+        }
 
         bool listed = false;
         if (!git_root_.empty() && (root_.empty() || is_under(root_, git_root_))) {
@@ -325,12 +323,15 @@ namespace dana {
         }
 
         std::ranges::sort(files);
-        files.erase(std::unique(files.begin(), files.end()), files.end());
+        files.erase(std::ranges::unique(files).begin(), files.end());
         return files;
     }
 
     std::vector<fs_std::path> file_filter::directories() const {
-        auto const base = !root_.empty() ? root_ : (!git_root_.empty() ? git_root_ : fs_std::current_path());
+        auto base = root_;
+        if (base.empty()) {
+            base = git_root_.empty() ? fs_std::current_path() : git_root_;
+        }
 
         std::vector<fs_std::path> dirs{base};
         for (auto const& file : candidates()) {
@@ -349,7 +350,7 @@ namespace dana {
         }
 
         std::ranges::sort(dirs);
-        dirs.erase(std::unique(dirs.begin(), dirs.end()), dirs.end());
+        dirs.erase(std::ranges::unique(dirs).begin(), dirs.end());
         return dirs;
     }
 
@@ -372,7 +373,7 @@ namespace dana {
             while (!pattern.empty() && pattern.back() == '/') {
                 pattern.remove_suffix(1);
             }
-            if (pattern.empty() || pattern.find('/') != std::string_view::npos) {
+            if (pattern.empty() || pattern.contains('/')) {
                 continue;
             }
             flags.push_back("--exclude=" + std::string(pattern));
@@ -399,7 +400,7 @@ namespace dana {
                 if (pattern.empty() || pattern.front() == '/') {
                     continue;
                 }
-                if (glob::has_wildcard(pattern) && pattern.find('/') != std::string::npos) {
+                if (glob::has_wildcard(pattern) && pattern.contains('/')) {
                     return {};
                 }
                 patterns.push_back(std::move(pattern));
@@ -411,14 +412,14 @@ namespace dana {
             globs.push_back(pattern);
             if (!glob::has_wildcard(pattern)) {
                 globs.push_back(pattern + "/**");
-                if (pattern.find('/') == std::string::npos) {
+                if (!pattern.contains('/')) {
                     globs.push_back("**/" + pattern);
                     globs.push_back("**/" + pattern + "/**");
                 }
             }
         }
         std::ranges::sort(globs);
-        globs.erase(std::unique(globs.begin(), globs.end()), globs.end());
+        globs.erase(std::ranges::unique(globs).begin(), globs.end());
         return globs;
     }
 
@@ -434,10 +435,10 @@ namespace dana {
                 while (!pattern.empty() && pattern.back() == '/') {
                     pattern.remove_suffix(1);
                 }
-                if (pattern.empty() || pattern.front() == '/' || pattern.find('/') != std::string_view::npos) {
+                if (pattern.empty() || pattern.front() == '/' || pattern.contains('/')) {
                     return {};
                 }
-                if (!glob::has_wildcard(pattern) && pattern.find('.') == std::string_view::npos) {
+                if (!glob::has_wildcard(pattern) && !pattern.contains('.')) {
                     return {}; // could be a bare directory name
                 }
                 patterns.emplace_back(pattern);
@@ -445,11 +446,12 @@ namespace dana {
         }
 
         std::vector<std::string> flags;
+        flags.reserve(patterns.size());
         for (auto const& pattern : patterns) {
             flags.push_back("--include=" + pattern);
         }
         std::ranges::sort(flags);
-        flags.erase(std::unique(flags.begin(), flags.end()), flags.end());
+        flags.erase(std::ranges::unique(flags).begin(), flags.end());
         return flags;
     }
 

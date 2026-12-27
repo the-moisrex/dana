@@ -145,9 +145,10 @@ namespace dana {
             }
 
             if (victims.empty()) {
-                std::string out = std::format("prompt history.purge: nothing to remove ({} runs, {})\n",
-                                              runs.size(),
-                                              human_bytes(total));
+                std::string const out = std::format(
+                  "prompt history.purge: nothing to remove ({} runs, {})\n",
+                  runs.size(),
+                  human_bytes(total));
                 context.set_no_clipboard(true);
                 co_yield out;
                 co_return;

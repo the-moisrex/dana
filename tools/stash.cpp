@@ -26,9 +26,11 @@
 
 namespace dana {
 
-    static std::string         render_help_stash();
-    constexpr std::string_view help_stash_list =
-      R"HELP(Usage: prompt stash.list [--here|--global] [--long] [--json] [--head N]
+    namespace {
+
+        static std::string         render_help_stash();
+        constexpr std::string_view help_stash_list =
+          R"HELP(Usage: prompt stash.list [--here|--global] [--long] [--json] [--head N]
 
 List the saved stashes, newest first. The effective copy of each name is marked
 with `*`: a terminal-scoped stash shadows a global one of the same name.
@@ -42,8 +44,8 @@ Options:
   -h, --help    Show this help message
 
 )HELP";
-    constexpr std::string_view help_stash_show =
-      R"HELP(Usage: prompt stash.show [NAME] [--facts] [--json] [--here|--global] [--head N]
+        constexpr std::string_view help_stash_show =
+          R"HELP(Usage: prompt stash.show [NAME] [--facts] [--json] [--here|--global] [--head N]
 
 Print one stash's context. With no NAME, `default` is shown. The output is a
 normal prompt result, so it is copied to the clipboard and can be piped or
@@ -58,8 +60,8 @@ Options:
   -h, --help    Show this help message
 
 )HELP";
-    constexpr std::string_view help_stash_drop =
-      R"HELP(Usage: prompt stash.drop [NAME] [--all] [--here|--global] [--dry-run] [--quiet]
+        constexpr std::string_view help_stash_drop =
+          R"HELP(Usage: prompt stash.drop [NAME] [--all] [--here|--global] [--dry-run] [--quiet]
 
 Remove a saved stash. With no NAME, `default` is removed. Without a scope flag
 the effective copy is removed (a terminal stash first, otherwise the global
@@ -75,6 +77,8 @@ Options:
   -h, --help    Show this help message
 
 )HELP";
+
+    } // namespace
 
     namespace {
 
@@ -362,11 +366,11 @@ Options:
                 for (auto const& rec : records) {
                     array.push_back(nlohmann::json::parse(stash::display_json(rec)));
                 }
-                std::string out  = array.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
-                out             += '\n';
+                std::string out   = array.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
+                out              += '\n';
                 // JSON is machine-readable: redact in place so the dispatcher does not
                 // prepend the human redaction legend and corrupt the document.
-                auto clean       = sanitize::sanitize(out);
+                auto const clean  = sanitize::sanitize(out);
                 co_yield clean.text;
                 co_return;
             }
@@ -499,7 +503,7 @@ Options:
 
             // `--all NAME` without an explicit scope drops both copies; with `--here`
             // or `--global` it drops only that one. A missing copy is not an error.
-            auto drop_both = [&](std::string_view name) {
+            auto const drop_both = [&](std::string_view name) {
                 for (bool const scope : {true, false}) {
                     if (!stash::exists(name, scope)) {
                         continue;
@@ -548,13 +552,10 @@ Options:
             co_return;
         }
 
-
-    } // namespace
-
-    static std::string render_help_stash() {
-        std::string out;
-        out +=
-          R"EOF(Usage: prompt <other prompts...> .stash [NAME] [--replace|--no-clobber] [--artifacts-only] [--here|--global] [--quiet]
+        static std::string render_help_stash() {
+            std::string out;
+            out +=
+              R"EOF(Usage: prompt <other prompts...> .stash [NAME] [--replace|--no-clobber] [--artifacts-only] [--here|--global] [--quiet]
 
 Save the whole chain state — the accumulated context, every effective fact, the
 redaction flag and the failure taint — so a later invocation can continue as if
@@ -567,8 +568,8 @@ is global; `--here` stores it for this terminal only, shadowing a global stash o
 the same name when it is restored.
 
 )EOF";
-        out += render_sink_help();
-        out += R"EOF(
+            out += render_sink_help();
+            out += R"EOF(
 Stash options:
   --replace        Overwrite an existing stash instead of appending
   --no-clobber     Refuse to write when the stash already exists
@@ -599,8 +600,9 @@ See also: `.stashed` restores, `.stash.list`/`.stash.show`/`.stash.drop`
 manage the store.
 
 )EOF";
-        return out;
-    }
+            return out;
+        }
+    } // namespace
 
     DANA_TOOL({
       .name = "stash",

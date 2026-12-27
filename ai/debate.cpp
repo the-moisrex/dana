@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -180,7 +181,7 @@ namespace dana::ai {
                     json fields{
                       {    "turn",          turn_no},
                       {   "round",         round_no},
-                      {"provider", participant.name}
+                      {"provider", participant.name},
                     };
                     if (previous) {
                         fields["reply_to"] = previous->first;
@@ -243,7 +244,7 @@ namespace dana::ai {
                 mode_(mode == "all" ? "all" : "last"),
                 question_(trim(question)) {
                 if (!path_.empty()) {
-                    std::ofstream probe(path_, std::ios::binary | std::ios::trunc);
+                    std::ofstream const probe(path_, std::ios::binary | std::ios::trunc);
                     if (!probe) {
                         error_ = "cannot open the file";
                     }
@@ -378,7 +379,7 @@ namespace dana::ai {
         debate_options parse_options(text::string_views argv) {
             debate_options options;
             auto const     value_of = [&argv](std::size_t& index, std::string_view flag) -> std::string {
-                auto const token  = argv[index];
+                auto const token  = argv[static_cast<std::ptrdiff_t>(index)];
                 auto const equals = token.find('=');
                 if (equals != std::string::npos) {
                     return std::string(token.substr(equals + 1));
@@ -386,12 +387,12 @@ namespace dana::ai {
                 if (index + 1 >= argv.size()) {
                     throw debate_usage_error(std::string(flag) + " needs a value");
                 }
-                return std::string(argv[++index]);
+                return std::string(argv[static_cast<std::ptrdiff_t>(++index)]);
             };
 
             bool positional_only = false;
             for (std::size_t i = 0; i < argv.size(); ++i) {
-                auto const token = argv[i];
+                auto const token = argv[static_cast<std::ptrdiff_t>(i)];
                 if (positional_only || token.empty() || token.front() != '-' || token == "-") {
                     options.words.emplace_back(token);
                     continue;
@@ -507,7 +508,7 @@ namespace dana::ai {
             std::vector<std::string> names;
             std::size_t              index = 0;
             while (index < words.size()) {
-                auto const canonical = debate_alias(words[index]);
+                auto const canonical = debate_alias(words[static_cast<std::ptrdiff_t>(index)]);
                 if (!canonical) {
                     break;
                 }
@@ -609,15 +610,15 @@ namespace dana::ai {
                 names.push_back(name);
             }
             out += "Usage: ai.debate [OPTIONS] PROVIDER PROVIDER [PROVIDER...] [QUESTION...]\n";
-            out += "\n";
+            out += '\n';
             out += "Ask two or more AIs the same question, then let each verify the other's answer,\n";
             out += "round after round (replays the signed-in web sessions, or calls the local/hosted\n";
             out += "OpenAI-compatible API providers without a browser).\n";
-            out += "\n";
+            out += '\n';
             out += "positional arguments:\n";
             out += "  PROVIDER|QUESTION          providers first (two or more), then the question;\n";
             out += "                             with no question the prompt is read from stdin\n";
-            out += "\n";
+            out += '\n';
             out += "options:\n";
             out += "  -h, --help                 show this help message and exit\n";
             out += "  --rounds N                 full passes through the providers (default: 2)\n";
@@ -663,7 +664,7 @@ namespace dana::ai {
             out += "  --context-file PATH        write the chosen context here (used by the .ai.debate sink)\n";
             out += "  --width COLS               render width (used by the .ai.debate sink)\n";
             out += "  --height ROWS              render height (used by the .ai.debate sink)\n";
-            out += "\n";
+            out += '\n';
             out += "providers: ";
             out += join(names, ", ");
             out += " (dseek = deepseek, lmstudio = lms, oai = openai, pplx = perplexity)\n";
@@ -701,7 +702,7 @@ namespace dana::ai {
           debate_options const&                   options) {
             std::map<std::string, session::match> matches;
             for (auto const name : names) {
-                provider* instance = providers.at(std::string(name));
+                provider const* const instance = providers.at(std::string(name));
                 if (!instance->info().needs_session) {
                     // An API provider is configured, not signed in.
                     matches[std::string(name)] = session::match{};
@@ -735,7 +736,7 @@ namespace dana::ai {
             report["is_open"]    = value.is_open;
             report["user_agent"] = value.user_agent;
             report["cookies"]    = value.cookies.is_array() ? value.cookies.size() : 0;
-            auto collect         = [](json const& store, std::vector<std::string>& into) {
+            auto const collect   = [](json const& store, std::vector<std::string>& into) {
                 if (!store.is_object()) {
                     return;
                 }
@@ -842,13 +843,13 @@ namespace dana::ai {
                 turn.prompt_limit = args_.prompt_limit;
                 turn.files        = chat_->turns() == 0 ? args_.files : std::vector<std::string>{};
                 turn.context_file.clear();
-                turn.width           = args_.width;
-                turn.height          = args_.height;
-                turn.json_fields     = fields;
-                renderer::writer out = [this](std::string_view chunk) {
+                turn.width                 = args_.width;
+                turn.height                = args_.height;
+                turn.json_fields           = fields;
+                renderer::writer const out = [this](std::string_view chunk) {
                     io_.write_out(chunk);
                 };
-                renderer::writer err = [this](std::string_view chunk) {
+                renderer::writer const err = [this](std::string_view chunk) {
                     io_.write_err(chunk);
                 };
                 auto result = run_turn(*chat_, *instance_, prompt, turn, out, err);
@@ -884,7 +885,7 @@ namespace dana::ai {
           debate_options const&                                                   options,
           std::optional<std::map<std::string, state::conversation_record>> const& saved,
           debate_io const&                                                        io) {
-            std::function<void()> save_all = [names, &participants] {
+            std::function<void()> const save_all = [names, &participants] {
                 std::map<std::string, state::conversation_record> records;
                 for (auto const& participant : participants) {
                     // todo: too many string copying
@@ -1106,7 +1107,7 @@ namespace dana::ai {
                 return 1;
             }
 
-            auto saved = saved_debate(names, options);
+            auto const saved = saved_debate(names, options);
 
             // The debate writes --context-file itself, once per completed turn.
             debate_options turn_options = options;
@@ -1220,7 +1221,7 @@ namespace dana::ai {
     }
 
     int run_debate_chain(text::string_views argv, std::string_view question, std::string& answer_out) {
-        return run_debate_chain(std::move(argv), question, answer_out, {}, {});
+        return run_debate_chain(argv, question, answer_out, {}, {});
     }
 
     int run_debate_chain(

@@ -66,12 +66,11 @@ namespace {
         check(!should_attach("a very long prompt", 10, false, std::nullopt), "should_attach disabled");
         check(!should_attach("", 10, true, std::nullopt), "should_attach empty");
 
-        auto const    path = write_prompt_file("hello\nworld");
-        std::ifstream stream(path);
-        std::string   text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+        auto const        path = write_prompt_file("hello\nworld");
+        std::ifstream     stream(path);
+        std::string const text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
         check_equal(text, "hello\nworld\n", "write_prompt_file adds a newline");
-        check(prompt_file_reference(path, 11).find(path.filename().string()) != std::string::npos,
-              "reference names the file");
+        check(prompt_file_reference(path, 11).contains(path.filename().string()), "reference names the file");
         remove_prompt_file(path);
         check(!std::filesystem::exists(path), "remove_prompt_file");
 
@@ -87,7 +86,7 @@ namespace {
           false,
           false,
           std::nullopt);
-        check(annotated.find("no upload endpoint") != std::string::npos, "annotate_error no-upload remedy");
+        check(annotated.contains("no upload endpoint"), "annotate_error no-upload remedy");
     }
 
     void test_history() {
@@ -109,14 +108,14 @@ namespace {
         record.conversation_id = "conv-1";
         record.model           = "model-a";
         record.history         = nlohmann::json::array({
-          {{"role", "user"}, {"text", "hi"}}
+          {{"role", "user"}, {"text", "hi"}},
         });
         record.messages        = nlohmann::json::array({
           {{"role", "user"}, {"content", "hi"}},
           {{"role", "assistant"}, {"content", ""}, {"tool_calls", nlohmann::json::array()}},
         });
         record.resume          = {
-          {"cursor", 7}
+          {"cursor", 7},
         };
         record.catalog = "fingerprint-1";
         std::ignore    = state::save("openrouter", record, "scope-test");
@@ -160,11 +159,11 @@ namespace {
 
     void test_conversation_seed() {
         using namespace dana::ai;
-        session::match match;
-        open_options   opts;
+        session::match const match;
+        open_options         opts;
         opts.tools.push_back({
           {    "type",         "function"},
-          {"function", {{"name", "read"}}}
+          {"function", {{"name", "read"}}},
         });
 
         // Migration: a saved text history seeds the structured transcript.
@@ -172,7 +171,7 @@ namespace {
           {     {"role", "user"},    {"text", "hi"}},
           {{"role", "assistant"}, {"text", "hello"}},
         });
-        seed_conversation migrated(match, "m", opts);
+        seed_conversation const migrated(match, "m", opts);
         check(migrated.messages().size() == 2, "history migrates into the structured transcript");
         check_equal(migrated.messages()[0].value("content", ""), "hi", "migrated user content");
 
@@ -181,21 +180,23 @@ namespace {
         open_options durable;
         durable.tools.push_back({
           {    "type",         "function"},
-          {"function", {{"name", "read"}}}
+          {"function", {{"name", "read"}}},
         });
         durable.messages = nlohmann::json::array({
-          {{"role", "user"}, {"content", "go"}},
-          {{"role", "assistant"},
-           {"content", ""},
-           {"tool_calls",
-            nlohmann::json::array({
-              {{"id", "call_0"}, {"type", "function"}, {"function", {{"name", "read"}, {"arguments", "{}"}}}},
-            })}},
+          {{"role", "user"},{"content", "go"}        },
+          {
+           {"role", "assistant"},
+           {"content", ""},{
+              "tool_calls",
+              nlohmann::json::array({
+                {{"id", "call_0"}, {"type", "function"}, {"function", {{"name", "read"}, {"arguments", "{}"}}}},
+              }),
+            }, },
         });
         durable.history  = nlohmann::json::array({
-          {{"role", "user"}, {"text", "ignored"}}
+          {{"role", "user"}, {"text", "ignored"}},
         });
-        seed_conversation resumed(match, "m", durable);
+        seed_conversation const resumed(match, "m", durable);
         check(resumed.messages().size() == 3, "durable transcript seeds and repairs");
         check(resumed.is_answered("call_0"), "an interrupted call is marked answered");
         check(!resumed.is_answered("call_1"), "an unknown call is not answered");
@@ -226,9 +227,9 @@ namespace {
         using namespace dana::ai;
         check_equal(keys::mask(""), "", "mask empty");
         check_equal(keys::mask("short"), "*****", "mask short");
-        check(keys::mask("sk-or-v1-abcdefghijklmnop").find("sk-or-") == 0, "mask prefix");
-        check(keys::mask("sk-or-v1-abcdefghijklmnop").find("mnop") != std::string::npos, "mask suffix");
-        check(keys::mask("sk-or-v1-abcdefghijklmnop").find("abcdefghijkl") == std::string::npos, "mask hides middle");
+        check(keys::mask("sk-or-v1-abcdefghijklmnop").starts_with("sk-or-"), "mask prefix");
+        check(keys::mask("sk-or-v1-abcdefghijklmnop").contains("mnop"), "mask suffix");
+        check(!keys::mask("sk-or-v1-abcdefghijklmnop").contains("abcdefghijkl"), "mask hides middle");
     }
 
     void test_transport_helpers() {
@@ -268,14 +269,14 @@ namespace {
         std::string content_type;
         auto const  body = encode_multipart(
           {
-            {"field", "value",      "",           ""},
-            { "file", "bytes", "a.txt", "text/plain"}
+            {.name = "field", .value = "value",      .filename = "",           .content_type = ""},
+            { .name = "file", .value = "bytes", .filename = "a.txt", .content_type = "text/plain"},
         },
           content_type);
-        check(content_type.find("multipart/form-data; boundary=") == 0, "multipart content type");
-        check(body.find("name=\"field\"") != std::string::npos, "multipart field");
-        check(body.find("filename=\"a.txt\"") != std::string::npos, "multipart filename");
-        check(body.find("bytes") != std::string::npos, "multipart bytes");
+        check(content_type.starts_with("multipart/form-data; boundary="), "multipart content type");
+        check(body.contains("name=\"field\""), "multipart field");
+        check(body.contains("filename=\"a.txt\""), "multipart filename");
+        check(body.contains("bytes"), "multipart bytes");
     }
 
     void test_registry() {
@@ -321,8 +322,8 @@ namespace {
         explicit stub_server(std::string body, int status = 200, std::string content_type = "text/event-stream")
           : body_(std::move(body)),
             status_(status),
-            content_type_(std::move(content_type)) {
-            socket_       = ::socket(AF_INET, SOCK_STREAM, 0);
+            content_type_(std::move(content_type)),
+            socket_(::socket(AF_INET, SOCK_STREAM, 0)) {
             int const one = 1;
             ::setsockopt(socket_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
             sockaddr_in address{};
@@ -359,7 +360,7 @@ namespace {
             }
             std::string request;
             char        buffer[4096];
-            while (request.find("\r\n\r\n") == std::string::npos) {
+            while (!request.contains("\r\n\r\n")) {
                 auto const count = ::read(client, buffer, sizeof(buffer));
                 if (count <= 0) {
                     break;
@@ -386,8 +387,8 @@ namespace {
     void test_http_stub() {
         using namespace dana::ai;
         {
-            stub_server  server("data: one\n\ndata: two\n\n");
-            http_request request;
+            stub_server const server("data: one\n\ndata: two\n\n");
+            http_request      request;
             request.url             = server.url() + "/stream";
             request.timeout_seconds = 5;
             std::vector<std::string> lines;
@@ -399,8 +400,8 @@ namespace {
             check_equal(lines[0], "data: one", "stub line 1");
         }
         {
-            stub_server  server("{\"error\":\"boom\"}", 401, "application/json");
-            http_request request;
+            stub_server const server(R"({"error":"boom"})", 401, "application/json");
+            http_request      request;
             request.url             = server.url() + "/fail";
             request.timeout_seconds = 5;
             bool threw              = false;
@@ -409,7 +410,7 @@ namespace {
             } catch (http_error const& error) {
                 threw = true;
                 check(error.status() == 401, "http_error status");
-                check(error.body().find("boom") != std::string::npos, "http_error body");
+                check(error.body().contains("boom"), "http_error body");
             }
             check(threw, "http_error thrown");
         }
@@ -427,8 +428,9 @@ namespace {
 
     class sequence_server {
       public:
-        explicit sequence_server(std::vector<stub_reply> replies) : replies_(std::move(replies)) {
-            socket_       = ::socket(AF_INET, SOCK_STREAM, 0);
+        explicit sequence_server(std::vector<stub_reply> replies)
+          : replies_(std::move(replies)),
+            socket_(::socket(AF_INET, SOCK_STREAM, 0)) {
             int const one = 1;
             ::setsockopt(socket_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
             sockaddr_in address{};
@@ -472,7 +474,7 @@ namespace {
                 ++connections_;
                 std::string request;
                 char        buffer[4096];
-                while (request.find("\r\n\r\n") == std::string::npos) {
+                while (!request.contains("\r\n\r\n")) {
                     auto const count = ::read(client, buffer, sizeof(buffer));
                     if (count <= 0) {
                         break;
@@ -483,16 +485,18 @@ namespace {
                 if (index < replies_.size()) {
                     reply = replies_[index++];
                 } else {
-                    reply = {.status       = 500,
-                             .body         = "exhausted",
-                             .content_type = "text/plain",
-                             .headers      = {},
-                             .truncate     = false};
+                    reply = {
+                      .status       = 500,
+                      .body         = "exhausted",
+                      .content_type = "text/plain",
+                      .headers      = {},
+                      .truncate     = false,
+                    };
                 }
                 std::string response =
                   "HTTP/1.1 " + std::to_string(reply.status) + " X\r\nContent-Type: " + reply.content_type + "\r\n";
                 for (auto const& [name, value] : reply.headers) {
-                    response += name + ": " + value + "\r\n";
+                    response.append(name).append(": ").append(value).append("\r\n");
                 }
                 std::size_t const length = reply.body.size() + (reply.truncate ? 64 : 0);
                 response += "Content-Length: " + std::to_string(length) + "\r\nConnection: close\r\n\r\n";
@@ -513,15 +517,17 @@ namespace {
         using namespace dana::ai;
         {
             // A transient 503 is retried and the next attempt's body wins.
-            sequence_server server({
-              {      .status = 503,.body = "busy",.content_type = "text/event-stream",.headers = {},.truncate = false               },
-              {.status       = 200,
+            sequence_server const server({
+              {.status = 503, .body = "busy", .content_type = "text/event-stream", .headers = {}, .truncate = false},
+              {
+               .status       = 200,
                .body         = "recovered",
                .content_type = "text/event-stream",
                .headers      = {},
-               .truncate     = false},
+               .truncate     = false,
+               },
             });
-            http_request    request;
+            http_request          request;
             request.url             = server.url() + "/retry";
             request.timeout_seconds = 5;
             request.retries         = 2;
@@ -533,7 +539,7 @@ namespace {
         }
         {
             // Retry-After is honoured (0 keeps the test fast).
-            sequence_server server({
+            sequence_server const server({
               {
                .status       = 429,
                .body         = "slow down",
@@ -543,7 +549,7 @@ namespace {
                },
               {.status = 200, .body = "ok", .content_type = "text/event-stream", .headers = {}, .truncate = false},
             });
-            http_request    request;
+            http_request          request;
             request.url             = server.url() + "/retry-after";
             request.timeout_seconds = 5;
             request.retries         = 2;
@@ -555,16 +561,18 @@ namespace {
         {
             // retry_forever ignores the bounded attempt count: a chat sink must
             // survive more than the default three attempts.
-            sequence_server server({
-              {      .status = 503,.body = "busy",.content_type = "text/event-stream",.headers = {},.truncate = false                                                                                                       },
-              {      .status = 503, .body = "busy", .content_type = "text/event-stream", .headers = {},    .truncate = false},
-              {.status       = 200,
+            sequence_server const server({
+              {.status = 503, .body = "busy", .content_type = "text/event-stream", .headers = {}, .truncate = false},
+              {.status = 503, .body = "busy", .content_type = "text/event-stream", .headers = {}, .truncate = false},
+              {
+               .status       = 200,
                .body         = "recovered",
                .content_type = "text/event-stream",
                .headers      = {},
-               .truncate     = false                                                                                        },
+               .truncate     = false,
+               },
             });
-            http_request    request;
+            http_request          request;
             request.url             = server.url() + "/forever";
             request.timeout_seconds = 5;
             request.retries         = 1;
@@ -577,15 +585,17 @@ namespace {
         {
             // A Cloudflare challenge is a transient edge response, not an auth
             // failure: the same request is retried until it gets through.
-            sequence_server server({
-              {.status       = 403,
+            sequence_server const server({
+              {
+               .status       = 403,
                .body         = "<!DOCTYPE html><title>Just a moment...</title>",
                .content_type = "text/html",
                .headers      = {},
-               .truncate     = false                                                                                                                  },
-              {      .status = 200,                           .body = "through", .content_type = "text/event-stream", .headers = {}, .truncate = false},
+               .truncate     = false,
+               },
+              {.status = 200, .body = "through", .content_type = "text/event-stream", .headers = {}, .truncate = false},
             });
-            http_request    request;
+            http_request          request;
             request.url             = server.url() + "/challenge";
             request.timeout_seconds = 5;
             request.retries         = 1;
@@ -597,7 +607,7 @@ namespace {
         }
         {
             // A 400 is the site rejecting the request: no retry.
-            sequence_server server({
+            sequence_server const server({
               {.status = 400, .body = "bad", .content_type = "text/event-stream", .headers = {}, .truncate = false},
               {
                .status       = 200,
@@ -607,7 +617,7 @@ namespace {
                .truncate     = false,
                },
             });
-            http_request    request;
+            http_request          request;
             request.url             = server.url() + "/reject";
             request.timeout_seconds = 5;
             request.retries         = 2;
@@ -625,7 +635,7 @@ namespace {
         }
         {
             // A stream that already delivered a line is never replayed.
-            sequence_server server({
+            sequence_server const server({
               {
                .status       = 200,
                .body         = "data: one\n\n",
@@ -641,7 +651,7 @@ namespace {
                .truncate     = false,
                },
             });
-            http_request    request;
+            http_request          request;
             request.url             = server.url() + "/partial";
             request.timeout_seconds = 5;
             request.retries         = 2;
@@ -682,11 +692,11 @@ namespace {
             view.handle(text("**bold** and `code`\n"));
             view.handle(text("plain\n"));
             view.finish();
-            check(err.find("pondering") != std::string::npos, "render thinking text");
-            check(err.find("\n\n") != std::string::npos, "render thinking separated from answer");
-            check(out.find("\x1b[1m") != std::string::npos, "render bold");
-            check(out.find("\x1b[36m") != std::string::npos, "render code");
-            check(out.find("\x1b[0m") != std::string::npos, "render reset");
+            check(err.contains("pondering"), "render thinking text");
+            check(err.contains("\n\n"), "render thinking separated from answer");
+            check(out.contains("\x1b[1m"), "render bold");
+            check(out.contains("\x1b[36m"), "render code");
+            check(out.contains("\x1b[0m"), "render reset");
             check_equal(view.text(), "**bold** and `code`\nplain\n", "render plain answer");
         }
         {

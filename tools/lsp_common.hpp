@@ -54,7 +54,7 @@ namespace dana::lsp_prompt {
         common out;
         for (std::size_t i = 0; i < args.size(); ++i) {
             auto const arg  = args[i];
-            auto const next = [&]() -> std::string_view {
+            auto const next = [&] -> std::string_view {
                 return i + 1 < args.size() ? args[++i] : std::string_view{};
             };
             if (arg == "--server") {
@@ -130,7 +130,7 @@ namespace dana::lsp_prompt {
         // path sent over the socket must be absolute.
         auto const normalize = [&](json params) {
             if (params.is_object() && params.contains("path") && params.at("path").is_string()) {
-                std::filesystem::path path(params.at("path").get<std::string>());
+                std::filesystem::path const path(params.at("path").get<std::string>());
                 if (!path.is_absolute()) {
                     std::error_code ec;
                     auto const      base =
@@ -183,7 +183,7 @@ namespace dana::lsp_prompt {
           opt,
           r,
           {
-            {std::string(method), std::move(params)}
+            {std::string(method), std::move(params)},
         });
         return results.empty() ? json{} : std::move(results.front());
     }
@@ -217,7 +217,7 @@ namespace dana::lsp_prompt {
     }
 
     [[nodiscard]] inline std::string display_path(std::filesystem::path const& path) {
-        std::optional<std::filesystem::path> root =
+        std::optional<std::filesystem::path> const root =
           context.env().git_root.empty() ? std::nullopt : std::optional<std::filesystem::path>(context.env().git_root);
         return fs::relative_path(path, root).generic_string();
     }
@@ -319,7 +319,7 @@ namespace dana::lsp_prompt {
             return {};
         }
         auto const& contents = result.at("contents");
-        auto        render   = [](json const& value) -> std::string {
+        auto const  render   = [](json const& value) -> std::string {
             if (value.is_string()) {
                 return value.get<std::string>();
             }
@@ -430,7 +430,7 @@ namespace dana::lsp_prompt {
               r,
               "symbols",
               json{
-                {"query", std::string(name)}
+                {"query", std::string(name)},
         });
         auto const symbols = lsp::collect_symbols(result);
         for (auto const& symbol : symbols) {

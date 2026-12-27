@@ -22,7 +22,7 @@ namespace dana::toolkit {
         enum struct [[nodiscard]] resolve_mode : std::uint8_t {
             automatic,
             strip,
-            keep
+            keep,
         };
 
         using dana::text::is_space;
@@ -103,7 +103,7 @@ namespace dana::toolkit {
                 return std::nullopt;
             }
             std::size_t i      = 4;
-            auto        digits = [&](int& value) {
+            auto const  digits = [&](int& value) {
                 std::size_t const start = i;
                 value                   = 0;
                 while (i < line.size() && is_digit(line[i])) {
@@ -214,8 +214,8 @@ namespace dana::toolkit {
             [[nodiscard]] std::vector<std::string> run(std::string_view input) {
                 std::size_t pos = 0;
                 while (pos <= input.size()) {
-                    auto const       nl   = input.find('\n', pos);
-                    std::string_view line = input.substr(pos, nl == std::string_view::npos ? nl : nl - pos);
+                    auto const             nl   = input.find('\n', pos);
+                    std::string_view const line = input.substr(pos, nl == std::string_view::npos ? nl : nl - pos);
                     process_line(line);
                     if (nl == std::string_view::npos) {
                         break;
@@ -241,14 +241,14 @@ namespace dana::toolkit {
                 }
                 std::error_code ec;
                 if (std::filesystem::is_regular_file(expanded, ec)) {
-                    return resolved{std::string(path), expanded};
+                    return resolved{.resolved = std::string(path), .identity = expanded};
                 }
                 if (m_options.repo_root && !std::filesystem::path(std::string(path)).is_absolute() &&
                     !path.starts_with("~/"))
                 {
                     auto const candidate = *m_options.repo_root / std::string(path);
                     if (std::filesystem::is_regular_file(candidate, ec)) {
-                        return resolved{candidate.string(), candidate.string()};
+                        return resolved{.resolved = candidate.string(), .identity = candidate.string()};
                     }
                 }
                 return std::nullopt;
@@ -284,8 +284,7 @@ namespace dana::toolkit {
                 if (path == "." || path == ".." || path.ends_with('/')) {
                     return false;
                 }
-                return path.find('/') != std::string_view::npos || path.find('.') != std::string_view::npos ||
-                       !location.empty();
+                return path.contains('/') || path.contains('.') || !location.empty();
             }
 
             [[nodiscard]] bool emit(std::string candidate, resolve_mode mode, bool explicit_token) {
@@ -410,8 +409,8 @@ namespace dana::toolkit {
                         auto const suffix = location_suffix(text, pos);
                         emit_token(token + std::string(suffix), mode, true);
                     } else if (c == '\'' || c == '`') {
-                        auto const  close = text.find(c, pos + 1);
-                        std::string token(
+                        auto const        close = text.find(c, pos + 1);
+                        std::string const token(
                           text.substr(pos + 1, close == std::string_view::npos ? close : close - pos - 1));
                         pos               = close == std::string_view::npos ? text.size() : close + 1;
                         auto const suffix = location_suffix(text, pos);
@@ -531,14 +530,16 @@ namespace dana::toolkit {
                 }
 
                 for (std::string_view const prefix :
-                     {"index ",
-                      "similarity index ",
-                      "dissimilarity index ",
-                      "new file mode ",
-                      "deleted file mode ",
-                      "old mode ",
-                      "new mode ",
-                      "\\ No newline at end of file"})
+                     {
+                       "index ",
+                       "similarity index ",
+                       "dissimilarity index ",
+                       "new file mode ",
+                       "deleted file mode ",
+                       "old mode ",
+                       "new mode ",
+                       "\\ No newline at end of file",
+                     })
                 {
                     if (line.starts_with(prefix)) {
                         return;

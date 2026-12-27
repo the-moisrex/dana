@@ -47,7 +47,7 @@ namespace dana::extract {
 
         std::vector<match> run_any(std::string_view text, std::string_view qualifier) {
             (void) qualifier;
-            auto               blocks = parse_document(text, "");
+            auto const         blocks = parse_document(text, "");
             std::vector<block> source;
             for (auto const& b : blocks) {
                 if (b.kind == "code" || b.kind == "table" || b.kind == "section" || b.kind == "frontmatter") {

@@ -133,7 +133,7 @@ namespace dana::ai {
             curl_easy_cleanup(easy);
             throw ws_error("could not initialise libcurl's multi handle for a websocket");
         }
-        auto cleanup = [&easy, &multi] {
+        auto const cleanup = [&easy, &multi] {
             if (multi != nullptr) {
                 curl_multi_remove_handle(multi, easy);
                 curl_multi_cleanup(multi);
@@ -143,7 +143,10 @@ namespace dana::ai {
         };
 
         // todo: is this safe?
-        curl_easy_setopt(easy, CURLOPT_URL, url.data());
+        {
+            std::string const url_string(url);
+            curl_easy_setopt(easy, CURLOPT_URL, url_string.c_str());
+        }
         // 2 = run the handshake and hand the raw connection back to us.
         curl_easy_setopt(easy, CURLOPT_CONNECT_ONLY, 2L);
         curl_easy_setopt(easy, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
@@ -163,7 +166,7 @@ namespace dana::ai {
         if (!origin.empty()) {
             all.emplace_back("Origin", origin);
         }
-        auto list = build_headers(all);
+        auto const list = build_headers(all);
         if (list) {
             curl_easy_setopt(easy, CURLOPT_HTTPHEADER, list.get());
         }
@@ -198,7 +201,7 @@ namespace dana::ai {
         CURLcode code     = CURLE_OK;
         bool     finished = false;
         int      queued   = 0;
-        while (CURLMsg* message = curl_multi_info_read(multi, &queued)) {
+        while (CURLMsg const* message = curl_multi_info_read(multi, &queued)) {
             if (message->msg != CURLMSG_DONE) {
                 continue;
             }

@@ -80,7 +80,7 @@ namespace {
         std::string_view family = "ai";
         /// The prompt suffix when it differs from the canonical provider name
         /// (`ai.gap` is the `gap-api` provider).
-        std::string_view prompt_name{};
+        std::string_view prompt_name;
     };
 
     std::string_view display_name(ai_provider const& provider) {
@@ -112,26 +112,26 @@ namespace {
         std::string out;
         out += "Usage: prompt <other prompts...> .ai.debate PROVIDER PROVIDER [PROVIDER...] [DEBATE-OPTIONS]\n";
         out += "       prompt .ai.debate PROVIDER PROVIDER [PROVIDER...] [DEBATE-OPTIONS]\n";
-        out += "\n";
+        out += '\n';
         out += "Ask two or more AIs the same question, then let each verify the previous answer:\n";
         out += "the first answer is passed to the next AI as \"Another AI said: …\" with a\n";
         out += "verification request, and every later turn carries the newest answer around the\n";
         out += "ring. Each AI keeps its own conversation, so later turns only carry the other\n";
         out += "AI's latest answer.\n";
-        out += "\n";
+        out += '\n';
         out += "The prompt is a sink: it waits until every prompt before it has run, sends their\n";
         out += "combined text to the panel as the question, and (by default) replaces the\n";
         out += "running context with the last answer. Sinks may appear anywhere in a chain.\n";
-        out += "\n";
+        out += '\n';
         out += "Providers: chatgpt, claude, grok, deepseek (dseek), gap, kimi, perplexity (pplx),\n";
         out += "avalai, gemini (browser sessions) — plus their API variants chatgpt-api,\n";
         out += "claude-api, dseek-api, gap-api, gemini-api, grok-api, kimi-api, perplexity-api\n";
         out += "and avalai-api, and the other API providers lms (lmstudio, a local LM Studio\n";
         out += "server), openai (oai, OPENAI_API_KEY) and openrouter (OPENROUTER_API_KEY) — in\n";
         out += "the order they should speak.\n";
-        out += "\n";
+        out += '\n';
         out += render_sink_help();
-        out += "\n";
+        out += '\n';
         out += "Debate options (passed to ai.debate):\n";
         out += "  --rounds N                  Full passes through the providers (default: 2)\n";
         out += "  --until-agree               Stop after a pass in which every AI votes AGREE\n";
@@ -161,7 +161,7 @@ namespace {
         out += "  --print-session             Show each provider's session and exit\n";
         out += "  --list                      List the available providers and exit\n";
         out += "  -h, --help                  Show this help message\n";
-        out += "\n";
+        out += '\n';
         out += "Notes:\n";
         out += "  - Use a preceding .note (or --system) for instructions; positional prompt text\n";
         out += "    is rejected because stdin carries the question.\n";
@@ -398,8 +398,8 @@ namespace {
         return ai::canonical_provider(name);
     }
 
-    // A direct `.reply`/`.ai.reply` in a TUI session carries the last actor in
-    // the chain scope; use it to infer the provider when no chain fact does.
+    // A direct `.reply`/`.ai.reply` in a terminal or TUI session carries the last
+    // actor in the chain scope; use it to infer the provider when no chain fact does.
     std::optional<std::string> provider_from_reply_actor() {
         chain_scope const* const scope = context.scope();
         if (scope == nullptr || scope->reply_actor.empty()) {
@@ -446,10 +446,11 @@ namespace {
             return;
         }
 
-        auto               session = ai::open_sink_session(std::move(setup));
-        chain_scope* const scope   = context.scope();
+        auto                     session = ai::open_sink_session(std::move(setup));
+        chain_scope const* const scope   = context.scope();
         if (scope != nullptr) {
-            scope->emit_progress(model_event{session.canonical, std::string(session.chat->model())});
+            scope->emit_progress(
+              model_event{.provider = session.canonical, .model = std::string(session.chat->model())});
         }
         ai::turn_options turn = ai::make_turn_options(session.options, *session.chat);
         turn.on_event         = [scope](ai::stream_event const& event) {
@@ -463,13 +464,13 @@ namespace {
             }
         };
 
-        auto out = [](std::string_view chunk) {
+        auto const out = [](std::string_view chunk) {
             context.write_stdout(chunk);
         };
-        auto err = [](std::string_view chunk) {
+        auto const err = [](std::string_view chunk) {
             context.write_stderr(chunk);
         };
-        auto const outcome = ai::run_turn(*session.chat, *session.instance, std::string(chain_text), turn, out, err);
+        auto const outcome = ai::run_turn(*session.chat, *session.instance, chain_text, turn, out, err);
         context.out()      = outcome.answer;
 
         if (outcome.status == 0) {
@@ -709,7 +710,7 @@ namespace {
         out += "  --print-session             Show the endpoint, model and reachability, then exit\n";
         out += "  --list                      List the available providers and models, then exit\n";
         out += "  -h, --help                  Show this help message\n";
-        out += "\n";
+        out += '\n';
         out += "Notes:\n";
         out += "  - Use a preceding .note (or --system) for instructions; positional prompt text\n";
         out += "    is rejected because stdin carries the chain context.\n";
@@ -726,7 +727,7 @@ namespace {
         } else {
             out += "  - Any OpenAI-compatible endpoint works (OpenRouter, Groq, vLLM): set $";
             out += provider.base_url_env;
-            out += "\n";
+            out += '\n';
             out += "    to its API root and $OPENAI_MODEL to its model id.\n";
         }
         out += "  - --show-context prints the source prompts in the final output; --print-prompt\n";
@@ -740,19 +741,19 @@ namespace {
           "Usage: prompt <other prompts...> .ai.reply [PROVIDER] [--provider NAME] [--any] [SINK-OPTIONS] "
           "[PROVIDER-OPTIONS]\n";
         out += "       prompt .ai.reply [PROVIDER] [--provider NAME] [--any] [SINK-OPTIONS] [PROVIDER-OPTIONS]\n";
-        out += "\n";
+        out += '\n';
         out += "Reply in the AI chat this terminal talked to last and use its answer as the new\n";
         out += "chain context, e.g. after `.chat.gap`:\n";
         out += "  prompt .note \"implement it; switch to build mode\" .ai.reply\n";
-        out += "\n";
+        out += '\n';
         out += "The provider is inferred: an explicit PROVIDER/--provider, else the AI sink\n";
         out += "earlier in the same chain, else the chat this terminal sent last (read from the\n";
         out += "per-terminal state bin/ai keeps). `--any` reads the globally newest chat. Every\n";
         out += "provider option is forwarded as the sink would receive it; the `-c` and\n";
         out += "`--reply` state flags are supplied for you.\n";
-        out += "\n";
+        out += '\n';
         out += render_sink_help();
-        out += "\n";
+        out += '\n';
         out += "Reply options:\n";
         out += "  PROVIDER, --provider NAME  Use this provider: chatgpt, claude, dseek, gap, gemini, grok,\n";
         out += "                             kimi, perplexity, avalai, chatgpt-api, claude-api,\n";
@@ -761,7 +762,7 @@ namespace {
         out += "  --any, --global            Use the globally newest chat instead of this terminal's\n";
         out += "  --here                     Require this terminal (the default)\n";
         out += "  -h, --help                 Show this help message\n";
-        out += "\n";
+        out += '\n';
         out += "Notes:\n";
         out += "  - Chained right after an AI sink, the previous answer is dropped from the\n";
         out += "    message: only the text appended after it (usually a `.note`) is sent.\n";
@@ -769,7 +770,7 @@ namespace {
         out += "    `--print-session`, …); see the sink's `--help`.\n";
         out += "  - This continues the single-provider chats. When the last chat here was a\n";
         out += "    debate, name a provider (`.ai.reply grok`) to continue its side.\n";
-        out += "\n";
+        out += '\n';
         out += "Examples:\n";
         out += "  prompt .note \"implement it\" .ai.reply\n";
         out += "  prompt ... .plan .chat.gap .note \"impl it; switch to build mode\" .ai.reply\n";
@@ -858,19 +859,19 @@ namespace {
         out += "       prompt .";
         out += name;
         out += " [SINK-OPTIONS] [PROVIDER-OPTIONS]\n";
-        out += "\n";
+        out += '\n';
         out += "Send the accumulated chain context to ";
         out += provider.label;
         out += " and use the answer as the new chain context.\n";
-        out += "\n";
+        out += '\n';
         out += "The prompt is a sink: it waits until every prompt before it has run, sends their\n";
         out += "combined text to ";
         out += provider.label;
         out += ", and (by default) replaces the running\n";
         out += "context with its answer. Sinks may appear anywhere in a chain.\n";
-        out += "\n";
+        out += '\n';
         out += render_sink_help();
-        out += "\n";
+        out += '\n';
         if (provider.api) {
             out += render_api_provider_options(provider);
             return out;
@@ -897,7 +898,7 @@ namespace {
         out += "  --list                      List available providers and exit\n";
         out += "  --print-session             Show the browser session that would be used\n";
         out += "  -h, --help                  Show this help message\n";
-        out += "\n";
+        out += '\n';
         out += "Notes:\n";
         out += "  - Use a preceding .note (or --system) for instructions; positional prompt text\n";
         out += "    is rejected because stdin carries the chain context.\n";
@@ -1080,7 +1081,7 @@ namespace {
         if (!inspect && !aliases.empty()) {
             context.out() = aliases.reveal(context.out());
         }
-        context.published().set(fact_keys::ai_provider, std::string(kDebate.name));
+        context.published().set(fact_keys::ai_provider, kDebate.name);
         context.published().set(fact_keys::agent, "plain");
         if (!context.out().empty()) {
             context.published().set(fact_keys::ai_answer, context.out());
@@ -1177,11 +1178,15 @@ namespace {
 
 namespace dana {
 
-    // The entry point behind the bare provider sinks: every invocation dispatches
-    // to the ordinary in-process agent node.
-    node_task run_agent_prompt_node() {
-        co_await agents::dispatch_agent_node();
-    }
+    namespace {
+
+        // The entry point behind the bare provider sinks: every invocation dispatches
+        // to the ordinary in-process agent node.
+        node_task run_agent_prompt_node() {
+            co_await agents::dispatch_agent_node();
+        }
+
+    } // namespace
 
 } // namespace dana
 

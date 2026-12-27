@@ -23,7 +23,7 @@ namespace dana::toolkit {
 
     namespace {
 
-        using json = nlohmann::json;
+        using nlohmann::json;
 
         [[nodiscard]] long long now_ms() {
             return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -104,7 +104,7 @@ namespace dana::toolkit {
             std::string const hay  = lower(std::string(name) + " " + std::string(summary));
             std::size_t       hits = 0;
             for (auto const& token : tokens) {
-                if (hay.find(token) != std::string::npos) {
+                if (hay.contains(token)) {
                     ++hits;
                 }
             }
@@ -167,7 +167,7 @@ namespace dana::toolkit {
                   {"source", entry.source},
                   {"status", entry.status},
                   {    "ms",     entry.ms},
-                  { "count",  entry.count}
+                  { "count",  entry.count},
                 });
             }
             return out;
@@ -196,7 +196,7 @@ namespace dana::toolkit {
                           {"updatedAt", nullptr},
                           {"url", std::format("https://www.skills.sh/{}/{}", source, name)},
                           {"repo", source},
-                          {"slug", nullptr}
+                          {"slug", nullptr},
                         });
                     }
                 }
@@ -261,7 +261,7 @@ namespace dana::toolkit {
                               {"updatedAt", json_or_null(skill, "updatedAt")},
                               {"url", std::format("https://clawhub.ai/skill/{}", name)},
                               {"repo", nullptr},
-                              {"slug", name}
+                              {"slug", name},
                             });
                         } catch (...) {
                             // A single failed detail request is skipped.
@@ -297,7 +297,8 @@ namespace dana::toolkit {
                   "--limit",
                   std::to_string(limit),
                   "--json",
-                  "fullName,stargazersCount,description,url"};
+                  "fullName,stargazersCount,description,url",
+                };
                 auto const result = process::command{argv}.capture_stderr().run();
                 if (result.exit_code != 0) {
                     continue;
@@ -319,7 +320,7 @@ namespace dana::toolkit {
                         {"summary", json_or_null(repo, "description")},
                         {"stars", json_number(repo, "stargazersCount")},
                         {"url", json_string(repo, "url")},
-                        {"repo", name}
+                        {"repo", name},
                     });
                 }
             }
@@ -399,7 +400,7 @@ namespace dana::toolkit {
           {"installed_count",                                         installed.size()},
           {      "skills_sh",                                     std::move(skills_sh)},
           {        "clawhub",                                       std::move(clawhub)},
-          {         "github",                                        std::move(github)}
+          {         "github",                                        std::move(github)},
         };
     }
 

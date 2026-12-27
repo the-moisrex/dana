@@ -47,7 +47,7 @@ See also: `.c.c` copies the accumulated chain context.
         // Paste is a source: read the clipboard and embed it as context. `clipboard`
         // and its `.c.p` alias share this path; only `v.name` and the help differ.
         node_task run_paste(std::string_view help) {
-            auto head_lines = head_lines_or_throw();
+            auto const head_lines = head_lines_or_throw();
 
             // An optional `paste` subcommand mirrors `.c.p`/`.c.c`. `copy` cannot run
             // here: a source prompt never receives the accumulated chain context, so
@@ -76,12 +76,12 @@ See also: `.c.c` copies the accumulated chain context.
             // both sides here too, so `--head N` counts real content lines rather than
             // the blank edges a terminal copy carries (the dispatcher trims the emitted
             // block the same way).
-            std::string content(dana::text::strip_newlines(clipboard_content(context.env())));
+            std::string const content(dana::text::strip_newlines(clipboard_content(context.env())));
             if (content.empty()) {
                 throw soft_error{std::format("prompt {}: Clipboard is empty or unavailable.\n", context.name())};
             }
 
-            std::string out = trim_context_nl(content, head_lines);
+            std::string const out = trim_context_nl(content, head_lines);
             co_yield out;
         }
 

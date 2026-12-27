@@ -305,7 +305,7 @@ namespace {
         terminal::id const a{.sid = 100, .tty = "/dev/pts/1", .key = {}};
         terminal::id const b{.sid = 200, .tty = "/dev/pts/2", .key = {}};
 
-        auto write = [&](std::string_view tag, terminal::id const& where) {
+        auto const write = [&](std::string_view tag, terminal::id const& where) {
             auto rec = make_recorder({"prompt", std::string(tag)}, where);
             rec.segment(segment(1, "note", "prompt", "append", std::string(tag) + "\n", true));
             rec.finish(0, false);
@@ -365,8 +365,8 @@ namespace {
         }
 
         auto const facts = state::facts_at(turn->session_id, turn_id, error);
-        check(facts.find("\"alpha\":\"1\"") != std::string::npos, "the facts delta records alpha");
-        check(facts.find("\"beta\":\"2\"") != std::string::npos, "the facts delta records beta");
+        check(facts.find(R"("alpha":"1")") != std::string::npos, "the facts delta records alpha");
+        check(facts.find(R"("beta":"2")") != std::string::npos, "the facts delta records beta");
 
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
@@ -439,7 +439,7 @@ namespace {
 
         record.history.push_back(nlohmann::json{
           {"role",  "user"},
-          {"text", "hello"}
+          {"text", "hello"},
         });
         check(acp::save(record, error), "saving a session with history succeeds");
         check(state::load_session("sess_empty", error).has_value(), "a non-empty session is stored");

@@ -3,6 +3,7 @@
 #include "core/strings.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <map>
@@ -17,7 +18,7 @@ namespace dana::diagnostics {
     namespace {
 
         // todo: don't use c-style arrays
-        constexpr std::string_view kSeverityMarkers[] = {": warning: ", ": error: ", ": note: "};
+        constexpr std::array<std::string_view, 3> kSeverityMarkers = {": warning: ", ": error: ", ": note: "};
 
         using dana::text::rstrip_cr;
 
@@ -40,10 +41,10 @@ namespace dana::diagnostics {
             }
 
             // todo: this should be a generalized function in `core` directory
-            auto parse_uint = [](std::string_view text) -> std::optional<std::size_t> {
+            auto const parse_uint = [](std::string_view text) -> std::optional<std::size_t> {
                 std::size_t value    = 0;
-                auto const [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-                if (ec != std::errc{} || ptr != text.data() + text.size()) {
+                auto const [ptr, ec] = std::from_chars(text.begin(), text.end(), value);
+                if (ec != std::errc{} || ptr != text.end()) {
                     return std::nullopt;
                 }
                 return value;
@@ -54,7 +55,7 @@ namespace dana::diagnostics {
             if (!line || !col) {
                 return std::nullopt;
             }
-            return location{prefix.substr(0, line_colon), *line, *col};
+            return location{.path = prefix.substr(0, line_colon), .line = *line, .col = *col};
         }
 
         // `path:line:col: severity: message [check]` -> the parts, when the line is
@@ -198,16 +199,9 @@ namespace dana::diagnostics {
 
     bool matches_targets(std::string_view const path, std::vector<std::string> const& targets) {
         auto const actual = components(path);
-        // todo: replace with ranges::any_of
-        for (auto const& target : targets) {
-            if (path == target) {
-                return true;
-            }
-            if (ends_with_components(actual, components(target))) {
-                return true;
-            }
-        }
-        return false;
+        return std::ranges::any_of(targets, [&](std::string const& target) {
+            return path == target || ends_with_components(actual, components(target));
+        });
     }
 
     std::vector<diagnostic> filter_to_targets(std::vector<diagnostic> const&  all,
@@ -339,7 +333,7 @@ namespace dana::diagnostics {
             for (auto const& [line, check] : lines) {
                 out += "    " + std::to_string(line) + ": // NOLINT(" + check + ")\n";
             }
-            out += "\n";
+            out += '\n';
         }
 
         return out;

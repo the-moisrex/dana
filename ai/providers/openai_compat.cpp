@@ -215,9 +215,12 @@ namespace dana::ai {
                         content.push_back({
                           {"type", "image_url"},
                           {
-                           "image_url", {{"url",
-                              std::format("data:{};base64,{}", attachment.mime, base64_encode(attachment.data))}},
-                           },
+                           "image_url", {
+                              {
+                                "url",
+                                std::format("data:{};base64,{}", attachment.mime, base64_encode(attachment.data)),
+                              },
+                            }, },
                         });
                         continue;
                     }

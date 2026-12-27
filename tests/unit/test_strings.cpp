@@ -83,7 +83,7 @@ namespace {
         check_eq(text::join_lines(parts), "a\nb\nc\n", "join_lines adds a newline after every element");
 
         auto const commas = text::split_commas(" a, ,b , c ");
-        check(commas.size() == 3 && commas[0] == "a" && commas[1] == "b" && commas[2] == "c",
+        check(commas.size() == 3 && commas.at(0) == "a" && commas.at(1) == "b" && commas.at(2) == "c",
               "split_commas trims and skips empty entries");
         check(text::is_digit('5'), "is_digit accepts a digit");
         check(!text::is_digit('a'), "is_digit rejects a letter");
@@ -122,7 +122,7 @@ int main() {
     test_append_block();
     test_extract_fenced_block();
     if (failures == 0) {
-        std::printf("all string tests passed\n");
+        std::println("all string tests passed");
         return 0;
     }
     return 1;

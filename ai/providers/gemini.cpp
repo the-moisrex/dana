@@ -49,7 +49,7 @@ namespace dana::ai {
         }
 
         void lstrip(std::string& text) {
-            std::size_t first = text.find_first_not_of(" \t\r\n");
+            std::size_t const first = text.find_first_not_of(" \t\r\n");
             if (first == std::string::npos) {
                 text.clear();
                 return;
@@ -115,7 +115,7 @@ namespace dana::ai {
             static char const* hex = "0123456789ABCDEF";
             std::string        out;
             out.reserve(value.size());
-            for (char c : value) {
+            for (char const c : value) {
                 auto const byte = static_cast<std::uint8_t>(c);
                 if ((byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9') ||
                     c == '_' || c == '.' || c == '-' || c == '~')
@@ -256,7 +256,7 @@ namespace dana::ai {
                     }
 
                     std::size_t const end   = start_ + scanned_chars_;
-                    std::string       chunk = buffer_.substr(start_, end - start_);
+                    std::string const chunk = buffer_.substr(start_, end - start_);
                     buffer_.erase(0, end);
                     expected_.reset();
                     start_         = 0;
@@ -333,13 +333,13 @@ namespace dana::ai {
         class gemini_parser {
           public:
             void feed(std::string_view text, event_sink const& sink) {
-                for (auto& part : frames_.feed(text)) {
+                for (auto const& part : frames_.feed(text)) {
                     handle_part(part, sink);
                 }
             }
 
             void flush(event_sink const& sink) {
-                for (auto& part : frames_.flush()) {
+                for (auto const& part : frames_.flush()) {
                     handle_part(part, sink);
                 }
             }
@@ -462,7 +462,7 @@ namespace dana::ai {
         }
 
         model_spec resolve_model(std::string_view requested) {
-            std::string const cleaned = lower(trim(requested.empty() ? std::string("auto") : requested));
+            std::string const cleaned = lower(trim(requested.empty() ? std::string_view("auto") : requested));
             std::string       key     = cleaned;
             if (auto const alias = model_alias(cleaned)) {
                 key = *alias;
@@ -576,7 +576,7 @@ namespace dana::ai {
 
         // The fresh XSRF token embedded in a rejected generate request.
         std::string xsrf_token(std::string_view body) {
-            static constexpr std::string_view marker = "\"xsrf\",\"";
+            static constexpr std::string_view marker = R"("xsrf",")";
             auto const                        start  = body.find(marker);
             if (start == std::string_view::npos) {
                 return {};
@@ -675,7 +675,7 @@ namespace dana::ai {
               std::vector<std::pair<std::string, std::string>> const& headers,
               attachment const&                                       file,
               std::string_view                                        push_id) const {
-                std::vector<multipart_field> fields{
+                std::vector<multipart_field> const fields{
                   {.name = "file", .value = file.data, .filename = file.name, .content_type = file.mime},
                 };
                 std::string       content_type;
@@ -704,7 +704,7 @@ namespace dana::ai {
 
                 auto const [status, response] = request_raw(request);
                 if (status >= 400) {
-                    std::string preview = response.substr(0, 200);
+                    std::string const preview = response.substr(0, 200);
                     throw std::runtime_error("upload failed: HTTP " + std::to_string(status) + ": " + preview);
                 }
                 std::string const identifier = trim(response);

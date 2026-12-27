@@ -16,13 +16,13 @@ namespace dana::toolkit::tse {
 
     inline constexpr int tse_cache_version = 1;
 
-    inline constexpr std::int64_t live_ttl_seconds        = 5 * 60;
-    inline constexpr std::int64_t flow_ttl_seconds        = 60 * 60;
-    inline constexpr std::int64_t adjustments_ttl_seconds = 24 * 60 * 60;
-    inline constexpr std::int64_t economy_ttl_seconds     = 24 * 60 * 60;
-    inline constexpr std::int64_t currencies_ttl_seconds  = 6 * 60 * 60;
-    inline constexpr std::int64_t statistics_ttl_seconds  = 60 * 60;
-    inline constexpr std::int64_t limits_ttl_seconds      = 60 * 60;
+    inline constexpr std::int64_t live_ttl_seconds        = std::int64_t{5} * 60;
+    inline constexpr std::int64_t flow_ttl_seconds        = std::int64_t{60} * 60;
+    inline constexpr std::int64_t adjustments_ttl_seconds = std::int64_t{24} * 60 * 60;
+    inline constexpr std::int64_t economy_ttl_seconds     = std::int64_t{24} * 60 * 60;
+    inline constexpr std::int64_t currencies_ttl_seconds  = std::int64_t{6} * 60 * 60;
+    inline constexpr std::int64_t statistics_ttl_seconds  = std::int64_t{60} * 60;
+    inline constexpr std::int64_t limits_ttl_seconds      = std::int64_t{60} * 60;
 
     struct [[nodiscard]] cache_options {
         bool refresh  = false;

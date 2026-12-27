@@ -10,18 +10,16 @@
 #include <system_error>
 #include <unistd.h>
 
-#if defined(_WIN32)
+#ifdef _WIN32
 #    include <filesystem>
 #    include <limits>
 #    include <windows.h>
-#elif defined(__APPLE__)
-#    include <cstdint>
+#elifdef __APPLE__
 #    include <mach-o/dyld.h>
 #elif defined(__FreeBSD__) || defined(__DragonFly__)
 #    include <sys/sysctl.h>
 #    include <sys/types.h>
 #elif defined(__linux__) || defined(__NetBSD__) || defined(__sun)
-#    include <unistd.h>
 #endif
 
 
@@ -30,11 +28,11 @@ namespace dana::fs {
     std::optional<std::filesystem::path> find_git_root(std::filesystem::path const& start) {
         auto current = start;
         while (true) {
-            auto git_dir = current / ".git";
+            auto const git_dir = current / ".git";
             if (std::filesystem::exists(git_dir)) {
                 return current;
             }
-            auto parent = current.parent_path();
+            auto const parent = current.parent_path();
             if (parent == current || parent.empty()) {
                 break;
             }
@@ -160,7 +158,7 @@ namespace dana::fs {
         // Test each candidate as it is produced (in search order) instead of
         // building the whole list first: the common case finds the tool in the
         // first directory and never walks the cwd.
-        auto in_dir = [&](std::filesystem::path const& dir) -> std::optional<std::filesystem::path> {
+        auto const in_dir = [&](std::filesystem::path const& dir) -> std::optional<std::filesystem::path> {
             if (dir.empty()) {
                 return std::nullopt;
             }
@@ -192,7 +190,7 @@ namespace dana::fs {
             if (auto hit = in_dir(dir / "bin")) {
                 return *hit;
             }
-            auto parent = dir.parent_path();
+            auto const parent = dir.parent_path();
             if (parent == dir) {
                 break;
             }
@@ -202,8 +200,8 @@ namespace dana::fs {
         // tool through an interpreter (`python3 <tool>`), where a bare name would
         // be opened relative to the cwd instead of searched on PATH.
         if (auto path_env = env::get("PATH")) {
-            std::string const path_str(*path_env);
-            std::size_t       start = 0;
+            std::string const& path_str = *path_env;
+            std::size_t        start    = 0;
             while (start <= path_str.size()) {
                 auto const        end = path_str.find(':', start);
                 std::string const entry =
@@ -228,8 +226,8 @@ namespace dana::fs {
 
         // Helper to retrieve the current user's home directory path
         std::string_view get_home_dir() noexcept {
-            static std::string const home = []() -> std::string {
-#if defined(_WIN32)
+            static std::string const home = [] -> std::string {
+#ifdef _WIN32
                 if (auto userprofile = env::get_nonempty("USERPROFILE")) {
                     return *userprofile;
                 }
@@ -250,7 +248,7 @@ namespace dana::fs {
         // Adjusts index forward so we never slice in the middle of a UTF-8 multi-byte sequence
         // (UTF-8 continuation bytes have bits: 10xxxxxx)
         constexpr std::size_t align_utf8(std::string_view s, std::size_t idx) noexcept {
-            while (idx < s.size() && (static_cast<std::uint8_t>(s[idx]) & 0xC0) == 0x80) {
+            while (idx < s.size() && (static_cast<unsigned>(static_cast<std::uint8_t>(s[idx])) & 0xC0U) == 0x80U) {
                 ++idx;
             }
             return idx;
@@ -272,7 +270,7 @@ namespace dana::fs {
             if (effective_path.size() == home.size()) {
                 effective_path = "~";
             } else if (effective_path[home.size()] == '/'
-#if defined(_WIN32)
+#ifdef _WIN32
                        || effective_path[home.size()] == '\\'
 #endif
             )
@@ -312,7 +310,7 @@ namespace dana::fs {
     namespace {
 
         [[nodiscard]] std::string read_self_binary() {
-#if defined(_WIN32)
+#ifdef _WIN32
             std::wstring   buffer(MAX_PATH, L'\0');
             constexpr auto max_api_size = (std::numeric_limits<DWORD>::max)();
 
@@ -332,7 +330,7 @@ namespace dana::fs {
                 }
                 buffer.resize(buffer.size() * 2);
             }
-#elif defined(__APPLE__)
+#elifdef __APPLE__
             constexpr std::uint32_t initial_capacity = 1024;
             auto                    capacity         = initial_capacity;
             std::string             buffer(capacity, '\0');
@@ -366,9 +364,9 @@ namespace dana::fs {
             }
             return buffer;
 #elif defined(__linux__) || defined(__NetBSD__) || defined(__sun)
-#    if defined(__NetBSD__)
+#    ifdef __NetBSD__
             constexpr auto proc_link = "/proc/curproc/exe";
-#    elif defined(__sun)
+#    elifdef __sun
             constexpr auto proc_link = "/proc/self/path/a.out";
 #    else
             constexpr auto proc_link = "/proc/self/exe";

@@ -57,12 +57,16 @@ namespace {
     }
 
     void test_apply_edits() {
-        std::string const      original = "hello world\n";
-        std::vector<text_edit> edits{
-          text_edit{ .range    = text_range{.start = {.line = 0, .character = 0}, .end = {.line = 0, .character = 5}},
-                    .new_text = "goodbye"},
-          text_edit{.range    = text_range{.start = {.line = 0, .character = 6}, .end = {.line = 0, .character = 11}},
-                    .new_text = "there"  },
+        std::string const            original = "hello world\n";
+        std::vector<text_edit> const edits{
+          text_edit{
+                    .range    = text_range{.start = {.line = 0, .character = 0}, .end = {.line = 0, .character = 5}},
+                    .new_text = "goodbye",
+                    },
+          text_edit{
+                    .range    = text_range{.start = {.line = 0, .character = 6}, .end = {.line = 0, .character = 11}},
+                    .new_text = "there",
+                    },
         };
         std::string result;
         std::string error;
@@ -71,12 +75,16 @@ namespace {
     }
 
     void test_overlapping_edits_rejected() {
-        std::string const      original = "hello\n";
-        std::vector<text_edit> edits{
-          text_edit{.range    = text_range{.start = {.line = 0, .character = 0}, .end = {.line = 0, .character = 3}},
-                    .new_text = "a"},
-          text_edit{.range    = text_range{.start = {.line = 0, .character = 2}, .end = {.line = 0, .character = 4}},
-                    .new_text = "b"},
+        std::string const            original = "hello\n";
+        std::vector<text_edit> const edits{
+          text_edit{
+                    .range    = text_range{.start = {.line = 0, .character = 0}, .end = {.line = 0, .character = 3}},
+                    .new_text = "a",
+                    },
+          text_edit{
+                    .range    = text_range{.start = {.line = 0, .character = 2}, .end = {.line = 0, .character = 4}},
+                    .new_text = "b",
+                    },
         };
         std::string result;
         std::string error;
@@ -111,11 +119,12 @@ namespace {
 
         auto const uri = path_to_uri(path);
         json       edit{
-          {"documentChanges",
-           json::array({
-             make_document_change(uri, json::array({make_text_edit(0, 0, 5, "gamma")})),
-             make_document_change(uri, json::array({make_text_edit(0, 6, 10, "delta")})),
-           })},
+          {
+           "documentChanges", json::array({
+              make_document_change(uri, json::array({make_text_edit(0, 0, 5, "gamma")})),
+              make_document_change(uri, json::array({make_text_edit(0, 6, 10, "delta")})),
+            }),
+           },
         };
 
         std::string diff;
@@ -150,7 +159,7 @@ namespace {
         check(apply_workspace_edit(edit, "utf-16", true, diff, applied, error), "the dry run succeeds");
         check(applied, "the dry run reports a change");
         check(read_text_file(path) == "alpha\n", "the dry run leaves the file untouched");
-        check(diff.find("omega") != std::string::npos, "the diff shows the new text");
+        check(diff.contains("omega"), "the diff shows the new text");
 
         std::filesystem::remove_all(directory, ec);
     }

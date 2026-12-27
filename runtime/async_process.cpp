@@ -18,7 +18,9 @@ namespace dana::async {
         void set_nonblocking(int const fd) {
             int const flags = ::fcntl(fd, F_GETFL, 0);
             if (flags >= 0) {
-                ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+                ::fcntl(fd,
+                        F_SETFL,
+                        static_cast<int>(static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK)));
             }
         }
 
@@ -27,6 +29,11 @@ namespace dana::async {
                 ::close(fd);
                 fd = -1;
             }
+        }
+
+        void close_pipe(std::array<int, 2>& pipe) {
+            close_fd(pipe.at(0));
+            close_fd(pipe.at(1));
         }
 
         bool write_all_blocking(int const fd, std::string_view const data) {
@@ -102,7 +109,7 @@ namespace dana::async {
         bool                      cancelled = false;
         bool                      stopped   = false;
         std::chrono::milliseconds timeout{0};
-        cancel_token              cancel{};
+        cancel_token              cancel;
         cancel_subscription       cancel_sub;
         std::string               stdin_data;
         std::size_t               stdin_offset   = 0;
@@ -158,10 +165,10 @@ namespace dana::async {
             if (state->stdin_watching) {
                 return;
             }
-            state->stdin_watching             = true;
-            std::weak_ptr<process_state> weak = state;
+            state->stdin_watching                   = true;
+            std::weak_ptr<process_state> const weak = state;
             state->exec->watch_fd(state->stdin_fd, EPOLLOUT, [weak](std::uint32_t const revents) {
-                auto locked = weak.lock();
+                auto const locked = weak.lock();
                 if (!locked || locked->stopped || locked->stdin_fd < 0) {
                     return;
                 }
@@ -223,8 +230,8 @@ namespace dana::async {
         if (!m_state) {
             return;
         }
-        auto state     = std::move(m_state);
-        state->stopped = true;
+        auto const state = std::move(m_state);
+        state->stopped   = true;
         state->stop_timers();
         state->cancel_sub.reset();
         state->close_all();
@@ -260,7 +267,7 @@ namespace dana::async {
             m_state->stdin_data   = std::move(data);
             m_state->stdin_offset = 0;
         }
-        auto state = m_state;
+        auto const state = m_state;
         arm_stdin_writer(state);
         if (state->exec != nullptr && !state->exec->immediate()) {
             // Let the event loop drive the write; the watcher closes stdin at EOF.
@@ -270,7 +277,7 @@ namespace dana::async {
     }
 
     co_task<std::optional<std::string>> process_handle::read_stdout() {
-        auto state = m_state;
+        auto const state = m_state;
         if (!state || state->stopped) {
             co_return std::nullopt;
         }
@@ -306,7 +313,7 @@ namespace dana::async {
     }
 
     co_task<std::optional<std::string>> process_handle::read_stderr() {
-        auto state = m_state;
+        auto const state = m_state;
         if (!state || state->stopped) {
             co_return std::nullopt;
         }
@@ -342,7 +349,7 @@ namespace dana::async {
     }
 
     co_task<int> process_handle::wait() {
-        auto state = m_state;
+        auto const state = m_state;
         if (!state || state->pid <= 0) {
             co_return state ? state->exit_code : 0;
         }
@@ -370,9 +377,9 @@ namespace dana::async {
         if (::pipe2(in_pipe.data(), O_CLOEXEC) != 0 || ::pipe2(out_pipe.data(), O_CLOEXEC) != 0 ||
             ::pipe2(err_pipe.data(), O_CLOEXEC) != 0)
         {
-            for (int* fd : {&in_pipe[0], &in_pipe[1], &out_pipe[0], &out_pipe[1], &err_pipe[0], &err_pipe[1]}) {
-                close_fd(*fd);
-            }
+            close_pipe(in_pipe);
+            close_pipe(out_pipe);
+            close_pipe(err_pipe);
             throw std::runtime_error(std::string("spawn_process: pipe2: ") + std::strerror(errno));
         }
 
@@ -384,7 +391,7 @@ namespace dana::async {
         argv_c.push_back(nullptr);
 
         std::vector<char*> envp;
-        for (char** entry = ::environ; *entry != nullptr; ++entry) {
+        for (char* const* entry = ::environ; *entry != nullptr; ++entry) {
             envp.push_back(*entry);
         }
         for (auto& entry : options.env) {
@@ -394,9 +401,9 @@ namespace dana::async {
 
         pid_t const pid = ::fork();
         if (pid < 0) {
-            for (int* fd : {&in_pipe[0], &in_pipe[1], &out_pipe[0], &out_pipe[1], &err_pipe[0], &err_pipe[1]}) {
-                close_fd(*fd);
-            }
+            close_pipe(in_pipe);
+            close_pipe(out_pipe);
+            close_pipe(err_pipe);
             throw std::runtime_error(std::string("spawn_process: fork: ") + std::strerror(errno));
         }
         if (pid == 0) {
@@ -456,9 +463,9 @@ namespace dana::async {
                     ::kill(state->pid, SIGKILL);
                 });
             }
-            auto                                 poll_cancel = std::make_shared<std::function<void()>>();
-            std::weak_ptr<std::function<void()>> weak_poll   = poll_cancel;
-            *poll_cancel                                     = [state, weak_poll] {
+            auto const                                 poll_cancel = std::make_shared<std::function<void()>>();
+            std::weak_ptr<std::function<void()>> const weak_poll   = poll_cancel;
+            *poll_cancel                                           = [state, weak_poll] {
                 if (state->stopped || state->waited) {
                     return;
                 }
@@ -471,7 +478,7 @@ namespace dana::async {
                     state->cancel_timer = state->exec->schedule_timer(
                       std::chrono::steady_clock::now() + std::chrono::milliseconds(25),
                       [weak_poll] {
-                          if (auto locked = weak_poll.lock()) {
+                          if (auto const locked = weak_poll.lock()) {
                               (*locked)();
                           }
                       });

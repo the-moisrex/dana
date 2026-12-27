@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <regex>
 #include <string>
 #include <string_view>
@@ -88,9 +89,9 @@ namespace dana {
                 }
 
                 std::string dotted;
-                for (auto part_it = parts.rbegin(); part_it != parts.rend(); ++part_it) {
-                    if (part_it->contains('.')) {
-                        dotted = *part_it;
+                for (auto const& part : std::views::reverse(parts)) {
+                    if (part.contains('.')) {
+                        dotted = part;
                         break;
                     }
                 }
@@ -498,141 +499,141 @@ namespace dana {
                    " query: " + rendered + "\n";
         }
 
-    } // namespace
+        static node_task execute_gtest_case() {
+            auto const head_lines = head_lines_or_throw(false);
 
-    static node_task execute_gtest_case() {
-        auto const head_lines = head_lines_or_throw(false);
-
-        bool                     exact = false;
-        std::vector<std::string> raw_args;
-        for (auto arg_it = context.args().begin(); arg_it != context.args().end(); ++arg_it) {
-            auto const argument = *arg_it;
-            if (argument == "--head") {
-                ++arg_it;
-            } else if (argument == "--exact") {
-                exact = true;
-            } else {
-                raw_args.emplace_back(argument);
+            bool                     exact = false;
+            std::vector<std::string> raw_args;
+            for (auto arg_it = context.args().begin(); arg_it != context.args().end(); ++arg_it) {
+                auto const argument = *arg_it;
+                if (argument == "--head") {
+                    ++arg_it;
+                } else if (argument == "--exact") {
+                    exact = true;
+                } else {
+                    raw_args.emplace_back(argument);
+                }
             }
-        }
 
-        // gtest-case.sh embeds stdin before it validates the test names, so a
-        // usage error still ships the piped context on stdout.
-        std::string output;
-        if (context.input().piped()) {
-            output += embed_stdin(context.input().text(), head_lines);
-        }
-
-        if (raw_args.empty()) {
-            throw usage_error{"Usage: prompt gtest-case [--head N] [--exact] [FILE...] <test-name> [test-name...]\n",
-                              std::move(output)};
-        }
-
-        // The script's own argument loop: an existing file (when more than one
-        // argument remains) is a search target, and the two-token `Suite Test`
-        // form is folded into `Suite.Test`.
-        std::vector<std::string> files;
-        std::vector<std::string> test_names;
-        // The `Tests:` header echoes the names the user asked for, in their
-        // original spelling, but never the FILE search targets.
-        std::vector<std::string> display_names;
-        for (std::size_t index = 0; index < raw_args.size(); ++index) {
-            std::size_t const remaining = raw_args.size() - index;
-            if (remaining > 1 && std::filesystem::is_regular_file(raw_args.at(index))) {
-                files.push_back(raw_args.at(index));
-                continue;
+            // gtest-case.sh embeds stdin before it validates the test names, so a
+            // usage error still ships the piped context on stdout.
+            std::string output;
+            if (context.input().piped()) {
+                output += embed_stdin(context.input().text(), head_lines);
             }
-            if (remaining == 2 && !raw_args.at(index).contains('.') && !raw_args.at(index).contains('/') &&
-                !(raw_args.at(index).starts_with("TEST") && raw_args.at(index).contains('(')))
-            {
-                test_names.push_back(raw_args.at(index) + "." + raw_args.at(index + 1));
+
+            if (raw_args.empty()) {
+                throw usage_error{
+                  "Usage: prompt gtest-case [--head N] [--exact] [FILE...] <test-name> [test-name...]\n",
+                  std::move(output)};
+            }
+
+            // The script's own argument loop: an existing file (when more than one
+            // argument remains) is a search target, and the two-token `Suite Test`
+            // form is folded into `Suite.Test`.
+            std::vector<std::string> files;
+            std::vector<std::string> test_names;
+            // The `Tests:` header echoes the names the user asked for, in their
+            // original spelling, but never the FILE search targets.
+            std::vector<std::string> display_names;
+            for (std::size_t index = 0; index < raw_args.size(); ++index) {
+                std::size_t const remaining = raw_args.size() - index;
+                if (remaining > 1 && std::filesystem::is_regular_file(raw_args.at(index))) {
+                    files.push_back(raw_args.at(index));
+                    continue;
+                }
+                if (remaining == 2 && !raw_args.at(index).contains('.') && !raw_args.at(index).contains('/') &&
+                    !(raw_args.at(index).starts_with("TEST") && raw_args.at(index).contains('(')))
+                {
+                    test_names.push_back(raw_args.at(index) + "." + raw_args.at(index + 1));
+                    display_names.push_back(raw_args.at(index));
+                    display_names.push_back(raw_args.at(index + 1));
+                    ++index;
+                    continue;
+                }
+                test_names.push_back(raw_args.at(index));
                 display_names.push_back(raw_args.at(index));
-                display_names.push_back(raw_args.at(index + 1));
-                ++index;
-                continue;
             }
-            test_names.push_back(raw_args.at(index));
-            display_names.push_back(raw_args.at(index));
-        }
 
-        if (test_names.empty()) {
-            throw usage_error{"Usage: prompt gtest-case [--head N] [--exact] [FILE...] <test-name> [test-name...]\n",
-                              std::move(output)};
-        }
-
-        std::vector<test_query> queries;
-        for (auto const& name : test_names) {
-            if (!trim_view(name).empty()) {
-                queries.push_back(parse_test_name(name));
+            if (test_names.empty()) {
+                throw usage_error{
+                  "Usage: prompt gtest-case [--head N] [--exact] [FILE...] <test-name> [test-name...]\n",
+                  std::move(output)};
             }
-        }
 
-        std::string tests_output;
-        std::string errors;
-
-        if (files.empty() && context.env().git_root.empty()) {
-            errors += "Error: Not in a git repository; provide files explicitly\n";
-        } else {
-            try {
-                std::vector<std::string> found_files;
-                if (!files.empty()) {
-                    found_files = files;
-                } else {
-                    found_files = run_git_grep(queries, cpp_tracked_files());
+            std::vector<test_query> queries;
+            for (auto const& name : test_names) {
+                if (!trim_view(name).empty()) {
+                    queries.push_back(parse_test_name(name));
                 }
+            }
 
-                std::unordered_set<std::string> seen_blocks;
-                std::vector<test_block>         found;
-                for (auto const& file : found_files) {
-                    for (auto const& block : find_test_blocks(file, queries, exact)) {
-                        if (seen_blocks.insert(block.block).second) {
-                            found.push_back(block);
+            std::string tests_output;
+            std::string errors;
+
+            if (files.empty() && context.env().git_root.empty()) {
+                errors += "Error: Not in a git repository; provide files explicitly\n";
+            } else {
+                try {
+                    std::vector<std::string> found_files;
+                    if (!files.empty()) {
+                        found_files = files;
+                    } else {
+                        found_files = run_git_grep(queries, cpp_tracked_files());
+                    }
+
+                    std::unordered_set<std::string> seen_blocks;
+                    std::vector<test_block>         found;
+                    for (auto const& file : found_files) {
+                        for (auto const& block : find_test_blocks(file, queries, exact)) {
+                            if (seen_blocks.insert(block.block).second) {
+                                found.push_back(block);
+                            }
                         }
                     }
-                }
 
-                if (found.empty()) {
-                    errors += no_match_message(queries, exact);
-                } else {
-                    bool first = true;
-                    for (auto const& block : found) {
-                        if (!first) {
-                            tests_output += "\n\n";
+                    if (found.empty()) {
+                        errors += no_match_message(queries, exact);
+                    } else {
+                        bool first = true;
+                        for (auto const& block : found) {
+                            if (!first) {
+                                tests_output += "\n\n";
+                            }
+                            first         = false;
+                            tests_output += "// File: " + block.file + "\n";
+                            tests_output += "// Test: " + block.full_name + "\n";
+                            if (block.matched_query != block.full_name) {
+                                tests_output += "// Matched: " + block.matched_query + "\n";
+                            }
+                            tests_output += block.block + "\n";
                         }
-                        first         = false;
-                        tests_output += "// File: " + block.file + "\n";
-                        tests_output += "// Test: " + block.full_name + "\n";
-                        if (block.matched_query != block.full_name) {
-                            tests_output += "// Matched: " + block.matched_query + "\n";
-                        }
-                        tests_output += block.block + "\n";
                     }
+                } catch (std::exception const& error) {
+                    errors += std::string("Error: ") + error.what() + "\n";
                 }
-            } catch (std::exception const& error) {
-                errors += std::string("Error: ") + error.what() + "\n";
             }
+
+            std::string tests;
+            for (auto const& argument : display_names) {
+                if (!tests.empty()) {
+                    tests += ' ';
+                }
+                tests += argument;
+            }
+
+            output += "Additional Google Test case context:\n\n";
+            output += std::format("Tests: {}\n\n", tests);
+            output += "```cpp\n";
+            output += trim_context_nl(tests_output, head_lines);
+            output += "\n```\n\nUse the test case context above when analyzing the issue.";
+
+            co_yield output;
+            context.diagnostic_buffer() = std::move(errors);
         }
 
-        std::string tests;
-        for (auto const& argument : display_names) {
-            if (!tests.empty()) {
-                tests += ' ';
-            }
-            tests += argument;
-        }
-
-        output += "Additional Google Test case context:\n\n";
-        output += std::format("Tests: {}\n\n", tests);
-        output += "```cpp\n";
-        output += trim_context_nl(tests_output, head_lines);
-        output += "\n```\n\nUse the test case context above when analyzing the issue.";
-
-        co_yield output;
-        context.diagnostic_buffer() = std::move(errors);
-    }
-
-    constexpr std::string_view help_gtest_case =
-      R"HELP(Usage: prompt gtest-case [--head N] [--exact] [FILE...] <test-name> [test-name...]
+        constexpr std::string_view help_gtest_case =
+          R"HELP(Usage: prompt gtest-case [--head N] [--exact] [FILE...] <test-name> [test-name...]
 
 Builds a debugging prompt and embeds the original source for Google Test cases.
 By default, test names are prefix matches.
@@ -645,6 +646,7 @@ Options:
   --head N   Keep only the first N lines of each test case
   --exact    Match each given test name exactly
 )HELP";
+    } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).

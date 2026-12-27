@@ -17,9 +17,9 @@ namespace dana {
         // de-export.sh is_cpp_file: extension check first, then the CMakeLists.txt
         // special case. `${base##*.}` keeps the whole name when there is no dot.
         bool is_cpp_file(std::string_view file) {
-            std::string base = std::filesystem::path(file).filename().string();
-            auto        pos  = base.rfind('.');
-            std::string ext  = pos == std::string::npos ? base : base.substr(pos + 1);
+            std::string const base = std::filesystem::path(file).filename().string();
+            auto const        pos  = base.rfind('.');
+            std::string const ext  = pos == std::string::npos ? base : base.substr(pos + 1);
 
             if (ext == "cpp" || ext == "hpp" || ext == "cxx" || ext == "hxx" || ext == "cc" || ext == "hh" ||
                 ext == "cppm" || ext == "ixx" || ext == "mpp" || ext == "ccm")

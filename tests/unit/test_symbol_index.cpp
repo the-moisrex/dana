@@ -8,6 +8,7 @@
 #include "../../runtime/tool_registry.hpp"
 #include "../../toolkit/symbol_index.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -65,6 +66,8 @@ namespace {
 
         temp_tree(temp_tree const&)            = delete;
         temp_tree& operator=(temp_tree const&) = delete;
+        temp_tree(temp_tree&&)                 = delete;
+        temp_tree& operator=(temp_tree&&)      = delete;
 
         ~temp_tree() {
             std::error_code ec;
@@ -85,6 +88,11 @@ namespace {
             ::setenv("PROMPT_SYMBOL_CACHE_DIR", dir.c_str(), 1);
             toolkit::reset_symbol_index();
         }
+
+        cache_scope(cache_scope const&)            = delete;
+        cache_scope& operator=(cache_scope const&) = delete;
+        cache_scope(cache_scope&&)                 = delete;
+        cache_scope& operator=(cache_scope&&)      = delete;
 
         ~cache_scope() {
             if (had) {
@@ -109,6 +117,11 @@ namespace {
             std::string const value = dir.string() + ":" + (had ? saved : "");
             ::setenv("PATH", value.c_str(), 1);
         }
+
+        path_scope(path_scope const&)            = delete;
+        path_scope& operator=(path_scope const&) = delete;
+        path_scope(path_scope&&)                 = delete;
+        path_scope& operator=(path_scope&&)      = delete;
 
         ~path_scope() {
             if (had) {
@@ -145,12 +158,9 @@ namespace {
     }
 
     bool has_symbol(std::vector<toolkit::symbol_entry> const& entries, std::string_view name) {
-        for (auto const& entry : entries) {
-            if (entry.name == name) {
-                return true;
-            }
-        }
-        return false;
+        return std::ranges::any_of(entries, [name](toolkit::symbol_entry const& entry) {
+            return entry.name == name;
+        });
     }
 
     // The scanner is the fallback source, and it records the closing line so the

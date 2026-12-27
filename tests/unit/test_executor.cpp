@@ -42,8 +42,8 @@ namespace {
     }
 
     std::optional<std::filesystem::path> resolve_existing(std::string_view wanted) {
-        std::filesystem::path const path{std::string(wanted)};
-        std::error_code             ec;
+        std::filesystem::path path{std::string(wanted)};
+        std::error_code       ec;
         if (std::filesystem::is_regular_file(path, ec) || std::filesystem::is_directory(path, ec)) {
             return path;
         }
@@ -60,7 +60,7 @@ namespace {
         }
 
         [[nodiscard]] basic_context make(dana::access granted = dana::access::all) {
-            return basic_context("test", {}, prior, env, in, {}, 0, {}, nullptr, std::nullopt, granted);
+            return {"test", {}, prior, env, in, {}, 0, {}, nullptr, std::nullopt, granted};
         }
 
         [[nodiscard]] catalog_context context(dana::access granted = dana::access::all) {
@@ -74,8 +74,8 @@ namespace {
 
         template <typename Fn>
         decltype(auto) with_context(dana::access granted, Fn&& fn) {
-            auto                c = make(granted);
-            dana::dynamic_scope scope{c};
+            auto                      c = make(granted);
+            dana::dynamic_scope const scope{c};
             return fn();
         }
 
@@ -88,7 +88,7 @@ namespace {
     tool_call::call read_call(std::filesystem::path const& path, nlohmann::json input = {}) {
         if (input.is_null()) {
             input = {
-              {"file", path.string()}
+              {"file", path.string()},
             };
         }
         return tool_call::call{.name = "read", .input = std::move(input), .block = {}};
@@ -173,13 +173,17 @@ namespace {
 
         fixture ctx;
         auto    call = tool_call::call{
-          .name  = "todowrite",
-          .input = {{"todos",
-nlohmann::json::array({
-{{"content", "inspect the repo"}, {"status", "in_progress"}},
-{{"content", "write the fix"}, {"status", "pending"}},
-})}},
-          .block = {  },
+          .name = "todowrite",
+          .input =
+            {
+                    {
+                "todos",
+                nlohmann::json::array({
+                  {{"content", "inspect the repo"}, {"status", "in_progress"}},
+                  {{"content", "write the fix"}, {"status", "pending"}},
+                }),
+              }, },
+          .block = {},
         };
         tool_execute_options opts;
         opts.yes       = true;
@@ -192,7 +196,7 @@ nlohmann::json::array({
 
         auto bad  = call;
         bad.input = {
-          {"todos", nlohmann::json::array({{{"content", "x"}, {"status", "bogus"}}})}
+          {"todos", nlohmann::json::array({{{"content", "x"}, {"status", "bogus"}}})},
         };
         auto const rejected = ctx.with_context([&] {
             return execute_tool(bad, ctx.context(), opts);
@@ -202,8 +206,8 @@ nlohmann::json::array({
     }
 
     void test_question() {
-        fixture          ctx;
-        question::ask_fn ask = [](std::vector<question::item> const& items) -> std::optional<question::answer> {
+        fixture                ctx;
+        question::ask_fn const ask = [](std::vector<question::item> const& items) -> std::optional<question::answer> {
             question::answer answer;
             answer.selected.resize(items.size());
             answer.custom.resize(items.size());
@@ -216,15 +220,26 @@ nlohmann::json::array({
         context.ask_question = &ask;
 
         auto const call = tool_call::call{
-          .name  = "question",
-          .input = {{"questions",
-nlohmann::json::array(
-{{{"question", "Which database?"},
-{"header", "Database"},
-{"options",
-nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
-{{"label", "postgres"}, {"description", "server"}}})}}})}},
-          .block = {                                                        },
+          .name = "question",
+          .input =
+            {
+                    {
+                "questions",
+                nlohmann::json::array({
+                  {
+                    {"question", "Which database?"},
+                    {"header", "Database"},
+                    {
+                      "options",
+                      nlohmann::json::array({
+                        {{"label", "sqlite"}, {"description", "embedded"}},
+                        {{"label", "postgres"}, {"description", "server"}},
+                      }),
+                    },
+                  },
+                }),
+              }, },
+          .block = {},
         };
         tool_execute_options opts;
         opts.yes       = true;
@@ -236,7 +251,7 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
         check(res.value.has_value(), "question: structured value");
 
         auto dismissed = ctx.context();
-        check(!dismissed.ask_question, "question: no channel by default");
+        check(dismissed.ask_question == nullptr, "question: no channel by default");
         auto const cancelled = ctx.with_context([&] {
             return execute_tool(call, dismissed, opts);
         });
@@ -271,19 +286,22 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
         });
         check(ok(res), "patch: ok");
 
-        std::ifstream modified(existing);
-        std::string   body((std::istreambuf_iterator<char>(modified)), std::istreambuf_iterator<char>());
+        std::ifstream     modified(existing);
+        std::string const body((std::istreambuf_iterator<char>(modified)), std::istreambuf_iterator<char>());
         check(body == "alpha\nBETA\ngamma\n", "patch: hunk applied");
 
-        std::ifstream created(dir / "new.txt");
-        std::string   fresh((std::istreambuf_iterator<char>(created)), std::istreambuf_iterator<char>());
+        std::ifstream     created(dir / "new.txt");
+        std::string const fresh((std::istreambuf_iterator<char>(created)), std::istreambuf_iterator<char>());
         check(fresh == "one\ntwo\n", "patch: new file created");
 
         auto const bad = tool_call::call{
-          .name  = "patch",
-          .input = {{"patchText",
-                     "--- a/" + existing.string() + "\n+++ b/" + existing.string() +
-                       "\n@@ -1,1 +1,1 @@\n-not present\n+x\n"}},
+          .name = "patch",
+          .input =
+            {
+                    {
+                "patchText",
+                "--- a/" + existing.string() + "\n+++ b/" + existing.string() + "\n@@ -1,1 +1,1 @@\n-not present\n+x\n",
+              }, },
           .block = {},
         };
         auto const rejected = ctx.with_context([&] {
@@ -343,8 +361,8 @@ nlohmann::json::array({{{"label", "sqlite"}, {"description", "embedded"}},
         check(denied.status == tool_status::permission_denied, "capability: denial is permission_denied");
         check_contains(denied.error_message, "missing capability: write", "capability: denial names missing bits");
         {
-            std::ifstream in(path);
-            std::string   body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            std::ifstream     in(path);
+            std::string const body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             check(body == "alpha\n", "capability: denied write did not touch the file");
         }
 

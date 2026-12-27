@@ -31,7 +31,7 @@ namespace {
     }
 
     void check_contains(std::string const& haystack, std::string_view needle, char const* what) {
-        if (haystack.find(needle) == std::string::npos) {
+        if (!haystack.contains(needle)) {
             std::println(stderr, "FAIL: {} (missing '{}' in:\n{})", what, std::string(needle), haystack);
             ++failures;
         }
@@ -54,13 +54,13 @@ namespace {
         for (std::string_view const arg : arguments) {
             argv.emplace_back(arg);
         }
-        text::string_views const args(argv);
-        basic_context            v("test", {}, ctx.prior, ctx.env, ctx.in);
-        dana::dynamic_scope      scope{v};
+        text::string_views const  args(argv);
+        basic_context             v("test", {}, ctx.prior, ctx.env, ctx.in);
+        dana::dynamic_scope const scope{v};
         try {
-            return {std::string(run_sub_tool("edit", args, std::nullopt, nullptr, false).out()), {}};
+            return {.out = std::string(run_sub_tool("edit", args, std::nullopt, nullptr, false).out()), .error = {}};
         } catch (tool_error const& err) {
-            return {{}, err.what()};
+            return {.out = {}, .error = err.what()};
         }
     }
 

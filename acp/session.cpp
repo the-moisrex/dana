@@ -2,6 +2,7 @@
 
 #include "../core/state.hpp"
 
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <utility>
@@ -23,12 +24,7 @@ namespace dana::acp {
         if (id.empty() || id.size() > 128) {
             return false;
         }
-        for (char const character : id) {
-            if (!has_id_character(character)) {
-                return false;
-            }
-        }
-        return true;
+        return std::ranges::all_of(id, has_id_character);
     }
 
     bool save(session_record const& record, std::string& error) {
@@ -90,7 +86,7 @@ namespace dana::acp {
             message.role       = turn.value("role", std::string{});
             message.seq        = static_cast<std::int64_t>(index);
             json data{
-              {"text", turn.value("text", std::string{})}
+              {"text", turn.value("text", std::string{})},
             };
             if (turn.contains("kind")) {
                 data["kind"] = turn["kind"];
@@ -155,7 +151,7 @@ namespace dana::acp {
             }
             json entry{
               {"role", message.role},
-              {"text", data.value("text", std::string{})}
+              {"text", data.value("text", std::string{})},
             };
             if (data.contains("kind")) {
                 entry["kind"] = data["kind"];

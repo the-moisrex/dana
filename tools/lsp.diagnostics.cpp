@@ -15,7 +15,7 @@ namespace dana {
 
         json diagnostic_to_json(std::filesystem::path const& path, json const& diagnostic) {
             json out{
-              {"path", lsp_prompt::display_path(path)}
+              {"path", lsp_prompt::display_path(path)},
             };
             if (diagnostic.contains("range") && diagnostic.at("range").is_object()) {
                 auto const& range = diagnostic.at("range");

@@ -1,5 +1,6 @@
 #include "uri.hpp"
 
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <string>
@@ -29,8 +30,9 @@ namespace dana::lsp {
     } // namespace
 
     std::string percent_encode(std::string_view text) {
-        static constexpr char hex[] = "0123456789ABCDEF";
-        std::string           out;
+        static constexpr std::array<char, 16>
+                    hex{'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
+        std::string out;
         out.reserve(text.size());
         for (char const ch : text) {
             auto const c = static_cast<std::uint8_t>(ch);
@@ -38,8 +40,8 @@ namespace dana::lsp {
                 out.push_back(ch);
             } else {
                 out.push_back('%');
-                out.push_back(hex[(c >> 4) & 0x0FU]);
-                out.push_back(hex[c & 0x0FU]);
+                out.push_back(hex.at((static_cast<unsigned>(c) >> 4U) & 0x0FU));
+                out.push_back(hex.at(static_cast<unsigned>(c) & 0x0FU));
             }
         }
         return out;
@@ -53,7 +55,7 @@ namespace dana::lsp {
                 auto const high = hex_value(text[i + 1]);
                 auto const low  = hex_value(text[i + 2]);
                 if (high >= 0 && low >= 0) {
-                    out.push_back(static_cast<char>((high << 4) | low));
+                    out.push_back(static_cast<char>((static_cast<unsigned>(high) << 4U) | static_cast<unsigned>(low)));
                     i += 2;
                     continue;
                 }

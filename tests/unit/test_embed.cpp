@@ -6,6 +6,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <utility>
 
 using namespace dana;
 
@@ -44,14 +45,14 @@ namespace {
         fixture(std::initializer_list<std::string_view> arguments) : args(arguments) {}
 
         [[nodiscard]] basic_context make() {
-            return basic_context("test", args, prior, env, in);
+            return {"test", args, prior, env, in};
         }
 
         template <typename Fn>
         decltype(auto) with_context(Fn&& fn) {
-            auto                c = make();
-            dana::dynamic_scope scope{c};
-            return fn();
+            auto                      c = make();
+            dana::dynamic_scope const scope{c};
+            return std::forward<Fn>(fn)();
         }
     };
 
@@ -85,30 +86,30 @@ namespace {
 
     void test_file_options_or_throw() {
         {
-            auto ctx  = make_ctx({"--num"});
-            auto opts = ctx.with_context([&] {
+            auto       ctx  = make_ctx({"--num"});
+            auto const opts = ctx.with_context([&] {
                 return file_options_or_throw();
             });
             check(opts.numbered, "--num sets numbered");
             check(!opts.head_lines.has_value(), "--num alone leaves --head unset");
         }
         {
-            auto ctx  = make_ctx({"--numbered", "--input-head", "5"});
-            auto opts = ctx.with_context([&] {
+            auto       ctx  = make_ctx({"--numbered", "--input-head", "5"});
+            auto const opts = ctx.with_context([&] {
                 return file_options_or_throw();
             });
             check(opts.numbered, "--numbered sets numbered");
             check(opts.head_lines == 5, "--input-head keeps its value");
         }
         {
-            auto ctx  = make_ctx({"file.cpp", "--num"});
-            auto opts = ctx.with_context([&] {
+            auto       ctx  = make_ctx({"file.cpp", "--num"});
+            auto const opts = ctx.with_context([&] {
                 return file_options_or_throw();
             });
             check(opts.numbered, "the flag is found among the FILE arguments");
         }
 
-        auto expect_message =
+        auto const expect_message =
           [](std::initializer_list<std::string_view> args, std::string_view want, char const* what) {
               try {
                   auto fixture = make_ctx(args);
@@ -209,7 +210,7 @@ namespace {
 
         file_attributes const attrs{
           { "lines", "1-2"},
-          {"status", "new"}
+          {"status", "new"},
         };
         check_eq(render_file_block("a.txt", "File a.txt\n\n", "1: a\n2: b\n", attrs, false),
                  "<file name=\"a.txt\">\n"
@@ -222,25 +223,28 @@ namespace {
                  "1: a\n2: b\n"
                  "</file>\n\n",
                  "api mode omits the inner header and emits attributes");
-        check_eq(render_file_block("a&\".txt",
-                                   "File\n",
-                                   "body\n",
-                                   {
-                                     {"symbol", "x&\"y"}
+        check_eq(
+          render_file_block(
+            "a&\".txt",
+            "File\n",
+            "body\n",
+            {
+              {"symbol", "x&\"y"},
         },
-                                   true),
-                 "<file name=\"a&amp;&quot;.txt\" symbol=\"x&amp;&quot;y\">\nbody\n</file>\n\n",
-                 "api attributes are escaped");
-        check_eq(render_directory_block(
-                   "src",
-                   "Read directory src, entries 1-2\n",
-                   "a\nb\n",
-                   {
-                     {"entries", "1-2"}
+            true),
+          "<file name=\"a&amp;&quot;.txt\" symbol=\"x&amp;&quot;y\">\nbody\n</file>\n\n",
+          "api attributes are escaped");
+        check_eq(
+          render_directory_block(
+            "src",
+            "Read directory src, entries 1-2\n",
+            "a\nb\n",
+            {
+              {"entries", "1-2"},
         },
-                   true),
-                 "<directory name=\"src\" entries=\"1-2\">\na\nb\n</directory>\n\n",
-                 "directory api mode omits the inner header");
+            true),
+          "<directory name=\"src\" entries=\"1-2\">\na\nb\n</directory>\n\n",
+          "directory api mode omits the inner header");
     }
 
 } // namespace

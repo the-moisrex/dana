@@ -15,6 +15,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -55,10 +56,10 @@ namespace dana::lsp {
             }
             for (std::size_t i = 1; i < length; ++i) {
                 auto const continuation = static_cast<std::uint8_t>(text[pos + i]);
-                if ((continuation & 0xC0U) != 0x80U) {
+                if ((static_cast<unsigned>(continuation) & 0xC0U) != 0x80U) {
                     return {.cp = lead, .length = 1};
                 }
-                cp = (cp << 6) | (continuation & 0x3FU);
+                cp = (cp << 6U) | (static_cast<unsigned>(continuation) & 0x3FU);
             }
             return {.cp = cp, .length = length};
         }
@@ -253,8 +254,8 @@ namespace dana::lsp {
         }
 
         result.assign(original);
-        for (auto it = resolved_edits.rbegin(); it != resolved_edits.rend(); ++it) {
-            result.replace(it->start, it->end - it->start, it->text);
+        for (auto const& resolved_edit : std::views::reverse(resolved_edits)) {
+            result.replace(resolved_edit.start, resolved_edit.end - resolved_edit.start, resolved_edit.text);
         }
         return true;
     }
@@ -300,9 +301,13 @@ namespace dana::lsp {
                     auto const kind = change.at("kind").get<std::string>();
                     if (kind == "create" || kind == "delete" || kind == "rename") {
                         workspace_operation operation;
-                        operation.type = kind == "create"   ? workspace_operation::kind::create
-                                         : kind == "rename" ? workspace_operation::kind::rename
-                                                            : workspace_operation::kind::delete_file;
+                        if (kind == "create") {
+                            operation.type = workspace_operation::kind::create;
+                        } else if (kind == "rename") {
+                            operation.type = workspace_operation::kind::rename;
+                        } else {
+                            operation.type = workspace_operation::kind::delete_file;
+                        }
                         if (kind == "rename") {
                             if (!change.contains("oldUri") || !change.contains("newUri")) {
                                 error = "lsp: rename operation needs oldUri and newUri";
@@ -399,7 +404,7 @@ namespace dana::lsp {
                     auto const  before = read_text_file(operation.path);
                     std::string after;
                     if (!apply_text_edits(before, operation.edits, encoding, after, error)) {
-                        error = operation.path.string() + ": " + error;
+                        error.insert(0, operation.path.string() + ": ");
                         return false;
                     }
                     if (after == before) {
@@ -472,11 +477,18 @@ namespace dana::lsp {
         struct cleanup {
             std::filesystem::path const* directory;
 
+            explicit cleanup(std::filesystem::path const* dir) : directory(dir) {}
+
+            cleanup(cleanup const&)            = delete;
+            cleanup& operator=(cleanup const&) = delete;
+            cleanup(cleanup&&)                 = delete;
+            cleanup& operator=(cleanup&&)      = delete;
+
             ~cleanup() {
                 std::error_code ignored;
                 std::filesystem::remove_all(*directory, ignored);
             }
-        } guard{&directory};
+        } const guard{&directory};
 
         auto const old_file = directory / "old";
         auto const new_file = directory / "new";

@@ -67,7 +67,7 @@ namespace dana {
         file_scope            scope(context.prior());
 
         // maybe_embed: -f (regular after following symlinks), dedup by inode.
-        auto maybe_embed = [&](std::filesystem::path const& path) -> bool {
+        auto const maybe_embed = [&](std::filesystem::path const& path) -> bool {
             std::error_code ec;
             if (!std::filesystem::is_regular_file(path, ec) || ec) {
                 return false;
@@ -75,7 +75,7 @@ namespace dana {
             if (dedup && scope.seen(path)) {
                 return false;
             }
-            auto key = target_inode_key(path);
+            auto const key = target_inode_key(path);
             if (key.empty()) {
                 return false;
             }
@@ -96,7 +96,7 @@ namespace dana {
         // are already embedded and deduplicated by inode.
         {
             std::filesystem::path              dir  = context.env().working_dir;
-            std::filesystem::path              root = context.env().git_root;
+            std::filesystem::path const        root = context.env().git_root;
             std::vector<std::filesystem::path> chain;
             auto const                         root_text = root.string();
             while (!dir.empty() && dir.string().starts_with(root_text)) {
@@ -120,7 +120,7 @@ namespace dana {
 
         // .opencode/*.md, maxdepth 1, regular files only, sorted like `sort -z`.
         std::error_code ec;
-        auto            opencode = context.env().git_root / ".opencode";
+        auto const      opencode = context.env().git_root / ".opencode";
         if (std::filesystem::is_directory(opencode, ec)) {
             std::vector<std::string> md_paths;
             std::error_code          it_ec;

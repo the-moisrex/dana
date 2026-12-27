@@ -218,10 +218,10 @@ namespace dana::ai {
                     if (colon == std::string::npos) {
                         continue;
                     }
-                    std::string name  = line.substr(0, colon);
-                    std::string value = line.substr(colon + 1);
-                    std::size_t first = value.find_first_not_of(" \t");
-                    value             = first == std::string::npos ? std::string{} : value.substr(first);
+                    std::string       name  = line.substr(0, colon);
+                    std::string       value = line.substr(colon + 1);
+                    std::size_t const first = value.find_first_not_of(" \t");
+                    value                   = first == std::string::npos ? std::string{} : value.substr(first);
                     headers.emplace_back(std::move(name), std::move(value));
                 }
                 if (start > 0) {
@@ -289,7 +289,7 @@ namespace dana::ai {
             }
         };
 
-        std::size_t write_callback(char* data, std::size_t size, std::size_t count, void* user) {
+        std::size_t write_callback(char const* data, std::size_t size, std::size_t count, void* user) {
             if (cancel_requested()) {
                 return 0;
             }
@@ -298,7 +298,7 @@ namespace dana::ai {
             return size * count;
         }
 
-        std::size_t header_callback(char* data, std::size_t size, std::size_t count, void* user) {
+        std::size_t header_callback(char const* data, std::size_t size, std::size_t count, void* user) {
             auto* state = static_cast<transfer_state*>(user);
             state->header(data, size * count);
             return size * count;
@@ -374,13 +374,13 @@ namespace dana::ai {
                 ~guard() {
                     curl_easy_cleanup(easy);
                 }
-            } cleanup{easy};
+            } const cleanup{easy};
 
 #ifdef PROMPT_HAVE_CURL_IMPERSONATE
             bool const impersonating = !request.impersonate.empty();
             if (impersonating) {
-                CURLcode const impersonate_code =
-                  curl_easy_impersonate(easy, impersonate_target(request.impersonate).data(), 1);
+                std::string const target(impersonate_target(request.impersonate));
+                CURLcode const    impersonate_code = curl_easy_impersonate(easy, target.c_str(), 1);
                 if (impersonate_code != CURLE_OK) {
                     warn(std::string("could not impersonate ") + request.impersonate + ": " +
                            curl_easy_strerror(impersonate_code),
@@ -426,7 +426,7 @@ namespace dana::ai {
             curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, &progress_callback);
 
             std::string method = request.method;
-            std::transform(method.begin(), method.end(), method.begin(), [](std::uint8_t c) {
+            std::ranges::transform(method, method.begin(), [](std::uint8_t c) {
                 return static_cast<char>(std::toupper(c));
             });
 
@@ -453,7 +453,7 @@ namespace dana::ai {
                 }
             }
 
-            auto list = build_headers(headers);
+            auto const list = build_headers(headers);
             if (list) {
                 curl_easy_setopt(easy, CURLOPT_HTTPHEADER, list.get());
             }
@@ -528,7 +528,7 @@ namespace dana::ai {
         }
 
         void note_retry(std::string_view reason, int attempt, retry_settings const& settings, long delay) {
-            std::string suffix =
+            std::string const suffix =
               settings.forever
                 ? std::string(" (attempt ") + std::to_string(attempt + 2) + ", Ctrl+C to stop)"
                 : std::string(" (attempt ") + std::to_string(attempt + 2) + "/" + std::to_string(settings.attempts) +
@@ -625,7 +625,7 @@ namespace dana::ai {
         }
         auto data = nlohmann::json::parse(response.body, nullptr, false);
         if (data.is_discarded()) {
-            std::string preview = response.body.substr(0, 200);
+            std::string const preview = response.body.substr(0, 200);
             throw http_error(response.status, response.body, "expected JSON, got: " + preview);
         }
         return data;
@@ -650,11 +650,14 @@ namespace dana::ai {
                 ~guard() {
                     curl_easy_cleanup(easy);
                 }
-            } cleanup{easy};
+            } const cleanup{easy};
 
 #ifdef PROMPT_HAVE_CURL_IMPERSONATE
             if (!request.impersonate.empty()) {
-                curl_easy_impersonate(easy, impersonate_target(request.impersonate).data(), 1);
+                {
+                    std::string const target(impersonate_target(request.impersonate));
+                    curl_easy_impersonate(easy, target.c_str(), 1);
+                }
             }
 #endif
             curl_easy_setopt(easy, CURLOPT_URL, request.url.c_str());
@@ -668,7 +671,7 @@ namespace dana::ai {
             curl_easy_setopt(easy, CURLOPT_HEADERDATA, &state);
             curl_easy_setopt(easy, CURLOPT_NOPROGRESS, 0L);
             curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, &progress_callback);
-            auto list = build_headers(request.headers);
+            auto const list = build_headers(request.headers);
             if (list) {
                 curl_easy_setopt(easy, CURLOPT_HTTPHEADER, list.get());
             }

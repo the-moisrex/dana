@@ -76,7 +76,7 @@ namespace dana::ai::keys {
                     continue;
                 }
                 bool valid = true;
-                for (char c : name) {
+                for (char const c : name) {
                     if (std::isalnum(static_cast<std::uint8_t>(c)) == 0 && c != '_') {
                         valid = false;
                     }
@@ -109,7 +109,7 @@ namespace dana::ai::keys {
         std::vector<fs::path> dotenv_paths() {
             std::vector<fs::path> paths;
             std::set<std::string> seen;
-            auto                  add = [&](fs::path path) {
+            auto const            add = [&](fs::path path) {
                 std::error_code   ec;
                 auto const        canonical = fs::weakly_canonical(path, ec);
                 std::string const key       = ec ? path.string() : canonical.string();
@@ -323,8 +323,8 @@ namespace dana::ai::keys {
             if (!stream) {
                 return {};
             }
-            std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-            json        payload = json::parse(text, nullptr, false);
+            std::string const text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+            json              payload = json::parse(text, nullptr, false);
             if (payload.is_discarded() || !payload.is_object()) {
                 return {};
             }
@@ -379,7 +379,7 @@ namespace dana::ai::keys {
                     if (!options.contains("apiKey") || !options["apiKey"].is_string()) {
                         continue;
                     }
-                    std::string key = expand_env(options["apiKey"].get<std::string>());
+                    std::string const key = expand_env(options["apiKey"].get<std::string>());
                     if (!key.empty() && key != "public" && key != "not-needed" && key != "none") {
                         keys[provider_id] = key;
                     }
@@ -406,7 +406,7 @@ namespace dana::ai::keys {
 
         std::vector<std::string> env_names_for(std::string_view provider, text::string_views extra) {
             std::vector<std::string> names(extra.begin(), extra.end());
-            auto                     add = [&names](std::string_view name) {
+            auto const               add = [&names](std::string_view name) {
                 if (std::ranges::find(names, name) == names.end()) {
                     names.emplace_back(name);
                 }

@@ -194,7 +194,7 @@ namespace {
         check(stash::save(make_record("beta", "b"), true, false, false, error), "beta save");
 
         std::vector<std::string> errors;
-        auto                     records = stash::list(std::nullopt, errors);
+        auto const               records = stash::list(std::nullopt, errors);
         check(errors.empty(), "list reports no errors");
         check(records.size() == 2, "list returns both scopes");
         bool saw_global = false;
@@ -224,12 +224,12 @@ namespace {
         std::string error;
         check(state::stash_put(stored, error), "insert a malformed stash row");
 
-        auto loaded = stash::load("broken", false, error);
+        auto const loaded = stash::load("broken", false, error);
         check(!loaded.has_value(), "a malformed row does not load");
         check(!error.empty(), "a malformed row reports an error");
 
         std::vector<std::string> errors;
-        auto                     records = stash::list(std::nullopt, errors);
+        auto const               records = stash::list(std::nullopt, errors);
         check(records.empty(), "list skips the malformed row");
         check(errors.size() == 1, "list reports the malformed row");
     }
@@ -262,7 +262,7 @@ namespace {
         for (int i = 0; i < kChildren; ++i) {
             pid_t const pid = ::fork();
             if (pid == 0) {
-                auto        rec = make_record("race", std::format("child-{}", i));
+                auto const  rec = make_record("race", std::format("child-{}", i));
                 std::string child_error;
                 bool const  ok = stash::save(rec, false, true, false, child_error);
                 ::_exit(ok ? 0 : 1);

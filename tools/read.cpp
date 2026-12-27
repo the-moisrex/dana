@@ -41,8 +41,8 @@ namespace dana {
         constexpr std::string_view gl = "https://gitlab.com/";
         constexpr std::string_view bb = "https://bitbucket.org/";
         if (url.starts_with(gh)) {
-            std::string_view rest   = url.substr(gh.size());
-            auto const       marker = rest.find("/blob/");
+            std::string_view const rest   = url.substr(gh.size());
+            auto const             marker = rest.find("/blob/");
             if (marker != std::string_view::npos) {
                 return std::format("https://raw.githubusercontent.com/{}/{}",
                                    rest.substr(0, marker),
@@ -50,15 +50,15 @@ namespace dana {
             }
         }
         if (url.starts_with(gl)) {
-            std::string_view rest   = url.substr(gl.size());
-            auto const       marker = rest.find("/-/blob/");
+            std::string_view const rest   = url.substr(gl.size());
+            auto const             marker = rest.find("/-/blob/");
             if (marker != std::string_view::npos) {
                 return std::format("https://gitlab.com/{}/-/raw/{}", rest.substr(0, marker), rest.substr(marker + 8));
             }
         }
         if (url.starts_with(bb)) {
-            std::string_view rest   = url.substr(bb.size());
-            auto const       marker = rest.find("/src/");
+            std::string_view const rest   = url.substr(bb.size());
+            auto const             marker = rest.find("/src/");
             if (marker != std::string_view::npos) {
                 return std::format("https://bitbucket.org/{}/raw/{}", rest.substr(0, marker), rest.substr(marker + 5));
             }
@@ -84,7 +84,7 @@ namespace dana {
           std::string_view input_url,
           std::string&     error) {
             std::string const url   = read_url::raw(input_url);
-            auto const        cache = download_cache_path(url);
+            auto              cache = download_cache_path(url);
             std::error_code   ec;
             if (std::filesystem::is_regular_file(cache, ec)) {
                 return cache;
@@ -167,10 +167,10 @@ namespace dana {
                 std::string_view const value  = args[++i];
                 std::size_t            parsed = 0;
 
-                auto const [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+                auto const [ptr, ec] = std::from_chars(value.begin(), value.end(), parsed);
 
                 if (value.empty() || value.front() < '0' || value.front() > '9' || ec != std::errc{} ||
-                    ptr != value.data() + value.size()) [[unlikely]]
+                    ptr != value.end()) [[unlikely]]
                 {
                     throw usage_error(std::format("read: invalid --offset value: {}\n", value));
                 }
@@ -217,296 +217,297 @@ namespace dana {
             std::array<char, 8192> buffer{};
             file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
 
-            auto const count = file.gcount();
-            return std::find(buffer.begin(), buffer.begin() + count, '\0') != buffer.begin() + count;
+            auto const  count = file.gcount();
+            auto* const end   = std::next(buffer.begin(), count);
+            return std::find(buffer.begin(), end, '\0') != end;
         }
 
         void append_truncation(std::string& output, std::size_t next_offset) {
             output += std::format("[Output truncated. Continue reading with offset: {}]\n", next_offset);
         }
 
-    } // namespace
+        static node_task execute_read() {
+            file_options const opts   = file_options_or_throw();
+            std::size_t const  offset = parse_offset(context.args());
 
-    static node_task execute_read() {
-        file_options const opts   = file_options_or_throw();
-        std::size_t const  offset = parse_offset(context.args());
+            // Preserve the existing --head 0 behavior.
+            std::size_t const limit = opts.head_lines == 0 ? 1 : opts.head_lines.value_or(2000);
 
-        // Preserve the existing --head 0 behavior.
-        std::size_t const limit = opts.head_lines == 0 ? 1 : opts.head_lines.value_or(2000);
+            std::string output;
+            std::string error;
+            auto const  paths = read_positionals(context.args());
+            bool const  force = has_force_flag(context.args());
 
-        std::string output;
-        std::string error;
-        auto const  paths = read_positionals(context.args());
-        bool const  force = has_force_flag(context.args());
+            // Piped stdin is consumed once and shared with subsequent chain segments.
+            if (context.input().available() && paths.empty()) {
+                std::string_view const text = context.input().text();
+                context.input().spend();
 
-        // Piped stdin is consumed once and shared with subsequent chain segments.
-        if (context.input().available() && paths.empty()) {
-            std::string_view const text = context.input().text();
-            context.input().spend();
+                std::vector<std::string_view> lines;
+                lines.reserve(static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1);
 
-            std::vector<std::string_view> lines;
-            lines.reserve(static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1);
+                for (std::size_t pos = 0; pos < text.size();) {
+                    auto const newline = text.find('\n', pos);
 
-            for (std::size_t pos = 0; pos < text.size();) {
-                auto const newline = text.find('\n', pos);
-
-                if (newline == std::string_view::npos) {
-                    lines.push_back(text.substr(pos));
-                    break;
-                }
-
-                lines.push_back(text.substr(pos, newline - pos));
-                pos = newline + 1;
-            }
-
-            std::size_t const begin = offset - 1;
-
-            std::string     header;
-            std::string     body;
-            file_attributes attrs;
-            // Check before subtracting: size_t arithmetic would otherwise underflow.
-            if (begin >= lines.size()) [[unlikely]] {
-                header = "Read stdin, 0 lines\n";
-                attrs.emplace_back("lines", "0");
-            } else {
-                std::size_t const end = begin + std::min(limit, lines.size() - begin);
-
-                header = std::format("Read stdin, lines {}-{}\n", begin + 1, end);
-                attrs.emplace_back("lines", std::format("{}-{}", begin + 1, end));
-
-                for (std::size_t i = begin; i < end; ++i) {
-                    append_numbered_line(body, i + 1, lines[i]);
-                }
-
-                if (end < lines.size()) {
-                    append_truncation(body, end + 1);
-                }
-            }
-
-            std::string out             = render_file_block("stdin", header, body, attrs, context.api_mode());
-            context.diagnostic_buffer() = std::move(error);
-            context.set_folded(!out.empty());
-            co_yield out;
-            co_return;
-        }
-
-        if (paths.empty()) [[unlikely]] {
-            throw usage_error("read: no FILE or DIRECTORY arguments\n");
-        }
-
-        file_scope        scope(context.prior());
-        file_filter const filter = file_filter::from(context.prior(), context.env());
-
-        for (auto const& original_path : paths) {
-            std::string const&                   path_str = original_path;
-            std::optional<std::filesystem::path> resolved;
-            if (path_str.starts_with("http://") || path_str.starts_with("https://")) {
-                if (!has(context.granted(), access::network_read)) {
-                    error += "read: network access is not granted\n";
-                    continue;
-                }
-                resolved = download_url(path_str, error);
-            } else {
-                resolved = filter.resolve(context.env(), path_str);
-            }
-            if (!resolved) {
-                warn_missing_file(error, path_str);
-                continue;
-            }
-
-            auto const&     path = *resolved;
-            std::error_code ec;
-            auto const      status = std::filesystem::status(path, ec);
-
-            if (ec) {
-                error += std::format("read: {}: cannot stat \"{}\": {}\n", path_str, path.string(), ec.message());
-                continue;
-            }
-
-            if (std::filesystem::is_directory(status)) {
-                std::vector<std::string>                  entries;
-                std::filesystem::directory_iterator       it(path, ec);
-                std::filesystem::directory_iterator const end_it;
-
-                if (ec) [[unlikely]] {
-                    error += std::format("read: {}: {}\n", path_str, ec.message());
-                    continue;
-                }
-
-                for (; it != end_it; it.increment(ec)) {
-                    if (ec) [[unlikely]] {
+                    if (newline == std::string_view::npos) {
+                        lines.push_back(text.substr(pos));
                         break;
                     }
-                    entries.push_back(it->path().string());
-                }
 
-                if (ec) [[unlikely]] {
-                    error += std::format("read: {}: {}\n", path_str, ec.message());
-                    continue;
+                    lines.push_back(text.substr(pos, newline - pos));
+                    pos = newline + 1;
                 }
-
-                std::ranges::sort(entries);
 
                 std::size_t const begin = offset - 1;
 
                 std::string     header;
                 std::string     body;
                 file_attributes attrs;
-                if (begin >= entries.size()) [[unlikely]] {
-                    header = std::format("Read directory {}, 0 entries\n", path_str);
-                    attrs.emplace_back("entries", "0");
+                // Check before subtracting: size_t arithmetic would otherwise underflow.
+                if (begin >= lines.size()) [[unlikely]] {
+                    header = "Read stdin, 0 lines\n";
+                    attrs.emplace_back("lines", "0");
                 } else {
-                    std::size_t const end = begin + std::min(limit, entries.size() - begin);
+                    std::size_t const end = begin + std::min(limit, lines.size() - begin);
 
-                    header = std::format("Read directory {}, entries {}-{}\n", path_str, begin + 1, end);
-                    attrs.emplace_back("entries", std::format("{}-{}", begin + 1, end));
+                    header = std::format("Read stdin, lines {}-{}\n", begin + 1, end);
+                    attrs.emplace_back("lines", std::format("{}-{}", begin + 1, end));
 
                     for (std::size_t i = begin; i < end; ++i) {
-                        body += entries[i];
-                        body += '\n';
+                        append_numbered_line(body, i + 1, lines[i]);
                     }
 
-                    if (end < entries.size()) {
+                    if (end < lines.size()) {
                         append_truncation(body, end + 1);
                     }
                 }
-                output += render_directory_block(path_str, header, body, attrs, context.api_mode());
-            } else if (std::filesystem::is_regular_file(status)) {
-                if (!filter.selected(path)) {
-                    continue;
-                }
-                if (opts.dedup && scope.seen(path)) {
-                    continue;
-                }
 
-                if (is_binary(path)) [[unlikely]] {
-                    error += std::format("read: {}: binary content, skipped\n", path_str);
-                    continue;
-                }
+                std::string const out       = render_file_block("stdin", header, body, attrs, context.api_mode());
+                context.diagnostic_buffer() = std::move(error);
+                context.set_folded(!out.empty());
+                co_yield out;
+                co_return;
+            }
 
-                std::ifstream file(path);
-                if (!file) [[unlikely]] {
+            if (paths.empty()) [[unlikely]] {
+                throw usage_error("read: no FILE or DIRECTORY arguments\n");
+            }
+
+            file_scope        scope(context.prior());
+            file_filter const filter = file_filter::from(context.prior(), context.env());
+
+            for (auto const& original_path : paths) {
+                std::string const&                   path_str = original_path;
+                std::optional<std::filesystem::path> resolved;
+                if (path_str.starts_with("http://") || path_str.starts_with("https://")) {
+                    if (!has(context.granted(), access::network_read)) {
+                        error += "read: network access is not granted\n";
+                        continue;
+                    }
+                    resolved = download_url(path_str, error);
+                } else {
+                    resolved = filter.resolve(context.env(), path_str);
+                }
+                if (!resolved) {
                     warn_missing_file(error, path_str);
                     continue;
                 }
 
-                // Read the whole file once: the total line count is needed for the
-                // delta note and the cache, and the requested window is a slice.
-                std::vector<std::string> lines;
-                {
-                    std::string line;
-                    while (std::getline(file, line)) {
-                        lines.push_back(std::move(line));
-                    }
+                auto const&     path = *resolved;
+                std::error_code ec;
+                auto const      status = std::filesystem::status(path, ec);
+
+                if (ec) {
+                    error += std::format("read: {}: cannot stat \"{}\": {}\n", path_str, path.string(), ec.message());
+                    continue;
                 }
 
-                std::size_t const total     = lines.size();
-                std::size_t const begin0    = offset - 1 < total ? offset - 1 : total;
-                std::size_t       requested = begin0 + limit;
-                if (requested > total) {
-                    requested = total;
-                }
-                std::string const version = file_version(path);
-                std::string const key     = path.string();
+                if (std::filesystem::is_directory(status)) {
+                    std::vector<std::string>                  entries;
+                    std::filesystem::directory_iterator       it(path, ec);
+                    std::filesystem::directory_iterator const end_it;
 
-                read_record* cached = nullptr;
-                if (opts.dedup && !force) {
-                    auto const it = read_records().find(key);
-                    if (it != read_records().end() && it->second.version == version) {
-                        cached = &it->second;
-                    }
-                }
-
-                std::string     header;
-                file_attributes attrs;
-                std::size_t     show_start = begin0;    // 0-based first line to emit
-                std::size_t     show_end   = requested; // 0-based one past the last line
-                bool            redundant  = false;
-
-                if (cached != nullptr && requested > begin0) {
-                    std::size_t const want_first = begin0 + 1;
-                    if (want_first >= cached->covered_start && requested <= cached->covered_end) {
-                        // The whole window was already shown: say so instead of
-                        // re-sending the body.
-                        redundant = true;
-                        header    = std::format(
-                          "Read file {}, lines {}-{} unchanged since the earlier read "
-                          "(already shown above; pass --force to see it again)\n",
-                          path_str,
-                          cached->covered_start,
-                          cached->covered_end);
-                        attrs.emplace_back("lines", std::format("{}-{}", cached->covered_start, cached->covered_end));
-                        attrs.emplace_back("status", "unchanged");
-                    } else if (want_first >= cached->covered_start && want_first <= cached->covered_end &&
-                               requested > cached->covered_end)
-                    {
-                        // The window overlaps what was shown and runs past it: emit
-                        // only the tail so the model still sees the new lines.
-                        show_start = cached->covered_end;
-                        header     = std::format(
-                          "Read file {}, lines {}-{} (continuing; lines {}-{} already shown)\n",
-                          path_str,
-                          show_start + 1,
-                          show_end,
-                          cached->covered_start,
-                          cached->covered_end);
-                        attrs.emplace_back("lines", std::format("{}-{}", show_start + 1, show_end));
-                        attrs.emplace_back("status", "continuing");
-                        attrs.emplace_back("shown", std::format("{}-{}", cached->covered_start, cached->covered_end));
-                    }
-                }
-
-                std::string body;
-                if (total == 0 || begin0 >= total) {
-                    header = std::format("Read file {}, 0 lines\n", path_str);
-                    attrs.clear();
-                    attrs.emplace_back("lines", "0");
-                } else if (redundant) {
-                    // The header carries the unchanged note; there is no body.
-                } else {
-                    if (header.empty()) {
-                        header = std::format("Read file {}, lines {}-{}\n", path_str, show_start + 1, show_end);
-                        attrs.emplace_back("lines", std::format("{}-{}", show_start + 1, show_end));
-                    }
-                    for (std::size_t index = show_start; index < show_end; ++index) {
-                        append_numbered_line(body, index + 1, lines[index]);
+                    if (ec) [[unlikely]] {
+                        error += std::format("read: {}: {}\n", path_str, ec.message());
+                        continue;
                     }
 
-                    if (show_end < total) {
-                        append_truncation(body, show_end + 1);
+                    for (; it != end_it; it.increment(ec)) {
+                        if (ec) [[unlikely]] {
+                            break;
+                        }
+                        entries.push_back(it->path().string());
                     }
 
-                    if (opts.dedup && !force) {
-                        read_record&      record     = read_records()[key];
-                        std::size_t const first_line = show_start + 1;
-                        std::size_t const last_line  = show_end;
-                        // A new version replaces the old coverage: the old line
-                        // range described different content, so keeping it would
-                        // mark lines the model never saw in this version as shown.
-                        bool const same_version      = record.version == version;
-                        record.version               = version;
-                        if (!same_version || record.covered_end == 0) {
-                            record.covered_start = first_line;
-                            record.covered_end   = last_line;
-                        } else {
-                            record.covered_start = std::min(record.covered_start, first_line);
-                            record.covered_end   = std::max(record.covered_end, last_line);
+                    if (ec) [[unlikely]] {
+                        error += std::format("read: {}: {}\n", path_str, ec.message());
+                        continue;
+                    }
+
+                    std::ranges::sort(entries);
+
+                    std::size_t const begin = offset - 1;
+
+                    std::string     header;
+                    std::string     body;
+                    file_attributes attrs;
+                    if (begin >= entries.size()) [[unlikely]] {
+                        header = std::format("Read directory {}, 0 entries\n", path_str);
+                        attrs.emplace_back("entries", "0");
+                    } else {
+                        std::size_t const end = begin + std::min(limit, entries.size() - begin);
+
+                        header = std::format("Read directory {}, entries {}-{}\n", path_str, begin + 1, end);
+                        attrs.emplace_back("entries", std::format("{}-{}", begin + 1, end));
+
+                        for (std::size_t i = begin; i < end; ++i) {
+                            body += entries[i];
+                            body += '\n';
+                        }
+
+                        if (end < entries.size()) {
+                            append_truncation(body, end + 1);
                         }
                     }
-                }
+                    output += render_directory_block(path_str, header, body, attrs, context.api_mode());
+                } else if (std::filesystem::is_regular_file(status)) {
+                    if (!filter.selected(path)) {
+                        continue;
+                    }
+                    if (opts.dedup && scope.seen(path)) {
+                        continue;
+                    }
 
-                output += render_file_block(path_str, header, body, attrs, context.api_mode());
-                scope.mark(path);
-            } else [[unlikely]] {
-                error += std::format("read: {}: unsupported file type: \"{}\"\n", path_str, path.string());
+                    if (is_binary(path)) [[unlikely]] {
+                        error += std::format("read: {}: binary content, skipped\n", path_str);
+                        continue;
+                    }
+
+                    std::ifstream file(path);
+                    if (!file) [[unlikely]] {
+                        warn_missing_file(error, path_str);
+                        continue;
+                    }
+
+                    // Read the whole file once: the total line count is needed for the
+                    // delta note and the cache, and the requested window is a slice.
+                    std::vector<std::string> lines;
+                    {
+                        std::string line;
+                        while (std::getline(file, line)) {
+                            lines.push_back(std::move(line));
+                        }
+                    }
+
+                    std::size_t const total     = lines.size();
+                    std::size_t const begin0    = offset - 1 < total ? offset - 1 : total;
+                    std::size_t       requested = begin0 + limit;
+                    requested                   = std::min(requested, total);
+                    std::string const version   = file_version(path);
+                    std::string const key       = path.string();
+
+                    read_record* cached = nullptr;
+                    if (opts.dedup && !force) {
+                        auto const it = read_records().find(key);
+                        if (it != read_records().end() && it->second.version == version) {
+                            cached = &it->second;
+                        }
+                    }
+
+                    std::string     header;
+                    file_attributes attrs;
+                    std::size_t     show_start = begin0;    // 0-based first line to emit
+                    std::size_t     show_end   = requested; // 0-based one past the last line
+                    bool            redundant  = false;
+
+                    if (cached != nullptr && requested > begin0) {
+                        std::size_t const want_first = begin0 + 1;
+                        if (want_first >= cached->covered_start && requested <= cached->covered_end) {
+                            // The whole window was already shown: say so instead of
+                            // re-sending the body.
+                            redundant = true;
+                            header    = std::format(
+                              "Read file {}, lines {}-{} unchanged since the earlier read "
+                              "(already shown above; pass --force to see it again)\n",
+                              path_str,
+                              cached->covered_start,
+                              cached->covered_end);
+                            attrs.emplace_back("lines",
+                                               std::format("{}-{}", cached->covered_start, cached->covered_end));
+                            attrs.emplace_back("status", "unchanged");
+                        } else if (want_first >= cached->covered_start && want_first <= cached->covered_end &&
+                                   requested > cached->covered_end)
+                        {
+                            // The window overlaps what was shown and runs past it: emit
+                            // only the tail so the model still sees the new lines.
+                            show_start = cached->covered_end;
+                            header     = std::format(
+                              "Read file {}, lines {}-{} (continuing; lines {}-{} already shown)\n",
+                              path_str,
+                              show_start + 1,
+                              show_end,
+                              cached->covered_start,
+                              cached->covered_end);
+                            attrs.emplace_back("lines", std::format("{}-{}", show_start + 1, show_end));
+                            attrs.emplace_back("status", "continuing");
+                            attrs.emplace_back("shown",
+                                               std::format("{}-{}", cached->covered_start, cached->covered_end));
+                        }
+                    }
+
+                    std::string body;
+                    if (total == 0 || begin0 >= total) {
+                        header = std::format("Read file {}, 0 lines\n", path_str);
+                        attrs.clear();
+                        attrs.emplace_back("lines", "0");
+                    } else if (redundant) {
+                        // The header carries the unchanged note; there is no body.
+                    } else {
+                        if (header.empty()) {
+                            header = std::format("Read file {}, lines {}-{}\n", path_str, show_start + 1, show_end);
+                            attrs.emplace_back("lines", std::format("{}-{}", show_start + 1, show_end));
+                        }
+                        for (std::size_t index = show_start; index < show_end; ++index) {
+                            append_numbered_line(body, index + 1, lines[index]);
+                        }
+
+                        if (show_end < total) {
+                            append_truncation(body, show_end + 1);
+                        }
+
+                        if (opts.dedup && !force) {
+                            read_record&      record     = read_records()[key];
+                            std::size_t const first_line = show_start + 1;
+                            std::size_t const last_line  = show_end;
+                            // A new version replaces the old coverage: the old line
+                            // range described different content, so keeping it would
+                            // mark lines the model never saw in this version as shown.
+                            bool const same_version      = record.version == version;
+                            record.version               = version;
+                            if (!same_version || record.covered_end == 0) {
+                                record.covered_start = first_line;
+                                record.covered_end   = last_line;
+                            } else {
+                                record.covered_start = std::min(record.covered_start, first_line);
+                                record.covered_end   = std::max(record.covered_end, last_line);
+                            }
+                        }
+                    }
+
+                    output += render_file_block(path_str, header, body, attrs, context.api_mode());
+                    scope.mark(path);
+                } else [[unlikely]] {
+                    error += std::format("read: {}: unsupported file type: \"{}\"\n", path_str, path.string());
+                }
             }
+
+            context.diagnostic_buffer() = std::move(error);
+            context.set_folded(!output.empty());
+            context.published().set(fact_keys::files, scope.fact());
+            co_yield output;
         }
 
-        context.diagnostic_buffer() = std::move(error);
-        context.set_folded(!output.empty());
-        context.published().set(fact_keys::files, scope.fact());
-        co_yield output;
-    }
+    } // namespace
 
     namespace {
 
@@ -564,7 +565,7 @@ namespace dana {
             if (!in.good()) {
                 return {};
             }
-            std::string       body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            std::string const body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             auto const        name   = path.filename().string();
             std::string const header = std::format("File: {}\n", name);
             std::string const fenced = fenced_file_body("text", body);
@@ -636,12 +637,10 @@ namespace dana {
             return key;
         }
 
-    } // namespace
-
-    static std::string render_help_read() {
-        std::string out;
-        out += file_usage_help("read", "[--offset N] [FILE...]");
-        out += R"EOF(
+        static std::string render_help_read() {
+            std::string out;
+            out += file_usage_help("read", "[--offset N] [FILE...]");
+            out += R"EOF(
 Read the contents of a file, directory, or HTTP(S) URL, with each text line prefixed by its 1-based line number. Downloads are cached under the user's cache directory.
 
 Directory entries are returned one per line. Use --offset to start at line or entry N and --input-head to limit how many lines or entries are read (default 2000); --head limits the printed output. Files excluded by `.files.exclude` (or outside `.files.only`) are skipped, and a relative path is resolved against `.files.scope` first when that step set one.
@@ -652,9 +651,10 @@ Options:
 --offset N        Start reading from line or entry N (1-based, default 1)
 --force           Re-read the full body even if an unchanged note was shown
 )EOF";
-        out += file_options_help("the file or directory content");
-        return out;
-    }
+            out += file_options_help("the file or directory content");
+            return out;
+        }
+    } // namespace
 
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
 

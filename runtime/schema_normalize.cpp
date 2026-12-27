@@ -36,7 +36,7 @@ namespace dana::schema_normalize {
             if (entry == value.end() || !entry->is_string()) {
                 return {};
             }
-            std::string const&         ref    = entry->get_ref<std::string const&>();
+            auto const&                ref    = entry->get_ref<std::string const&>();
             constexpr std::string_view prefix = "#/$defs/";
             if (!ref.starts_with(prefix)) {
                 return {};
@@ -75,7 +75,7 @@ namespace dana::schema_normalize {
                 return value;
             }
 
-            for (auto& [key, child] : value.items()) {
+            for (auto const& [key, child] : value.items()) {
                 if (key == defs_key) {
                     continue;
                 }
@@ -190,7 +190,7 @@ namespace dana::schema_normalize {
                     value = std::move(merged);
                 }
             }
-            for (auto& [key, child] : value.items()) {
+            for (auto const& [key, child] : value.items()) {
                 if (key == defs_key) {
                     continue;
                 }
@@ -229,7 +229,7 @@ namespace dana::schema_normalize {
                     value.erase(maximum);
                 }
             }
-            for (auto& [key, child] : value.items()) {
+            for (auto const& [key, child] : value.items()) {
                 if (key == defs_key) {
                     continue;
                 }

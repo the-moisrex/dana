@@ -5,9 +5,9 @@
 namespace dana {
 
     namespace {
-        void declare_fix(declaration& d) {
-            if (!prior_of(d).get(fact_keys::mode)) {
-                declared_of(d).set(fact_keys::mode, signals::to_string(signals::intent::fix));
+        void declare_fix(declaration& decl) {
+            if (!prior_of(decl).get(fact_keys::mode)) {
+                declared_of(decl).set(fact_keys::mode, signals::to_string(signals::intent::fix));
             }
         }
     } // namespace

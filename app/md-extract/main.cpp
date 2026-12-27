@@ -138,7 +138,7 @@ namespace {
     }
 
     template <typename Fn>
-    bool any_search(std::vector<std::regex> const& patterns, Fn&& text) {
+    bool any_search(std::vector<std::regex> const& patterns, Fn const& text) {
         return std::ranges::any_of(patterns, [&](std::regex const& pattern) {
             return std::regex_search(text(), pattern);
         });
@@ -415,8 +415,8 @@ namespace {
     }
 
     std::string target_name(match const& m, std::optional<std::string> const& ext_override, bool guess) {
-        std::string title = !m.title.empty() ? m.title : m.id;
-        std::string stem;
+        std::string const title = !m.title.empty() ? m.title : m.id;
+        std::string       stem;
         if (!title.empty()) {
             stem = sanitize_name(std::filesystem::path(title).filename().string());
         } else {
@@ -516,7 +516,7 @@ namespace {
             std::filesystem::create_directories(path.parent_path());
             std::ofstream file(path);
             file << rstrip_newlines(m->source) << '\n';
-            std::fputs(std::format("{}: wrote {}\n", kProg, path.string()).c_str(), stderr);
+            (void) std::fputs(std::format("{}: wrote {}\n", kProg, path.string()).c_str(), stderr);
         }
     }
 
@@ -571,7 +571,8 @@ namespace {
         std::size_t begin = 0;
         while (begin <= value.size()) {
             auto const end = value.find(',', begin);
-            auto part = trim_view(value.substr(begin, (end == std::string_view::npos ? value.size() : end) - begin));
+            auto const part =
+              trim_view(value.substr(begin, (end == std::string_view::npos ? value.size() : end) - begin));
             if (!part.empty()) {
                 target.emplace_back(part);
             }
@@ -839,7 +840,7 @@ EXIT STATUS
         std::vector<std::pair<std::string, std::string>> texts;
         int                                              file_order = 0;
         for (auto const& source : sources) {
-            auto text = source == "-" ? read_stdin() : read_file(source);
+            auto const text = source == "-" ? read_stdin() : read_file(source);
             texts.emplace_back(source, text);
             dana::extract::parse_options const parse_options{
               .indented            = args.indented,
@@ -980,15 +981,15 @@ EXIT STATUS
 
 int main(int argc, char** argv) {
     // Engine messages are unprefixed; CLI messages already carry `md.extract: `.
-    auto report = [](char const* what) {
+    auto const report = [](char const* what) {
         std::string_view const message(what);
         if (message.starts_with(std::string(kProg) + ": ")) {
-            std::fputs(what, stderr);
+            (void) std::fputs(what, stderr);
         } else {
             std::print(stderr, "{}: {}", kProg, what);
         }
         if (message.empty() || message.back() != '\n') {
-            std::fputc('\n', stderr);
+            (void) std::fputc('\n', stderr);
         }
     };
     try {

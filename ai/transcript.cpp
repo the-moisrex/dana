@@ -1,5 +1,6 @@
 #include "transcript.hpp"
 
+#include <algorithm>
 #include <unordered_set>
 #include <utility>
 
@@ -37,12 +38,9 @@ namespace dana::ai::transcript {
         if (!messages.is_array()) {
             return false;
         }
-        for (auto const& message : messages) {
-            if (!message.is_object() || !message.contains("role") || !message["role"].is_string()) {
-                return false;
-            }
-        }
-        return true;
+        return std::ranges::all_of(messages, [](json const& message) {
+            return message.is_object() && message.contains("role") && message["role"].is_string();
+        });
     }
 
     json repair(json messages) {

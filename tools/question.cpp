@@ -123,7 +123,7 @@ namespace dana {
                 auto const&    asked = items[index];
                 nlohmann::json entry = {
                   {  "header",   asked.header},
-                  {"question", asked.question}
+                  {"question", asked.question},
                 };
                 std::string reply;
                 if (index < answers->selected.size() && !answers->selected[index].empty()) {

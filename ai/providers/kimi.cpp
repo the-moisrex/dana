@@ -48,7 +48,7 @@ namespace dana::ai {
         std::string title_of(std::string_view prompt) {
             std::string text;
             bool        space = false;
-            for (char c : prompt) {
+            for (char const c : prompt) {
                 if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
                     space = !text.empty();
                     continue;
@@ -91,7 +91,7 @@ namespace dana::ai {
             std::string  out;
             unsigned int buffer = 0;
             int          bits   = 0;
-            for (char c : text) {
+            for (char const c : text) {
                 int index = 0;
                 if (c >= 'A' && c <= 'Z') {
                     index = c - 'A';
@@ -270,12 +270,15 @@ namespace dana::ai {
               std::string_view                                        prompt,
               std::string_view                                        origin) const {
                 http_request request;
-                request.url       = std::string(origin) + std::string(kChatPath);
-                request.method    = "POST";
-                request.json_body = json{
-                  {"name",
-                   title_of(prompt)}
-                }.dump();
+                request.url    = std::string(origin) + std::string(kChatPath);
+                request.method = "POST";
+                request.json_body =
+                  json{
+                    {
+                     "name", title_of(prompt),
+                     },
+                }
+                    .dump();
                 request.timeout_seconds = 60;
                 apply_headers(request, values);
                 json data = request_json(request);
@@ -290,7 +293,7 @@ namespace dana::ai {
               std::vector<std::pair<std::string, std::string>> const& values,
               attachment const&                                       file,
               std::string_view                                        origin) const {
-                std::vector<multipart_field> fields{
+                std::vector<multipart_field> const fields{
                   {.name = "file", .value = file.data, .filename = file.name, .content_type = file.mime},
                 };
                 std::string       content_type;
@@ -329,11 +332,13 @@ namespace dana::ai {
               std::string_view                                        message_id,
               std::string_view                                        origin) const {
                 http_request request;
-                request.url       = std::string(origin) + std::string(kListMessagesPath);
-                request.method    = "POST";
-                request.json_body = json{
-                  {"chatId", chat_id}
-                }.dump();
+                request.url    = std::string(origin) + std::string(kListMessagesPath);
+                request.method = "POST";
+                request.json_body =
+                  json{
+                    {"chatId", chat_id},
+                }
+                    .dump();
                 request.timeout_seconds = 60;
                 apply_headers(request, connect_headers(values, "application/json"));
                 json data = request_json(request);
@@ -368,8 +373,8 @@ namespace dana::ai {
                               std::string_view    model,
                               open_options const& options)
               : conversation(std::move(match), model, options),
-                owner_(&owner) {
-                api_origin_ = owner_->info().origin;
+                owner_(&owner),
+                api_origin_(owner.info().origin) {
                 if (auto const stored = kimi_provider::token(match_)) {
                     token_ = *stored;
                 }
@@ -463,7 +468,7 @@ namespace dana::ai {
                                     return;
                                 }
                                 if (debug_) {
-                                    sink(raw(std::string(line)));
+                                    sink(raw(line));
                                 }
                                 std::string const payload = sse_payload(line);
                                 if (payload.empty()) {
@@ -601,7 +606,7 @@ namespace dana::ai {
                 auto const        request_headers = kimi_provider::connect_headers(values, "application/connect+json");
                 std::string const body            = connect_frame(json{
                   {   "chatId", conversation_id_},
-                  {"messageId",       message_id}
+                  {"messageId",       message_id},
                 });
                 http_request      request;
                 request.url             = api_origin_ + std::string(kContinuePath);

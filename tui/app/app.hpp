@@ -378,7 +378,7 @@ namespace dana::tui {
 
         // A second Esc within the window interrupts the running turn, like a
         // shell's Ctrl+C. Any other key resets the pending press.
-        std::chrono::steady_clock::time_point last_escape_{};
+        std::chrono::steady_clock::time_point last_escape_;
 
         // Streaming chunks are merged by message id, but only within the
         // current prompt: the agent may reuse ids across turns, and stale ids
