@@ -128,15 +128,59 @@ namespace dana::tui {
             return value;
         }
 
+        theme terminal_ansi_theme() {
+            theme value;
+            value.bg        = color::def();
+            value.panel     = color::def();
+            value.surface   = color::def();
+            value.fg        = color::def();
+            value.muted     = color::idx(8);
+            value.accent    = color::idx(4);
+            value.user      = color::idx(2);
+            value.assistant = color::def();
+            value.tool      = color::idx(3);
+            value.success   = color::idx(2);
+            value.warning   = color::idx(3);
+            value.error     = color::idx(1);
+            value.border    = color::idx(8);
+            value.code_bg   = color::def();
+            value.code_fg   = color::idx(6);
+            value.link      = color::idx(6);
+            value.quote     = color::idx(8);
+            value.selection = color::idx(8);
+            value.thinking  = color::idx(8);
+            return value;
+        }
+
+        color blend(color const& from, color const& to, double amount) {
+            auto const mix = [amount](std::uint8_t a, std::uint8_t b) {
+                double const value   = static_cast<double>(a) * (1.0 - amount) + static_cast<double>(b) * amount;
+                int const    rounded = static_cast<int>(value + 0.5);
+                return static_cast<std::uint8_t>(std::clamp(rounded, 0, 255));
+            };
+            return color::rgb(mix(from.r, to.r), mix(from.g, to.g), mix(from.b, to.b));
+        }
+
+        double luminance(color const& value) {
+            return 0.2126 * static_cast<double>(value.r) + 0.7152 * static_cast<double>(value.g) +
+                   0.0722 * static_cast<double>(value.b);
+        }
+
+        terminal_palette& palette_state() {
+            static terminal_palette palette;
+            return palette;
+        }
+
     } // namespace
 
     std::string_view default_theme_name() noexcept {
-        return "midnight";
+        return "terminal";
     }
 
     std::span<theme_entry const> all_themes() noexcept {
-        static std::array<theme_entry, 5> const themes{
+        static std::array<theme_entry, 6> const themes{
           {
+           {.name = "terminal", .description = "Colors derived from the terminal", .value = terminal_ansi_theme()},
            {.name = "midnight", .description = "Deep blue dark palette", .value = midnight_theme()},
            {.name = "light", .description = "Light background, dark text", .value = light_theme()},
            {.name = "nord", .description = "Cool arctic blue-grey", .value = nord_theme()},
@@ -153,13 +197,64 @@ namespace dana::tui {
         });
     }
 
+    theme make_terminal_theme(terminal_palette const& palette) {
+        if (!palette.fg || !palette.bg || palette.fg->type != color::kind::rgb || palette.bg->type != color::kind::rgb)
+        {
+            return terminal_ansi_theme();
+        }
+
+        color const bg   = *palette.bg;
+        color const fg   = *palette.fg;
+        bool const  dark = luminance(bg) < 128.0;
+
+        auto const ansi = [&palette](std::size_t index, color fallback) {
+            if (index < palette.ansi.size() && palette.ansi[index]) {
+                return *palette.ansi[index];
+            }
+            return fallback;
+        };
+
+        theme value;
+        value.bg        = bg;
+        value.fg        = fg;
+        value.panel     = blend(bg, fg, dark ? 0.04 : 0.03);
+        value.surface   = blend(bg, fg, dark ? 0.08 : 0.05);
+        value.muted     = blend(fg, bg, 0.45);
+        value.border    = blend(fg, bg, 0.72);
+        value.accent    = ansi(4, color::idx(4));
+        value.user      = ansi(5, color::idx(5));
+        value.assistant = fg;
+        value.tool      = ansi(3, color::idx(3));
+        value.success   = ansi(2, color::idx(2));
+        value.warning   = ansi(3, color::idx(3));
+        value.error     = ansi(1, color::idx(1));
+        value.code_bg   = blend(bg, fg, dark ? 0.05 : 0.04);
+        value.code_fg   = ansi(6, color::idx(6));
+        value.link      = ansi(6, value.accent);
+        value.quote     = blend(fg, bg, 0.35);
+        value.selection = blend(bg, fg, dark ? 0.18 : 0.12);
+        value.thinking  = blend(fg, bg, 0.55);
+        return value;
+    }
+
+    void set_terminal_palette(terminal_palette const& palette) {
+        palette_state() = palette;
+    }
+
+    terminal_palette const& current_terminal_palette() noexcept {
+        return palette_state();
+    }
+
     theme make_theme(std::string_view name) {
+        if (name == "terminal") {
+            return make_terminal_theme(palette_state());
+        }
         for (auto const& entry : all_themes()) {
             if (entry.name == name) {
                 return entry.value;
             }
         }
-        return midnight_theme();
+        return make_terminal_theme(palette_state());
     }
 
 } // namespace dana::tui

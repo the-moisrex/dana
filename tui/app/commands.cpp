@@ -210,7 +210,9 @@ namespace dana::tui {
             }
         }
 
+        current_turn_ = next_turn_index();
         add_entry(entry_kind::user, display_text);
+        transcript_.back().turn = current_turn_;
 
         if (session_id_.empty()) {
             add_entry(entry_kind::error, "No active session.");

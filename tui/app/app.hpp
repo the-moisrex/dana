@@ -93,6 +93,8 @@ namespace dana::tui {
             bool             expanded = false;
             bool             plain    = false;
             bool             folded   = false;
+            // 0-based turn boundary this entry belongs to, or -1 when unknown.
+            int turn                  = -1;
         };
 
         // One open conversation tab. Only the active tab is live in the agent;
@@ -240,6 +242,8 @@ namespace dana::tui {
         void              toggle_entry(std::size_t index);
         void              toggle_all_folds();
         [[nodiscard]] int fold_target_at(int screen_y) const;
+        [[nodiscard]] int entry_target_at(int screen_y) const;
+        [[nodiscard]] int next_turn_index() const;
 
         void refresh_completions();
         void apply_completion();
@@ -267,6 +271,7 @@ namespace dana::tui {
         void                                                    activate_context_item();
         void                                                    build_context(screen& target, int width, int height);
         [[nodiscard]] std::vector<std::pair<std::string, bool>> context_items() const;
+        [[nodiscard]] int                                       context_turn() const;
 
         // Composer history: persisted per directory with usage counts and
         // last-used times, ranked by frecency and searched fuzzily from the
@@ -424,6 +429,8 @@ namespace dana::tui {
         int last_transcript_start_ = 0;
         int pending_fold_          = -1;
         int context_fold_          = -1;
+        int context_entry_         = -1;
+        int current_turn_          = 0;
         int context_x_             = 0;
         int context_y_             = 0;
         int context_w_             = 0;

@@ -258,6 +258,32 @@ namespace dana::tui {
                 return true;
             }
 
+            // OSC replies (e.g. the color palette query answered after the
+            // startup timeout) start with ESC ] and end with BEL or ST. Swallow
+            // them so a late reply never leaks into the composer as keys.
+            if (buffer_[1] == ']' && buffer_.size() >= 3 && buffer_[2] >= '0' && buffer_[2] <= '9') {
+                std::size_t end      = std::string::npos;
+                std::size_t term_len = 0;
+                for (std::size_t index = 2; index < buffer_.size(); ++index) {
+                    if (buffer_[index] == '\x07') {
+                        end      = index;
+                        term_len = 1;
+                        break;
+                    }
+                    if (buffer_[index] == '\x1b' && index + 1 < buffer_.size() && buffer_[index + 1] == '\\') {
+                        end      = index;
+                        term_len = 2;
+                        break;
+                    }
+                }
+                if (end == std::string::npos) {
+                    return false;
+                }
+                consumed        = end + term_len;
+                suppress_event_ = true;
+                return true;
+            }
+
             if (buffer_[1] == '[') {
                 // CSI: parameters then a final byte in 0x40..0x7E.
                 std::size_t final_index = 2;

@@ -3,6 +3,7 @@
 // The semantic palette. Components never hard-code a color; they ask the theme
 // for a role, so a light theme or a different accent is a one-file change.
 
+#include "../terminal/palette.hpp"
 #include "../types.hpp"
 
 #include <span>
@@ -73,5 +74,14 @@ namespace dana::tui {
     [[nodiscard]] std::span<theme_entry const> all_themes() noexcept;
     [[nodiscard]] bool                         has_theme(std::string_view name) noexcept;
     [[nodiscard]] theme                        make_theme(std::string_view name = default_theme_name());
+
+    // Build the "terminal" theme from a queried palette. Missing palette entries
+    // fall back to ANSI indexed colors, and a palette without fg/bg uses the
+    // terminal's own default colors directly (no truecolor derivation).
+    [[nodiscard]] theme make_terminal_theme(terminal_palette const& palette);
+
+    // The palette discovered at startup; make_theme("terminal") reads this.
+    void                                  set_terminal_palette(terminal_palette const& palette);
+    [[nodiscard]] terminal_palette const& current_terminal_palette() noexcept;
 
 } // namespace dana::tui

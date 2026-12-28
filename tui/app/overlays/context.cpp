@@ -5,15 +5,27 @@
 #include "helpers.hpp"
 
 #include <algorithm>
+#include <format>
 
 namespace dana::tui {
 
+    int app::context_turn() const {
+        if (context_entry_ < 0 || std::cmp_greater_equal(context_entry_, transcript_.size())) {
+            return -1;
+        }
+        return transcript_.at(static_cast<std::size_t>(context_entry_)).turn;
+    }
+
     std::vector<std::pair<std::string, bool>> app::context_items() const {
+        int const  turn     = context_turn();
+        bool const has_turn = turn >= 0;
         return {
-          { "Copy selection",            has_selection_},
-          {       "Copy all", !last_transcript_.empty()},
-          {"Clear selection",            has_selection_},
-          {"Expand/Collapse",        context_fold_ >= 0},
+          {"Copy selection", has_selection_},
+          {"Copy all", !last_transcript_.empty()},
+          {"Clear selection", has_selection_},
+          {"Expand/Collapse", context_fold_ >= 0},
+          {has_turn ? std::format("Revert to turn {}", turn + 1) : "Revert to turn", has_turn},
+          {has_turn ? std::format("Fork from turn {}", turn + 1) : "Fork from turn", has_turn && turn > 0},
         };
     }
 
@@ -24,6 +36,7 @@ namespace dana::tui {
         context_x_       = pos_x;
         context_y_       = pos_y;
         context_fold_    = fold_target_at(pos_y);
+        context_entry_   = entry_target_at(pos_y);
         auto const items = context_items();
         overlay_index_   = 0;
         while (
@@ -53,6 +66,20 @@ namespace dana::tui {
                     toggle_entry(static_cast<std::size_t>(context_fold_));
                 }
                 break;
+            case 4: {
+                int const turn = context_turn();
+                if (turn >= 0) {
+                    perform_revert(static_cast<std::size_t>(turn));
+                }
+                break;
+            }
+            case 5: {
+                int const turn = context_turn();
+                if (turn > 0) {
+                    perform_fork(static_cast<std::size_t>(turn));
+                }
+                break;
+            }
             default: break;
         }
         overlay_ = overlay::none;

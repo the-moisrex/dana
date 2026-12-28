@@ -18,6 +18,7 @@
 namespace dana::chain_session {
 
     struct [[nodiscard]] state {
+        std::string session_id; // last session this terminal/cwd worked in
         std::string actor;
         std::string answer;
         std::string context;

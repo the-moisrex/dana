@@ -7,6 +7,8 @@
 #include "detail/chain.hpp"
 #include "detail/formatting.hpp"
 
+#include <algorithm>
+
 namespace dana::tui {
 
     namespace {
@@ -236,13 +238,39 @@ namespace dana::tui {
         // Prefer the agent's durable display timeline: it keeps tool calls,
         // edits, thoughts and output in the exact order they happened. Older
         // sessions have no timeline, so fall back to the projected messages.
+        std::vector<std::size_t> timeline_turns;
+        std::vector<std::size_t> history_turns;
+        auto const turn_for = [](std::vector<std::size_t> const& offsets, std::size_t const index, int const fallback) {
+            if (offsets.empty()) {
+                return fallback;
+            }
+            auto const it = std::upper_bound(offsets.begin(), offsets.end(), index);
+            if (it == offsets.begin()) {
+                return -1;
+            }
+            return static_cast<int>((it - offsets.begin()) - 1);
+        };
         if (auto stored = state::load_session(identifier, error)) {
             auto const metadata = nlohmann::json::parse(stored->metadata, nullptr, false);
             if (metadata.is_object()) {
+                if (auto const turns = metadata.find("turns"); turns != metadata.end() && turns->is_array()) {
+                    for (auto const& mark : *turns) {
+                        if (!mark.is_object()) {
+                            continue;
+                        }
+                        timeline_turns.push_back(mark.value("timeline", std::size_t{0}));
+                        // The `message` table is always projected from `history`
+                        // on save, so history offsets index the fallback rows.
+                        history_turns.push_back(mark.value("history", std::size_t{0}));
+                    }
+                }
                 auto const timeline = metadata.find("timeline");
                 if (timeline != metadata.end() && timeline->is_array() && !timeline->empty()) {
-                    bool last_user_cli = false;
+                    bool        last_user_cli  = false;
+                    int         fallback_turn  = -1;
+                    std::size_t timeline_index = 0;
                     for (auto const& item : *timeline) {
+                        std::size_t const item_index = timeline_index++;
                         if (!item.is_object()) {
                             continue;
                         }
@@ -260,6 +288,7 @@ namespace dana::tui {
                             value.usage = detail::usage_from_json(*usage);
                         }
                         if (kind == "user") {
+                            ++fallback_turn;
                             if (auto const note = detail::note_content(text); note.has_value()) {
                                 text = *note;
                             }
@@ -317,6 +346,7 @@ namespace dana::tui {
                             value.kind = entry_kind::info;
                             value.text = std::move(text);
                         }
+                        value.turn = turn_for(timeline_turns, item_index, fallback_turn);
                         out.push_back(std::move(value));
                     }
                     return;
@@ -329,10 +359,14 @@ namespace dana::tui {
         std::string last_user;
         std::string chain_context;
         bool        last_user_cli = false;
+        int         fallback_turn = -1;
+        std::size_t message_index = 0;
         for (auto const& message : messages) {
-            auto const  data = nlohmann::json::parse(message.data, nullptr, false);
-            std::string text = data.is_object() ? data.value("text", std::string{}) : std::string{};
+            std::size_t const item_index = message_index++;
+            auto const        data       = nlohmann::json::parse(message.data, nullptr, false);
+            std::string       text       = data.is_object() ? data.value("text", std::string{}) : std::string{};
             if (message.role == "user") {
+                ++fallback_turn;
                 if (auto const note = detail::note_content(text); note.has_value()) {
                     text = *note;
                 }
@@ -344,6 +378,7 @@ namespace dana::tui {
                     entry item;
                     item.kind = entry_kind::user;
                     item.text = std::move(text);
+                    item.turn = turn_for(history_turns, item_index, fallback_turn);
                     out.push_back(std::move(item));
                 }
                 continue;
@@ -353,6 +388,7 @@ namespace dana::tui {
                     entry item;
                     item.kind = entry_kind::info;
                     item.text = std::move(text);
+                    item.turn = turn_for(history_turns, item_index, fallback_turn);
                     out.push_back(std::move(item));
                 }
                 continue;
@@ -395,6 +431,7 @@ namespace dana::tui {
             item.kind     = kind == "output" ? entry_kind::output : entry_kind::assistant;
             item.text     = std::move(text);
             item.plain    = kind == "output" && last_user_cli;
+            item.turn     = turn_for(history_turns, item_index, fallback_turn);
             last_user_cli = false;
             out.push_back(std::move(item));
         }

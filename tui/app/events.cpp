@@ -39,6 +39,7 @@ namespace dana::tui {
             }
             if (!update.text.empty()) {
                 add_entry(entry_kind::output, update.text, {}, {}, update.message_id, update.plain, update.folded);
+                transcript_.back().turn = current_turn_;
             }
             return;
         }
@@ -107,6 +108,7 @@ namespace dana::tui {
                 std::size_t const index = transcript_.size();
                 add_entry(entry_kind::assistant, update.text, {}, {}, update.message_id);
                 auto& target = transcript_.back();
+                target.turn  = current_turn_;
                 if (!update.agent.empty()) {
                     target.agent = update.agent;
                 }
@@ -126,6 +128,7 @@ namespace dana::tui {
                 transcript_.back().text += update.text;
             } else {
                 add_entry(entry_kind::assistant, update.text);
+                transcript_.back().turn = current_turn_;
             }
             return;
         }
@@ -142,6 +145,7 @@ namespace dana::tui {
                 }
                 std::size_t const index = transcript_.size();
                 add_entry(entry_kind::thought, update.text, {}, {}, update.message_id);
+                transcript_.back().turn           = current_turn_;
                 thought_index_[update.message_id] = index;
                 return;
             }
@@ -149,6 +153,7 @@ namespace dana::tui {
                 transcript_.back().text += update.text;
             } else {
                 add_entry(entry_kind::thought, update.text);
+                transcript_.back().turn = current_turn_;
             }
             return;
         }
@@ -157,6 +162,7 @@ namespace dana::tui {
             entry* target = find_entry(update.tool_call_id);
             if (target == nullptr) {
                 add_entry(entry_kind::tool, {}, update.title, update.status, update.tool_call_id);
+                transcript_.back().turn = current_turn_;
             } else {
                 target->title  = update.title;
                 target->status = update.status;
@@ -168,7 +174,8 @@ namespace dana::tui {
             entry* target = find_entry(update.tool_call_id);
             if (target == nullptr) {
                 add_entry(entry_kind::tool, {}, update.title, update.status, update.tool_call_id);
-                target = &transcript_.back();
+                transcript_.back().turn = current_turn_;
+                target                  = &transcript_.back();
             }
             if (!update.status.empty()) {
                 target->status = update.status;
@@ -209,7 +216,8 @@ namespace dana::tui {
         persist_workspace();
         if (!success) {
             add_entry(entry_kind::error, error.empty() ? "the turn failed" : error);
-            status_ = "failed";
+            transcript_.back().turn = current_turn_;
+            status_                 = "failed";
             return;
         }
         if (reason == "cancelled") {

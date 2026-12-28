@@ -1,5 +1,7 @@
 #include "app.hpp"
 
+#include <algorithm>
+
 namespace dana::tui {
 
     void app::add_entry(
@@ -35,7 +37,8 @@ namespace dana::tui {
         message_index_.clear();
         thought_index_.clear();
         script_.clear();
-        scroll_ = 0;
+        scroll_       = 0;
+        current_turn_ = 0;
     }
 
     void app::toggle_entry(std::size_t index) {
@@ -84,6 +87,27 @@ namespace dana::tui {
         }
         auto const& hit = last_line_hits_.at(static_cast<std::size_t>(index));
         return hit.fold_header ? hit.entry : -1;
+    }
+
+    int app::entry_target_at(int screen_y) const {
+        if (preview_active_ || screen_y < last_body_top_ || screen_y >= last_body_top_ + last_body_height_) {
+            return -1;
+        }
+        int const index = last_transcript_start_ + (screen_y - last_body_top_);
+        if (index < 0 || std::cmp_greater_equal(index, last_line_hits_.size())) {
+            return -1;
+        }
+        return last_line_hits_.at(static_cast<std::size_t>(index)).entry;
+    }
+
+    int app::next_turn_index() const {
+        int next = 0;
+        for (auto const& item : transcript_) {
+            if (item.turn >= 0) {
+                next = std::max(next, item.turn + 1);
+            }
+        }
+        return next;
     }
 
 } // namespace dana::tui

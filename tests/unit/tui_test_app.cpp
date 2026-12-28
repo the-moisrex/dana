@@ -1604,6 +1604,102 @@ namespace {
         std::filesystem::remove_all(dir, ec);
     }
 
+    void test_context_menu_reverts_and_forks_turns() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string               error;
+        dana::acp::session_record record;
+        record.id      = "sess_context_turns";
+        record.kind    = "tui";
+        record.cwd     = dir;
+        record.title   = "Context turn test";
+        record.created = 100;
+        record.updated = 100;
+        for (auto const& text : {"first prompt", "second prompt", "third prompt"}) {
+            dana::acp::append_turn_boundary(record, text);
+            record.history.push_back(nlohmann::json{
+              {"role", "user"},
+              {"text",   text}
+            });
+            record.history.push_back(nlohmann::json{
+              {"role",                   "assistant"},
+              {"text", "answer " + std::string(text)}
+            });
+            record.timeline.push_back(nlohmann::json{
+              {"kind", "user"},
+              {"text",   text}
+            });
+            record.timeline.push_back(nlohmann::json{
+              {"kind",                   "assistant"},
+              {"text", "answer " + std::string(text)}
+            });
+        }
+        check(dana::acp::save(record, error), "the context-menu session is saved");
+
+        terminal_session term;
+        term.set_size(100, 30);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+        app ui(term, client, options);
+
+        ui.handle_key(ctrl(U'o'));
+        ui.handle_key(special(key_kind::enter));
+        std::string const loaded = render_text_sized(ui, 100, 30);
+        int const         row    = row_of(loaded, "second prompt");
+        check(row >= 0, "the second turn is rendered");
+
+        // Right-click a message in turn 2: the menu offers revert/fork for it.
+        ui.handle_key(mouse(8, row, true, false, /*button=*/2));
+        std::string const menu = render_text_sized(ui, 100, 30);
+        check(menu.find("Revert to turn 2") != std::string::npos, "the menu offers reverting to the message's turn");
+        check(menu.find("Fork from turn 2") != std::string::npos, "the menu offers forking from the message's turn");
+
+        // Copy all (index 1) -> down to Fork (index 5).
+        for (int i = 0; i < 4; ++i) {
+            ui.handle_key(special(key_kind::down));
+        }
+        ui.handle_key(special(key_kind::enter));
+
+        dana::state::session_filter filter;
+        filter.kind         = "tui";
+        auto const sessions = dana::state::list_sessions(filter, error);
+        check(sessions.size() == 2, "forking from the context menu opens a new session");
+        bool found_fork = false;
+        for (auto const& item : sessions) {
+            if (item.id == "sess_context_turns") {
+                continue;
+            }
+            auto const forked = dana::acp::load(item.id, error);
+            found_fork        = forked.has_value() && forked->fork_session_id == "sess_context_turns" &&
+                                dana::acp::turn_boundary_count(*forked) == 1;
+        }
+        check(found_fork, "the context-menu fork keeps turns before the clicked turn");
+
+        // Close the fork tab to return to the source session.
+        ui.handle_key(ctrl(U'w'));
+        std::string const source     = render_text_sized(ui, 100, 30);
+        int const         source_row = row_of(source, "second prompt");
+        check(source_row >= 0, "the source session is active again");
+
+        ui.handle_key(mouse(8, source_row, true, false, /*button=*/2));
+        // Copy all (index 1) -> down to Revert (index 4).
+        for (int i = 0; i < 3; ++i) {
+            ui.handle_key(special(key_kind::down));
+        }
+        ui.handle_key(special(key_kind::enter));
+
+        auto const reverted = dana::acp::load("sess_context_turns", error);
+        check(reverted.has_value() && dana::acp::turn_boundary_count(*reverted) == 1,
+              "reverting from the context menu drops the clicked turn and later ones");
+        check(render_text_sized(ui, 100, 30).find("second prompt") == std::string::npos,
+              "the reverted transcript drops the clicked turn");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
     void test_tab_bar_scrolls_and_closes() {
         auto const dir = scratch();
         ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
@@ -2478,6 +2574,7 @@ int main() {
     test_session_preview_uses_stored_title_and_mode();
     test_session_rename_persists();
     test_turn_picker_reverts_and_forks();
+    test_context_menu_reverts_and_forks_turns();
     test_tab_bar_scrolls_and_closes();
     test_tab_bar_fits_without_wrapping();
     test_double_press_closes_one_tab();

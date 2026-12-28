@@ -78,6 +78,18 @@ items = json.load(open(sys.argv[1], encoding="utf-8"))
 assert any(item["id"] == sys.argv[2] for item in items), items
 PY
 
+# With no SESSION argument, `.session.show` defaults to the current session
+# (the terminal/cwd chain state the ACP agent just persisted).
+(cd "$tmp" && "$prompt" .session.show --json >"$tmp/current.json" 2>/dev/null)
+python3 - "$tmp/current.json" "$session_id" <<'PY' || fail ".session.show did not default to the current session"
+import json
+import sys
+
+record = json.load(open(sys.argv[1], encoding="utf-8"))
+assert record["id"] == sys.argv[2], record
+assert [turn["text"] for turn in record["turns"]] == ["one", "two", "three"], record
+PY
+
 # show --json lists the three turns in order.
 "$prompt" .session.show "$session_id" --json >"$tmp/show.json" 2>/dev/null
 python3 - "$tmp/show.json" <<'PY' || fail ".session.show did not list the turns"
@@ -101,6 +113,23 @@ record = json.load(open(sys.argv[1], encoding="utf-8"))
 assert [turn["text"] for turn in record["turns"]] == ["one", "two"], record
 assert record["fork_session_id"] == sys.argv[2], record
 assert record["fork_boundary"], record
+PY
+
+# With no SESSION argument, `.session.fork` forks the current session.
+default_fork=$(cd "$tmp" && "$prompt" .session.fork --at 2 2>/dev/null)
+[ -n "$default_fork" ] || fail ".session.fork with no SESSION printed no id"
+python3 - "$tmp/state/dana.db" "$default_fork" "$session_id" <<'PY' || fail ".session.fork did not default to the current session"
+import json
+import sqlite3
+import sys
+
+db = sqlite3.connect(sys.argv[1])
+row = db.execute("SELECT metadata, fork_session_id FROM session WHERE id = ?", (sys.argv[2],)).fetchone()
+db.close()
+assert row is not None, row
+assert row[1] == sys.argv[3], row
+metadata = json.loads(row[0])
+assert [turn["text"] for turn in metadata["turns"]] == ["one"], metadata
 PY
 
 # The source is untouched by the fork.

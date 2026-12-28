@@ -6,6 +6,7 @@
 
 #include "../types.hpp"
 #include "keys.hpp"
+#include "palette.hpp"
 
 #include <chrono>
 #include <string>
@@ -68,6 +69,12 @@ namespace dana::tui {
 
         void write(std::string_view bytes);
 
+        // The palette discovered at startup via OSC 10/11/4. Empty when the
+        // terminal did not answer; the theme then falls back to ANSI defaults.
+        [[nodiscard]] terminal_palette const& palette() const {
+            return palette_;
+        }
+
         // Mouse reporting is off by default so the terminal's own selection and
         // copy keep working. Enabling it turns on wheel events (and captures
         // clicks) until it is disabled again.
@@ -79,6 +86,7 @@ namespace dana::tui {
 
       private:
         void update_size();
+        void query_palette();
 
         bool                                  active_        = false;
         int                                   winch_pipe_[2] = {-1, -1};
@@ -87,6 +95,8 @@ namespace dana::tui {
         key_decoder                           decoder_;
         bool                                  escape_pending_ = false;
         std::chrono::steady_clock::time_point escape_pending_since_;
+        terminal_palette                      palette_;
+        std::string                           pending_input_;
     };
 
 } // namespace dana::tui

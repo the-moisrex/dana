@@ -47,23 +47,25 @@ namespace dana::chain_session {
             return std::nullopt;
         }
         state out;
-        out.actor   = data.value("actor", std::string{});
-        out.answer  = data.value("answer", std::string{});
-        out.context = data.value("context", std::string{});
-        out.updated = data.value("updated", 0.0);
+        out.session_id = data.value("session_id", std::string{});
+        out.actor      = data.value("actor", std::string{});
+        out.answer     = data.value("answer", std::string{});
+        out.context    = data.value("context", std::string{});
+        out.updated    = data.value("updated", 0.0);
         return out;
     }
 
     void save(terminal::id const& who, std::filesystem::path const& cwd, state const& value) {
-        if (value.actor.empty() && value.answer.empty() && value.context.empty()) {
+        if (value.session_id.empty() && value.actor.empty() && value.answer.empty() && value.context.empty()) {
             return;
         }
         auto const data = json{
-          {  "actor",         value.actor},
-          { "answer",        value.answer},
-          {"context",       value.context},
-          {    "cwd", directory_text(cwd)},
-          {"updated",       now_seconds()},
+          {"session_id",    value.session_id},
+          {     "actor",         value.actor},
+          {    "answer",        value.answer},
+          {   "context",       value.context},
+          {       "cwd", directory_text(cwd)},
+          {   "updated",       now_seconds()},
         };
         std::string error;
         (void) dana::state::kv_set(storage_key(who, cwd), data.dump(), error);

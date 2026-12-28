@@ -175,7 +175,9 @@ namespace dana::tui {
     void paint(element const& node, screen& target) {
         switch (node.k) {
             case element::kind::box:
-                if (node.st.bg.type != color::kind::def) {
+                // A bordered box (overlays, completion panel) must cover what
+                // is behind it even when its background is the terminal default.
+                if (node.st.bg.type != color::kind::def || node.border) {
                     target.fill(node.r, U' ', node.st);
                 }
                 if (node.border) {

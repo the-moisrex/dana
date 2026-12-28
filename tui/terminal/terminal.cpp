@@ -137,6 +137,7 @@ namespace dana::tui {
         // (flag 1). Terminals that do not know a sequence simply ignore it.
         write_all(STDOUT_FILENO, "\x1b[>4;2m\x1b[>1u");
         active_ = true;
+        query_palette();
         return true;
     }
 
@@ -162,6 +163,8 @@ namespace dana::tui {
         }
         active_         = false;
         escape_pending_ = false;
+        palette_        = {};
+        pending_input_.clear();
     }
 
     int terminal_session::input_fd() const {
@@ -181,7 +184,13 @@ namespace dana::tui {
         if (count == 0) {
             return false;
         }
-        auto decoded = decoder_.feed(std::string_view(buffer, static_cast<std::size_t>(count)));
+        std::string chunk;
+        if (!pending_input_.empty()) {
+            chunk = std::move(pending_input_);
+            pending_input_.clear();
+        }
+        chunk.append(buffer, static_cast<std::size_t>(count));
+        auto decoded = decoder_.feed(chunk);
         for (auto& event : decoded) {
             events.push_back(std::move(event));
         }
@@ -235,6 +244,55 @@ namespace dana::tui {
             update_size();
         }
         return changed;
+    }
+
+    void terminal_session::query_palette() {
+        palette_ = {};
+        write_all(STDOUT_FILENO, terminal_color_query());
+
+        std::string pending;
+        auto const  initial_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(60);
+        auto        deadline         = initial_deadline;
+        for (;;) {
+            auto const now = std::chrono::steady_clock::now();
+            if (now >= deadline) {
+                break;
+            }
+            auto const remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+            pollfd     descriptor{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
+            int const  ready = ::poll(&descriptor, 1, remaining <= 0 ? 0 : static_cast<int>(remaining));
+            if (ready < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                break;
+            }
+            if (ready == 0) {
+                break;
+            }
+            char          buffer[4096];
+            ssize_t const count = ::read(STDIN_FILENO, buffer, sizeof(buffer));
+            if (count > 0) {
+                pending.append(buffer, static_cast<std::size_t>(count));
+                consume_palette_responses(pending, palette_);
+                if (complete(palette_)) {
+                    break;
+                }
+                // Give the rest of a partial reply a short window, then stop
+                // waiting so a terminal that only answers some queries does not
+                // delay startup for the full timeout.
+                auto const idle = std::chrono::steady_clock::now() + std::chrono::milliseconds(15);
+                deadline        = idle < initial_deadline ? idle : initial_deadline;
+                continue;
+            }
+            if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+                continue;
+            }
+            break;
+        }
+        if (!pending.empty()) {
+            pending_input_.append(pending);
+        }
     }
 
     void terminal_session::update_size() {

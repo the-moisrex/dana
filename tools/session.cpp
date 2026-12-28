@@ -3,7 +3,9 @@
 #include "../core/state.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/basic_context.hpp"
+#include "../runtime/chain_session.hpp"
 #include "../runtime/errors.hpp"
+#include "../runtime/terminal.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
@@ -51,6 +53,24 @@ namespace dana {
                 return std::string(text) + "…";
             }
             return std::string(text);
+        }
+
+        // Resolve the SESSION argument: an explicit id wins, then the ACP
+        // session this chain is running inside, then the terminal/cwd chain
+        // state `.reply` continues from.
+        std::string resolve_session_id(std::string const& explicit_id, std::string_view tool) {
+            if (!explicit_id.empty()) {
+                return explicit_id;
+            }
+            if (chain_scope const* const scope = context.scope(); scope != nullptr && !scope->session_id.empty()) {
+                return scope->session_id;
+            }
+            if (auto const stored = chain_session::load(terminal::current(), context.env().working_dir)) {
+                if (!stored->session_id.empty()) {
+                    return stored->session_id;
+                }
+            }
+            throw usage_error{std::format("prompt .{}: no current session; pass SESSION\n", tool)};
         }
 
         std::string format_time(std::int64_t seconds) {
@@ -174,18 +194,16 @@ namespace dana {
                 }
                 opts.id = std::string(arg);
             }
-            if (opts.id.empty()) {
-                throw usage_error{"prompt .session.show: session id is required\n"};
-            }
             return opts;
         }
 
         node_task execute_session_show() {
             show_options const opts = parse_show_options();
+            std::string const  id   = resolve_session_id(opts.id, "session.show");
             std::string        error;
-            auto               record = acp::load(opts.id, error);
+            auto               record = acp::load(id, error);
             if (!record) {
-                throw soft_error{error.empty() ? "session not found: " + opts.id + "\n" : error + "\n"};
+                throw soft_error{error.empty() ? "session not found: " + id + "\n" : error + "\n"};
             }
 
             if (opts.json) {
@@ -268,18 +286,16 @@ namespace dana {
                 }
                 opts.id = std::string(arg);
             }
-            if (opts.id.empty()) {
-                throw usage_error{"prompt .session.fork: session id is required\n"};
-            }
             return opts;
         }
 
         node_task execute_session_fork() {
             fork_options const opts = parse_fork_options();
+            std::string const  id   = resolve_session_id(opts.id, "session.fork");
             std::string        error;
-            auto               source = acp::load(opts.id, error);
+            auto               source = acp::load(id, error);
             if (!source) {
-                throw soft_error{error.empty() ? "session not found: " + opts.id + "\n" : error + "\n"};
+                throw soft_error{error.empty() ? "session not found: " + id + "\n" : error + "\n"};
             }
             std::size_t const count    = acp::turn_boundary_count(*source);
             std::size_t       boundary = count;
@@ -289,7 +305,7 @@ namespace dana {
                 }
                 boundary = *opts.at - 1;
             }
-            auto forked = acp::fork_session(opts.id, boundary, error);
+            auto forked = acp::fork_session(id, boundary, error);
             if (!forked) {
                 throw soft_error{error + "\n"};
             }
@@ -345,9 +361,6 @@ namespace dana {
                 }
                 opts.id = std::string(arg);
             }
-            if (opts.id.empty()) {
-                throw usage_error{"prompt .session.revert: session id is required\n"};
-            }
             if (!opts.to.has_value()) {
                 throw usage_error{"prompt .session.revert: --to TURN is required\n"};
             }
@@ -359,10 +372,11 @@ namespace dana {
 
         node_task execute_session_revert() {
             revert_options const opts = parse_revert_options();
+            std::string const    id   = resolve_session_id(opts.id, "session.revert");
             std::string          error;
-            auto                 record = acp::load(opts.id, error);
+            auto                 record = acp::load(id, error);
             if (!record) {
-                throw soft_error{error.empty() ? "session not found: " + opts.id + "\n" : error + "\n"};
+                throw soft_error{error.empty() ? "session not found: " + id + "\n" : error + "\n"};
             }
             std::size_t const count    = acp::turn_boundary_count(*record);
             std::size_t const boundary = *opts.to - 1;
@@ -375,17 +389,16 @@ namespace dana {
             if (opts.dry_run) {
                 context.out() += std::format(
                   "would revert {} to before turn {} (keep {} of {} turns)\n",
-                  opts.id,
+                  id,
                   *opts.to,
                   boundary,
                   count);
                 co_return;
             }
-            if (!acp::revert_session(opts.id, boundary, error)) {
+            if (!acp::revert_session(id, boundary, error)) {
                 throw soft_error{error + "\n"};
             }
-            context.out() +=
-              std::format("reverted {} to before turn {} (kept {} turn(s))\n", opts.id, *opts.to, boundary);
+            context.out() += std::format("reverted {} to before turn {} (kept {} turn(s))\n", id, *opts.to, boundary);
             co_return;
         }
 
@@ -407,11 +420,12 @@ See also: `.session.show`, `.session.fork`, `.session.revert`.
 )HELP";
 
         constexpr std::string_view help_session_show =
-          R"HELP(Usage: prompt .session.show SESSION [--json]
+          R"HELP(Usage: prompt .session.show [SESSION] [--json]
 
 Print a stored conversation's session id, title and numbered turns. The turn
 numbers are the anchors accepted by `.session.fork --at N` and
-`.session.revert --to N`.
+`.session.revert --to N`. SESSION defaults to the current session (the TUI
+conversation or the last session used in this terminal/cwd).
 
 Options:
   --json      Emit the session and its turns as JSON
@@ -419,11 +433,12 @@ Options:
 )HELP";
 
         constexpr std::string_view help_session_fork =
-          R"HELP(Usage: prompt .session.fork SESSION [--at N] [--title T] [--json]
+          R"HELP(Usage: prompt .session.fork [SESSION] [--at N] [--title T] [--json]
 
 Fork a stored conversation: copy the turns before turn N (1-based) into a new
 session and print its id. The source session is left untouched. With no `--at`
-the whole conversation is copied (a fork at the head).
+the whole conversation is copied (a fork at the head). SESSION defaults to the
+current session.
 
 Options:
   --at N      Fork before turn N as shown by `.session.show`
@@ -437,10 +452,11 @@ Examples:
 )HELP";
 
         constexpr std::string_view help_session_revert =
-          R"HELP(Usage: prompt .session.revert SESSION --to N [--dry-run]
+          R"HELP(Usage: prompt .session.revert [SESSION] --to N [--dry-run]
 
 Cut a stored conversation back to before turn N (1-based): turn N and every
 later turn are removed from the session. Reverting to turn 1 clears the session.
+SESSION defaults to the current session.
 
 Options:
   --to N      Turn number to revert to (required)

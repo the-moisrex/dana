@@ -939,6 +939,17 @@ namespace dana {
                     return;
                 }
                 dana::chain_session::state stored;
+                if (auto const existing = dana::chain_session::load(terminal_id, run_cwd)) {
+                    stored.session_id = existing->session_id;
+                }
+                if (!scope->session_id.empty()) {
+                    stored.session_id = scope->session_id;
+                } else if (history.active()) {
+                    // A standalone run's session id is the recorder's id; only
+                    // replace the terminal's current session when this run
+                    // actually opened one (a `.session.*` command does not).
+                    stored.session_id = std::string(history.id());
+                }
                 stored.actor   = scope->reply_actor;
                 stored.answer  = std::string(dana::text::strip_newlines(scope->reply_answer));
                 stored.context = std::string(dana::text::strip_newlines(context));

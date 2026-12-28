@@ -39,7 +39,8 @@ Options:
                       prompt script and `.ai.*`/`.chat.*`/`.reply` act)
   -m, --model NAME    model passed to the provider
   --agent NAME        agent to start with (default: build; Shift+Tab cycles)
-  --theme NAME        color theme (midnight, light, nord, gruvbox, dracula)
+  --theme NAME        color theme (terminal, midnight, light, nord, gruvbox,
+                      dracula; default: terminal)
   --cwd PATH          working directory for the session (default: cwd)
   --yes               auto-allow policy asks
   -h, --help          show this help
@@ -168,6 +169,7 @@ Keys:
             std::cerr << error << '\n';
             return 1;
         }
+        dana::tui::set_terminal_palette(term.palette());
         dana::tui::terminal_session::reset_quit();
 
         dana::tui::acp::client client;

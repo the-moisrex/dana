@@ -34,6 +34,7 @@ namespace dana::tui {
         model_         = tabs_.at(static_cast<std::size_t>(index)).model;
         update_agent_index();
         transcript_     = tabs_.at(static_cast<std::size_t>(index)).transcript;
+        current_turn_   = next_turn_index();
         scroll_         = tabs_.at(static_cast<std::size_t>(index)).scroll;
         input_tokens_   = tabs_.at(static_cast<std::size_t>(index)).input_tokens;
         output_tokens_  = tabs_.at(static_cast<std::size_t>(index)).output_tokens;
@@ -73,6 +74,7 @@ namespace dana::tui {
         model_         = tabs_.back().model;
         update_agent_index();
         transcript_     = tabs_.back().transcript;
+        current_turn_   = next_turn_index();
         scroll_         = 0;
         input_tokens_   = tabs_.back().input_tokens;
         output_tokens_  = tabs_.back().output_tokens;
@@ -113,6 +115,7 @@ namespace dana::tui {
             model_      = tabs_.at(static_cast<std::size_t>(active_tab_)).model;
             update_agent_index();
             transcript_     = tabs_.at(static_cast<std::size_t>(active_tab_)).transcript;
+            current_turn_   = next_turn_index();
             scroll_         = tabs_.at(static_cast<std::size_t>(active_tab_)).scroll;
             input_tokens_   = tabs_.at(static_cast<std::size_t>(active_tab_)).input_tokens;
             output_tokens_  = tabs_.at(static_cast<std::size_t>(active_tab_)).output_tokens;
@@ -209,6 +212,7 @@ namespace dana::tui {
         model_         = tabs_.at(static_cast<std::size_t>(active)).model;
         update_agent_index();
         transcript_     = tabs_.at(static_cast<std::size_t>(active)).transcript;
+        current_turn_   = next_turn_index();
         scroll_         = tabs_.at(static_cast<std::size_t>(active)).scroll;
         input_tokens_   = tabs_.at(static_cast<std::size_t>(active)).input_tokens;
         output_tokens_  = tabs_.at(static_cast<std::size_t>(active)).output_tokens;

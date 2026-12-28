@@ -179,7 +179,8 @@ namespace dana::tui {
         }
         std::vector<entry> entries;
         load_session_entries(entries, session_id_, stored->provider.empty());
-        transcript_ = std::move(entries);
+        transcript_   = std::move(entries);
+        current_turn_ = next_turn_index();
         tab usage;
         restore_tab_usage(usage, stored->metadata, stored->tokens_input, stored->tokens_output);
         input_tokens_   = usage.input_tokens;
