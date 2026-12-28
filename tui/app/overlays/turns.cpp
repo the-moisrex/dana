@@ -154,46 +154,111 @@ namespace dana::tui {
         if (busy_ || session_id_.empty()) {
             return;
         }
-        if (boundary == 0) {
-            clear_active_session();
-            status_ = "reverted to start";
-            return;
-        }
 
+        std::string message;
         std::string error;
-        bool        ok = false;
-        if (client_->alive() && !needs_resume_) {
-            ok = client_->revert_session(session_id_, static_cast<std::int64_t>(boundary), error);
-        } else {
-            ok = dana::acp::revert_session(session_id_, boundary, error);
+        if (auto record = dana::acp::load(session_id_, error)) {
+            if (boundary < dana::acp::turn_boundary_count(*record)) {
+                message = record->turns.at(boundary).value("text", std::string{});
+            }
         }
-        if (!ok) {
-            status_ = error.empty() ? "revert failed" : "revert failed: " + error;
+        if (message.empty()) {
+            for (auto const& item : transcript_) {
+                if (item.kind == entry_kind::user && item.turn == static_cast<int>(boundary)) {
+                    message = item.text;
+                    break;
+                }
+            }
+        }
+        if (message.empty()) {
+            status_ = "no message for that turn";
             return;
         }
 
-        auto stored = state::load_session(session_id_, error);
-        if (!stored) {
-            status_ = error.empty() ? "revert failed" : "revert failed: " + error;
+        if (!pending_revert_) {
+            pending_revert_draft_  = composer_.text();
+            pending_revert_cursor_ = composer_.cursor();
+        }
+        pending_revert_          = true;
+        pending_revert_boundary_ = boundary;
+        pending_revert_session_  = session_id_;
+        composer_.set_text(message);
+        dismiss_completions();
+        status_ = std::format("revert to turn {} · edit and Enter, Esc cancels", boundary + 1);
+    }
+
+    void app::cancel_pending_revert(bool const restore_draft) {
+        if (!pending_revert_) {
             return;
         }
-        std::vector<entry> entries;
-        load_session_entries(entries, session_id_, stored->provider.empty());
-        transcript_   = std::move(entries);
-        current_turn_ = next_turn_index();
-        tab usage;
-        restore_tab_usage(usage, stored->metadata, stored->tokens_input, stored->tokens_output);
-        input_tokens_   = usage.input_tokens;
-        output_tokens_  = usage.output_tokens;
-        total_tokens_   = usage.total_tokens;
-        context_tokens_ = usage.context_tokens;
-        context_limit_  = usage.context_limit;
-        scroll_         = 0;
-        message_index_.clear();
-        thought_index_.clear();
-        save_active_tab();
-        persist_workspace();
-        status_ = std::format("reverted to before turn {}", boundary + 1);
+        pending_revert_          = false;
+        pending_revert_boundary_ = 0;
+        pending_revert_session_.clear();
+        if (restore_draft) {
+            composer_.set_text(pending_revert_draft_);
+            composer_.set_cursor(pending_revert_cursor_);
+        }
+        pending_revert_draft_.clear();
+        pending_revert_cursor_ = 0;
+        dismiss_completions();
+    }
+
+    bool app::commit_pending_revert() {
+        if (!pending_revert_) {
+            return true;
+        }
+        std::size_t const boundary = pending_revert_boundary_;
+        std::string const old_id   = session_id_;
+        std::string       error;
+
+        if (boundary == 0) {
+            std::string new_id;
+            bool        live = false;
+            if (client_->alive()) {
+                std::string resolved_model;
+                auto const  identifier = client_->new_session(options_.cwd, error, agent_, &resolved_model);
+                if (!identifier) {
+                    status_ = error.empty() ? "revert failed" : "revert failed: " + error;
+                    return false;
+                }
+                new_id = *identifier;
+                live   = true;
+                if (provider_.empty()) {
+                    model_.clear();
+                } else if (!resolved_model.empty()) {
+                    model_ = resolved_model;
+                }
+            } else {
+                new_id = state::make_id("sess_");
+            }
+            if (client_->alive() && !old_id.empty()) {
+                std::string ignored;
+                (void) client_->close_session(old_id, ignored);
+            }
+            cancel_pending_revert(false);
+            replace_active_tab_fresh(new_id, live);
+            status_ = "reverted to start";
+            return true;
+        }
+
+        std::optional<std::string> forked_id;
+        if (client_->alive() && !needs_resume_) {
+            forked_id = client_->fork_session(old_id, static_cast<std::int64_t>(boundary), error);
+        } else if (auto forked = dana::acp::fork_session(old_id, boundary, error)) {
+            forked_id = forked->id;
+        }
+        if (!forked_id) {
+            status_ = error.empty() ? "revert failed" : "revert failed: " + error;
+            return false;
+        }
+        if (client_->alive() && !old_id.empty()) {
+            std::string ignored;
+            (void) client_->close_session(old_id, ignored);
+        }
+        cancel_pending_revert(false);
+        replace_active_tab(*forked_id);
+        status_ = "reverted session";
+        return true;
     }
 
     void app::perform_fork(std::size_t const boundary) {

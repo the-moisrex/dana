@@ -21,6 +21,9 @@ namespace dana::tui {
         if (busy_) {
             return;
         }
+        if (pending_revert_) {
+            cancel_pending_revert(true);
+        }
         dismiss_completions();
         std::string error;
         std::string resolved_model;
@@ -469,6 +472,9 @@ namespace dana::tui {
     }
 
     void app::clear_active_session() {
+        if (pending_revert_) {
+            cancel_pending_revert(true);
+        }
         if (!busy_ && !session_id_.empty()) {
             std::string error;
             if (client_->reset_session(session_id_, error)) {

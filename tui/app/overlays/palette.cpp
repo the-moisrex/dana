@@ -145,11 +145,15 @@ namespace dana::tui {
           .hint_selected   = theme_.base().with_bg(theme_.selection),
         };
 
+        element list =
+          text(palette_lines(rows, has_items ? selected - start : -1, start, visible, content_w, styles), 0, 1);
+        list.wrap = false;
+
         element content = box(
           direction::vertical,
           {
             text({query}, 1, 0),
-            text(palette_lines(rows, has_items ? selected - start : -1, start, visible, content_w, styles), 0, 1),
+            std::move(list),
             text(
               {
                 palette_footer(content_w,

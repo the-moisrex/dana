@@ -188,12 +188,16 @@ namespace dana::tui {
         bool handle_turns_key(key_event const& event);
         void perform_revert(std::size_t boundary);
         void perform_fork(std::size_t boundary);
+        void cancel_pending_revert(bool restore_draft);
+        bool commit_pending_revert();
 
         // Tabs: each open conversation is a tab. Only the active tab is live in
         // the agent; switching snapshots the current view and restores the target.
         void                             save_active_tab();
         void                             activate_tab(int index);
         void                             open_tab(std::string_view identifier);
+        void                             replace_active_tab(std::string_view identifier);
+        void                             replace_active_tab_fresh(std::string const& identifier, bool live);
         void                             close_tab(int index);
         void                             next_tab();
         void                             previous_tab();
@@ -441,6 +445,12 @@ namespace dana::tui {
         bool preview_active_ = false;
         bool needs_resume_   = false;
         bool turn_fork_      = false;
+        bool pending_revert_ = false;
+
+        std::size_t pending_revert_boundary_ = 0;
+        std::size_t pending_revert_cursor_   = 0;
+        std::string pending_revert_session_;
+        std::string pending_revert_draft_;
 
         completion_source completion_source_ = completion_source::none;
 

@@ -1600,23 +1600,6 @@ namespace {
         ui.handle_key(special(key_kind::enter));
         check(render_text(ui).find("third prompt") != std::string::npos, "the stored conversation is loaded");
 
-        // Palette -> Revert to turn, then confirm the last turn (default).
-        ui.handle_key(ctrl(U'p'));
-        for (char32_t const ch : decode_utf8("revert")) {
-            ui.handle_key(character(ch));
-        }
-        ui.handle_key(special(key_kind::enter));
-        std::string const picker = render_text(ui);
-        check(picker.find("Revert to turn") != std::string::npos, "the revert picker opens");
-        check(picker.find("first prompt") != std::string::npos, "the picker lists turn previews");
-        ui.handle_key(special(key_kind::enter));
-
-        auto const reverted = dana::acp::load("sess_turns_ui", error);
-        check(reverted.has_value() && dana::acp::turn_boundary_count(*reverted) == 2,
-              "reverting from the picker keeps the turns before the selection");
-        check(render_text(ui).find("third prompt") == std::string::npos,
-              "the reverted transcript drops the removed turn");
-
         // Palette -> Fork from turn; the default selection is head (all turns).
         ui.handle_key(ctrl(U'p'));
         for (char32_t const ch : decode_utf8("fork")) {
@@ -1637,9 +1620,74 @@ namespace {
             }
             auto const forked = dana::acp::load(item.id, error);
             found_fork        = forked.has_value() && forked->fork_session_id == "sess_turns_ui" &&
-                                dana::acp::turn_boundary_count(*forked) == 2;
+                                dana::acp::turn_boundary_count(*forked) == 3;
         }
         check(found_fork, "the forked session records its provenance and prefix");
+
+        // Close the fork tab to return to the source session.
+        ui.handle_key(ctrl(U'w'));
+        check(render_text(ui).find("third prompt") != std::string::npos, "the source session is active again");
+
+        // Palette -> Revert to turn puts the selected message in the composer
+        // without touching the stored session yet.
+        ui.handle_key(ctrl(U'p'));
+        for (char32_t const ch : decode_utf8("revert")) {
+            ui.handle_key(character(ch));
+        }
+        ui.handle_key(special(key_kind::enter));
+        std::string const picker = render_text(ui);
+        check(picker.find("Revert to turn") != std::string::npos, "the revert picker opens");
+        check(picker.find("first prompt") != std::string::npos, "the picker lists turn previews");
+        ui.handle_key(special(key_kind::enter));
+
+        auto const pending = render_text(ui);
+        check(pending.find("revert to turn 3") != std::string::npos, "revert puts the message in edit mode");
+        check(pending.find("third prompt") != std::string::npos, "the selected message is in the composer");
+        auto const untouched = dana::acp::load("sess_turns_ui", error);
+        check(untouched.has_value() && dana::acp::turn_boundary_count(*untouched) == 3,
+              "starting a revert leaves the stored session unchanged");
+
+        // Esc cancels the whole revert and restores the previous draft.
+        ui.handle_key(special(key_kind::escape));
+        check(render_text_sized(ui, 100, 30).find("revert cancelled") != std::string::npos,
+              "Esc cancels the pending revert");
+        auto const cancelled = dana::acp::load("sess_turns_ui", error);
+        check(cancelled.has_value() && dana::acp::turn_boundary_count(*cancelled) == 3,
+              "cancelling a revert leaves the session untouched");
+
+        // Revert again, edit the message, and submit: this forks before the
+        // selected turn and closes the old session tab.
+        ui.handle_key(ctrl(U'p'));
+        for (char32_t const ch : decode_utf8("revert")) {
+            ui.handle_key(character(ch));
+        }
+        ui.handle_key(special(key_kind::enter));
+        ui.handle_key(special(key_kind::enter));
+        for (char32_t const ch : decode_utf8(" edited")) {
+            ui.handle_key(character(ch));
+        }
+        ui.handle_key(special(key_kind::enter));
+
+        auto const source = dana::acp::load("sess_turns_ui", error);
+        check(source.has_value() && dana::acp::turn_boundary_count(*source) == 3,
+              "committing a revert keeps the previous session as the fork source");
+        auto const all               = dana::state::list_sessions(filter, error);
+        bool       found_revert_fork = false;
+        for (auto const& item : all) {
+            if (item.id == "sess_turns_ui") {
+                continue;
+            }
+            auto const forked = dana::acp::load(item.id, error);
+            if (forked && forked->fork_session_id == "sess_turns_ui" && dana::acp::turn_boundary_count(*forked) == 2) {
+                found_revert_fork = true;
+            }
+        }
+        check(found_revert_fork, "submitting a revert forks the turns before the selected one");
+        std::string const edited = render_text_sized(ui, 100, 30);
+        check(edited.find("third prompt edited") != std::string::npos,
+              "the edited message is submitted in the new branch");
+        check(edited.find("answer third prompt") == std::string::npos,
+              "the edited branch drops the selected turn and later ones");
 
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);
@@ -1724,18 +1772,49 @@ namespace {
         int const         source_row = row_of(source, "second prompt");
         check(source_row >= 0, "the source session is active again");
 
+        // Revert from the context menu edits the clicked message; Esc cancels.
         ui.handle_key(mouse(8, source_row, true, false, /*button=*/2));
         // Copy all (index 1) -> down to Revert (index 4).
         for (int i = 0; i < 3; ++i) {
             ui.handle_key(special(key_kind::down));
         }
         ui.handle_key(special(key_kind::enter));
+        check(render_text_sized(ui, 100, 30).find("revert to turn 2") != std::string::npos,
+              "context-menu revert puts the message in edit mode");
+        ui.handle_key(special(key_kind::escape));
+        auto const untouched = dana::acp::load("sess_context_turns", error);
+        check(untouched.has_value() && dana::acp::turn_boundary_count(*untouched) == 3,
+              "cancelling a context-menu revert leaves the source untouched");
 
-        auto const reverted = dana::acp::load("sess_context_turns", error);
-        check(reverted.has_value() && dana::acp::turn_boundary_count(*reverted) == 1,
-              "reverting from the context menu drops the clicked turn and later ones");
-        check(render_text_sized(ui, 100, 30).find("second prompt") == std::string::npos,
-              "the reverted transcript drops the clicked turn");
+        // Revert again and submit: fork before turn 2 and close the old tab.
+        ui.handle_key(mouse(8, source_row, true, false, /*button=*/2));
+        for (int i = 0; i < 3; ++i) {
+            ui.handle_key(special(key_kind::down));
+        }
+        ui.handle_key(special(key_kind::enter));
+        ui.handle_key(special(key_kind::enter));
+
+        auto const source_after = dana::acp::load("sess_context_turns", error);
+        check(source_after.has_value() && dana::acp::turn_boundary_count(*source_after) == 3,
+              "committing a context-menu revert keeps the previous session");
+        auto const all               = dana::state::list_sessions(filter, error);
+        bool       found_revert_fork = false;
+        for (auto const& item : all) {
+            if (item.id == "sess_context_turns") {
+                continue;
+            }
+            auto const forked = dana::acp::load(item.id, error);
+            if (
+              forked && forked->fork_session_id == "sess_context_turns" && dana::acp::turn_boundary_count(*forked) == 1)
+            {
+                found_revert_fork = true;
+            }
+        }
+        check(found_revert_fork, "the context-menu revert forks before the clicked turn");
+        std::string const reverted = render_text_sized(ui, 100, 30);
+        check(reverted.find("second prompt") != std::string::npos,
+              "the clicked message is submitted in the new branch");
+        check(reverted.find("answer second prompt") == std::string::npos, "the reverted branch drops the clicked turn");
 
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);

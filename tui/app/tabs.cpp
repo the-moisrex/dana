@@ -26,6 +26,9 @@ namespace dana::tui {
         if (busy_ || index < 0 || std::cmp_greater_equal(index, tabs_.size()) || index == active_tab_) [[unlikely]] {
             return;
         }
+        if (pending_revert_) {
+            cancel_pending_revert(true);
+        }
         save_active_tab();
         active_tab_    = index;
         session_id_    = tabs_.at(static_cast<std::size_t>(index)).session_id;
@@ -48,6 +51,9 @@ namespace dana::tui {
     }
 
     void app::open_tab(std::string_view identifier) {
+        if (pending_revert_) {
+            cancel_pending_revert(true);
+        }
         save_active_tab();
 
         tab value;
@@ -87,9 +93,81 @@ namespace dana::tui {
         persist_workspace();
     }
 
+    void app::replace_active_tab(std::string_view identifier) {
+        tab value;
+        value.session_id = identifier;
+        value.agent      = agent_;
+        std::string error;
+        bool        chain_mode = true;
+        if (auto stored = state::load_session(identifier, error)) {
+            value.title = stored->title;
+            chain_mode  = stored->provider.empty();
+            if (!stored->agent.empty()) {
+                value.agent = stored->agent;
+            }
+            value.model = stored->model;
+            restore_tab_usage(value, stored->metadata, stored->tokens_input, stored->tokens_output);
+        }
+        load_session_entries(value.transcript, identifier, chain_mode);
+
+        if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
+            tabs_.at(static_cast<std::size_t>(active_tab_)) = std::move(value);
+        } else {
+            tabs_.push_back(std::move(value));
+            active_tab_ = static_cast<int>(tabs_.size()) - 1;
+        }
+        tab const& active = tabs_.at(static_cast<std::size_t>(active_tab_));
+        session_id_       = identifier;
+        session_title_    = active.title;
+        agent_            = active.agent;
+        model_            = active.model;
+        update_agent_index();
+        transcript_     = active.transcript;
+        current_turn_   = next_turn_index();
+        scroll_         = 0;
+        input_tokens_   = active.input_tokens;
+        output_tokens_  = active.output_tokens;
+        total_tokens_   = active.total_tokens;
+        context_tokens_ = active.context_tokens;
+        context_limit_  = active.context_limit;
+        message_index_.clear();
+        thought_index_.clear();
+        needs_resume_ = true;
+        persist_workspace();
+    }
+
+    void app::replace_active_tab_fresh(std::string const& identifier, bool const live) {
+        tab value;
+        value.session_id = identifier;
+        value.agent      = agent_;
+        value.model      = model_;
+        value.live       = live;
+        if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
+            tabs_.at(static_cast<std::size_t>(active_tab_)) = std::move(value);
+        } else {
+            tabs_.push_back(std::move(value));
+            active_tab_ = static_cast<int>(tabs_.size()) - 1;
+        }
+        session_id_ = identifier;
+        session_title_.clear();
+        needs_resume_   = !live;
+        input_tokens_   = 0;
+        output_tokens_  = 0;
+        total_tokens_   = 0;
+        context_tokens_ = 0;
+        context_limit_  = 0;
+        clear_transcript();
+        scroll_ = 0;
+        add_entry(entry_kind::info, "New session.");
+        persist_workspace();
+    }
+
     void app::close_tab(int index) {
         if (busy_ || index < 0 || std::cmp_greater_equal(index, tabs_.size())) {
             return;
+        }
+        if (pending_revert_) {
+            cancel_pending_revert(true);
         }
         if (tabs_.size() == 1) {
             // Closing the last tab resets the conversation instead of quitting:

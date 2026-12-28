@@ -185,6 +185,14 @@ namespace dana::tui {
             clear_selection();
         }
 
+        if (event.kind == key_kind::escape && pending_revert_) {
+            dismiss_completions();
+            cancel_pending_revert(true);
+            escape_pending_ = false;
+            status_         = "revert cancelled";
+            return true;
+        }
+
         if (ctrl && event.kind == key_kind::home) {
             scroll_ = max_scroll_;
             return true;

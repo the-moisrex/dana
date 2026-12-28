@@ -170,6 +170,9 @@ namespace dana::tui {
             std::string const slug = detail::command_slug(dana::text::trim_view(text.substr(1)));
             for (auto const& item : commands_) {
                 if (detail::command_slug(item.label) == slug) {
+                    if (pending_revert_) {
+                        cancel_pending_revert(false);
+                    }
                     record_history(text);
                     composer_.clear();
                     dismiss_completions();
@@ -177,6 +180,14 @@ namespace dana::tui {
                     execute_command(item.label);
                     return;
                 }
+            }
+        }
+
+        if (pending_revert_) {
+            if (pending_revert_session_ != session_id_) {
+                cancel_pending_revert(false);
+            } else if (!commit_pending_revert()) {
+                return;
             }
         }
 
