@@ -1,5 +1,9 @@
 #include "theme.hpp"
 
+#include <algorithm>
+#include <array>
+#include <span>
+
 namespace dana::tui {
 
     namespace {
@@ -130,24 +134,23 @@ namespace dana::tui {
         return "midnight";
     }
 
-    std::vector<theme_entry> const& all_themes() {
-        static std::vector<theme_entry> const themes{
-          {.name = "midnight",       .description = "Deep blue dark palette", .value = midnight_theme()},
-          {   .name = "light",  .description = "Light background, dark text",    .value = light_theme()},
-          {    .name = "nord",        .description = "Cool arctic blue-grey",     .value = nord_theme()},
-          { .name = "gruvbox",      .description = "Warm retro dark palette",  .value = gruvbox_theme()},
-          { .name = "dracula", .description = "Purple-accented dark palette",  .value = dracula_theme()},
+    std::span<theme_entry const> all_themes() noexcept {
+        static std::array<theme_entry, 5> const themes{
+          {
+           {.name = "midnight", .description = "Deep blue dark palette", .value = midnight_theme()},
+           {.name = "light", .description = "Light background, dark text", .value = light_theme()},
+           {.name = "nord", .description = "Cool arctic blue-grey", .value = nord_theme()},
+           {.name = "gruvbox", .description = "Warm retro dark palette", .value = gruvbox_theme()},
+           {.name = "dracula", .description = "Purple-accented dark palette", .value = dracula_theme()},
+           },
         };
         return themes;
     }
 
     bool has_theme(std::string_view name) noexcept {
-        for (auto const& entry : all_themes()) {
-            if (entry.name == name) {
-                return true;
-            }
-        }
-        return false;
+        return std::ranges::any_of(all_themes(), [&name](auto const& entry) noexcept {
+            return entry.name == name;
+        });
     }
 
     theme make_theme(std::string_view name) {

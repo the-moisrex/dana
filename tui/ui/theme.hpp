@@ -5,6 +5,7 @@
 
 #include "../types.hpp"
 
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -68,9 +69,9 @@ namespace dana::tui {
         theme            value;
     };
 
-    [[nodiscard]] std::string_view                default_theme_name() noexcept;
-    [[nodiscard]] std::vector<theme_entry> const& all_themes();
-    [[nodiscard]] bool                            has_theme(std::string_view name) noexcept;
-    [[nodiscard]] theme                           make_theme(std::string_view name = default_theme_name());
+    [[nodiscard]] std::string_view             default_theme_name() noexcept;
+    [[nodiscard]] std::span<theme_entry const> all_themes() noexcept;
+    [[nodiscard]] bool                         has_theme(std::string_view name) noexcept;
+    [[nodiscard]] theme                        make_theme(std::string_view name = default_theme_name());
 
 } // namespace dana::tui
