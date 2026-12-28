@@ -129,35 +129,4 @@ namespace dana::tui {
         (void) client_->close_session(session_id_, error);
     }
 
-    void app::seed_demo() {
-        add_entry(entry_kind::info, "Dana TUI — snapshot mode.");
-        add_entry(entry_kind::user, "Show me how the transcript renders.");
-        add_entry(
-          entry_kind::assistant,
-          "# Markdown\n"
-          "Here is a **styled** answer with `inline code`, a [link](https://example.com), and a list:\n"
-          "- first item\n"
-          "- second item\n"
-          "1. ordered\n"
-          "- [x] done\n"
-          "> quoted text\n"
-          "\n"
-          "| name | value |\n"
-          "| --- | ---: |\n"
-          "| alpha | 1 |\n"
-          "| beta | 2 |\n"
-          "\n"
-          "```cpp\n"
-          "int main() { return 0; }\n"
-          "```\n"
-          "The renderer wraps long lines, dims reasoning, and keeps tool calls compact.");
-        add_entry(entry_kind::tool, {}, "read app/prompt/main.cpp", "completed", "demo-tool");
-        add_entry(entry_kind::output,
-                  "acp\tConnect to an external ACP agent, run a prompt, and stream its updates.\n"
-                  "agents\tFind and embed agent instruction files from the Git root.\n"
-                  "\n2 prompts\n");
-        add_entry(entry_kind::thought, "Considering the layout before drawing it.");
-        status_ = "ready";
-    }
-
 } // namespace dana::tui

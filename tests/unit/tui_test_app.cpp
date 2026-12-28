@@ -1754,8 +1754,15 @@ namespace {
         options.cwd   = "/tmp";
         options.agent = ""; // no header badge: the header is empty
 
-        app ui(term, client, options);
-        ui.seed_demo();
+        app         ui(term, client, options);
+        std::string text;
+        for (int index = 0; index < 40; ++index) {
+            text += "Dana TUI line " + std::to_string(index) + "\n";
+        }
+        acp::update update;
+        update.kind = "chain_output";
+        update.text = text;
+        ui.on_update(update);
 
         screen frame(80, 24);
         int    cursor_x       = 0;
@@ -1769,12 +1776,12 @@ namespace {
         ui.handle_key(home);
 
         ui.render(frame, cursor_x, cursor_y, cursor_visible);
-        std::string const text = frame.to_text();
-        auto const        row  = text.find("Dana TUI");
-        check(row != std::string::npos, "the demo transcript is rendered");
+        std::string const rendered = frame.to_text();
+        auto const        row      = rendered.find("Dana TUI");
+        check(row != std::string::npos, "the transcript is rendered");
         if (row != std::string::npos) {
             int const line_index =
-              static_cast<int>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(row), '\n'));
+              static_cast<int>(std::count(rendered.begin(), rendered.begin() + static_cast<std::ptrdiff_t>(row), '\n'));
             check(line_index <= 2, "a single-tab transcript starts at the top, not in the middle");
         }
     }

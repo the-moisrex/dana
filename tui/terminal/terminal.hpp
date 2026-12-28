@@ -60,7 +60,7 @@ namespace dana::tui {
             return height_;
         }
 
-        // Used by --snapshot, which renders without a tty.
+        // Set the size directly for tests that render without a tty.
         void set_size(int width, int height) {
             width_  = width;
             height_ = height;

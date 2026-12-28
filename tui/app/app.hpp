@@ -48,9 +48,6 @@ namespace dana::tui {
             return value;
         }
 
-        // Populate a representative transcript for --snapshot / golden tests.
-        void seed_demo();
-
         [[nodiscard]] bool should_quit() const {
             return quit_;
         }

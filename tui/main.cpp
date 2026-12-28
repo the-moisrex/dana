@@ -3,7 +3,6 @@
 #include "screen/screen.hpp"
 #include "terminal/terminal.hpp"
 
-#include <algorithm>
 #include <array>
 #include <clocale>
 #include <cstdio>
@@ -27,10 +26,7 @@ namespace {
         std::string              theme;
         std::string              cwd;
         bool                     yes      = false;
-        bool                     snapshot = false;
         bool                     selftest = false;
-        int                      snap_w   = 100;
-        int                      snap_h   = 30;
         std::vector<std::string> provider_args;
     };
 
@@ -48,7 +44,6 @@ Options:
   --theme NAME        color theme (midnight, light, nord, gruvbox, dracula)
   --cwd PATH          working directory for the session (default: cwd)
   --yes               auto-allow policy asks
-  --snapshot [WxH]    render a demo frame and exit (default 100x30)
   -h, --help          show this help
   --version           print the version
 
@@ -142,22 +137,6 @@ Keys:
                 options.selftest = true;
                 continue;
             }
-            if (argument == "--snapshot") {
-                options.snapshot = true;
-                if (index + 1 < argc) {
-                    std::string_view const next(argv[index + 1]);
-                    auto const             x = next.find('x');
-                    if (x != std::string_view::npos) {
-                        try {
-                            options.snap_w = std::stoi(std::string(next.substr(0, x)));
-                            options.snap_h = std::stoi(std::string(next.substr(x + 1)));
-                            ++index;
-                        } catch (std::exception const&) { // NOLINT(bugprone-empty-catch) — not a size
-                        }
-                    }
-                }
-                continue;
-            }
             options.provider_args.emplace_back(argument);
         }
         return options;
@@ -186,31 +165,6 @@ Keys:
             argv.push_back(argument);
         }
         return argv;
-    }
-
-    int run_snapshot(cli_options const& options) {
-        dana::tui::terminal_session term;
-        term.set_size(std::max(20, options.snap_w), std::max(8, options.snap_h));
-
-        dana::tui::acp::client client;
-        dana::tui::app_options app_options;
-        app_options.provider = options.provider;
-        app_options.model    = options.model;
-        app_options.agent    = options.agent;
-        app_options.theme    = options.theme;
-        app_options.cwd      = options.cwd;
-        app_options.yes      = options.yes;
-
-        dana::tui::app ui(term, client, app_options);
-        ui.seed_demo();
-
-        dana::tui::screen frame(term.width(), term.height());
-        int               cursor_x       = 0;
-        int               cursor_y       = 0;
-        bool              cursor_visible = false;
-        ui.render(frame, cursor_x, cursor_y, cursor_visible);
-        std::cout << frame.to_text();
-        return 0;
     }
 
     int run_selftest(cli_options const& options) {
@@ -377,9 +331,6 @@ Keys:
 int main(int argc, char** argv) {
     (void) std::setlocale(LC_ALL, "");
     cli_options const options = parse(argc, argv);
-    if (options.snapshot) {
-        return run_snapshot(options);
-    }
     if (options.selftest) {
         return run_selftest(options);
     }

@@ -1,6 +1,6 @@
 ---
 name: tui
-description: Work on dana-tui, the native C++ terminal UI under tui/. Covers the ACP client/agent split, chain mode (.note/.reply), the cell screen and element layout, the app model/view, input handling, autocomplete, and the snapshot/selftest/test workflow.
+description: Work on dana-tui, the native C++ terminal UI under tui/. Covers the ACP client/agent split, chain mode (.note/.reply), the cell screen and element layout, the app model/view, input handling, autocomplete, and the selftest/test workflow.
 ---
 
 # TUI — `dana-tui`
@@ -30,7 +30,6 @@ Run it:
 ```bash
 ./build/dana-tui                      # chain mode (default)
 ./build/dana-tui --provider gap       # drive a provider directly
-./build/dana-tui --snapshot 100x30    # render a demo frame and exit
 ./build/dana-tui --selftest           # spawn --acp-agent --echo, one round-trip
 ```
 
@@ -52,7 +51,7 @@ tui/ui/fuzzy.{hpp,cpp}   subsequence matcher for autocomplete/palette
 tui/terminal/            raw mode, alt screen, resize pipe, key parser
 tui/acp/client.{hpp,cpp} spawn `prompt --acp-agent`, JSON-RPC, callbacks
 tui/app/app.{hpp,cpp}    model + update + view (the whole UI)
-tui/main.cpp             CLI parsing, poll loop, snapshot/selftest
+tui/main.cpp             CLI parsing, poll loop, selftest
 ```
 
 `types.hpp` is the bottom of the graph; nothing there knows about the engine.
@@ -455,8 +454,6 @@ instead of Escape followed by Backspace.
 
 ## Testing
 
-- `--snapshot WxH` renders `seed_demo()` headlessly and prints `screen::to_text()`.
-  Use it to eyeball layout/alignment without a terminal.
 - `--selftest` spawns `prompt --acp-agent --echo`, opens a session, sends a
   prompt, and checks the echoed answer.
 - `tests/unit/tui_test_*.cpp` link `dana_tui_lib`. `tui_test_app.cpp` puts a

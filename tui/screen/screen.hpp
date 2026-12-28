@@ -44,7 +44,7 @@ namespace dana::tui {
         [[nodiscard]] cell const& at(int x, int y) const;
         [[nodiscard]] cell&       at(int x, int y);
 
-        // Plain text dump (one line per row), used by --snapshot and tests.
+        // Plain text dump (one line per row), used by tests.
         [[nodiscard]] std::string to_text() const;
 
       private:
