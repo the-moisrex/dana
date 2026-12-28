@@ -12,6 +12,7 @@
 #include "../ui/history.hpp"
 #include "../ui/input.hpp"
 #include "../ui/theme.hpp"
+#include "types.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -23,36 +24,6 @@
 #include <vector>
 
 namespace dana::tui {
-
-    struct [[nodiscard]] app_options {
-        std::string              provider = "openai";
-        std::string              model;
-        std::string              cwd;
-        std::string              agent = "build";
-        std::string              theme;
-        std::vector<std::string> provider_args;
-        bool                     yes = false;
-    };
-
-    // todo: this is almost pretty much `session_summary`.
-    struct [[nodiscard]] session_entry {
-        std::string id; // todo: does this need to be a string?
-        std::string cwd;
-        std::string model;
-        std::string provider;
-        std::string agent;
-        std::string title;
-        double      updated = 0;
-    };
-
-    // A snapshot of the working directory's git state for the status bar.
-    // Refreshed off the render path (throttled) so libgit2 never blocks a frame.
-    struct [[nodiscard]] git_status {
-        bool        repo = false;
-        std::string branch;
-        std::string changes;
-        std::string subject;
-    };
 
     struct [[nodiscard]] app {
         app(terminal_session& term, acp::client& client, app_options options);
@@ -179,6 +150,7 @@ namespace dana::tui {
             std::string insert;
         };
 
+        void register_commands();
         void submit();
         void execute_command(std::string const& label);
         void open_palette();
@@ -302,6 +274,17 @@ namespace dana::tui {
         [[nodiscard]] std::vector<styled_line> script_lines(int width) const;
 
         bool handle_overlay_key(key_event const& event);
+        bool handle_overlay_escape();
+        bool handle_palette_key(key_event const& event);
+        bool handle_help_key(key_event const& event);
+        bool handle_permission_key(key_event const& event);
+        bool handle_question_key(key_event const& event);
+        bool handle_sessions_key(key_event const& event);
+        bool handle_models_key(key_event const& event);
+        bool handle_themes_key(key_event const& event);
+        bool handle_rename_key(key_event const& event);
+        bool handle_context_key(key_event const& event);
+        bool handle_history_key(key_event const& event);
         bool handle_chat_key(key_event const& event);
 
         void build_overlay(screen& target, int width, int height);

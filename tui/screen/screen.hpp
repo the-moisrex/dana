@@ -73,6 +73,6 @@ namespace dana::tui {
         bool       previous_cursor_on_ = false;
     };
 
-    [[nodiscard]] color_mode detect_color_mode();
+    [[nodiscard]] color_mode detect_color_mode() noexcept;
 
 } // namespace dana::tui

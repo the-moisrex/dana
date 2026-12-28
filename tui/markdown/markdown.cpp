@@ -14,17 +14,14 @@ namespace dana::tui {
 
     namespace {
 
-        using dana::text::is_hspace;
+        using text::is_hspace;
+        using text::lstrip_view;
+        using text::rstrip_view;
+        using text::trim_view;
 
-        bool is_blank(std::string_view text) {
+        bool is_blank(std::string_view const text) noexcept {
             return text.find_first_not_of(" \t\r") == std::string_view::npos;
         }
-
-        using dana::text::lstrip_view;
-
-        using dana::text::rstrip_view;
-
-        using dana::text::trim_view;
 
         // Leading indentation in display columns (a tab counts as four).
         int leading_columns(std::string_view text, std::size_t& offset) {

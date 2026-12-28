@@ -371,7 +371,7 @@ namespace dana::tui {
         }
     }
 
-    color_mode detect_color_mode() {
+    color_mode detect_color_mode() noexcept try {
         if (auto const colorterm = env::get("COLORTERM")) {
             std::string_view const value(*colorterm);
             if (value.contains("truecolor") || value.contains("24bit")) {
@@ -384,6 +384,8 @@ namespace dana::tui {
                 return color_mode::ansi256;
             }
         }
+        return color_mode::ansi16;
+    } catch (...) {
         return color_mode::ansi16;
     }
 
