@@ -2298,6 +2298,41 @@ namespace {
         check(text.find("% ctx") == std::string::npos, "the percentage is omitted when the context window is unknown");
     }
 
+    void test_themes_preview_live_and_revert() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd   = "/tmp";
+        options.theme = "midnight";
+
+        app  ui(term, client, options);
+        auto background = [&ui] {
+            screen frame(80, 24);
+            int    cursor_x       = 0;
+            int    cursor_y       = 0;
+            bool   cursor_visible = false;
+            ui.render(frame, cursor_x, cursor_y, cursor_visible);
+            return frame.at(0, 0).st.bg;
+        };
+
+        check(all_themes().size() >= 4, "multiple themes are available");
+        check(background() == make_theme("midnight").bg, "--theme selects the starting theme");
+
+        for (char32_t const ch : {U'/', U't', U'h', U'e', U'm', U'e'}) {
+            ui.handle_key(character(ch));
+        }
+        ui.handle_key(special(key_kind::enter));
+        ui.handle_key(special(key_kind::enter));
+        check(render_text(ui).find("Theme") != std::string::npos, "/theme opens the theme overlay");
+
+        ui.handle_key(special(key_kind::down));
+        check(background() == make_theme("light").bg, "moving in the theme list previews live");
+
+        ui.handle_key(special(key_kind::escape));
+        check(background() == make_theme("midnight").bg, "Esc restores the previous theme");
+    }
+
 } // namespace
 
 int main() {
@@ -2360,5 +2395,6 @@ int main() {
     test_empty_conversation_hint_and_status_bar();
     test_response_footer_renders_metadata();
     test_session_usage_updates_status_bar();
+    test_themes_preview_live_and_revert();
     return failures == 0 ? 0 : 1;
 }

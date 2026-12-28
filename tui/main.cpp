@@ -24,6 +24,7 @@ namespace {
         std::string              provider;
         std::string              model;
         std::string              agent = "build";
+        std::string              theme;
         std::string              cwd;
         bool                     yes      = false;
         bool                     snapshot = false;
@@ -44,6 +45,7 @@ Options:
                       prompt script and `.ai.*`/`.chat.*`/`.reply` act)
   -m, --model NAME    model passed to the provider
   --agent NAME        agent to start with (default: build; Shift+Tab cycles)
+  --theme NAME        color theme (midnight, light, nord, gruvbox, dracula)
   --cwd PATH          working directory for the session (default: cwd)
   --yes               auto-allow policy asks
   --snapshot [WxH]    render a demo frame and exit (default 100x30)
@@ -114,6 +116,14 @@ Keys:
             }
             if (argument.starts_with("--agent=")) {
                 options.agent = std::string(argument.substr(std::string_view{"--agent="}.size()));
+                continue;
+            }
+            if (argument == "--theme") {
+                options.theme = arg_value(index, argc, argv, argument);
+                continue;
+            }
+            if (argument.starts_with("--theme=")) {
+                options.theme = std::string(argument.substr(std::string_view{"--theme="}.size()));
                 continue;
             }
             if (argument == "--cwd") {
@@ -187,6 +197,7 @@ Keys:
         app_options.provider = options.provider;
         app_options.model    = options.model;
         app_options.agent    = options.agent;
+        app_options.theme    = options.theme;
         app_options.cwd      = options.cwd;
         app_options.yes      = options.yes;
 
@@ -272,6 +283,7 @@ Keys:
         app_options.provider      = options.provider;
         app_options.model         = options.model;
         app_options.agent         = options.agent;
+        app_options.theme         = options.theme;
         app_options.cwd           = options.cwd;
         app_options.yes           = options.yes;
         app_options.provider_args = options.provider_args;

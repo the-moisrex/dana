@@ -29,6 +29,7 @@ namespace dana::tui {
         std::string              model;
         std::string              cwd;
         std::string              agent = "build";
+        std::string              theme;
         std::vector<std::string> provider_args;
         bool                     yes = false;
     };
@@ -94,6 +95,7 @@ namespace dana::tui {
             question,
             sessions,
             models,
+            themes,
             context_menu,
             history,
             rename,
@@ -183,6 +185,8 @@ namespace dana::tui {
         void open_help();
         void open_sessions();
         void open_models();
+        void open_themes();
+        void apply_theme(std::string_view name, bool persist);
         void new_session();
         void load_session(std::string const& identifier);
         void restart_agent(std::string const& model);
@@ -311,6 +315,7 @@ namespace dana::tui {
         void submit_question();
         void build_sessions(screen& target, int width, int height);
         void build_models(screen& target, int width, int height);
+        void build_themes(screen& target, int width, int height);
         void build_rename(screen& target, int width, int height);
 
         [[nodiscard]] std::vector<command> filtered_commands() const;
@@ -368,6 +373,8 @@ namespace dana::tui {
         std::string script_;
         std::string agent_ = "build"; // todo: I don't like that this is a string
         std::string history_query_;
+        std::string theme_name_           = std::string(default_theme_name());
+        std::string theme_before_overlay_ = std::string(default_theme_name());
 
         // Cumulative token usage and latest context reading for the active tab.
         std::int64_t input_tokens_   = 0;

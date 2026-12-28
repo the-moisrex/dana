@@ -50,40 +50,44 @@ namespace dana::tui {
         constexpr std::uint32_t kBase64ShiftLow  = 6U;
         constexpr std::uint32_t kBase64IndexMask = 63U;
 
-        constexpr std::size_t kCompletionBufferSize   = 4096;
-        constexpr int         kCompletionDetailWidth  = 60;
-        constexpr std::size_t kMaxCompletions         = 8;
-        constexpr int         kPageScrollRows         = 5;
-        constexpr int         kHistoryLimit           = 500;
-        constexpr int         kHistorySessionLimit    = 100;
-        constexpr auto        kEscapeWindow           = std::chrono::milliseconds(500);
-        constexpr std::size_t kLogLimit               = 4000;
-        constexpr std::size_t kTabTitleMax            = 24;
-        constexpr std::size_t kShortIdLength          = 12;
-        constexpr int         kStatusPathWidth        = 40;
-        constexpr int         kGitRefreshFrames       = 120;
-        constexpr int         kPalettePanelHeight     = 18;
-        constexpr int         kHelpContentWidth       = 40;
-        constexpr int         kHelpPanelWidth         = 52;
-        constexpr int         kHelpPanelHeight        = 25;
-        constexpr int         kPermissionInputLimit   = 200;
-        constexpr int         kPermissionContentWidth = 50;
-        constexpr int         kPermissionPanelWidth   = 60;
-        constexpr int         kPermissionPanelHeight  = 18;
-        constexpr int         kQuestionContentWidth   = 56;
-        constexpr int         kQuestionPanelWidth     = 64;
-        constexpr int         kQuestionPanelHeight    = 20;
-        constexpr int         kSessionsContentWidth   = 64;
-        constexpr int         kSessionsPathWidth      = 28;
-        constexpr int         kSessionsPanelWidth     = 72;
-        constexpr int         kSessionsPanelHeight    = 20;
-        constexpr int         kRenameContentWidth     = 64;
-        constexpr int         kRenamePanelWidth       = 72;
-        constexpr int         kRenamePanelHeight      = 7;
-        constexpr int         kModelsContentWidth     = 64;
-        constexpr int         kModelsPanelWidth       = 72;
-        constexpr int         kModelsPanelHeight      = 20;
-        constexpr std::size_t kModelBufferSize        = 1024;
+        constexpr std::size_t      kCompletionBufferSize   = 4096;
+        constexpr int              kCompletionDetailWidth  = 60;
+        constexpr std::size_t      kMaxCompletions         = 8;
+        constexpr int              kPageScrollRows         = 5;
+        constexpr int              kHistoryLimit           = 500;
+        constexpr int              kHistorySessionLimit    = 100;
+        constexpr auto             kEscapeWindow           = std::chrono::milliseconds(500);
+        constexpr std::size_t      kLogLimit               = 4000;
+        constexpr std::size_t      kTabTitleMax            = 24;
+        constexpr std::size_t      kShortIdLength          = 12;
+        constexpr int              kStatusPathWidth        = 40;
+        constexpr int              kGitRefreshFrames       = 120;
+        constexpr int              kPalettePanelHeight     = 18;
+        constexpr int              kHelpContentWidth       = 40;
+        constexpr int              kHelpPanelWidth         = 52;
+        constexpr int              kHelpPanelHeight        = 25;
+        constexpr int              kPermissionInputLimit   = 200;
+        constexpr int              kPermissionContentWidth = 50;
+        constexpr int              kPermissionPanelWidth   = 60;
+        constexpr int              kPermissionPanelHeight  = 18;
+        constexpr int              kQuestionContentWidth   = 56;
+        constexpr int              kQuestionPanelWidth     = 64;
+        constexpr int              kQuestionPanelHeight    = 20;
+        constexpr int              kSessionsContentWidth   = 64;
+        constexpr int              kSessionsPathWidth      = 28;
+        constexpr int              kSessionsPanelWidth     = 72;
+        constexpr int              kSessionsPanelHeight    = 20;
+        constexpr int              kRenameContentWidth     = 64;
+        constexpr int              kRenamePanelWidth       = 72;
+        constexpr int              kRenamePanelHeight      = 7;
+        constexpr int              kModelsContentWidth     = 64;
+        constexpr int              kModelsPanelWidth       = 72;
+        constexpr int              kModelsPanelHeight      = 20;
+        constexpr int              kThemesContentWidth     = 64;
+        constexpr int              kThemesPanelWidth       = 72;
+        constexpr int              kThemesPanelHeight      = 20;
+        constexpr std::string_view kThemeStorageKey        = "tui.theme.v1";
+        constexpr std::size_t      kModelBufferSize        = 1024;
 
         // A smooth braille spinner for the status bar. Ten frames keep the
         // motion continuous without the visible jump of the old `|/-\`.
@@ -1104,10 +1108,14 @@ namespace dana::tui {
         provider_ = options_.provider;
         model_    = options_.model;
         agent_    = options_.agent;
+        if (!options_.theme.empty() && has_theme(options_.theme)) {
+            theme_name_ = options_.theme;
+        }
+        theme_  = make_theme(theme_name_);
         // Seed the agent list so the selector works before `initialize` (and in
         // tests, which construct the app without spawning the engine). The ACP
         // replaces this with its registry in `start`.
-        agents_   = {
+        agents_ = {
           {.name = "plain", .title = "plain",                      .description = "One turn, no tools"},
           { .name = "plan",  .title = "plan",                .description = "Read-only planning agent"},
           {.name = "build", .title = "build", .description = "Full coding agent with read/write tools"},
@@ -1179,6 +1187,14 @@ namespace dana::tui {
             },
         });
         commands_.push_back(command{
+          .label = "Theme",
+          .hint  = "choose color theme",
+          .action =
+            [this] {
+                open_themes();
+            },
+        });
+        commands_.push_back(command{
           .label = "Help",
           .hint  = "?",
           .action =
@@ -1244,6 +1260,17 @@ namespace dana::tui {
         // Command history is derived from the stored turns, so there is no
         // separate history file to load or save.
         load_history();
+
+        // A --theme flag wins over the persisted selection; otherwise restore
+        // the last theme picked live in the Theme overlay.
+        if (options_.theme.empty()) {
+            std::string theme_error;
+            auto const  stored = state::kv_get(kThemeStorageKey, theme_error);
+            if (stored && has_theme(*stored)) {
+                theme_name_ = *stored;
+                theme_      = make_theme(theme_name_);
+            }
+        }
 
         // Older sessions predate deterministic titles; derive them from the
         // first stored user message once at startup.
@@ -1806,6 +1833,9 @@ namespace dana::tui {
                 client_->cancel_question(question_.id);
                 has_question_ = false;
             }
+            if (overlay_ == overlay::themes) {
+                apply_theme(theme_before_overlay_, false);
+            }
             clear_preview();
             overlay_ = overlay::none;
             return true;
@@ -1992,6 +2022,33 @@ namespace dana::tui {
                         overlay_         = overlay::none;
                         restart_agent(model);
                     }
+                    return true;
+                }
+                return true;
+            }
+            case overlay::themes: {
+                auto const& themes = all_themes();
+                auto const  count  = static_cast<int>(themes.size());
+                if (event.kind == key_kind::up) {
+                    overlay_index_ = std::max(0, overlay_index_ - 1);
+                    if (overlay_index_ < count) {
+                        apply_theme(themes.at(static_cast<std::size_t>(overlay_index_)).name, false);
+                    }
+                    return true;
+                }
+                if (event.kind == key_kind::down) {
+                    overlay_index_ = std::min(count - 1, overlay_index_ + 1);
+                    if (overlay_index_ >= 0 && overlay_index_ < count) {
+                        apply_theme(themes.at(static_cast<std::size_t>(overlay_index_)).name, false);
+                    }
+                    return true;
+                }
+                if (event.kind == key_kind::enter) {
+                    if (overlay_index_ >= 0 && overlay_index_ < count) {
+                        apply_theme(themes.at(static_cast<std::size_t>(overlay_index_)).name, true);
+                        status_ = "theme: " + theme_name_;
+                    }
+                    overlay_ = overlay::none;
                     return true;
                 }
                 return true;
@@ -2911,6 +2968,32 @@ namespace dana::tui {
         refresh_models();
         overlay_       = overlay::models;
         overlay_index_ = 0;
+    }
+
+    void app::open_themes() {
+        dismiss_completions();
+        theme_before_overlay_ = theme_name_;
+        auto const& themes    = all_themes();
+        overlay_index_        = 0;
+        for (std::size_t index = 0; index < themes.size(); ++index) {
+            if (themes.at(index).name == theme_name_) {
+                overlay_index_ = static_cast<int>(index);
+                break;
+            }
+        }
+        overlay_ = overlay::themes;
+    }
+
+    void app::apply_theme(std::string_view name, bool persist) {
+        if (!has_theme(name)) {
+            return;
+        }
+        theme_      = make_theme(name);
+        theme_name_ = std::string(name);
+        if (persist) {
+            std::string error;
+            (void) state::kv_set(kThemeStorageKey, theme_name_, error);
+        }
     }
 
     void app::refresh_sessions() {
@@ -4820,6 +4903,7 @@ namespace dana::tui {
             case overlay::question: build_question(target, width, height); return;
             case overlay::sessions: build_sessions(target, width, height); return;
             case overlay::models: build_models(target, width, height); return;
+            case overlay::themes: build_themes(target, width, height); return;
             case overlay::rename: build_rename(target, width, height); return;
             case overlay::context_menu: build_context(target, width, height); return;
             case overlay::history: build_history(target, width, height); return;
@@ -5202,6 +5286,43 @@ namespace dana::tui {
         panel.title   = "Model — " + provider_;
         panel.st      = theme_.panel_style();
         layout(panel, centered(width, height, kModelsPanelWidth, kModelsPanelHeight));
+        paint(panel, target);
+    }
+
+    void app::build_themes(screen& target, int width, int height) {
+        std::vector<std::pair<std::string, std::string>> rows;
+        auto const&                                      themes = all_themes();
+        rows.reserve(themes.size());
+        for (auto const& theme_item : themes) {
+            std::string hint(theme_item.description);
+            if (theme_item.name == theme_name_) {
+                hint += " · current";
+            }
+            rows.emplace_back(std::string(theme_item.name), std::move(hint));
+        }
+
+        element content = box(
+          direction::vertical,
+          {
+            text(list_lines(rows,
+                            overlay_index_,
+                            theme_.panel_style(),
+                            theme_.base().with_bg(theme_.selection),
+                            kThemesContentWidth),
+                 0,
+                 1),
+            text({make_line("Enter select · ↑/↓ preview · Esc cancel", theme_.dim().with_bg(theme_.panel))}, 1, 0),
+          },
+          0,
+          1);
+        content.pad_x = 1;
+        content.pad_y = 1;
+
+        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
+        panel.border  = true;
+        panel.title   = "Theme";
+        panel.st      = theme_.panel_style();
+        layout(panel, centered(width, height, kThemesPanelWidth, kThemesPanelHeight));
         paint(panel, target);
     }
 
