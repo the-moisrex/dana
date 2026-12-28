@@ -9,6 +9,7 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_exec.hpp"
 #include "../runtime/tool_hooks.hpp"
@@ -652,6 +653,26 @@ Options:
     } // namespace
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
+    std::string clang_tidy_title(tool_title_context const& ctx) {
+        bool fix = false;
+        for (auto const arg : ctx.args) {
+            if (arg == "+fix" || arg == "+fix-errors") {
+                fix = true;
+            }
+        }
+        auto const operand = first_title_operand(ctx.args, {"--head"});
+        if (fix) {
+            if (!operand.empty()) {
+                return "Fix lint in " + title_basename(operand);
+            }
+            return "Fix clang-tidy issues";
+        }
+        if (!operand.empty()) {
+            return "Lint " + title_basename(operand);
+        }
+        return "Run clang-tidy";
+    }
+
     DANA_TOOL({
       .name              = "clang-tidy",
       .summary           = "Runs `clang-tidy` on the provided files and outputs a prompt to fix the identified "
@@ -664,6 +685,7 @@ Options:
                            "reports what remains; `worklist` and `suppress` change the report shape.",
       .render_help_fn    = help_clang_tidy | dana::as_help,
       .step_fn           = &execute_clang_tidy,
+      .title_fn          = &clang_tidy_title,
       .permission_action = "shell",
       .input             = schema::make_input(
         {

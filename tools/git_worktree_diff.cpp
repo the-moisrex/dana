@@ -3,6 +3,7 @@
 #include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "core/strings.hpp"
 
@@ -113,6 +114,14 @@ Options:
 )HELP";
     } // namespace
 
+    std::string git_worktree_diff_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--not", "--base", "--head", "--input-head"});
+        if (!operand.empty()) {
+            return "Worktree diff " + title_basename(operand);
+        }
+        return "Worktree diff";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -122,6 +131,7 @@ Options:
                         "those files.",
       .render_help_fn = help_git_worktree_diff | dana::as_help,
       .step_fn        = &execute_git_worktree_diff,
+      .title_fn       = &git_worktree_diff_title,
       .category       = dana::tool_category::git,
     });
 

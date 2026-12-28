@@ -1,5 +1,6 @@
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <fstream>
@@ -34,6 +35,14 @@ namespace dana {
         co_yield number_lines(trim_context(content, opts.head_lines), opts.numbered);
     }
 
+    static std::string cat_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--head", "--input-head"});
+        if (!operand.empty()) {
+            return "Cat " + title_basename(operand);
+        }
+        return "Cat file";
+    }
+
     static std::string render_help_cat() {
         std::string out;
         out += file_usage_help("cat", " FILE");
@@ -54,6 +63,7 @@ Options:
       .summary        = "Append one file's contents as plain prompt text.",
       .render_help_fn = &render_help_cat,
       .step_fn        = &execute_cat,
+      .title_fn       = &cat_title,
       .category       = dana::tool_category::core,
     });
 

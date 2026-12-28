@@ -1,6 +1,7 @@
 #include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/file_filter.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <filesystem>
@@ -103,11 +104,28 @@ Examples:
 
     } // namespace
 
+    std::string files_scope_title(tool_title_context const& ctx) {
+        for (auto const arg : ctx.args) {
+            if (arg == "--clear") {
+                return "Clear file scope";
+            }
+            if (arg == "--list") {
+                return "List file scope";
+            }
+        }
+        auto const operand = first_title_operand(ctx.args);
+        if (!operand.empty()) {
+            return "Scope " + title_basename(operand);
+        }
+        return "Set file scope";
+    }
+
     DANA_TOOL({
       .name           = "files.scope",
       .summary        = kSummary,
       .render_help_fn = help_files_scope | dana::as_help,
       .step_fn        = &execute_files_scope,
+      .title_fn       = &files_scope_title,
       .files          = file_effect::filters,
       .category       = dana::tool_category::core,
     });

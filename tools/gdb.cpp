@@ -3,6 +3,7 @@
 #include "../runtime/args.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <filesystem>
@@ -96,6 +97,14 @@ Options:
         }
     } // namespace
 
+    std::string gdb_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--head", "--input-head"});
+        if (!operand.empty()) {
+            return "Debug " + title_basename(operand);
+        }
+        return "GDB script";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -104,6 +113,7 @@ Options:
                         "code (e.g., tracking variables in loops, pretty-printing).",
       .render_help_fn = &render_help_gdb,
       .step_fn        = &execute_gdb,
+      .title_fn       = &gdb_title,
       .category       = dana::tool_category::code,
     });
 

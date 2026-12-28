@@ -12,6 +12,7 @@
 #include "../runtime/project.hpp"
 #include "../runtime/signals.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <array>
@@ -518,6 +519,24 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
 `.delegate` (the same generate-a-command pattern).
 )HELP";
 
+    std::string compress_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(
+          ctx.args,
+          {"--for", "--level", "--min-lines", "--budget", "--only", "--skip", "--head", "--input-head"});
+        if (!operand.empty()) {
+            return "Compress " + title_basename(operand);
+        }
+        return "Compress files";
+    }
+
+    std::string compress_delegate_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--for", "--level", "--head", "--input-head"});
+        if (!operand.empty()) {
+            return "Compress delegate " + title_basename(operand);
+        }
+        return "Compress delegate";
+    }
+
     // `.compress` and its catalog lens `.compress.list` share one file: the lens is
     // the catalog face of the same subsystem.
     DANA_TOOL({
@@ -526,6 +545,7 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
       .render_help_fn = help_compress | dana::as_help,
       .step_fn        = &execute_compress,
       .complete_fn    = &complete_compress,
+      .title_fn       = &compress_title,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::core,
     });
@@ -544,6 +564,7 @@ See also: `.compress` (the command the AI composes), `.compress.list`, and
       .render_help_fn = help_compress_delegate | dana::as_help,
       .step_fn        = &execute_compress_delegate,
       .complete_fn    = &complete_compress,
+      .title_fn       = &compress_delegate_title,
       .category       = dana::tool_category::core,
     });
 

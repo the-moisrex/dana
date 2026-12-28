@@ -118,12 +118,22 @@ Options:
 
     } // namespace
 
+    std::string lsp_symbols_title(tool_title_context const& ctx) {
+        auto const operand =
+          first_title_operand(ctx.args, {"--file", "--limit", "--server", "--lang", "--config", "--timeout"});
+        if (!operand.empty()) {
+            return "LSP symbols " + std::string(operand);
+        }
+        return "LSP symbols";
+    }
+
     DANA_TOOL({
       .name           = "lsp.symbols",
       .summary        = "Search the language server for symbols, either workspace-wide or inside the "
                         "given files.",
       .render_help_fn = help_lsp_symbols | dana::as_help,
       .step_fn        = &execute_lsp_symbols,
+      .title_fn       = &lsp_symbols_title,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

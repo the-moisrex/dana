@@ -3,6 +3,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/history.hpp"
 #include "../runtime/terminal.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_registry.hpp"
 
 #include <algorithm>
@@ -357,12 +358,21 @@ Examples:
         completion::write_values(out, request.prefix, names);
     }
 
+    std::string history_find_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--name", "--since", "--limit", "--context", "--head"});
+        if (!operand.empty()) {
+            return "History search " + std::string(operand);
+        }
+        return "History search";
+    }
+
     DANA_TOOL({
       .name    = "history.find",
       .summary = "Search recorded prompt runs — segment text and command lines — case-insensitively or by regex.",
       .render_help_fn = help_history_find | dana::as_help,
       .step_fn        = &execute_history_find,
       .complete_fn    = &complete_find,
+      .title_fn       = &history_find_title,
       .record         = false,
       .category       = dana::tool_category::history,
     });

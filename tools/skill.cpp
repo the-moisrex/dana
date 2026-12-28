@@ -6,6 +6,7 @@
 #include "../runtime/args.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/find_skills.hpp"
 
@@ -722,6 +723,23 @@ Examples:
         }
     } // namespace
 
+    std::string skill_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--head", "--input-head", "--remote"});
+        if (operand == "list") {
+            return "List skills";
+        }
+        if (operand == "install") {
+            return "Install skill";
+        }
+        if (operand == "uninstall") {
+            return "Uninstall skill";
+        }
+        if (!operand.empty()) {
+            return "Skill " + std::string(operand);
+        }
+        return "Load skill";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -732,6 +750,7 @@ Examples:
       .render_help_fn = &render_help_skill,
       .step_fn        = &execute_skill,
       .complete_fn    = &complete_skill,
+      .title_fn       = &skill_title,
       .category       = dana::tool_category::core,
     });
 

@@ -7,6 +7,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/schema.hpp"
 #include "../runtime/signals.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../runtime/tool_hooks.hpp"
@@ -1525,6 +1526,16 @@ Options:
             }
             return true;
         }
+
+        std::string edit_title(tool_title_context const& ctx) {
+            auto const operand = first_title_operand(
+              ctx.args,
+              {"--old", "--new", "--line", "--end", "--expect", "--old-file", "--new-file", "--input-head", "--head"});
+            if (!operand.empty()) {
+                return "Edit " + title_basename(operand);
+            }
+            return "Edit file";
+        }
     } // namespace
 
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
@@ -1536,6 +1547,7 @@ Options:
                            "Line mode avoids repeating the old content; `expect` guards a stale snapshot.",
       .render_help_fn    = &render_help_edit,
       .step_fn           = &execute_edit,
+      .title_fn          = &edit_title,
       .permission_action = "edit",
       .edits_files       = true,
       .input             = schema::make_input(

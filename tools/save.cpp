@@ -3,6 +3,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <atomic>
@@ -527,6 +528,14 @@ Examples:
         }
     } // namespace
 
+    std::string save_title(tool_title_context const&) {
+        return "Save context";
+    }
+
+    std::string flush_title(tool_title_context const&) {
+        return "Flush context";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -538,6 +547,7 @@ Examples:
       .role           = chain_role::sink,
       .preflight      = &preflight_save,
       .declare        = &declare_save,
+      .title_fn       = &save_title,
       .stream_output  = false,
       .category       = dana::tool_category::core,
     });
@@ -553,6 +563,7 @@ Examples:
       .role           = chain_role::sink,
       .preflight      = &preflight_flush,
       .declare        = &declare_save,
+      .title_fn       = &flush_title,
       .stream_output  = false,
       .category       = dana::tool_category::core,
     });

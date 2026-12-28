@@ -184,6 +184,12 @@ namespace {
         check(changed.value("sessionUpdate", "") == "agent_changed", "an agent change update is typed");
         check(changed.value("agent", "") == "plan", "an agent change update carries the agent");
 
+        auto const title = session_title_update("Fix titles", "offline");
+        check(title.value("sessionUpdate", "") == "session_title", "a session title update is typed");
+        check(title.value("title", "") == "Fix titles", "a session title update carries the title");
+        check(title.value("source", "") == "offline", "a session title update carries its source");
+        check(!session_title_update("Fix titles").contains("source"), "a title update may omit its source");
+
         auto const folded_output = chain_output_update("body", true, "m2", true);
         check(folded_output.value("plain", false), "a folded chain output can also be plain");
         check(folded_output.value("folded", false), "a chain output can ask the client to fold it");

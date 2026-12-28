@@ -147,11 +147,16 @@ Options:
 
     } // namespace
 
+    std::string lsp_servers_title(tool_title_context const&) {
+        return "LSP servers";
+    }
+
     DANA_TOOL({
       .name           = "lsp.servers",
       .summary        = "List the configured language servers and stop their reusable brokers.",
       .render_help_fn = help_lsp_servers | dana::as_help,
       .step_fn        = &execute_lsp_servers,
+      .title_fn       = &lsp_servers_title,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

@@ -186,12 +186,26 @@ Options:
 
     } // namespace
 
+    std::string lsp_rename_title(tool_title_context const& ctx) {
+        auto const symbol = title_flag_value(ctx.args, "--symbol");
+        if (!symbol.empty()) {
+            return "LSP rename " + std::string(symbol);
+        }
+        auto const operand =
+          first_title_operand(ctx.args, {"--line", "--col", "--server", "--lang", "--config", "--timeout"});
+        if (!operand.empty()) {
+            return "LSP rename " + title_basename(operand);
+        }
+        return "LSP rename";
+    }
+
     DANA_TOOL({
       .name           = "lsp.rename",
       .summary        = "Rename a symbol through the language server and apply the edits (or preview "
                         "them with --dry-run).",
       .render_help_fn = help_lsp_rename | dana::as_help,
       .step_fn        = &execute_lsp_rename,
+      .title_fn       = &lsp_rename_title,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

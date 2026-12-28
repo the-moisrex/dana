@@ -207,18 +207,12 @@ namespace dana::tui {
             return item.kind == entry_kind::info && item.text == "New session.";
         });
 
-        // Give an untitled session a deterministic title from its first real
-        // submission, so the tab strip and list are useful immediately. A
-        // `.note` wrapper is stripped from the displayed user message.
+        // A `.note` wrapper is stripped from the displayed user message. The
+        // session title itself is computed by the agent and arrives as a
+        // `session_title` update, so the TUI does not duplicate that logic.
         std::string display_text = text;
         if (auto const note = detail::note_content(text); note.has_value()) {
             display_text = *note;
-        }
-        if (session_title_.empty()) {
-            session_title_ = text::title_from_input(display_text);
-            if (!session_title_.empty() && active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
-                tabs_.at(static_cast<std::size_t>(active_tab_)).title = session_title_;
-            }
         }
 
         current_turn_ = next_turn_index();

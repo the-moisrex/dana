@@ -3,6 +3,7 @@
 #include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
@@ -650,6 +651,22 @@ than inventing missing source or hunk coordinates.
             co_yield output;
         }
 
+        std::string verify_title(tool_title_context const& ctx) {
+            if (ctx.prior != nullptr) {
+                if (auto const symbols = ctx.prior->get(fact_keys::symbol_names); symbols && !symbols->empty()) {
+                    auto const names = text::split_lines(*symbols);
+                    if (!names.empty() && !names.front().empty()) {
+                        return "Verify " + names.front();
+                    }
+                }
+            }
+            auto const operand = first_title_operand(ctx.args, {"--only", "--exclude", "--head", "--context", "-U"});
+            if (!operand.empty()) {
+                return "Verify " + title_basename(operand);
+            }
+            return "Verify changes";
+        }
+
         constexpr std::string_view help_verify =
           R"HELP(Usage: prompt verify [--head N] [+all] [+file] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only] [GIT-DIRTY OPTIONS...]
        some-command | prompt verify [--head N] [+all] [+file] [--exclude GLOB]... [--only GLOB]... [FILE...] [--prompt-only]
@@ -709,6 +726,7 @@ as well, and shell completion offers only changed files.
       .render_help_fn   = help_verify | dana::as_help,
       .step_fn          = &execute_verify,
       .complete_fn      = &completion::write_changed_file_values,
+      .title_fn         = &verify_title,
       .files            = file_effect::embeds,
       .files_completion = file_completion::changed,
       .category         = dana::tool_category::git,

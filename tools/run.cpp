@@ -6,6 +6,7 @@
 #include "../runtime/facts.hpp"
 #include "../runtime/signals.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/run_tool.hpp"
 
@@ -196,6 +197,14 @@ Options:
             }
             completion::write_items(os, req.prefix, kRunArgs);
         }
+
+        std::string run_title(tool_title_context const& ctx) {
+            auto const operand = first_title_operand(ctx.args, {"--head"});
+            if (!operand.empty()) {
+                return "Run " + std::string(operand);
+            }
+            return "Run";
+        }
     } // namespace
 
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
@@ -212,6 +221,7 @@ Options:
       .step_fn        = &execute_run,
       .complete_fn    = &complete_run,
       .declare        = &declare_run,
+      .title_fn       = &run_title,
       .permission_action = "shell",
       .input             = schema::make_input(
         {

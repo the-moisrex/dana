@@ -1,6 +1,7 @@
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/embed.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <sstream>
@@ -67,6 +68,14 @@ Options:
         }
     } // namespace
 
+    std::string man_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--head"});
+        if (!operand.empty()) {
+            return "Man page " + std::string(operand);
+        }
+        return "Man page";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -75,6 +84,7 @@ Options:
                         "block. This is essentially a shorthand for `prompt cli man -P cat <page>`.",
       .render_help_fn = help_man | dana::as_help,
       .step_fn        = &execute_man,
+      .title_fn       = &man_title,
       .category       = dana::tool_category::code,
     });
 

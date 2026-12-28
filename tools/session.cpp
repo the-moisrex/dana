@@ -6,6 +6,7 @@
 #include "../runtime/chain_session.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/terminal.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
@@ -470,6 +471,30 @@ for live conversations.
 
     } // namespace
 
+    std::string session_show_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args);
+        if (!operand.empty()) {
+            return "Show session " + std::string(operand);
+        }
+        return "Show session";
+    }
+
+    std::string session_fork_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--at", "--title"});
+        if (!operand.empty()) {
+            return "Fork session " + std::string(operand);
+        }
+        return "Fork session";
+    }
+
+    std::string session_revert_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--to"});
+        if (!operand.empty()) {
+            return "Revert session " + std::string(operand);
+        }
+        return "Revert session";
+    }
+
     DANA_TOOL({
       .name           = "session.list",
       .summary        = "List stored conversation sessions, newest first.",
@@ -484,6 +509,7 @@ for live conversations.
       .summary        = "Show a stored conversation's numbered turns.",
       .render_help_fn = help_session_show | dana::as_help,
       .step_fn        = &execute_session_show,
+      .title_fn       = &session_show_title,
       .record         = false,
       .category       = dana::tool_category::history,
     });
@@ -493,6 +519,7 @@ for live conversations.
       .summary        = "Fork a stored conversation at a turn boundary into a new session.",
       .render_help_fn = help_session_fork | dana::as_help,
       .step_fn        = &execute_session_fork,
+      .title_fn       = &session_fork_title,
       .record         = false,
       .category       = dana::tool_category::history,
     });
@@ -502,6 +529,7 @@ for live conversations.
       .summary        = "Cut a stored conversation back to before a chosen turn.",
       .render_help_fn = help_session_revert | dana::as_help,
       .step_fn        = &execute_session_revert,
+      .title_fn       = &session_revert_title,
       .record         = false,
       .category       = dana::tool_category::history,
     });

@@ -5,6 +5,7 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "core/strings.hpp"
 
@@ -460,6 +461,49 @@ EXAMPLES:
         }
     } // namespace
 
+    std::string git_dirty_title(tool_title_context const& ctx) {
+        bool diff        = false;
+        bool full        = false;
+        bool full_diff   = false;
+        bool files       = false;
+        bool staged      = false;
+        bool uncommitted = false;
+        for (auto const arg : ctx.args) {
+            if (arg == "--diff" || arg == "-d") {
+                diff = true;
+            } else if (arg == "--full" || arg == "-f") {
+                full = true;
+            } else if (arg == "--full-diff" || arg == "-F") {
+                full_diff = true;
+            } else if (arg == "--files" || arg == "-l") {
+                files = true;
+            } else if (arg == "--staged" || arg == "-s") {
+                staged = true;
+            } else if (arg == "--uncommitted" || arg == "-u") {
+                uncommitted = true;
+            }
+        }
+        if (full_diff) {
+            return "Git full diff";
+        }
+        if (full) {
+            return "Git full files";
+        }
+        if (diff) {
+            return "Git diff";
+        }
+        if (files) {
+            return "Git dirty files";
+        }
+        if (staged) {
+            return "Git staged changes";
+        }
+        if (uncommitted) {
+            return "Git uncommitted changes";
+        }
+        return "Git dirty";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -468,6 +512,7 @@ EXAMPLES:
                         "and unstaged changes (--all --files); the options below switch to diffs or full file contents.",
       .render_help_fn = &render_help_git_dirty,
       .step_fn        = &execute_git_dirty,
+      .title_fn       = &git_dirty_title,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::git,
     });

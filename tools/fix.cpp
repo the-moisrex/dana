@@ -1,5 +1,6 @@
 #include "../runtime/facts.hpp"
 #include "../runtime/signals.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 namespace dana {
@@ -9,6 +10,14 @@ namespace dana {
             if (!prior_of(decl).get(fact_keys::mode)) {
                 declared_of(decl).set(fact_keys::mode, signals::to_string(signals::intent::fix));
             }
+        }
+
+        std::string fix_title(tool_title_context const& ctx) {
+            auto const operand = first_title_operand(ctx.args, {"--head"});
+            if (!operand.empty()) {
+                return "Fix " + std::string(operand);
+            }
+            return "Fix";
         }
     } // namespace
 
@@ -27,6 +36,7 @@ Prefer minimal, surgical changes over broad rewrites.
       .render_help_fn = summary | dana::as_help,
       .step_fn        = prompt | dana::as_prompt,
       .declare        = &declare_fix,
+      .title_fn       = &fix_title,
       .category       = dana::tool_category::code,
     });
 

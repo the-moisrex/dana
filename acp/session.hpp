@@ -21,23 +21,28 @@ namespace dana::acp {
         std::string           fork_boundary;
         std::filesystem::path cwd;
         std::string           title;
-        std::string           provider;
-        std::string           model;
-        std::string           agent    = "build";
-        nlohmann::json        history  = nlohmann::json::array();
-        nlohmann::json        messages = nlohmann::json::array();
+        // Where the title came from: "offline", "ai" or "user" (empty for
+        // legacy records). `title_ai_attempted` stops a failed AI attempt from
+        // being retried on every turn.
+        std::string    title_source;
+        bool           title_ai_attempted = false;
+        std::string    provider;
+        std::string    model;
+        std::string    agent       = "build";
+        nlohmann::json history     = nlohmann::json::array();
+        nlohmann::json messages    = nlohmann::json::array();
         // Display timeline for the TUI: user/assistant/output/thought/tool
         // entries in the order they happened. Kept separate from `history` and
         // `messages` so provider replay stays clean while reloading shows the
         // same tool calls and edits the live view did.
-        nlohmann::json timeline        = nlohmann::json::array();
+        nlohmann::json timeline    = nlohmann::json::array();
         // Turn boundaries: one entry per user submission, recording the array
         // offsets and state at the start of the turn. Revert and fork cut the
         // conversation at one of these boundaries.
-        nlohmann::json turns           = nlohmann::json::array();
+        nlohmann::json turns       = nlohmann::json::array();
         // Chain-mode facts that must survive a `session/load` (currently the
         // `.spp` symbol list and emitted ranges), as a key/value object.
-        nlohmann::json chain_facts     = nlohmann::json::object();
+        nlohmann::json chain_facts = nlohmann::json::object();
         std::string    catalog_fingerprint;
         // Cumulative token usage and the latest context-window reading, so the
         // TUI status bar survives a reload. `context_limit == 0` means unknown.

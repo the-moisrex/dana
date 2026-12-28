@@ -12,6 +12,7 @@
 #include "../runtime/policy.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_registry.hpp"
 
 #include <cctype>
@@ -306,6 +307,14 @@ Examples:
         return out;
     }
 
+    std::string exec_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--timeout"});
+        if (!operand.empty()) {
+            return "Exec " + std::string(operand);
+        }
+        return "Exec commands";
+    }
+
     DANA_TOOL({
       .name           = "exec",
       .summary        = "Run a command or an AI-generated `prompt` chain and continue the chain with its output.",
@@ -313,6 +322,7 @@ Examples:
       .step_fn        = &execute_exec,
       .role           = chain_role::sink,
       .complete_fn    = &extract::complete_selector,
+      .title_fn       = &exec_title,
       .category       = dana::tool_category::core,
     });
 

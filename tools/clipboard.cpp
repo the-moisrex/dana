@@ -7,6 +7,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <cstddef>
@@ -142,6 +143,14 @@ Examples:
         return out;
     }
 
+    std::string clipboard_title(tool_title_context const&) {
+        return "Clipboard";
+    }
+
+    std::string copy_clipboard_title(tool_title_context const&) {
+        return "Copy to clipboard";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -149,6 +158,7 @@ Examples:
       .summary        = "Read from the clipboard and embed the content as context for the AI.",
       .render_help_fn = help_clipboard | dana::as_help,
       .step_fn        = &execute_clipboard,
+      .title_fn       = &clipboard_title,
       .category       = dana::tool_category::core,
       .required       = access::clipboard_read,
     });
@@ -159,6 +169,7 @@ Examples:
       .summary        = "Paste alias for `.clipboard`: read the clipboard and embed the content as context.",
       .render_help_fn = help_cp | dana::as_help,
       .step_fn        = &execute_cp,
+      .title_fn       = &clipboard_title,
       .category       = dana::tool_category::core,
       .required       = access::clipboard_read,
     });
@@ -170,6 +181,7 @@ Examples:
       .render_help_fn = &render_help_cc,
       .step_fn        = &execute_cc,
       .role           = chain_role::sink,
+      .title_fn       = &copy_clipboard_title,
       .stream_output  = false,
       .category       = dana::tool_category::core,
       .required       = access::clipboard_write,

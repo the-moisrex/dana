@@ -8,6 +8,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../runtime/tool_hooks.hpp"
@@ -654,6 +655,17 @@ Options:
             out += file_options_help("the file or directory content");
             return out;
         }
+
+        std::string read_title(tool_title_context const& ctx) {
+            auto const operand = first_title_operand(ctx.args, {"--offset", "--input-head", "--head", "--limit"});
+            if (operand.empty()) {
+                return "Read";
+            }
+            if (operand.starts_with("http://") || operand.starts_with("https://")) {
+                return "Read URL";
+            }
+            return "Read " + title_basename(operand);
+        }
     } // namespace
 
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
@@ -666,6 +678,7 @@ Options:
         "number.",
       .render_help_fn    = &render_help_read,
       .step_fn           = &execute_read,
+      .title_fn          = &read_title,
       .permission_action = "read",
       .files             = file_effect::embeds,
       .input             = schema::make_input(

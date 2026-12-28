@@ -3,6 +3,7 @@
 #include "../runtime/args.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
@@ -648,6 +649,14 @@ Options:
 )HELP";
     } // namespace
 
+    std::string gtest_case_title(tool_title_context const& ctx) {
+        auto const operand = last_title_operand(ctx.args, {"--head"});
+        if (!operand.empty()) {
+            return "Test " + std::string(operand);
+        }
+        return "Debug tests";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -656,6 +665,7 @@ Options:
                  "names are prefix matches.",
       .render_help_fn = help_gtest_case | dana::as_help,
       .step_fn        = &execute_gtest_case,
+      .title_fn       = &gtest_case_title,
       .category       = dana::tool_category::code,
     });
 

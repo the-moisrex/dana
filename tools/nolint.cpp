@@ -2,6 +2,7 @@
 #include "../runtime/catalog_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <charconv>
@@ -273,6 +274,14 @@ namespace dana {
         }
     } // namespace
 
+    std::string nolint_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--line", "--end", "--check"});
+        if (!operand.empty()) {
+            return "Nolint " + title_basename(operand);
+        }
+        return "Nolint";
+    }
+
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_TOOL({
       .name              = "nolint",
@@ -283,6 +292,7 @@ namespace dana {
                            "suppressed without sending the line text through an `edit` call.",
       .render_help_fn    = &render_help_nolint,
       .step_fn           = &execute_nolint,
+      .title_fn          = &nolint_title,
       .permission_action = "edit",
       .edits_files       = true,
       .input             = schema::make_input(

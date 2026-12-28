@@ -10,6 +10,7 @@
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/terminal.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
@@ -604,6 +605,30 @@ manage the store.
         }
     } // namespace
 
+    std::string stash_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args);
+        if (!operand.empty()) {
+            return "Stash " + std::string(operand);
+        }
+        return "Stash context";
+    }
+
+    std::string stash_show_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--head"});
+        if (!operand.empty()) {
+            return "Show stash " + std::string(operand);
+        }
+        return "Show stash";
+    }
+
+    std::string stash_drop_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args);
+        if (!operand.empty()) {
+            return "Drop stash " + std::string(operand);
+        }
+        return "Drop stash";
+    }
+
     DANA_TOOL({
       .name = "stash",
       .summary =
@@ -613,6 +638,7 @@ manage the store.
       .role           = chain_role::sink,
       .complete_fn    = &complete_stash_names,
       .preflight      = &preflight_stash,
+      .title_fn       = &stash_title,
       .stream_output  = false,
       .category       = dana::tool_category::core,
     });
@@ -632,6 +658,7 @@ manage the store.
       .render_help_fn = help_stash_show | dana::as_help,
       .step_fn        = &execute_stash_show,
       .complete_fn    = &complete_stash_names,
+      .title_fn       = &stash_show_title,
       .record         = false,
       .category       = dana::tool_category::core,
     });
@@ -642,6 +669,7 @@ manage the store.
       .render_help_fn = help_stash_drop | dana::as_help,
       .step_fn        = &execute_stash_drop,
       .complete_fn    = &complete_stash_names,
+      .title_fn       = &stash_drop_title,
       .record         = false,
       .category       = dana::tool_category::core,
     });

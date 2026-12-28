@@ -5,6 +5,7 @@
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/stash.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
@@ -230,6 +231,14 @@ store.
         }
     } // namespace
 
+    std::string stashed_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--head"});
+        if (!operand.empty()) {
+            return "Restore " + std::string(operand);
+        }
+        return "Restore context";
+    }
+
     DANA_TOOL({
       .name           = "stashed",
       .summary        = "Restore a saved chain snapshot(facts and flags) so this invocation continues it.",
@@ -237,6 +246,7 @@ store.
       .step_fn        = &execute_stashed,
       .role           = chain_role::sink,
       .complete_fn    = &complete_stash_names,
+      .title_fn       = &stashed_title,
       .stream_output  = false,
       .keeps_stdin    = true,
       .category       = dana::tool_category::core,

@@ -91,11 +91,21 @@ Options:
 
     } // namespace
 
+    std::string lsp_request_title(tool_title_context const& ctx) {
+        auto const operand =
+          first_title_operand(ctx.args, {"--params", "--file", "--server", "--lang", "--config", "--timeout"});
+        if (!operand.empty()) {
+            return "LSP request " + std::string(operand);
+        }
+        return "LSP request";
+    }
+
     DANA_TOOL({
       .name           = "lsp.request",
       .summary        = "Send a raw LSP request to the language server and print the JSON result.",
       .render_help_fn = help_lsp_request | dana::as_help,
       .step_fn        = &execute_lsp_request,
+      .title_fn       = &lsp_request_title,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

@@ -4,6 +4,7 @@
 #include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <array>
@@ -101,6 +102,28 @@ Provide:
 Keep it specific and practical, not generic. Only return copyable commit message.
 Do not wrap the message in a code fence or add any other formatting.
 )PROMPT";
+        }
+
+        std::string commit_title(tool_title_context const& ctx) {
+            bool apply       = false;
+            bool apply_all   = false;
+            bool prompt_only = false;
+            for (auto const arg : ctx.args) {
+                if (arg == "+apply-all") {
+                    apply_all = true;
+                } else if (arg == "+apply") {
+                    apply = true;
+                } else if (arg == "--prompt-only") {
+                    prompt_only = true;
+                }
+            }
+            if (prompt_only) {
+                return "Write commit message";
+            }
+            if (apply_all || apply) {
+                return "Commit changes";
+            }
+            return "Commit message";
         }
 
     } // namespace
@@ -288,6 +311,7 @@ as well, and shell completion offers only changed files.
       .step_fn          = &execute_commit,
       .complete_fn      = &completion::write_changed_file_values,
       .finalize         = &finalize_commit,
+      .title_fn         = &commit_title,
       .files            = file_effect::none,
       .files_completion = file_completion::changed,
       .category         = dana::tool_category::git,

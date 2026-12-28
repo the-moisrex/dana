@@ -1,6 +1,7 @@
 #include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/file_filter.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
@@ -101,11 +102,28 @@ Examples:
 
     } // namespace
 
+    std::string files_exclude_title(tool_title_context const& ctx) {
+        for (auto const arg : ctx.args) {
+            if (arg == "--clear") {
+                return "Clear file filter";
+            }
+            if (arg == "--list") {
+                return "List file filter";
+            }
+        }
+        auto const operand = first_title_operand(ctx.args);
+        if (!operand.empty()) {
+            return "Exclude " + std::string(operand);
+        }
+        return "Exclude files";
+    }
+
     DANA_TOOL({
       .name           = "files.exclude",
       .summary        = kSummary,
       .render_help_fn = help_files_exclude | dana::as_help,
       .step_fn        = &execute_files_exclude,
+      .title_fn       = &files_exclude_title,
       .files          = file_effect::filters,
       .category       = dana::tool_category::core,
     });

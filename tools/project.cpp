@@ -4,6 +4,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <filesystem>
@@ -84,11 +85,16 @@ Options:
 )HELP";
     } // namespace
 
+    std::string project_title(tool_title_context const&) {
+        return "Detect project";
+    }
+
     DANA_TOOL({
       .name           = "project",
       .summary        = "Detects the project shape and publishes the `project.*` facts.",
       .render_help_fn = help_project | dana::as_help,
       .step_fn        = &execute_project,
+      .title_fn       = &project_title,
       .category       = dana::tool_category::core,
     });
 

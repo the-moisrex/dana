@@ -93,11 +93,25 @@ Options:
 
     } // namespace
 
+    std::string lsp_hover_title(tool_title_context const& ctx) {
+        auto const symbol = title_flag_value(ctx.args, "--symbol");
+        if (!symbol.empty()) {
+            return "LSP hover " + std::string(symbol);
+        }
+        auto const operand =
+          first_title_operand(ctx.args, {"--line", "--col", "--server", "--lang", "--config", "--timeout"});
+        if (!operand.empty()) {
+            return "LSP hover " + title_basename(operand);
+        }
+        return "LSP hover";
+    }
+
     DANA_TOOL({
       .name           = "lsp.hover",
       .summary        = "Ask the language server for the hover text of a symbol.",
       .render_help_fn = help_lsp_hover | dana::as_help,
       .step_fn        = &execute_lsp_hover,
+      .title_fn       = &lsp_hover_title,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

@@ -1,5 +1,6 @@
 #include "../runtime/basic_context.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <ostream>
@@ -36,6 +37,10 @@ Examples:
         co_await context.next();
     }
 
+    std::string clear_title(tool_title_context const&) {
+        return "Clear context";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -44,6 +49,7 @@ Examples:
       .render_help_fn = help_clear | dana::as_help,
       .step_fn        = &clear_node,
       .role           = chain_role::sink,
+      .title_fn       = &clear_title,
       .stream_output  = false,
       .category       = dana::tool_category::core,
     });

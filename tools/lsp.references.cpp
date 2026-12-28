@@ -102,11 +102,25 @@ Options:
 
     } // namespace
 
+    std::string lsp_references_title(tool_title_context const& ctx) {
+        auto const symbol = title_flag_value(ctx.args, "--symbol");
+        if (!symbol.empty()) {
+            return "LSP references " + std::string(symbol);
+        }
+        auto const operand =
+          first_title_operand(ctx.args, {"--line", "--col", "--server", "--lang", "--config", "--timeout"});
+        if (!operand.empty()) {
+            return "LSP references " + title_basename(operand);
+        }
+        return "LSP references";
+    }
+
     DANA_TOOL({
       .name           = "lsp.references",
       .summary        = "Ask the language server for every reference to a symbol.",
       .render_help_fn = help_lsp_references | dana::as_help,
       .step_fn        = &execute_lsp_references,
+      .title_fn       = &lsp_references_title,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

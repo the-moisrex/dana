@@ -95,11 +95,25 @@ Options:
 
     } // namespace
 
+    std::string lsp_definition_title(tool_title_context const& ctx) {
+        auto const symbol = title_flag_value(ctx.args, "--symbol");
+        if (!symbol.empty()) {
+            return "LSP definition " + std::string(symbol);
+        }
+        auto const operand =
+          first_title_operand(ctx.args, {"--line", "--col", "--server", "--lang", "--config", "--timeout"});
+        if (!operand.empty()) {
+            return "LSP definition " + title_basename(operand);
+        }
+        return "LSP definition";
+    }
+
     DANA_TOOL({
       .name           = "lsp.definition",
       .summary        = "Ask the language server where a symbol is defined.",
       .render_help_fn = help_lsp_definition | dana::as_help,
       .step_fn        = &execute_lsp_definition,
+      .title_fn       = &lsp_definition_title,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

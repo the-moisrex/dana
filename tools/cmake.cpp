@@ -4,6 +4,7 @@
 #include "../runtime/args.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <regex>
@@ -160,6 +161,10 @@ Options:
         return out;
     }
 
+    std::string cmake_title(tool_title_context const&) {
+        return "CMake files";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -168,6 +173,7 @@ Options:
                         "context on the CMake build setup.",
       .render_help_fn = &render_help_cmake,
       .step_fn        = &execute_cmake,
+      .title_fn       = &cmake_title,
       .category       = dana::tool_category::code,
     });
 

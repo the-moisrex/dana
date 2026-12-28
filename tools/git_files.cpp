@@ -4,6 +4,7 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "core/strings.hpp"
 
@@ -111,6 +112,14 @@ Options:
         }
     } // namespace
 
+    std::string git_files_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--head", "--input-head"});
+        if (!operand.empty()) {
+            return "Git files " + title_basename(operand);
+        }
+        return "Git files";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -119,6 +128,7 @@ Options:
                         "repository root. If no files are provided, `fzf -m` is used to choose from tracked files.",
       .render_help_fn = &render_help_git_files,
       .step_fn        = &execute_git_files,
+      .title_fn       = &git_files_title,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::git,
     });

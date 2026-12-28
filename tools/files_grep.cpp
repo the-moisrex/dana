@@ -2,6 +2,7 @@
 #include "../runtime/args.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/file_filter.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
@@ -230,11 +231,28 @@ namespace dana {
         }
     } // namespace
 
+    std::string files_grep_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--include", "--head", "--input-head", "--offset"});
+        if (!operand.empty()) {
+            return "Search files " + std::string(operand);
+        }
+        return "Search files";
+    }
+
+    std::string read_grep_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--include", "--head", "--input-head", "--offset"});
+        if (!operand.empty()) {
+            return "Read matches " + std::string(operand);
+        }
+        return "Read matches";
+    }
+
     DANA_TOOL({
       .name           = "files.grep",
       .summary        = kFilesGrepSummary,
       .render_help_fn = &render_help_files_grep,
       .step_fn        = &execute_files_grep,
+      .title_fn       = &files_grep_title,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::core,
     });
@@ -243,6 +261,7 @@ namespace dana {
       .summary        = kReadGrepSummary,
       .render_help_fn = &render_help_read_grep,
       .step_fn        = &execute_read_grep,
+      .title_fn       = &read_grep_title,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::core,
     });

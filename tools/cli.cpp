@@ -4,6 +4,7 @@
 #include "../runtime/catalog_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/permission.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
@@ -129,6 +130,14 @@ Options:
         }
     } // namespace
 
+    std::string cli_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--head", "--workdir"});
+        if (!operand.empty()) {
+            return "Run " + std::string(operand);
+        }
+        return "Run command";
+    }
+
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_TOOL({
       .name              = "cli",
@@ -136,6 +145,7 @@ Options:
                            "appending the output of arbitrary commands to your prompt chain.",
       .render_help_fn    = help_cli | dana::as_help,
       .step_fn           = &execute_cli,
+      .title_fn          = &cli_title,
       .permission_action = "shell",
       .input             = schema::make_input(
         {

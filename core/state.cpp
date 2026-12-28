@@ -1,5 +1,6 @@
 #include "state.hpp"
 
+#include "../runtime/title.hpp"
 #include "env.hpp"
 #include "strings.hpp"
 
@@ -885,7 +886,7 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
                   }
                   auto const        data  = json::parse(column_text(message.ptr, 0), nullptr, false);
                   std::string const text  = data.is_object() ? data.value("text", std::string{}) : std::string{};
-                  std::string const title = text::title_from_input(text);
+                  std::string const title = offline_title(text);
                   if (title.empty()) {
                       continue;
                   }

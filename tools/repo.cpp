@@ -2,6 +2,7 @@
 #include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "core/git.hpp"
 
@@ -354,6 +355,10 @@ Arguments:
 )HELP";
     } // namespace
 
+    std::string repo_title(tool_title_context const&) {
+        return "Repository files";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -362,6 +367,7 @@ Arguments:
                  "a high-level view of the codebase.",
       .render_help_fn = help_repo | dana::as_help,
       .step_fn        = &execute_repo,
+      .title_fn       = &repo_title,
       .category       = dana::tool_category::git,
     });
 

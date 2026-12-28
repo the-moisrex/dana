@@ -1,6 +1,7 @@
 #include "../core/process.hpp"
 #include "../runtime/args.hpp"
 #include "../runtime/basic_context.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "core/strings.hpp"
 
@@ -121,6 +122,14 @@ reads issue context from stdin or produces a generic implementation prompt.
 )HELP";
     } // namespace
 
+    std::string gh_issue_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args);
+        if (!operand.empty()) {
+            return "Issue #" + std::string(operand);
+        }
+        return "GitHub issue";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -130,6 +139,7 @@ reads issue context from stdin or produces a generic implementation prompt.
                         "or produces a generic implementation prompt.",
       .render_help_fn = help_gh_issue | dana::as_help,
       .step_fn        = &execute_gh_issue,
+      .title_fn       = &gh_issue_title,
       .category       = dana::tool_category::git,
     });
 

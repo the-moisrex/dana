@@ -5,6 +5,7 @@
 #include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/paths_extract.hpp"
 
@@ -285,6 +286,14 @@ Options:
 )HELP";
     } // namespace
 
+    std::string paths_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--context", "--head"});
+        if (!operand.empty()) {
+            return "Paths " + title_basename(operand);
+        }
+        return "Paths";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -292,6 +301,7 @@ Options:
       .summary = "Extracts file paths from stdin and/or arguments, resolves each, and embeds only Git-tracked files.",
       .render_help_fn = help_paths | dana::as_help,
       .step_fn        = &execute_paths,
+      .title_fn       = &paths_title,
       .category       = dana::tool_category::core,
     });
 

@@ -2,6 +2,7 @@
 #include "../runtime/args.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_registry.hpp"
 
 #include <algorithm>
@@ -180,6 +181,10 @@ Options:
   --head N   Keep only the first N lines of each embedded context file
 )HELP";
 
+    std::string delegate_title(tool_title_context const&) {
+        return "Delegate prompt";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -188,6 +193,7 @@ Options:
                         "another AI for help with a coding problem.",
       .render_help_fn = help_delegate | dana::as_help,
       .step_fn        = &execute_delegate,
+      .title_fn       = &delegate_title,
       .category       = dana::tool_category::core,
     });
 

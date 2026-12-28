@@ -7,7 +7,9 @@
 #include "../ai/cli.hpp"
 #include "../ai/session.hpp"
 #include "../ai/sink_session.hpp"
+#include "../ai/title.hpp"
 #include "../ai/uuid.hpp"
+#include "../core/config.hpp"
 #include "../core/env.hpp"
 #include "../core/environment.hpp"
 #include "../core/fs.hpp"
@@ -25,6 +27,7 @@
 #include "../runtime/question.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/terminal.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_exec.hpp"
 #include "../runtime/tool_registry.hpp"
@@ -224,6 +227,7 @@ namespace dana::acp {
                 options(&settings) {
                 record.cwd        = std::move(cwd);
                 permission_policy = build_session_policy(env);
+                config            = load_config(env.git_root);
             }
 
             session_record                    record;
@@ -235,6 +239,7 @@ namespace dana::acp {
             policy::engine                    engine;
             permission::policy                permission_policy;
             agent_options const*              options;
+            app_config                        config;
             std::unique_ptr<ai::conversation> chat;
             ai::provider*                     instance = nullptr;
             ai::cli_options                   cli;
@@ -469,53 +474,6 @@ namespace dana::acp {
             } catch (std::exception const&) {
                 return call.name;
             }
-        }
-
-        // Split composer text into chain tokens: whitespace separated, with
-        // single/double quotes and backslash escapes inside double quotes.
-        [[nodiscard]] std::vector<std::string> tokenize_chain(std::string_view text) {
-            std::vector<std::string> tokens;
-            std::string              current;
-            bool                     in_single = false;
-            bool                     in_double = false;
-            bool                     escaped   = false;
-            bool                     have      = false;
-            for (char const c : text) {
-                if (escaped) {
-                    current += c;
-                    escaped  = false;
-                    have     = true;
-                    continue;
-                }
-                if (in_double && c == '\\') {
-                    escaped = true;
-                    continue;
-                }
-                if (!in_double && c == '\'') {
-                    in_single = !in_single;
-                    have      = true;
-                    continue;
-                }
-                if (!in_single && c == '"') {
-                    in_double = !in_double;
-                    have      = true;
-                    continue;
-                }
-                if (!in_single && !in_double && std::isspace(static_cast<std::uint8_t>(c)) != 0) {
-                    if (have) {
-                        tokens.push_back(std::move(current));
-                        current.clear();
-                        have = false;
-                    }
-                    continue;
-                }
-                current += c;
-                have     = true;
-            }
-            if (have) {
-                tokens.push_back(std::move(current));
-            }
-            return tokens;
         }
 
         // Render one chain token back into script form, quoting it when it holds
@@ -886,9 +844,11 @@ namespace dana::acp {
                     if (found == m_sessions.end()) {
                         return error_for(request, kInvalidParams, "session/rename: unknown session");
                     }
-                    session_state& session = *found->second;
-                    session.record.title   = title;
+                    session_state& session      = *found->second;
+                    session.record.title        = title;
+                    session.record.title_source = title.empty() ? std::string{} : std::string{"user"};
                     persist(session);
+                    emit_title(session);
                     return make_response(request.at("id"), json::object());
                 }
                 if (method == "session/set_agent") {
@@ -1161,7 +1121,7 @@ namespace dana::acp {
                     return error_for(request, kInvalidParams, "session/prompt: prompt has no text content");
                 }
                 if (session.record.title.empty()) {
-                    session.record.title = text::title_from_input(text);
+                    apply_offline_title(session, text);
                 }
 
                 if (m_options.echo) {
@@ -1188,6 +1148,14 @@ namespace dana::acp {
                     reason = m_options.chain ? run_chain(session, text) : run_prompt(session, text);
                 } catch (std::exception const& failure) {
                     return error_for(request, kInternalError, failure.what());
+                }
+                if (reason == "end_turn") {
+                    // The chain may have published facts (e.g. `.spp` symbols)
+                    // that make the title hint more specific.
+                    if (session.record.title.empty() || session.record.title_source == "offline") {
+                        apply_offline_title(session, text);
+                    }
+                    maybe_ai_title(session, text);
                 }
                 return make_response(request.at("id"),
                                      json{
@@ -1345,6 +1313,82 @@ namespace dana::acp {
                                        session.record.context_tokens,
                                        session.record.context_limit,
                                        session.record.model)));
+            }
+
+            void emit_title(session_state const& session) {
+                if (session.record.title.empty()) {
+                    return;
+                }
+                m_connection.write(
+                  session_update(session.record.id,
+                                 session_title_update(session.record.title, session.record.title_source)));
+            }
+
+            // Derive (or refine) the deterministic title from the submission and
+            // the chain facts accumulated so far. A manual rename or an AI title
+            // is never overwritten.
+            void apply_offline_title(session_state& session, std::string const& text) {
+                if (session.record.title_source == "user" || session.record.title_source == "ai") {
+                    return;
+                }
+                std::string title = offline_title(text, session.env, session.chain_facts);
+                if (title.empty()) {
+                    return;
+                }
+                if (title == session.record.title && session.record.title_source == "offline") {
+                    return;
+                }
+                session.record.title        = std::move(title);
+                session.record.title_source = "offline";
+                emit_title(session);
+                persist(session);
+            }
+
+            // Optional AI title generation, once after the first successful turn
+            // when `title_ai` is configured. A manual rename always wins.
+            void maybe_ai_title(session_state& session, std::string const& user_text) {
+                if (!session.config.title.ai_enabled || session.record.title_ai_attempted) {
+                    return;
+                }
+                if (session.record.title_source == "user") {
+                    return;
+                }
+                session.record.title_ai_attempted = true;
+
+                std::string provider_name = session.config.title.provider;
+                std::string model         = session.config.title.model;
+                if (provider_name.empty()) {
+                    provider_name = session.record.provider;
+                    if (provider_name.empty() && session.instance != nullptr) {
+                        provider_name = session.instance->info().name;
+                    }
+                    if (model.empty()) {
+                        model = session.record.model;
+                    }
+                }
+
+                std::string context  = "User request:\n";
+                context             += user_text;
+                for (auto it = session.record.history.rbegin(); it != session.record.history.rend(); ++it) {
+                    if (!it->is_object() || it->value("role", std::string{}) != "assistant") {
+                        continue;
+                    }
+                    std::string const text = it->value("text", std::string{});
+                    if (text.empty()) {
+                        continue;
+                    }
+                    context += "\n\nAssistant output:\n";
+                    context.append(text.substr(0, 2000));
+                    break;
+                }
+
+                std::string const title = ai::generate_title(provider_name, model, context);
+                if (!title.empty() && session.record.title_source != "user") {
+                    session.record.title        = title;
+                    session.record.title_source = "ai";
+                    emit_title(session);
+                }
+                persist(session);
             }
 
             void record_usage(session_state& session, ai::token_usage const& usage) {

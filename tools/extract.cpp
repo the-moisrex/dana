@@ -6,6 +6,7 @@
 #include "../runtime/facts.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "core/strings.hpp"
 
@@ -183,6 +184,14 @@ Examples:
         return out;
     }
 
+    std::string extract_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args);
+        if (!operand.empty()) {
+            return "Extract " + std::string(operand);
+        }
+        return "Extract answer";
+    }
+
     DANA_TOOL({
       .name           = "extract",
       .summary        = "Take tables, code blocks, sections, commands or labelled values out of the chain context, "
@@ -191,6 +200,7 @@ Examples:
       .step_fn        = &execute_extract,
       .role           = chain_role::sink,
       .complete_fn    = &extract::complete_selector,
+      .title_fn       = &extract_title,
       .category       = dana::tool_category::core,
     });
 

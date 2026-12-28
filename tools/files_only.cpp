@@ -1,6 +1,7 @@
 #include "../runtime/basic_context.hpp"
 #include "../runtime/errors.hpp"
 #include "../runtime/file_filter.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <ostream>
@@ -118,12 +119,29 @@ Examples:
 
     } // namespace
 
+    std::string files_only_title(tool_title_context const& ctx) {
+        for (auto const arg : ctx.args) {
+            if (arg == "--clear") {
+                return "Clear file filter";
+            }
+            if (arg == "--list") {
+                return "List file filter";
+            }
+        }
+        auto const operand = first_title_operand(ctx.args);
+        if (!operand.empty()) {
+            return "Only " + std::string(operand);
+        }
+        return "Only files";
+    }
+
     DANA_TOOL({
       .name           = "files.only",
       .summary        = kSummary,
       .render_help_fn = help_files_only | dana::as_help,
       .step_fn        = &execute_files_only,
       .complete_fn    = &complete_files_only,
+      .title_fn       = &files_only_title,
       .files          = file_effect::filters,
       .category       = dana::tool_category::core,
     });

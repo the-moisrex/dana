@@ -32,6 +32,7 @@ namespace dana {
     struct tool_batch_result;
     struct tool_hook_context;
     struct tool_result;
+    struct tool_title_context;
 
     namespace tool_call {
         struct call;
@@ -108,6 +109,10 @@ namespace dana {
       void (*)(tool_call::call const&, tool_result const&, tool_hook_context const&, tool_hook_output&);
     using tool_after_batch_fn = void (*)(tool_batch_result const&, tool_hook_context const&, tool_hook_output&);
     using tool_repeat_key_fn  = std::string (*)(tool_call::call const&, tool_hook_context const&);
+    // Optional cheap, read-only title hint for the offline session-title
+    // manager. It sees the invocation args, environment and prior facts; it
+    // must not throw, touch the network or mutate anything.
+    using tool_title_fn       = std::string (*)(tool_title_context const&);
     // Additional capability a specific call needs beyond the descriptor's static
     // `required` mask (e.g. a mutating `cli` command needs `write`).
     using tool_required_fn    = access (*)(tool_call::call const&);
@@ -208,6 +213,8 @@ namespace dana {
         preflight_fn  preflight   = nullptr;
         declare_fn    declare     = nullptr;
         finalize_fn   finalize    = nullptr;
+        // Cheap, read-only title hint for the offline session-title manager.
+        tool_title_fn title_fn    = nullptr;
 
         // Behavior flags. `stream_output` false is a silent/passthrough sink.
         // `keeps_stdin` leaves a pending stdin pipe for a later sink. `takes_body`

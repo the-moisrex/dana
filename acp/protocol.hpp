@@ -81,6 +81,9 @@ namespace dana::acp {
       bool             folded     = false);
     // The session's active agent changed (e.g. `.ai.gap.plan` in chain mode).
     [[nodiscard]] json agent_changed_update(std::string_view agent);
+    // The session title changed (offline derivation, AI generation or rename).
+    // `source` is optional ("offline", "ai", "user").
+    [[nodiscard]] json session_title_update(std::string_view title, std::string_view source = {});
     [[nodiscard]] json tool_call_update(
       std::string_view tool_call_id,
       std::string_view title,

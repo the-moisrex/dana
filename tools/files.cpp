@@ -4,6 +4,7 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
@@ -165,6 +166,14 @@ Options:
             out += file_options_help("each embedded file");
             return out;
         }
+
+        std::string files_title(tool_title_context const& ctx) {
+            auto const operand = first_title_operand(ctx.args, {"--input-head", "--head"});
+            if (!operand.empty()) {
+                return "Read " + title_basename(operand);
+            }
+            return "Read files";
+        }
     } // namespace
 
     // The tool declaration: a descriptor keeps a pointer to it, so it is a static.
@@ -179,6 +188,7 @@ Options:
                            "If you're inside a Git repository, file headings are printed relative to the repository root.",
       .render_help_fn    = &render_help_files,
       .step_fn           = &execute_files,
+      .title_fn          = &files_title,
       .permission_action = "read",
       .files             = file_effect::embeds,
       .input             = schema::make_input(

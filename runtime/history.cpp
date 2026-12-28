@@ -4,6 +4,7 @@
 #include "../core/sanitize.hpp"
 #include "../core/state.hpp"
 #include "../core/strings.hpp"
+#include "../runtime/title.hpp"
 
 #include <algorithm>
 #include <array>
@@ -492,7 +493,7 @@ namespace dana {
             }
             title_input += info_.argv[index];
         }
-        session.title        = text::title_from_input(title_input);
+        session.title        = offline_title(title_input);
         session.metadata     = meta.dump();
         session.time_created = ts;
         session.time_updated = ts;

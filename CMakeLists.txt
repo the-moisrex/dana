@@ -120,6 +120,7 @@ add_custom_command(
 # dropped by `--as-needed`.
 add_library(dana_lib SHARED
         core/clipboard.cpp
+        core/config.cpp
         core/env.cpp
         core/fs.cpp
         core/fuzzy.cpp
@@ -183,6 +184,7 @@ add_library(dana_lib SHARED
         runtime/step_boundary.cpp
         runtime/stash.cpp
         runtime/terminal.cpp
+        runtime/title.cpp
         runtime/tool_call.cpp
         runtime/tool_exec.cpp
         runtime/tool_result.cpp

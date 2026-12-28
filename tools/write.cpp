@@ -4,6 +4,7 @@
 #include "../runtime/schema.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../runtime/tool_hooks.hpp"
@@ -191,6 +192,14 @@ Examples:
                 }
             }
         }
+
+        std::string write_title(tool_title_context const& ctx) {
+            auto const operand = first_title_operand(ctx.args, {"--content"});
+            if (!operand.empty()) {
+                return "Write " + title_basename(operand);
+            }
+            return "Write file";
+        }
     } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
@@ -204,6 +213,7 @@ Examples:
       .step_fn           = &execute_write,
       .role              = chain_role::sink,
       .preflight         = &preflight_write,
+      .title_fn          = &write_title,
       .stream_output     = false,
       .permission_action = "edit",
       .edits_files       = true,

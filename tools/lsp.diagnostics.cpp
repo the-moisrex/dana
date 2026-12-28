@@ -128,11 +128,20 @@ Options:
 
     } // namespace
 
+    std::string lsp_diagnostics_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--file", "--timeout", "--server", "--lang", "--config"});
+        if (!operand.empty()) {
+            return "LSP diagnostics " + title_basename(operand);
+        }
+        return "LSP diagnostics";
+    }
+
     DANA_TOOL({
       .name           = "lsp.diagnostics",
       .summary        = "Print the diagnostics the language server reports for the given files.",
       .render_help_fn = help_lsp_diagnostics | dana::as_help,
       .step_fn        = &execute_lsp_diagnostics,
+      .title_fn       = &lsp_diagnostics_title,
       .category       = dana::tool_category::code,
       .required       = access::lsp,
     });

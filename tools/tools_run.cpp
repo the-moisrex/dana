@@ -3,6 +3,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/sink.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../runtime/tool_exec.hpp"
@@ -154,12 +155,17 @@ See also: `.tools` (the catalog), `.exec` (run an argv command), `.extract`.
         }
     } // namespace
 
+    std::string tools_run_title(tool_title_context const&) {
+        return "Run tool calls";
+    }
+
     DANA_TOOL({
       .name           = "tools.run",
       .summary        = "Run the tool calls in the chain context (from an AI answer) and continue with their results.",
       .render_help_fn = &render_help_tools_run,
       .step_fn        = &execute_tools_run,
       .role           = chain_role::sink,
+      .title_fn       = &tools_run_title,
       .category       = dana::tool_category::catalog,
     });
 

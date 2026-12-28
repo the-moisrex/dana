@@ -4,6 +4,7 @@
 #include "../runtime/embed.hpp"
 #include "../runtime/file_filter.hpp"
 #include "../runtime/file_scope.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "core/git.hpp"
 #include "core/strings.hpp"
@@ -173,6 +174,14 @@ Options:
         }
     } // namespace
 
+    std::string git_worktree_files_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--not", "--base", "--head", "--input-head"});
+        if (!operand.empty()) {
+            return "Worktree files " + title_basename(operand);
+        }
+        return "Worktree files";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -182,6 +191,7 @@ Options:
                         "embedding to only those changed files.",
       .render_help_fn = &render_help_git_worktree_files,
       .step_fn        = &execute_git_worktree_files,
+      .title_fn       = &git_worktree_files_title,
       .files          = file_effect::embeds,
       .category       = dana::tool_category::git,
     });

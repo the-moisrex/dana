@@ -3,6 +3,7 @@
 #include "../runtime/extract.hpp"
 #include "../runtime/facts.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <algorithm>
@@ -85,6 +86,14 @@ Options:
         context.published().set(fact_keys::expect, extract::format_plan(entries));
     }
 
+    std::string expect_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args);
+        if (!operand.empty()) {
+            return "Expect " + std::string(operand);
+        }
+        return "Expect answer shape";
+    }
+
     DANA_TOOL({
       .name           = "expect",
       .summary        = "State the exact response shape the AI should return and publish it for the following "
@@ -92,6 +101,7 @@ Options:
       .render_help_fn = help_expect | dana::as_help,
       .step_fn        = &execute_expect,
       .complete_fn    = &extract::complete_selector,
+      .title_fn       = &expect_title,
       .category       = dana::tool_category::core,
     });
 

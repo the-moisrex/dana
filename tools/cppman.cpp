@@ -2,6 +2,7 @@
 #include "../runtime/args.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/embed.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 
 #include <format>
@@ -62,6 +63,14 @@ Options:
   --head N   Keep only the first N lines of the embedded context
 )HELP";
 
+    std::string cppman_title(dana::tool_title_context const& ctx) {
+        auto const operand = dana::first_title_operand(ctx.args, {"--head"});
+        if (!operand.empty()) {
+            return "C++ docs " + std::string(operand);
+        }
+        return "C++ docs";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -70,6 +79,7 @@ Options:
                         "(which pulls from cppreference.com) and appends it to the prompt context.",
       .render_help_fn = help_cppman | dana::as_help,
       .step_fn        = &execute_cppman,
+      .title_fn       = &cppman_title,
       .category       = dana::tool_category::code,
     });
 

@@ -4,6 +4,7 @@
 #include "../runtime/file_filter.hpp"
 #include "../runtime/schema.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_registry.hpp"
 
 #include <cstddef>
@@ -182,6 +183,14 @@ Examples:
     // (no central list — see sdk/tool_registry.hpp). The summary is a
     // static-storage string_view; `register_tool` keeps the view, so never pass a
     // temporary std::string here.
+    std::string glob_title(tool_title_context const& ctx) {
+        auto const operand = first_title_operand(ctx.args, {"--path", "--head"});
+        if (!operand.empty()) {
+            return "Glob " + std::string(operand);
+        }
+        return "Glob files";
+    }
+
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization, cert-err58-cpp)
     DANA_TOOL({
       .name              = "glob",
@@ -189,6 +198,7 @@ Examples:
       .render_help_fn    = &render_help_glob,
       .step_fn           = &execute_glob,
       .complete_fn       = &complete_glob,
+      .title_fn          = &glob_title,
       .permission_action = "glob",
       .input             = glob_schema(),
       .category          = dana::tool_category::core,

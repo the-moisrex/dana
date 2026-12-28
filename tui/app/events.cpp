@@ -43,6 +43,15 @@ namespace dana::tui {
             }
             return;
         }
+        if (update.kind == "session_title") {
+            if (!update.title.empty()) {
+                session_title_ = update.title;
+                if (active_tab_ >= 0 && std::cmp_less(active_tab_, tabs_.size())) {
+                    tabs_.at(static_cast<std::size_t>(active_tab_)).title = update.title;
+                }
+            }
+            return;
+        }
         if (update.kind == "session_usage") {
             input_tokens_   = update.input_tokens;
             output_tokens_  = update.output_tokens;

@@ -1,5 +1,6 @@
 #include "../core/fs.hpp"
 #include "../runtime/basic_context.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/srt2text.hpp"
 #include "../toolkit/subtitle.hpp"
@@ -227,6 +228,10 @@ Options:
 )HELP";
     } // namespace
 
+    std::string yt_title(tool_title_context const&) {
+        return "YouTube article";
+    }
+
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
@@ -235,6 +240,7 @@ Options:
         "Builds an article-writing prompt from stdin, fetching subtitles from a URL or a downloaded media file.",
       .render_help_fn = help_yt | dana::as_help,
       .step_fn        = &execute_yt,
+      .title_fn       = &yt_title,
       .category       = dana::tool_category::other,
     });
 

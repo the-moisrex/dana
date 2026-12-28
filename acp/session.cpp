@@ -190,6 +190,8 @@ namespace dana::acp {
           {       "tokens_total",        record.tokens_total},
           {     "context_tokens",      record.context_tokens},
           {      "context_limit",       record.context_limit},
+          {       "title_source",        record.title_source},
+          { "title_ai_attempted",  record.title_ai_attempted},
         };
 
         state::session_record session;
@@ -278,6 +280,8 @@ namespace dana::acp {
           session->fork_boundary.empty() ? metadata.value("fork_boundary", std::string{}) : session->fork_boundary;
         record.cwd                 = session->directory;
         record.title               = session->title;
+        record.title_source        = metadata.value("title_source", std::string{});
+        record.title_ai_attempted  = metadata.value("title_ai_attempted", false);
         record.provider            = session->provider;
         record.model               = session->model;
         record.agent               = session->agent.empty() ? "build" : session->agent;

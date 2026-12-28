@@ -4,6 +4,7 @@
 #include "../runtime/file_filter.hpp"
 #include "../runtime/schema.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_registry.hpp"
 
 #include <cstddef>
@@ -243,6 +244,16 @@ Examples:
         return out;
     }
 
+    std::string grep_title(dana::tool_title_context const& ctx) {
+        auto const operand = dana::first_title_operand(
+          ctx.args,
+          {"--include", "--exclude", "--head", "--context", "-U", "-e", "--regexp", "-g", "--glob"});
+        if (!operand.empty()) {
+            return "Search " + std::string(operand);
+        }
+        return "Search";
+    }
+
 } // namespace
 
 // This file is the prompt: it implements it and registers it at static-init time
@@ -256,6 +267,7 @@ DANA_TOOL({
   .render_help_fn    = &render_help_grep,
   .step_fn           = &execute_grep,
   .complete_fn       = &complete_grep,
+  .title_fn          = &grep_title,
   .permission_action = "grep",
   .input             = grep_schema(),
   .category          = dana::tool_category::core,

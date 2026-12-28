@@ -10,6 +10,7 @@
 #include "../runtime/errors.hpp"
 #include "../runtime/project.hpp"
 #include "../runtime/stage.hpp"
+#include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../toolkit/symbol_index.hpp"
 
@@ -674,6 +675,22 @@ files, or `+all` to ignore the selection entirely.
 Options:
   --head N   Keep only the first N lines of each uncompressed expansion
 )HELP";
+
+        std::string spp_title(tool_title_context const& ctx) {
+            auto const operand = first_title_operand(ctx.args, {"--head"});
+            if (!operand.empty()) {
+                return "Inspect " + std::string(operand);
+            }
+            if (ctx.prior != nullptr) {
+                if (auto const symbols = ctx.prior->get(fact_keys::symbol_names); symbols && !symbols->empty()) {
+                    auto const names = text::split_lines(*symbols);
+                    if (!names.empty() && !names.front().empty()) {
+                        return "Inspect " + names.front();
+                    }
+                }
+            }
+            return "Inspect symbols";
+        }
     } // namespace
 
     // This file is the prompt: it implements it and registers it at static-init time
@@ -684,6 +701,7 @@ Options:
       .render_help_fn = help_spp | dana::as_help,
       .step_fn        = &execute_spp,
       .complete_fn    = &complete_spp,
+      .title_fn       = &spp_title,
       // A modifier-only step reads the symbols the previous `.spp` published.
       .sequential     = true,
       .category       = dana::tool_category::code,

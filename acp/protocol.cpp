@@ -212,6 +212,17 @@ namespace dana::acp {
         };
     }
 
+    json session_title_update(std::string_view title, std::string_view source) {
+        json update{
+          {"sessionUpdate", "session_title"},
+          {        "title",           title},
+        };
+        if (!source.empty()) {
+            update["source"] = source;
+        }
+        return update;
+    }
+
     json tool_call_update(
       std::string_view tool_call_id,
       std::string_view title,
