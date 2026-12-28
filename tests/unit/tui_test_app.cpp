@@ -336,6 +336,47 @@ namespace {
         }
     }
 
+    void test_palette_scrolls_and_grows() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        ui.handle_key(ctrl(U'p'));
+        std::string const first = render_text(ui);
+        check(first.find("Commands") != std::string::npos, "Ctrl+P opens the palette");
+        check(first.find("▌") != std::string::npos, "the selected command has a marker");
+        check(first.find("1–") != std::string::npos, "the palette starts at the first command");
+        check(first.find(" of ") != std::string::npos, "the palette shows a scroll counter when it overflows");
+
+        for (int i = 0; i < 40; ++i) {
+            ui.handle_key(special(key_kind::down));
+        }
+        std::string const scrolled = render_text(ui);
+        check(scrolled.find("Commands") != std::string::npos, "the palette stays open while scrolling");
+        check(scrolled.find("1–") == std::string::npos, "the palette scrolls past the first page");
+        check(scrolled.find(" of ") != std::string::npos, "the scroll counter remains visible");
+
+        for (char32_t const ch : {U'z', U'z', U'z', U'z'}) {
+            ui.handle_key(character(ch));
+        }
+        std::string const empty = render_text(ui);
+        check(empty.find("(no matching commands)") != std::string::npos, "an empty filter shows a placeholder");
+
+        terminal_session tall;
+        tall.set_size(80, 40);
+        acp::client tall_client;
+        app         tall_ui(tall, tall_client, options);
+        tall_ui.handle_key(ctrl(U'p'));
+        std::string const tall_text = render_text_sized(tall_ui, 80, 40);
+        int const         short_h   = row_of(first, "└") - row_of(first, "Commands") + 1;
+        int const         tall_h    = row_of(tall_text, "└") - row_of(tall_text, "Commands") + 1;
+        check(tall_h > short_h, "the palette grows when the terminal has more room");
+        check(tall_h > 20, "the palette uses the extra terminal height");
+    }
+
     void test_slash_autocomplete_filters_and_applies() {
         terminal_session term;
         term.set_size(80, 24);
@@ -2537,6 +2578,7 @@ int main() {
     test_ctrl_j_inserts_newline();
     test_composer_scrolls_to_keep_cursor_visible();
     test_ctrl_p_from_extended_sequences_opens_palette();
+    test_palette_scrolls_and_grows();
     test_slash_autocomplete_filters_and_applies();
     test_slash_command_executes();
     test_dot_autocomplete_lists_tools();

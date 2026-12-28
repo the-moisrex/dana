@@ -411,6 +411,7 @@ namespace dana::tui {
         int tab_first_             = 0;
         int completion_index_      = 0;
         int palette_index_         = 0;
+        int palette_visible_       = 10;
         int overlay_index_         = 0;
         int question_index_        = 0;
         int question_cursor_       = 0;
