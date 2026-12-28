@@ -7,7 +7,6 @@
 #include <clocale>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <iostream>
 #include <poll.h>
 #include <string>
@@ -25,8 +24,7 @@ namespace {
         std::string              agent = "build";
         std::string              theme;
         std::string              cwd;
-        bool                     yes      = false;
-        bool                     selftest = false;
+        bool                     yes = false;
         std::vector<std::string> provider_args;
     };
 
@@ -133,10 +131,6 @@ Keys:
                 options.yes = true;
                 continue;
             }
-            if (argument == "--selftest") {
-                options.selftest = true;
-                continue;
-            }
             options.provider_args.emplace_back(argument);
         }
         return options;
@@ -165,55 +159,6 @@ Keys:
             argv.push_back(argument);
         }
         return argv;
-    }
-
-    int run_selftest(cli_options const& options) {
-        dana::tui::acp::client         client;
-        std::vector<std::string> const argv{dana::tui::acp::find_prompt_binary(), "--acp-agent", "--echo"};
-        std::string                    error;
-        if (!client.spawn(argv, options.cwd, error) || !client.initialize(error)) {
-            std::cerr << "selftest: " << error << '\n';
-            return 1;
-        }
-
-        auto const id = client.new_session(options.cwd, error);
-        if (!id) {
-            std::cerr << "selftest: " << error << '\n';
-            return 1;
-        }
-
-        std::string answer;
-        std::string reason;
-        bool        done = false;
-        client.set_on_update([&answer](dana::tui::acp::update const& update) {
-            if (update.kind == "agent_message_chunk") {
-                answer += update.text;
-            }
-        });
-        client.set_on_prompt_done([&done, &reason](bool ok, std::string const& stop, std::string const& failure) {
-            done   = true;
-            reason = ok ? stop : failure;
-        });
-
-        if (!client.send_prompt(*id, "selftest hello", error)) {
-            std::cerr << "selftest: " << error << '\n';
-            return 1;
-        }
-        for (int attempt = 0; attempt < 200 && !done; ++attempt) {
-            client.poll(50);
-        }
-
-        client.stop();
-        if (!done) {
-            std::cerr << "selftest: timed out\n";
-            return 1;
-        }
-        if (!answer.contains("selftest hello")) {
-            std::cerr << "selftest: unexpected answer: " << answer << '\n';
-            return 1;
-        }
-        std::cout << "selftest ok (stopReason=" << reason << ")\n";
-        return 0;
     }
 
     int run_interactive(cli_options const& options) {
@@ -331,8 +276,5 @@ Keys:
 int main(int argc, char** argv) {
     (void) std::setlocale(LC_ALL, "");
     cli_options const options = parse(argc, argv);
-    if (options.selftest) {
-        return run_selftest(options);
-    }
     return run_interactive(options);
 }

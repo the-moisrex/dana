@@ -1,6 +1,6 @@
 ---
 name: tui
-description: Work on dana-tui, the native C++ terminal UI under tui/. Covers the ACP client/agent split, chain mode (.note/.reply), the cell screen and element layout, the app model/view, input handling, autocomplete, and the selftest/test workflow.
+description: Work on dana-tui, the native C++ terminal UI under tui/. Covers the ACP client/agent split, chain mode (.note/.reply), the cell screen and element layout, the app model/view, input handling, autocomplete, and the test workflow.
 ---
 
 # TUI — `dana-tui`
@@ -30,7 +30,6 @@ Run it:
 ```bash
 ./build/dana-tui                      # chain mode (default)
 ./build/dana-tui --provider gap       # drive a provider directly
-./build/dana-tui --selftest           # spawn --acp-agent --echo, one round-trip
 ```
 
 `prompt --tui` is the installed entry point; `dana-tui` is the standalone
@@ -51,7 +50,7 @@ tui/ui/fuzzy.{hpp,cpp}   subsequence matcher for autocomplete/palette
 tui/terminal/            raw mode, alt screen, resize pipe, key parser
 tui/acp/client.{hpp,cpp} spawn `prompt --acp-agent`, JSON-RPC, callbacks
 tui/app/app.{hpp,cpp}    model + update + view (the whole UI)
-tui/main.cpp             CLI parsing, poll loop, selftest
+tui/main.cpp             CLI parsing, poll loop
 ```
 
 `types.hpp` is the bottom of the graph; nothing there knows about the engine.
@@ -454,8 +453,6 @@ instead of Escape followed by Backspace.
 
 ## Testing
 
-- `--selftest` spawns `prompt --acp-agent --echo`, opens a session, sends a
-  prompt, and checks the echoed answer.
 - `tests/unit/tui_test_*.cpp` link `dana_tui_lib`. `tui_test_app.cpp` puts a
   fake `prompt` script on `PATH` so `prompt list` and the agent stay hermetic.
 - `tests/integration/test_acp.sh` drives the real `prompt --acp-agent` over
