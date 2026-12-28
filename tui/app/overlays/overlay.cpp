@@ -41,6 +41,7 @@ namespace dana::tui {
             case overlay::context_menu: return handle_context_key(event);
             case overlay::history: return handle_history_key(event);
             case overlay::rename: return handle_rename_key(event);
+            case overlay::turns: return handle_turns_key(event);
         }
         return false;
     }
@@ -57,6 +58,7 @@ namespace dana::tui {
             case overlay::rename: build_rename(target, width, height); return;
             case overlay::context_menu: build_context(target, width, height); return;
             case overlay::history: build_history(target, width, height); return;
+            case overlay::turns: build_turns(target, width, height); return;
             case overlay::none: return;
         }
     }

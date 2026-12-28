@@ -293,6 +293,130 @@ PY
 
 python3 "$tmp/chain_peer.py" "$prompt" "$tmp" || fail "chain mode failed"
 
+# Revert and fork over ACP: revert truncates the live record and rebuilds the
+# chain script, fork copies a prefix into a new stored session with provenance.
+cat >"$tmp/revert_peer.py" <<'PY'
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+
+prompt, cwd, state_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+proc = subprocess.Popen([prompt, "--acp-agent", "--chain"], cwd=cwd,
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+
+def send(message):
+    proc.stdin.write(json.dumps(message) + "\n")
+    proc.stdin.flush()
+
+
+def recv():
+    line = proc.stdout.readline()
+    if not line:
+        raise SystemExit("revert agent closed stdout")
+    return json.loads(line)
+
+
+def response_for(request_id):
+    while True:
+        message = recv()
+        if message.get("id") == request_id:
+            return message
+
+
+def prompt(request_id, text):
+    send({"jsonrpc": "2.0", "id": request_id, "method": "session/prompt",
+          "params": {"sessionId": session_id,
+                     "prompt": [{"type": "text", "text": text}]}})
+    updates = []
+    while True:
+        message = recv()
+        if message.get("id") == request_id:
+            assert message["result"]["stopReason"] == "end_turn", message
+            return updates
+        if message.get("method") == "session/update":
+            updates.append(message["params"]["update"])
+
+
+def row(session):
+    db = sqlite3.connect(os.path.join(state_dir, "dana.db"))
+    found = db.execute("SELECT metadata, fork_session_id, fork_boundary FROM session WHERE id = ?",
+                       (session,)).fetchone()
+    db.close()
+    return found
+
+
+def message_count(session):
+    db = sqlite3.connect(os.path.join(state_dir, "dana.db"))
+    count = db.execute("SELECT count(*) FROM message WHERE session_id = ?", (session,)).fetchone()[0]
+    db.close()
+    return count
+
+
+send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+      "params": {"protocolVersion": 1, "clientCapabilities": {}}})
+response_for(1)
+send({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": cwd}})
+session_id = response_for(2)["result"]["sessionId"]
+
+prompt(3, "one")
+prompt(4, "two")
+prompt(5, "three")
+
+# Fork before turn 3: keeps turns 1-2.
+send({"jsonrpc": "2.0", "id": 6, "method": "session/fork",
+      "params": {"sessionId": session_id, "boundary": 2}})
+forked = response_for(6)
+assert "result" in forked, forked
+forked_id = forked["result"]["sessionId"]
+assert forked_id != session_id, forked
+
+source_row = row(session_id)
+fork_row = row(forked_id)
+assert fork_row is not None, "the fork was not stored"
+fork_meta = json.loads(fork_row[0])
+assert len(fork_meta["turns"]) == 2, fork_meta["turns"]
+assert fork_row[1] == session_id, fork_row
+assert fork_row[2] == json.loads(source_row[0])["turns"][2]["id"], fork_row
+
+# Forking before turn 1 is rejected.
+send({"jsonrpc": "2.0", "id": 7, "method": "session/fork",
+      "params": {"sessionId": session_id, "boundary": 0}})
+assert "error" in response_for(7), "fork at boundary 0 should fail"
+
+# Revert to before turn 2: keeps only turn 1 and rebuilds the chain script.
+send({"jsonrpc": "2.0", "id": 8, "method": "session/revert",
+      "params": {"sessionId": session_id, "boundary": 1}})
+reverted = response_for(8)
+assert "result" in reverted, reverted
+reverted_row = row(session_id)
+reverted_meta = json.loads(reverted_row[0])
+assert len(reverted_meta["turns"]) == 1, reverted_meta["turns"]
+assert message_count(session_id) == 2, message_count(session_id)
+
+updates = prompt(9, "replacement")
+scripts = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_script"]
+assert scripts and scripts[-1] == ".note one\n.note replacement\n", scripts
+
+# Reverting past the head is rejected.
+send({"jsonrpc": "2.0", "id": 10, "method": "session/revert",
+      "params": {"sessionId": session_id, "boundary": 99}})
+assert "error" in response_for(10), "revert past the head should fail"
+
+# Reverting to boundary 0 clears the session and drops its stored row.
+send({"jsonrpc": "2.0", "id": 11, "method": "session/revert",
+      "params": {"sessionId": session_id, "boundary": 0}})
+assert "result" in response_for(11), "revert to boundary 0 should succeed"
+assert row(session_id) is None, "revert to boundary 0 should remove the stored row"
+
+proc.stdin.close()
+proc.wait(timeout=10)
+print("revert/fork ok")
+PY
+python3 "$tmp/revert_peer.py" "$prompt" "$tmp" "$PROMPT_STATE_DIR" || fail "revert/fork failed"
+
 # Direct `.ai.reply`/`.chat.reply` and `.reply` continue the previous provider
 # across separate submissions, sending only the newly appended text. The
 # provider speaks the OpenAI-compatible API to a local stub, so no network or

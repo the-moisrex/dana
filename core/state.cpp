@@ -742,6 +742,23 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
     bool remove_session(std::string_view id, std::string& error) {
         return with_write(
           [&] {
+              // Session lineage columns are foreign keys without a cascade:
+              // clear references from forks/children before deleting the row.
+              for (char const* sql :
+                   {
+                     "UPDATE session SET fork_session_id = NULL, fork_boundary = NULL WHERE fork_session_id = ?",
+                     "UPDATE session SET parent_id = NULL WHERE parent_id = ?",
+                   })
+              {
+                  statement clear;
+                  if (!clear.prepare(sql)) {
+                      return false;
+                  }
+                  bind_text(clear.ptr, 1, id);
+                  if (!clear.done()) {
+                      return false;
+                  }
+              }
               statement stmt;
               if (!stmt.prepare("DELETE FROM session WHERE id = ?")) {
                   return false;

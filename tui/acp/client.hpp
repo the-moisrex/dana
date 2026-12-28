@@ -122,6 +122,12 @@ namespace dana::tui::acp {
                             std::string const& agent = {});
         bool close_session(std::string const& id, std::string& error);
         bool reset_session(std::string const& id, std::string& error);
+        // Cut a live session back to the start of turn `boundary` (0-based).
+        bool revert_session(std::string const& id, std::int64_t boundary, std::string& error);
+        // Copy the prefix [0, boundary) into a new stored session and return
+        // its id. The source session is left untouched.
+        std::optional<std::string>
+        fork_session(std::string const& id, std::int64_t boundary, std::string& error, std::string const& title = {});
         bool rename_session(std::string const& id, std::string const& title, std::string& error);
         // Change the agent for a live session. The engine reopens the
         // conversation so the new agent's tool set applies.

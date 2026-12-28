@@ -609,6 +609,40 @@ namespace dana::tui::acp {
           .has_value();
     }
 
+    bool client::revert_session(std::string const& id, std::int64_t const boundary, std::string& error) {
+        return request_sync("session/revert",
+                            nlohmann::json{
+                              {"sessionId",       id},
+                              { "boundary", boundary},
+        },
+                            error)
+          .has_value();
+    }
+
+    std::optional<std::string> client::fork_session(
+      std::string const& id,
+      std::int64_t const boundary,
+      std::string&       error,
+      std::string const& title) {
+        nlohmann::json params{
+          {"sessionId",       id},
+          { "boundary", boundary},
+        };
+        if (!title.empty()) {
+            params["title"] = title;
+        }
+        auto const result = request_sync("session/fork", params, error);
+        if (!result) {
+            return std::nullopt;
+        }
+        std::string new_id = result->value("sessionId", std::string{});
+        if (new_id.empty()) {
+            error = "dana-tui: the agent returned no forked session id";
+            return std::nullopt;
+        }
+        return new_id;
+    }
+
     bool client::rename_session(std::string const& id, std::string const& title, std::string& error) {
         return request_sync("session/rename",
                             nlohmann::json{

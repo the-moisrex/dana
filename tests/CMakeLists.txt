@@ -44,6 +44,10 @@ add_test(NAME acp
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_acp.sh
         $<TARGET_FILE:prompt>)
 
+add_test(NAME session_commands
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_session.sh
+        $<TARGET_FILE:prompt>)
+
 add_test(NAME tse_cache
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_tse_cache.sh
         $<TARGET_FILE:prompt>)

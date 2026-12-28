@@ -67,6 +67,7 @@ namespace dana::tui {
             context_menu,
             history,
             rename,
+            turns,
         };
         enum struct [[nodiscard]] entry_kind : std::uint8_t {
             user,
@@ -134,6 +135,14 @@ namespace dana::tui {
             std::function<void()> action;
         };
 
+        // One selectable turn boundary in the revert/fork picker.
+        struct turn_mark {
+            std::size_t  boundary = 0;
+            std::string  text;
+            std::int64_t ts   = 0;
+            bool         head = false;
+        };
+
         enum struct [[nodiscard]] completion_source : std::uint8_t {
             none,
             command,
@@ -169,6 +178,14 @@ namespace dana::tui {
         // the session is live, and directly in the state store otherwise.
         void open_rename();
         void commit_rename();
+
+        // Revert/fork the active conversation at a turn boundary. The picker
+        // reads the recorded turns from the stored session metadata.
+        void open_turns(bool fork_mode);
+        void build_turns(screen& target, int width, int height);
+        bool handle_turns_key(key_event const& event);
+        void perform_revert(std::size_t boundary);
+        void perform_fork(std::size_t boundary);
 
         // Tabs: each open conversation is a tab. Only the active tab is live in
         // the agent; switching snapshots the current view and restores the target.
@@ -311,6 +328,7 @@ namespace dana::tui {
 
         std::vector<entry>         transcript_;
         std::vector<session_entry> sessions_;
+        std::vector<turn_mark>     turn_marks_;
         std::vector<std::string>   models_;
         std::vector<command>       commands_;
 
@@ -414,6 +432,7 @@ namespace dana::tui {
 
         bool preview_active_ = false;
         bool needs_resume_   = false;
+        bool turn_fork_      = false;
 
         completion_source completion_source_ = completion_source::none;
 

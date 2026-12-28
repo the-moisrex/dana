@@ -58,6 +58,22 @@ namespace dana::tui {
             },
         });
         commands_.push_back(command{
+          .label = "Revert to turn",
+          .hint  = "go back before a message",
+          .action =
+            [this] {
+                open_turns(false);
+            },
+        });
+        commands_.push_back(command{
+          .label = "Fork from turn",
+          .hint  = "branch into a new session",
+          .action =
+            [this] {
+                open_turns(true);
+            },
+        });
+        commands_.push_back(command{
           .label = "Model",
           .hint  = "Ctrl+M",
           .action =

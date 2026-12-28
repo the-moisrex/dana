@@ -942,6 +942,7 @@ namespace dana::acp {
                     session.record.history        = json::array();
                     session.record.messages       = json::array();
                     session.record.timeline       = json::array();
+                    session.record.turns          = json::array();
                     session.record.tokens_input   = 0;
                     session.record.tokens_output  = 0;
                     session.record.tokens_total   = 0;
@@ -958,6 +959,82 @@ namespace dana::acp {
                     emit_usage(session);
                     persist(session);
                     return make_response(request.at("id"), json::object());
+                }
+                if (method == "session/revert") {
+                    std::string const id    = params.value("sessionId", std::string{});
+                    auto const        found = m_sessions.find(id);
+                    if (found == m_sessions.end()) {
+                        return error_for(request, kInvalidParams, "session/revert: unknown session");
+                    }
+                    if (!params.contains("boundary") || !params["boundary"].is_number_integer()) {
+                        return error_for(request, kInvalidParams, "session/revert: boundary is required");
+                    }
+                    auto const boundary = params["boundary"].get<std::int64_t>();
+                    if (boundary < 0) {
+                        return error_for(request, kInvalidParams, "session/revert: boundary must be non-negative");
+                    }
+                    session_state& session = *found->second;
+                    persist(session);
+                    session_record const backup = session.record;
+                    std::string          error;
+                    if (!truncate_record(session.record, static_cast<std::size_t>(boundary), error)) {
+                        return error_for(request, kInvalidParams, error);
+                    }
+                    if (m_options.chain) {
+                        restore_chain(session);
+                        dana::chain_session::clear(dana::terminal::current(), session.record.cwd);
+                        m_connection.write(
+                          session_update(session.record.id, chain_script_update(chain_script_text(session))));
+                    } else if (!m_options.echo && session.chat != nullptr) {
+                        session.chat.reset();
+                        std::string open_error;
+                        if (!open_conversation(session, open_error)) {
+                            session.record = backup;
+                            session.chat.reset();
+                            std::string ignored;
+                            (void) open_conversation(session, ignored);
+                            return error_for(request, kInternalError, open_error);
+                        }
+                    }
+                    emit_usage(session);
+                    persist(session);
+                    return make_response(request.at("id"), json::object());
+                }
+                if (method == "session/fork") {
+                    std::string const id    = params.value("sessionId", std::string{});
+                    auto const        found = m_sessions.find(id);
+                    if (found == m_sessions.end()) {
+                        return error_for(request, kInvalidParams, "session/fork: unknown session");
+                    }
+                    if (!params.contains("boundary") || !params["boundary"].is_number_integer()) {
+                        return error_for(request, kInvalidParams, "session/fork: boundary is required");
+                    }
+                    auto const boundary = params["boundary"].get<std::int64_t>();
+                    if (boundary < 0) {
+                        return error_for(request, kInvalidParams, "session/fork: boundary must be non-negative");
+                    }
+                    session_state& session = *found->second;
+                    persist(session);
+                    session_record forked;
+                    std::string    error;
+                    if (!fork_record(session.record, static_cast<std::size_t>(boundary), forked, error)) {
+                        return error_for(request, kInvalidParams, error);
+                    }
+                    if (params.contains("title") && params["title"].is_string()) {
+                        std::string const title = params["title"].get<std::string>();
+                        if (!title.empty()) {
+                            forked.title = title;
+                        }
+                    }
+                    if (!save(forked, error)) {
+                        return error_for(request, kInternalError, error);
+                    }
+                    return make_response(
+                      request.at("id"),
+                      json{
+                        {"sessionId",    forked.id},
+                        {    "title", forked.title},
+                    });
                 }
                 return error_for(request, kMethodNotFound, "method not found: " + std::string(method));
             }
@@ -1088,6 +1165,7 @@ namespace dana::acp {
                 }
 
                 if (m_options.echo) {
+                    append_turn_boundary(session.record, text);
                     m_connection.write(session_update(id, user_message_update(text, "user_" + ai::uuid4())));
                     m_connection.write(session_update(id, agent_message_update(text, "agent_" + ai::uuid4())));
                     session.record.history.push_back(json{
@@ -1545,6 +1623,7 @@ namespace dana::acp {
                 }
                 bool const        plain_output = first_name == "cli";
                 std::string const command_line = display_chain_line(user_text);
+                append_turn_boundary(session.record, user_text);
                 timeline_push(session,
                               json{
                                 {"kind",       "user"},
@@ -1899,6 +1978,7 @@ namespace dana::acp {
             }
 
             std::string run_prompt(session_state& session, std::string const& user_text) {
+                append_turn_boundary(session.record, user_text);
                 timeline_push(session,
                               json{
                                 {"kind",    "user"},

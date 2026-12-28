@@ -1,3 +1,4 @@
+#include "../../acp/session.hpp"
 #include "../../core/sanitize.hpp"
 #include "../../core/state.hpp"
 #include "../../tui/acp/client.hpp"
@@ -1513,6 +1514,96 @@ namespace {
         std::filesystem::remove_all(dir, ec);
     }
 
+    void test_turn_picker_reverts_and_forks() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string               error;
+        dana::acp::session_record record;
+        record.id      = "sess_turns_ui";
+        record.kind    = "tui";
+        record.cwd     = dir;
+        record.title   = "Turn test";
+        record.created = 100;
+        record.updated = 100;
+        for (auto const& text : {"first prompt", "second prompt", "third prompt"}) {
+            dana::acp::append_turn_boundary(record, text);
+            record.history.push_back(nlohmann::json{
+              {"role", "user"},
+              {"text",   text}
+            });
+            record.history.push_back(nlohmann::json{
+              {"role",                   "assistant"},
+              {"text", "answer " + std::string(text)}
+            });
+            record.timeline.push_back(nlohmann::json{
+              {"kind", "user"},
+              {"text",   text}
+            });
+            record.timeline.push_back(nlohmann::json{
+              {"kind",                   "assistant"},
+              {"text", "answer " + std::string(text)}
+            });
+        }
+        check(dana::acp::save(record, error), "the turn-picker session is saved");
+
+        terminal_session term;
+        term.set_size(100, 30);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+        app ui(term, client, options);
+
+        // Open the stored session as a tab (not live in the agent).
+        ui.handle_key(ctrl(U'o'));
+        ui.handle_key(special(key_kind::enter));
+        check(render_text(ui).find("third prompt") != std::string::npos, "the stored conversation is loaded");
+
+        // Palette -> Revert to turn, then confirm the last turn (default).
+        ui.handle_key(ctrl(U'p'));
+        for (char32_t const ch : decode_utf8("revert")) {
+            ui.handle_key(character(ch));
+        }
+        ui.handle_key(special(key_kind::enter));
+        std::string const picker = render_text(ui);
+        check(picker.find("Revert to turn") != std::string::npos, "the revert picker opens");
+        check(picker.find("first prompt") != std::string::npos, "the picker lists turn previews");
+        ui.handle_key(special(key_kind::enter));
+
+        auto const reverted = dana::acp::load("sess_turns_ui", error);
+        check(reverted.has_value() && dana::acp::turn_boundary_count(*reverted) == 2,
+              "reverting from the picker keeps the turns before the selection");
+        check(render_text(ui).find("third prompt") == std::string::npos,
+              "the reverted transcript drops the removed turn");
+
+        // Palette -> Fork from turn; the default selection is head (all turns).
+        ui.handle_key(ctrl(U'p'));
+        for (char32_t const ch : decode_utf8("fork")) {
+            ui.handle_key(character(ch));
+        }
+        ui.handle_key(special(key_kind::enter));
+        check(render_text(ui).find("Fork from turn") != std::string::npos, "the fork picker opens");
+        ui.handle_key(special(key_kind::enter));
+
+        dana::state::session_filter filter;
+        filter.kind         = "tui";
+        auto const sessions = dana::state::list_sessions(filter, error);
+        check(sessions.size() == 2, "forking opens a second stored session");
+        bool found_fork = false;
+        for (auto const& item : sessions) {
+            if (item.id == "sess_turns_ui") {
+                continue;
+            }
+            auto const forked = dana::acp::load(item.id, error);
+            found_fork        = forked.has_value() && forked->fork_session_id == "sess_turns_ui" &&
+                                dana::acp::turn_boundary_count(*forked) == 2;
+        }
+        check(found_fork, "the forked session records its provenance and prefix");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
     void test_tab_bar_scrolls_and_closes() {
         auto const dir = scratch();
         ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
@@ -2386,6 +2477,7 @@ int main() {
     test_explicit_note_message_strips_wrapper();
     test_session_preview_uses_stored_title_and_mode();
     test_session_rename_persists();
+    test_turn_picker_reverts_and_forks();
     test_tab_bar_scrolls_and_closes();
     test_tab_bar_fits_without_wrapping();
     test_double_press_closes_one_tab();
