@@ -2631,6 +2631,323 @@ namespace {
         check(text.find("% ctx") == std::string::npos, "the percentage is omitted when the context window is unknown");
     }
 
+    void test_shared_list_overlay_navigation_and_rendering() {
+        detail::list_state            state;
+        std::vector<detail::list_row> rows{
+          {"one", "first"},
+          {"two", "second"},
+          {"three", "third", false},
+          {"four", "fourth"},
+        };
+        key_event const down      = special(key_kind::down);
+        key_event const up        = special(key_kind::up);
+        key_event const page_down = special(key_kind::page_down);
+        key_event const page_up   = special(key_kind::page_up);
+
+        check(detail::list_navigate(down, 4, state, detail::list_selection::single), "down is handled");
+        check(state.index == 1, "down moves the selection");
+        for (int i = 0; i < 10; ++i) {
+            (void) detail::list_navigate(down, 4, state, detail::list_selection::single);
+        }
+        check(state.index == 3, "selection clamps at the last row");
+        for (int i = 0; i < 10; ++i) {
+            (void) detail::list_navigate(up, 4, state, detail::list_selection::single);
+        }
+        check(state.index == 0, "selection clamps at the first row");
+        state.visible = 2;
+        (void) detail::list_navigate(page_down, 4, state, detail::list_selection::single);
+        check(state.index == 2, "page down moves by the visible page");
+        (void) detail::list_navigate(page_down, 4, state, detail::list_selection::single);
+        check(state.index == 3, "page down clamps to the last row");
+
+        detail::list_state scroll_state;
+        scroll_state.visible = 2;
+        (void) detail::list_navigate(page_down, 10, scroll_state, detail::list_selection::none);
+        check(scroll_state.scroll == 2, "selection none scrolls by a page");
+        for (int i = 0; i < 20; ++i) {
+            (void) detail::list_navigate(page_down, 10, scroll_state, detail::list_selection::none);
+        }
+        check(scroll_state.scroll == 8, "scroll clamps to the last page");
+        for (int i = 0; i < 20; ++i) {
+            (void) detail::list_navigate(page_up, 10, scroll_state, detail::list_selection::none);
+        }
+        check(scroll_state.scroll == 0, "scroll clamps at the top");
+
+        detail::list_state   render_state;
+        detail::list_overlay options;
+        options.title       = "Demo";
+        options.footer      = "hint";
+        options.rows        = rows;
+        options.state       = &render_state;
+        options.panel_width = 40;
+        screen      frame(80, 24);
+        theme const th   = make_theme("midnight");
+        rect const  area = detail::paint_list_overlay(frame, 80, 24, options, th);
+        check(area.h == 4 + 1 + 4, "list overlay height fits rows plus chrome and footer");
+        check(area.x > 0 && area.y > 0, "centered overlay has margins");
+        std::string const text = frame.to_text();
+        check(text.find("Demo") != std::string::npos, "the overlay title is painted");
+        check(text.find("▌ one") != std::string::npos, "the selected row has a marker");
+        check(text.find("1–4 of 4") == std::string::npos, "the counter is hidden when all rows fit");
+
+        render_state.index = 2;
+        screen disabled_frame(80, 24);
+        (void) detail::paint_list_overlay(disabled_frame, 80, 24, options, th);
+        std::string const disabled_text = disabled_frame.to_text();
+        check(disabled_text.find("▌ three") == std::string::npos, "a disabled row is not marked as selected");
+        check(disabled_text.find("three") != std::string::npos, "a disabled row is still listed");
+
+        std::vector<detail::list_row> many_rows;
+        for (int i = 0; i < 10; ++i) {
+            many_rows.emplace_back("row " + std::to_string(i), "hint");
+        }
+        detail::list_state   many_state;
+        detail::list_overlay many_options;
+        many_options.title       = "Many";
+        many_options.footer      = "hint";
+        many_options.rows        = many_rows;
+        many_options.state       = &many_state;
+        many_options.panel_width = 40;
+        screen     small(80, 12);
+        rect const small_area = detail::paint_list_overlay(small, 80, 12, many_options, th);
+        check(small_area.h == 8, "the overlay height is capped to the terminal height");
+        std::string const many_text = small.to_text();
+        check(many_text.find("1–3 of 10") != std::string::npos, "overflowing lists show a page counter");
+
+        detail::list_state   anchor_state;
+        detail::list_overlay anchor_options;
+        anchor_options.title       = "Menu";
+        anchor_options.rows        = rows;
+        anchor_options.state       = &anchor_state;
+        anchor_options.panel_width = 20;
+        anchor_options.anchor_x    = 5;
+        anchor_options.anchor_y    = 6;
+        anchor_options.placement   = detail::list_placement::anchored;
+        anchor_options.show_footer = false;
+        screen     anchored(80, 24);
+        rect const anchored_area = detail::paint_list_overlay(anchored, 80, 24, anchor_options, th);
+        check(anchored_area.x == 5 && anchored_area.y == 6, "anchored overlays start at the anchor");
+    }
+
+    void test_sessions_overlay_scrolls_and_clamps() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string error;
+        for (int i = 0; i < 30; ++i) {
+            dana::state::session_record session;
+            session.id           = std::format("sess_scroll_{:02}", i);
+            session.kind         = "tui";
+            session.directory    = dir.string();
+            session.title        = std::format("Session {:02}", i);
+            session.time_created = 100 + i;
+            session.time_updated = 100 + i;
+            check(dana::state::create_session(session, error), "a scrollable session is created");
+        }
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+
+        app ui(term, client, options);
+        ui.handle_key(ctrl(U'o'));
+        std::string const first = render_text_sized(ui, 80, 24);
+        check(first.find("Sessions") != std::string::npos, "Ctrl+O opens the sessions overlay");
+        check(first.find("1–") != std::string::npos, "the sessions list starts at the first page");
+        check(first.find(" of 30") != std::string::npos, "the sessions list shows a scroll counter");
+
+        for (int i = 0; i < 50; ++i) {
+            ui.handle_key(special(key_kind::down));
+        }
+        std::string const scrolled = render_text_sized(ui, 80, 24);
+        check(scrolled.find("1–") == std::string::npos, "the sessions list scrolls past the first page");
+        check(scrolled.find(" of 30") != std::string::npos, "the sessions counter stays visible while scrolling");
+        check(scrolled.find("Session 00") != std::string::npos, "the oldest session is visible at the end of the list");
+
+        for (int i = 0; i < 100; ++i) {
+            ui.handle_key(special(key_kind::up));
+        }
+        std::string const top = render_text_sized(ui, 80, 24);
+        check(top.find("1–") != std::string::npos, "the sessions selection clamps at the top");
+
+        std::string const tall    = render_text_sized(ui, 80, 40);
+        int const         short_h = row_of(first, "└") - row_of(first, "┌") + 1;
+        int const         tall_h  = row_of(tall, "└") - row_of(tall, "┌") + 1;
+        check(tall_h > short_h, "the sessions overlay grows with the terminal height");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_history_overlay_scrolls_and_clamps() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+
+        app ui(term, client, options);
+        for (int i = 0; i < 30; ++i) {
+            type_text(ui, std::format("cmd {:02}", i));
+            ui.handle_key(special(key_kind::enter));
+        }
+        ui.handle_key(ctrl_key(U'l'));
+        ui.handle_key(ctrl_key(U'r'));
+        std::string const first = render_text_sized(ui, 80, 24);
+        check(first.find("History") != std::string::npos, "Ctrl+R opens the history overlay");
+        check(first.find("1–") != std::string::npos, "the history list starts at the first page");
+        check(first.find(" of 30") != std::string::npos, "the history list shows a scroll counter");
+
+        for (int i = 0; i < 50; ++i) {
+            ui.handle_key(special(key_kind::down));
+        }
+        std::string const scrolled = render_text_sized(ui, 80, 24);
+        check(scrolled.find("1–") == std::string::npos, "the history list scrolls past the first page");
+        check(scrolled.find("cmd 00") != std::string::npos, "the oldest history entry is visible at the end");
+
+        for (int i = 0; i < 100; ++i) {
+            ui.handle_key(special(key_kind::up));
+        }
+        std::string const top = render_text_sized(ui, 80, 24);
+        check(top.find("1–") != std::string::npos, "the history selection clamps at the top");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_help_overlay_scrolls() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app ui(term, client, options);
+        ui.handle_key(ctrl(U'p'));
+        type_text(ui, "help");
+        ui.handle_key(special(key_kind::enter));
+        std::string const first = render_text_sized(ui, 80, 24);
+        check(first.find("Keys") != std::string::npos, "the help overlay opens");
+        check(first.find("Ctrl+P") != std::string::npos, "the help list starts at the first row");
+        check(first.find("1–") != std::string::npos, "the help list shows a scroll counter");
+
+        ui.handle_key(special(key_kind::page_down));
+        std::string const scrolled = render_text_sized(ui, 80, 24);
+        check(scrolled.find("Ctrl+P") == std::string::npos, "page down scrolls the help list");
+        check(scrolled.find("close overlay") != std::string::npos, "the last help row is visible after paging down");
+
+        for (int i = 0; i < 100; ++i) {
+            ui.handle_key(special(key_kind::up));
+        }
+        std::string const top = render_text_sized(ui, 80, 24);
+        check(top.find("Ctrl+P") != std::string::npos, "the help list clamps at the top");
+    }
+
+    void test_turn_picker_scrolls_and_clamps() {
+        auto const dir = scratch();
+        ::setenv("PROMPT_STATE_DIR", dir.c_str(), 1);
+
+        std::string               error;
+        dana::acp::session_record record;
+        record.id      = "sess_turns_scroll";
+        record.kind    = "tui";
+        record.cwd     = dir;
+        record.title   = "Turn scroll test";
+        record.created = 100;
+        record.updated = 100;
+        for (int i = 0; i < 30; ++i) {
+            std::string const text = std::format("turn {:02}", i);
+            dana::acp::append_turn_boundary(record, text);
+            record.history.push_back(nlohmann::json{
+              {"role", "user"},
+              {"text",   text}
+            });
+            record.history.push_back(nlohmann::json{
+              {"role",      "assistant"},
+              {"text", "answer " + text}
+            });
+            record.timeline.push_back(nlohmann::json{
+              {"kind", "user"},
+              {"text",   text}
+            });
+            record.timeline.push_back(nlohmann::json{
+              {"kind",      "assistant"},
+              {"text", "answer " + text}
+            });
+        }
+        check(dana::acp::save(record, error), "the scrollable turn session is saved");
+
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = dir.string();
+        app ui(term, client, options);
+
+        ui.handle_key(ctrl(U'o'));
+        ui.handle_key(special(key_kind::enter));
+        ui.handle_key(ctrl(U'p'));
+        type_text(ui, "revert");
+        ui.handle_key(special(key_kind::enter));
+        std::string const first = render_text_sized(ui, 80, 24);
+        check(first.find("Revert to turn") != std::string::npos, "the revert picker opens");
+        check(first.find(" of 30") != std::string::npos, "the turn picker shows a scroll counter");
+        check(first.find("1–") == std::string::npos, "the turn picker starts at the last turn");
+
+        for (int i = 0; i < 100; ++i) {
+            ui.handle_key(special(key_kind::up));
+        }
+        std::string const top = render_text_sized(ui, 80, 24);
+        check(top.find("1–") != std::string::npos, "the turn picker clamps at the first turn");
+        check(top.find("turn 00") != std::string::npos, "the first turn is visible at the top");
+
+        for (int i = 0; i < 100; ++i) {
+            ui.handle_key(special(key_kind::down));
+        }
+        std::string const bottom = render_text_sized(ui, 80, 24);
+        check(bottom.find("1–") == std::string::npos, "the turn picker scrolls past the first page");
+        check(bottom.find("turn 29") != std::string::npos, "the last turn is visible at the bottom");
+
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+
+    void test_context_menu_click_maps_to_row() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind = "chain_output";
+        update.text = "hello world\nsecond line\n";
+        ui.on_update(update);
+        (void) render_text(ui);
+
+        ui.handle_key(mouse(20, 1, true, false, /*button=*/2));
+        std::string const menu               = render_text(ui);
+        int const         copy_selection_row = row_of(menu, "Copy selection");
+        int const         copy_all_row       = row_of(menu, "Copy all");
+        check(copy_selection_row >= 0 && copy_all_row >= 0, "the context menu lists its items");
+
+        ui.handle_key(mouse(25, copy_selection_row, true, false));
+        std::string const after_disabled = render_text(ui);
+        check(after_disabled.find("Copy selection") != std::string::npos,
+              "clicking a disabled item keeps the menu open");
+
+        ui.handle_key(mouse(25, copy_all_row, true, false));
+        std::string const after_enabled = render_text(ui);
+        check(after_enabled.find("Copy selection") == std::string::npos,
+              "clicking an enabled item activates it and closes the menu");
+    }
+
     void test_themes_preview_live_and_revert() {
         terminal_session term;
         term.set_size(80, 24);
@@ -2661,6 +2978,14 @@ namespace {
 
         ui.handle_key(special(key_kind::down));
         check(background() == make_theme("light").bg, "moving in the theme list previews live");
+
+        for (int i = 0; i < 20; ++i) {
+            ui.handle_key(special(key_kind::down));
+        }
+        check(background() == make_theme(all_themes().back().name).bg, "theme selection clamps at the last theme");
+        ui.handle_key(special(key_kind::down));
+        check(background() == make_theme(all_themes().back().name).bg,
+              "theme selection stays clamped at the last theme");
 
         ui.handle_key(special(key_kind::escape));
         check(background() == make_theme("midnight").bg, "Esc restores the previous theme");
@@ -2731,6 +3056,12 @@ int main() {
     test_empty_conversation_hint_and_status_bar();
     test_response_footer_renders_metadata();
     test_session_usage_updates_status_bar();
+    test_shared_list_overlay_navigation_and_rendering();
+    test_sessions_overlay_scrolls_and_clamps();
+    test_history_overlay_scrolls_and_clamps();
+    test_help_overlay_scrolls();
+    test_turn_picker_scrolls_and_clamps();
+    test_context_menu_click_maps_to_row();
     test_themes_preview_live_and_revert();
     return failures == 0 ? 0 : 1;
 }

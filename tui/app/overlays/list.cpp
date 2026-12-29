@@ -257,11 +257,15 @@ namespace dana::tui::detail {
                 }
 
                 int const label_width = append_clipped(line, row.label, label_col, label);
-                int const gap         = std::max(2, label_col - label_width + 2);
-                int const room        = std::max(0, content_width - gutter_width - label_width - gap);
-                append_spaces(line, gap, row_bg);
-                int const hint_width = append_clipped(line, row.hint, room, hint);
-                append_spaces(line, content_width - gutter_width - label_width - gap - hint_width, row_bg);
+                if (row.hint.empty()) {
+                    append_spaces(line, content_width - gutter_width - label_width, row_bg);
+                } else {
+                    int const gap  = std::max(2, label_col - label_width + 2);
+                    int const room = std::max(0, content_width - gutter_width - label_width - gap);
+                    append_spaces(line, gap, row_bg);
+                    int const hint_width = append_clipped(line, row.hint, room, hint);
+                    append_spaces(line, content_width - gutter_width - label_width - gap - hint_width, row_bg);
+                }
                 lines.push_back(std::move(line));
             }
         }
