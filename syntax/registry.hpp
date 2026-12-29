@@ -12,13 +12,15 @@
 namespace dana::syntax::detail {
 
     struct [[nodiscard]] language_entry {
+        language_id      id = language_id::none;
         std::string_view name;
         TSLanguage const* (*grammar)();
-        char const* query;
+        char const* query = nullptr;
+        char const* tags  = nullptr;
     };
 
-    // Look up a canonical language name. Returns nullptr for unknown names.
-    [[nodiscard]] language_entry const* find_language(std::string_view canonical);
+    // Look up a language by id. Returns nullptr for unknown ids.
+    [[nodiscard]] language_entry const* find_language(language_id language) noexcept;
 
 } // namespace dana::syntax::detail
 

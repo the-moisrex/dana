@@ -1,7 +1,6 @@
 #include "highlight.hpp"
 
 #include "parser.hpp"
-#include "registry.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -81,11 +80,10 @@ namespace dana::syntax {
             if (!doc.has_value()) {
                 return {};
             }
-            auto const* entry = detail::find_language(doc->language());
-            if (entry == nullptr) {
+            auto const* compiled = doc->bundled_query(query_kind::highlights);
+            if (compiled == nullptr) {
                 return {};
             }
-            auto const captures = doc->query(entry->query);
 
             struct ordered {
                 std::size_t begin;
@@ -95,15 +93,15 @@ namespace dana::syntax {
             };
 
             std::vector<ordered> spans;
-            spans.reserve(captures.size());
-            for (std::size_t index = 0; index < captures.size(); ++index) {
-                auto const& capture = captures.at(index);
-                auto const  kind    = token_kind_for_capture(capture.name);
+            std::size_t          order = 0;
+            doc->for_each_capture(*compiled, [&](query_capture const& capture) {
+                auto const kind  = token_kind_for_capture(compiled->capture_name(capture.capture_id));
+                auto const index = order++;
                 if (kind == token_kind::plain || capture.begin >= capture.end || capture.end > text.size()) {
-                    continue;
+                    return;
                 }
                 spans.push_back(ordered{.begin = capture.begin, .end = capture.end, .kind = kind, .order = index});
-            }
+            });
             std::ranges::sort(spans, [](ordered const& left, ordered const& right) {
                 if (left.begin != right.begin) {
                     return left.begin < right.begin;

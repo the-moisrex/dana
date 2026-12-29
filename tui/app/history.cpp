@@ -106,13 +106,14 @@ namespace dana::tui {
         dismiss_completions();
         overlay_ = overlay::history;
         history_query_.clear();
-        history_cursor_ = 0;
+        list_.index  = 0;
+        list_.scroll = 0;
         refresh_history_matches();
     }
 
     void app::refresh_history_matches() {
         history_matches_ = search_history(history_entries_, history_query_, history_now_ms());
-        history_cursor_  = std::clamp(history_cursor_, 0, std::max(0, static_cast<int>(history_matches_.size()) - 1));
+        list_.index      = std::clamp(list_.index, 0, std::max(0, static_cast<int>(history_matches_.size()) - 1));
     }
 
     void app::apply_history_match() {
@@ -120,7 +121,7 @@ namespace dana::tui {
             overlay_ = overlay::none;
             return;
         }
-        std::size_t const entry_index = history_matches_.at(static_cast<std::size_t>(history_cursor_));
+        std::size_t const entry_index = history_matches_.at(static_cast<std::size_t>(list_.index));
         std::string const text        = history_entries_.at(entry_index).text;
         auto const&       entries     = composer_.history();
         auto const        found       = std::ranges::find(entries, text);

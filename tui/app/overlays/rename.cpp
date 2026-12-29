@@ -1,20 +1,19 @@
 #include "../../types.hpp"
-#include "../../ui/element.hpp"
 #include "../app.hpp"
 #include "../detail/formatting.hpp"
 #include "helpers.hpp"
+#include "list.hpp"
 
 #include <algorithm>
+#include <string>
 
 namespace dana::tui {
 
     namespace {
 
         constexpr int kRenameContentWidth = 64;
-
-        constexpr int kRenamePanelWidth = 72;
-
-        constexpr int kRenamePanelHeight = 7;
+        constexpr int kRenamePanelWidth   = 72;
+        constexpr int kRenamePanelHeight  = 7;
 
     } // namespace
 
@@ -36,13 +35,15 @@ namespace dana::tui {
           1);
         content.pad_x = 1;
         content.pad_y = 1;
-
-        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
-        panel.border  = true;
-        panel.title   = "Rename session";
-        panel.st      = theme_.panel_style();
-        layout(panel, detail::centered(width, height, kRenamePanelWidth, kRenamePanelHeight));
-        paint(panel, target);
+        (void) detail::paint_panel(
+          target,
+          width,
+          height,
+          kRenamePanelWidth,
+          kRenamePanelHeight,
+          "Rename session",
+          theme_,
+          std::move(content));
     }
 
     bool app::handle_rename_key(key_event const& event) {
@@ -51,7 +52,7 @@ namespace dana::tui {
             return true;
         }
         if (event.kind == key_kind::backspace) {
-            if ((event.mods & (mod_alt | mod_ctrl)) != 0) {
+            if ((static_cast<unsigned>(event.mods) & static_cast<unsigned>(mod_alt | mod_ctrl)) != 0) {
                 rename_.backspace_word();
             } else {
                 rename_.backspace();

@@ -1,11 +1,13 @@
 #include "../../../core/fs.hpp"
 #include "../../types.hpp"
-#include "../../ui/element.hpp"
 #include "../app.hpp"
 #include "../detail/formatting.hpp"
 #include "helpers.hpp"
+#include "list.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <string>
 
 namespace dana::tui {
 
@@ -13,29 +15,26 @@ namespace dana::tui {
 
         constexpr std::size_t kShortIdLength = 12;
 
-        constexpr int kSessionsContentWidth = 64;
-
-        constexpr int kSessionsPathWidth = 28;
-
+        constexpr int kSessionsPathWidth  = 28;
         constexpr int kSessionsPanelWidth = 72;
-
-        constexpr int kSessionsPanelHeight = 20;
 
     } // namespace
 
     void app::open_sessions() {
         dismiss_completions();
         refresh_sessions();
-        overlay_       = overlay::sessions;
-        overlay_index_ = 0;
+        overlay_ = overlay::sessions;
+        list_    = {};
         if (!sessions_.empty()) {
             preview_session(sessions_.front().id);
         }
     }
 
     void app::build_sessions(screen& target, int width, int height) {
-        std::vector<std::pair<std::string, std::string>> rows;
-        rows.reserve(sessions_.size());
+        overlay_labels_.clear();
+        overlay_hints_.clear();
+        overlay_labels_.reserve(sessions_.size());
+        overlay_hints_.reserve(sessions_.size());
         for (auto const& item : sessions_) {
             std::string title = item.title;
             if (title.empty()) {
@@ -45,51 +44,31 @@ namespace dana::tui {
             if (!item.cwd.empty()) {
                 hint += " · " + fs::short_path(item.cwd, kSessionsPathWidth);
             }
-            rows.emplace_back(std::move(title), std::move(hint));
+            overlay_labels_.push_back(std::move(title));
+            overlay_hints_.push_back(std::move(hint));
         }
-        if (rows.empty()) {
-            rows.emplace_back("(no saved sessions)", "");
+        overlay_rows_.clear();
+        overlay_rows_.reserve(overlay_labels_.size());
+        for (std::size_t index = 0; index < overlay_labels_.size(); ++index) {
+            overlay_rows_.emplace_back(overlay_labels_.at(index), overlay_hints_.at(index));
         }
 
-        element content = box(
-          direction::vertical,
-          {
-            text(detail::list_lines(rows,
-                                    overlay_index_,
-                                    theme_.panel_style(),
-                                    theme_.base().with_bg(theme_.selection),
-                                    kSessionsContentWidth),
-                 0,
-                 1),
-            text({detail::make_line("Enter load · r rename · n new · Esc close", theme_.dim().with_bg(theme_.panel))},
-                 1,
-                 0),
-          },
-          0,
-          1);
-        content.pad_x = 1;
-        content.pad_y = 1;
-
-        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
-        panel.border  = true;
-        panel.title   = "Sessions";
-        panel.st      = theme_.panel_style();
-        layout(panel, detail::centered(width, height, kSessionsPanelWidth, kSessionsPanelHeight));
-        paint(panel, target);
+        detail::list_overlay options;
+        options.title       = "Sessions";
+        options.footer      = "Enter load · r rename · n new · Esc close";
+        options.empty_label = "(no saved sessions)";
+        options.rows        = overlay_rows_;
+        options.lines       = &overlay_lines_;
+        options.state       = &list_;
+        options.panel_width = kSessionsPanelWidth;
+        (void) detail::paint_list_overlay(target, width, height, options, theme_);
     }
 
     bool app::handle_sessions_key(key_event const& event) {
-        if (event.kind == key_kind::up) {
-            overlay_index_ = std::max(0, overlay_index_ - 1);
-            if (!sessions_.empty()) {
-                preview_session(sessions_.at(static_cast<std::size_t>(overlay_index_)).id);
-            }
-            return true;
-        }
-        if (event.kind == key_kind::down) {
-            overlay_index_ = std::min(std::max(0, static_cast<int>(sessions_.size()) - 1), overlay_index_ + 1);
-            if (!sessions_.empty()) {
-                preview_session(sessions_.at(static_cast<std::size_t>(overlay_index_)).id);
+        int const count = static_cast<int>(sessions_.size());
+        if (detail::list_navigate(event, count, list_, detail::list_selection::single)) {
+            if (!sessions_.empty() && list_.index >= 0 && list_.index < count) {
+                preview_session(sessions_.at(static_cast<std::size_t>(list_.index)).id);
             }
             return true;
         }
@@ -100,8 +79,8 @@ namespace dana::tui {
             return true;
         }
         if (event.kind == key_kind::character && event.ch == U'r') {
-            if (!busy_ && overlay_index_ >= 0 && std::cmp_less(overlay_index_, sessions_.size())) {
-                auto const identifier = sessions_.at(static_cast<std::size_t>(overlay_index_)).id;
+            if (!busy_ && list_.index >= 0 && std::cmp_less(list_.index, sessions_.size())) {
+                auto const identifier = sessions_.at(static_cast<std::size_t>(list_.index)).id;
                 overlay_              = overlay::none;
                 clear_preview();
                 load_session(identifier);
@@ -110,8 +89,8 @@ namespace dana::tui {
             return true;
         }
         if (event.kind == key_kind::enter) {
-            if (overlay_index_ >= 0 && std::cmp_less(overlay_index_, sessions_.size())) {
-                auto const identifier = sessions_.at(static_cast<std::size_t>(overlay_index_)).id;
+            if (list_.index >= 0 && std::cmp_less(list_.index, sessions_.size())) {
+                auto const identifier = sessions_.at(static_cast<std::size_t>(list_.index)).id;
                 overlay_              = overlay::none;
                 clear_preview();
                 load_session(identifier);

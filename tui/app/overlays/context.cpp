@@ -1,13 +1,28 @@
 #include "../../types.hpp"
-#include "../../ui/element.hpp"
 #include "../app.hpp"
 #include "../detail/formatting.hpp"
 #include "helpers.hpp"
+#include "list.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <format>
+#include <string>
 
 namespace dana::tui {
+
+    namespace {
+
+        constexpr int kContextPanelWidth    = 24;
+        constexpr int kContextRowOffset     = 2; // border (1) + vertical padding (1)
+        constexpr int kContextCopySelection = 0;
+        constexpr int kContextCopyAll       = 1;
+        constexpr int kContextClear         = 2;
+        constexpr int kContextToggleFold    = 3;
+        constexpr int kContextRevert        = 4;
+        constexpr int kContextFork          = 5;
+
+    } // namespace
 
     int app::context_turn() const {
         if (context_entry_ < 0 || std::cmp_greater_equal(context_entry_, transcript_.size())) {
@@ -38,42 +53,40 @@ namespace dana::tui {
         context_fold_    = fold_target_at(pos_y);
         context_entry_   = entry_target_at(pos_y);
         auto const items = context_items();
-        overlay_index_   = 0;
-        while (
-          std::cmp_less(overlay_index_, items.size()) && !items.at(static_cast<std::size_t>(overlay_index_)).second)
-        {
-            ++overlay_index_;
+        list_            = {};
+        while (std::cmp_less(list_.index, items.size()) && !items.at(static_cast<std::size_t>(list_.index)).second) {
+            ++list_.index;
         }
-        if (std::cmp_greater_equal(overlay_index_, items.size())) {
-            overlay_index_ = 0;
+        if (std::cmp_greater_equal(list_.index, items.size())) {
+            list_.index = 0;
         }
     }
 
     void app::activate_context_item() {
         auto const items = context_items();
-        if (overlay_index_ < 0 || std::cmp_greater_equal(overlay_index_, items.size())) {
+        if (list_.index < 0 || std::cmp_greater_equal(list_.index, items.size())) {
             return;
         }
-        if (!items.at(static_cast<std::size_t>(overlay_index_)).second) {
+        if (!items.at(static_cast<std::size_t>(list_.index)).second) {
             return;
         }
-        switch (overlay_index_) {
-            case 0: copy_selection(); break;
-            case 1: copy_all(); break;
-            case 2: clear_selection(); break;
-            case 3:
+        switch (list_.index) {
+            case kContextCopySelection: copy_selection(); break;
+            case kContextCopyAll: copy_all(); break;
+            case kContextClear: clear_selection(); break;
+            case kContextToggleFold:
                 if (context_fold_ >= 0) {
                     toggle_entry(static_cast<std::size_t>(context_fold_));
                 }
                 break;
-            case 4: {
+            case kContextRevert: {
                 int const turn = context_turn();
                 if (turn >= 0) {
                     perform_revert(static_cast<std::size_t>(turn));
                 }
                 break;
             }
-            case 5: {
+            case kContextFork: {
                 int const turn = context_turn();
                 if (turn > 0) {
                     perform_fork(static_cast<std::size_t>(turn));
@@ -86,50 +99,29 @@ namespace dana::tui {
     }
 
     void app::build_context(screen& target, int width, int height) {
-        auto const items      = context_items();
-        int const  box_width  = std::min(24, std::max(1, width));
-        int const  box_height = static_cast<int>(items.size()) + 2;
-
-        int const pos_x = std::clamp(context_x_, 0, std::max(0, width - box_width));
-        int       pos_y = context_y_;
-        if (pos_y + box_height > height) {
-            pos_y = context_y_ - box_height;
-        }
-        pos_y = std::clamp(pos_y, 0, std::max(0, height - box_height));
-
-        // Remember the painted rectangle so a click can be mapped to its rows.
-        context_x_ = pos_x;
-        context_y_ = pos_y;
-        context_w_ = box_width;
-        context_h_ = box_height;
-
-        int const                content_w = std::max(1, box_width - 2);
-        std::vector<styled_line> lines;
-        for (std::size_t index = 0; index < items.size(); ++index) {
-            style text_style = theme_.panel_style();
-            if (!items.at(index).second) {
-                text_style = theme_.dim().with_bg(theme_.panel);
-            } else if (std::cmp_equal(index, overlay_index_)) {
-                text_style = theme_.base().with_bg(theme_.selection);
-            }
-
-            std::string label = " " + items.at(index).first;
-            int const   used  = visible_width(label);
-            if (used < content_w) {
-                label.append(static_cast<std::size_t>(content_w - used), ' ');
-            }
-            styled_line line;
-            line.append(label, text_style);
-            lines.push_back(std::move(line));
+        auto const items = context_items();
+        overlay_rows_.clear();
+        overlay_rows_.reserve(items.size());
+        for (auto const& item : items) {
+            overlay_rows_.emplace_back(item.first, std::string_view{}, item.second);
         }
 
-        element content = text(std::move(lines), 0, 1);
-        element panel   = box(direction::vertical, {std::move(content)}, 0, 1);
-        panel.border    = true;
-        panel.title     = "Selection";
-        panel.st        = theme_.panel_style();
-        layout(panel, rect{.x = pos_x, .y = pos_y, .w = box_width, .h = box_height});
-        paint(panel, target);
+        detail::list_overlay options;
+        options.title       = "Selection";
+        options.rows        = overlay_rows_;
+        options.lines       = &overlay_lines_;
+        options.state       = &list_;
+        options.panel_width = kContextPanelWidth;
+        options.anchor_x    = context_x_;
+        options.anchor_y    = context_y_;
+        options.placement   = detail::list_placement::anchored;
+        options.show_footer = false;
+        options.show_marker = false;
+        rect const area     = detail::paint_list_overlay(target, width, height, options, theme_);
+        context_x_          = area.x;
+        context_y_          = area.y;
+        context_w_          = area.w;
+        context_h_          = area.h;
     }
 
     bool app::handle_context_key(key_event const& event) {
@@ -146,9 +138,9 @@ namespace dana::tui {
                 bool const inside = mouse.x >= context_x_ && mouse.x < context_x_ + context_w_ &&
                                     mouse.y >= context_y_ && mouse.y < context_y_ + context_h_;
                 if (inside) {
-                    int const row = mouse.y - context_y_ - 1;
+                    int const row = mouse.y - context_y_ - kContextRowOffset;
                     if (row >= 0 && std::cmp_less(row, context_items().size())) {
-                        overlay_index_ = row;
+                        list_.index = row;
                         activate_context_item();
                     }
                 } else {
@@ -158,12 +150,7 @@ namespace dana::tui {
             return true;
         }
         int const count = static_cast<int>(context_items().size());
-        if (event.kind == key_kind::up) {
-            overlay_index_ = std::max(0, overlay_index_ - 1);
-            return true;
-        }
-        if (event.kind == key_kind::down) {
-            overlay_index_ = std::min(std::max(0, count - 1), overlay_index_ + 1);
+        if (detail::list_navigate(event, count, list_, detail::list_selection::single)) {
             return true;
         }
         if (event.kind == key_kind::enter) {

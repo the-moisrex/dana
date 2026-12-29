@@ -295,7 +295,7 @@ namespace dana::tui {
         permission_     = request;
         has_permission_ = true;
         overlay_        = overlay::permission;
-        overlay_index_  = 0;
+        list_           = {};
     }
 
     void app::on_prompt_done(bool success, std::string const& reason, std::string const& error) {

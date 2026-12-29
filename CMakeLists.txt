@@ -163,6 +163,7 @@ add_library(dana_lib SHARED
         syntax/language.cpp
         syntax/highlight.cpp
         syntax/parser.cpp
+        syntax/symbols.cpp
         runtime/access.cpp
         runtime/agent.cpp
         runtime/alias.cpp

@@ -115,8 +115,17 @@ namespace {
         auto const doc = syntax::document::parse("cpp", "int answer = 42;");
         check.expect(doc.has_value(), "the shared document wrapper parses cpp");
         if (doc.has_value()) {
-            auto const captures = doc->query("(number_literal) @number");
-            check.expect(!captures.empty() && captures.front().name == "number", "document queries return captures");
+            auto const compiled = doc->compile_query("(number_literal) @number");
+            check.expect(compiled.has_value(), "document compiles queries");
+            if (compiled.has_value()) {
+                bool found = false;
+                doc->for_each_capture(*compiled, [&](syntax::query_capture const& capture) {
+                    if (compiled->capture_name(capture.capture_id) == "number") {
+                        found = true;
+                    }
+                });
+                check.expect(found, "document queries return captures");
+            }
         }
     }
 

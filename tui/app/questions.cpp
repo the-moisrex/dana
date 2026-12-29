@@ -8,7 +8,7 @@ namespace dana::tui {
         has_question_    = true;
         overlay_         = overlay::question;
         question_index_  = 0;
-        question_cursor_ = 0;
+        list_            = {};
         question_typing_ = false;
         question_input_.clear();
         question_selected_.assign(request.items.size(), {});
@@ -51,7 +51,7 @@ namespace dana::tui {
         question_typing_ = false;
         question_input_.clear();
         ++question_index_;
-        question_cursor_ = 0;
+        list_ = {};
         if (std::cmp_greater_equal(question_index_, question_.items.size())) {
             submit_question();
         }

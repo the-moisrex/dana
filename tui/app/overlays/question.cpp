@@ -1,20 +1,18 @@
 #include "../../types.hpp"
-#include "../../ui/element.hpp"
 #include "../app.hpp"
 #include "../detail/formatting.hpp"
 #include "helpers.hpp"
+#include "list.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <string>
 
 namespace dana::tui {
 
     namespace {
 
-        constexpr int kQuestionContentWidth = 56;
-
-        constexpr int kQuestionPanelWidth = 64;
-
-        constexpr int kQuestionPanelHeight = 20;
+        constexpr int kQuestionPanelWidth = 72;
 
     } // namespace
 
@@ -25,48 +23,54 @@ namespace dana::tui {
         auto const& item   = question_.items.at(static_cast<std::size_t>(question_index_));
         auto const& chosen = question_selected_.at(static_cast<std::size_t>(question_index_));
 
-        std::vector<styled_line> header;
-        header.push_back(
+        overlay_header_.clear();
+        overlay_header_.push_back(
           detail::make_line(item.header.empty() ? "Question" : item.header,
                             theme_.base().with_fg(theme_.tool).with_attrs(attr_bold).with_bg(theme_.panel)));
-        header.push_back(detail::make_line(item.question, theme_.base().with_bg(theme_.panel)));
+        overlay_header_.push_back(detail::make_line(item.question, theme_.base().with_bg(theme_.panel)));
 
-        std::vector<std::pair<std::string, std::string>> rows;
+        overlay_labels_.clear();
+        overlay_hints_.clear();
+        overlay_labels_.reserve(item.options.size() + 2);
+        overlay_hints_.reserve(item.options.size() + 2);
         for (auto const& option : item.options) {
             std::string label = option.label;
             if (item.multiple) {
                 bool const enabled = std::ranges::find(chosen, option.label) != chosen.end();
                 label.insert(0, enabled ? "[x] " : "[ ] ");
             }
-            rows.emplace_back(std::move(label), option.description);
+            overlay_labels_.push_back(std::move(label));
+            overlay_hints_.push_back(option.description);
         }
         if (item.multiple) {
-            rows.emplace_back("Done", "confirm the selection");
+            overlay_labels_.emplace_back("Done");
+            overlay_hints_.emplace_back("confirm the selection");
         }
-        rows.emplace_back("Type your own answer", "free-form text");
+        overlay_labels_.emplace_back("Type your own answer");
+        overlay_hints_.emplace_back("free-form text");
 
-        std::vector<styled_line> body = detail::list_lines(
-          rows,
-          question_cursor_,
-          theme_.panel_style(),
-          theme_.base().with_bg(theme_.selection),
-          kQuestionContentWidth);
+        overlay_rows_.clear();
+        overlay_rows_.reserve(overlay_labels_.size());
+        for (std::size_t index = 0; index < overlay_labels_.size(); ++index) {
+            overlay_rows_.emplace_back(overlay_labels_.at(index), overlay_hints_.at(index));
+        }
+
+        overlay_trailing_.clear();
         if (question_typing_) {
-            body.push_back(
+            overlay_trailing_.push_back(
               detail::make_line("answer: " + question_input_.text() + "_", theme_.base().with_bg(theme_.panel)));
         }
-        body.push_back(detail::make_line("Enter select · Esc cancel", theme_.dim().with_bg(theme_.panel)));
 
-        element content = box(direction::vertical, {text(header, 0, 0), text(body, 0, 1)}, 0, 1);
-        content.pad_x   = 1;
-        content.pad_y   = 1;
-
-        element panel = box(direction::vertical, {std::move(content)}, 0, 1);
-        panel.border  = true;
-        panel.title   = "Question";
-        panel.st      = theme_.panel_style();
-        layout(panel, detail::centered(width, height, kQuestionPanelWidth, kQuestionPanelHeight));
-        paint(panel, target);
+        detail::list_overlay options;
+        options.title       = "Question";
+        options.footer      = "Enter select · Esc cancel";
+        options.rows        = overlay_rows_;
+        options.header      = overlay_header_;
+        options.trailing    = overlay_trailing_;
+        options.lines       = &overlay_lines_;
+        options.state       = &list_;
+        options.panel_width = kQuestionPanelWidth;
+        (void) detail::paint_list_overlay(target, width, height, options, theme_);
     }
 
     bool app::handle_question_key(key_event const& event) {
@@ -85,7 +89,7 @@ namespace dana::tui {
                 return true;
             }
             if (event.kind == key_kind::backspace) {
-                if ((event.mods & (mod_alt | mod_ctrl)) != 0) {
+                if ((static_cast<unsigned>(event.mods) & static_cast<unsigned>(mod_alt | mod_ctrl)) != 0) {
                     (void) question_input_.backspace_word();
                 } else {
                     (void) question_input_.backspace();
@@ -115,16 +119,11 @@ namespace dana::tui {
             return true;
         }
 
-        if (event.kind == key_kind::up) {
-            question_cursor_ = std::max(0, question_cursor_ - 1);
-            return true;
-        }
-        if (event.kind == key_kind::down) {
-            question_cursor_ = std::min(rows - 1, question_cursor_ + 1);
+        if (detail::list_navigate(event, rows, list_, detail::list_selection::single)) {
             return true;
         }
         if (event.kind == key_kind::enter) {
-            answer_question_option(question_cursor_);
+            answer_question_option(list_.index);
             return true;
         }
         return true;

@@ -12,6 +12,7 @@
 #include "../ui/history.hpp"
 #include "../ui/input.hpp"
 #include "../ui/theme.hpp"
+#include "overlays/list.hpp"
 #include "types.hpp"
 
 #include <chrono>
@@ -368,6 +369,16 @@ namespace dana::tui {
         std::vector<std::size_t>   history_matches_;
         std::vector<history_entry> history_entries_;
 
+        // Shared overlay-list scratch: owned dynamic row text plus views and
+        // painted lines, reused across frames to avoid per-frame allocations.
+        detail::list_state            list_;
+        std::vector<std::string>      overlay_labels_;
+        std::vector<std::string>      overlay_hints_;
+        std::vector<detail::list_row> overlay_rows_;
+        std::vector<styled_line>      overlay_lines_;
+        std::vector<styled_line>      overlay_header_;
+        std::vector<styled_line>      overlay_trailing_;
+
         std::string preview_id_;
         std::string preview_title_;
         std::string preview_provider_;
@@ -416,11 +427,7 @@ namespace dana::tui {
         int tab_bar_y_             = -1;
         int tab_first_             = 0;
         int completion_index_      = 0;
-        int palette_index_         = 0;
-        int palette_visible_       = 10;
-        int overlay_index_         = 0;
         int question_index_        = 0;
-        int question_cursor_       = 0;
         int agent_index_           = 0;
         int git_refresh_in_        = 0;
         int scroll_                = 0;
@@ -442,7 +449,6 @@ namespace dana::tui {
         int context_y_             = 0;
         int context_w_             = 0;
         int context_h_             = 0;
-        int history_cursor_        = 0;
 
         bool preview_active_ = false;
         bool needs_resume_   = false;

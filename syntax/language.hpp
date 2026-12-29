@@ -5,6 +5,7 @@
 // tree-sitter tooling layer. This module has no dependency on the TUI or the
 // engine's tool runtime.
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -30,6 +31,30 @@ namespace dana::syntax {
         added,
         removed,
     };
+
+    enum class [[nodiscard]] language_id : std::uint8_t {
+        none = 0,
+        c,
+        cpp,
+        python,
+        javascript,
+        json,
+        bash,
+        rust,
+        go,
+        diff,
+        yaml,
+        count,
+    };
+
+    [[nodiscard]] constexpr std::size_t language_count() noexcept {
+        return static_cast<std::size_t>(language_id::count);
+    }
+
+    // Resolve a name or alias to a stable language id. Returns language_id::none
+    // when nothing matches.
+    [[nodiscard]] language_id      language_id_for_name(std::string_view name);
+    [[nodiscard]] std::string_view language_name(language_id language) noexcept;
 
     // Resolve a fence info string, file path, or content sample to a canonical
     // bundled language name. Returns an empty string when nothing matches.

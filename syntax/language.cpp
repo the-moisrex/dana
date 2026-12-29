@@ -54,6 +54,7 @@ namespace dana::syntax {
         constexpr std::array<std::string_view, 2> kExtYaml   = {"yaml"sv, "yml"sv};
 
         struct language_def {
+            language_id                       id;
             std::string_view                  name;
             std::span<std::string_view const> aliases;
             std::span<std::string_view const> extensions;
@@ -68,6 +69,7 @@ namespace dana::syntax {
 
         constexpr std::array<language_def, 10> kLanguages = {
           language_def{
+                       .id         = language_id::c,
                        .name       = "c",
                        .aliases    = span_of(kAliasesC),
                        .extensions = span_of(kExtC),
@@ -75,6 +77,7 @@ namespace dana::syntax {
                        .query      = query_c,
                        },
           language_def{
+                       .id         = language_id::cpp,
                        .name       = "cpp",
                        .aliases    = span_of(kAliasesCpp),
                        .extensions = span_of(kExtCpp),
@@ -82,6 +85,7 @@ namespace dana::syntax {
                        .query      = query_cpp,
                        },
           language_def{
+                       .id         = language_id::python,
                        .name       = "python",
                        .aliases    = span_of(kAliasesPython),
                        .extensions = span_of(kExtPython),
@@ -89,6 +93,7 @@ namespace dana::syntax {
                        .query      = query_python,
                        },
           language_def{
+                       .id         = language_id::javascript,
                        .name       = "javascript",
                        .aliases    = span_of(kAliasesJs),
                        .extensions = span_of(kExtJs),
@@ -96,6 +101,7 @@ namespace dana::syntax {
                        .query      = query_javascript,
                        },
           language_def{
+                       .id         = language_id::json,
                        .name       = "json",
                        .aliases    = span_of(kAliasesJson),
                        .extensions = span_of(kExtJson),
@@ -103,6 +109,7 @@ namespace dana::syntax {
                        .query      = query_json,
                        },
           language_def{
+                       .id         = language_id::bash,
                        .name       = "bash",
                        .aliases    = span_of(kAliasesBash),
                        .extensions = span_of(kExtBash),
@@ -110,6 +117,7 @@ namespace dana::syntax {
                        .query      = query_bash,
                        },
           language_def{
+                       .id         = language_id::rust,
                        .name       = "rust",
                        .aliases    = span_of(kAliasesRust),
                        .extensions = span_of(kExtRust),
@@ -117,6 +125,7 @@ namespace dana::syntax {
                        .query      = query_rust,
                        },
           language_def{
+                       .id         = language_id::go,
                        .name       = "go",
                        .aliases    = span_of(kAliasesGo),
                        .extensions = span_of(kExtGo),
@@ -124,6 +133,7 @@ namespace dana::syntax {
                        .query      = query_go,
                        },
           language_def{
+                       .id         = language_id::diff,
                        .name       = "diff",
                        .aliases    = span_of(kAliasesDiff),
                        .extensions = span_of(kExtDiff),
@@ -131,6 +141,7 @@ namespace dana::syntax {
                        .query      = query_diff,
                        },
           language_def{
+                       .id         = language_id::yaml,
                        .name       = "yaml",
                        .aliases    = span_of(kAliasesYaml),
                        .extensions = span_of(kExtYaml),
@@ -178,16 +189,76 @@ namespace dana::syntax {
         }
 
         constexpr std::array<detail::language_entry, 10> kEntries = {
-          detail::language_entry{         .name = "c",          .grammar = tree_sitter_c,          .query = query_c},
-          detail::language_entry{       .name = "cpp",        .grammar = tree_sitter_cpp,        .query = query_cpp},
-          detail::language_entry{    .name = "python",     .grammar = tree_sitter_python,     .query = query_python},
-          detail::language_entry{.name = "javascript", .grammar = tree_sitter_javascript, .query = query_javascript},
-          detail::language_entry{      .name = "json",       .grammar = tree_sitter_json,       .query = query_json},
-          detail::language_entry{      .name = "bash",       .grammar = tree_sitter_bash,       .query = query_bash},
-          detail::language_entry{      .name = "rust",       .grammar = tree_sitter_rust,       .query = query_rust},
-          detail::language_entry{        .name = "go",         .grammar = tree_sitter_go,         .query = query_go},
-          detail::language_entry{      .name = "diff",       .grammar = tree_sitter_diff,       .query = query_diff},
-          detail::language_entry{      .name = "yaml",       .grammar = tree_sitter_yaml,       .query = query_yaml},
+          detail::language_entry{
+                                 .id      = language_id::c,
+                                 .name    = "c",
+                                 .grammar = tree_sitter_c,
+                                 .query   = query_c,
+                                 .tags    = tags_c,
+                                 },
+          detail::language_entry{
+                                 .id      = language_id::cpp,
+                                 .name    = "cpp",
+                                 .grammar = tree_sitter_cpp,
+                                 .query   = query_cpp,
+                                 .tags    = tags_cpp,
+                                 },
+          detail::language_entry{
+                                 .id      = language_id::python,
+                                 .name    = "python",
+                                 .grammar = tree_sitter_python,
+                                 .query   = query_python,
+                                 .tags    = tags_python,
+                                 },
+          detail::language_entry{
+                                 .id      = language_id::javascript,
+                                 .name    = "javascript",
+                                 .grammar = tree_sitter_javascript,
+                                 .query   = query_javascript,
+                                 .tags    = tags_javascript,
+                                 },
+          detail::language_entry{
+                                 .id      = language_id::json,
+                                 .name    = "json",
+                                 .grammar = tree_sitter_json,
+                                 .query   = query_json,
+                                 .tags    = tags_json,
+                                 },
+          detail::language_entry{
+                                 .id      = language_id::bash,
+                                 .name    = "bash",
+                                 .grammar = tree_sitter_bash,
+                                 .query   = query_bash,
+                                 .tags    = tags_bash,
+                                 },
+          detail::language_entry{
+                                 .id      = language_id::rust,
+                                 .name    = "rust",
+                                 .grammar = tree_sitter_rust,
+                                 .query   = query_rust,
+                                 .tags    = tags_rust,
+                                 },
+          detail::language_entry{
+                                 .id      = language_id::go,
+                                 .name    = "go",
+                                 .grammar = tree_sitter_go,
+                                 .query   = query_go,
+                                 .tags    = tags_go,
+                                 },
+          detail::language_entry{
+                                 .id      = language_id::diff,
+                                 .name    = "diff",
+                                 .grammar = tree_sitter_diff,
+                                 .query   = query_diff,
+                                 .tags    = tags_diff,
+                                 },
+          detail::language_entry{
+                                 .id      = language_id::yaml,
+                                 .name    = "yaml",
+                                 .grammar = tree_sitter_yaml,
+                                 .query   = query_yaml,
+                                 .tags    = tags_yaml,
+                                 },
         };
 
         language_def const* resolve_def(std::string_view name) noexcept {
@@ -216,16 +287,35 @@ namespace dana::syntax {
 
     } // namespace
 
-    std::string canonical_language(std::string_view name) {
+    language_id language_id_for_name(std::string_view name) {
         auto const token = first_token(lower_trim(name));
         if (auto const* def = resolve_def(token); def != nullptr) {
-            return std::string(def->name);
+            return def->id;
         }
-        return {};
+        return language_id::none;
+    }
+
+    std::string_view language_name(language_id language) noexcept {
+        if (language == language_id::none || language == language_id::count) {
+            return {};
+        }
+        auto const index = static_cast<std::size_t>(language) - 1;
+        if (index >= kLanguages.size()) {
+            return {};
+        }
+        return kLanguages.at(index).name;
+    }
+
+    std::string canonical_language(std::string_view name) {
+        auto const language = language_id_for_name(name);
+        if (language == language_id::none) {
+            return {};
+        }
+        return std::string(language_name(language));
     }
 
     bool is_supported_language(std::string_view name) {
-        return resolve_def(first_token(lower_trim(name))) != nullptr;
+        return language_id_for_name(name) != language_id::none;
     }
 
     std::string language_for_fence(std::string_view info) {
@@ -276,14 +366,21 @@ namespace dana::syntax {
 
     namespace detail {
 
-        language_entry const* find_language(std::string_view canonical) {
-            if (canonical == "cpp") {
-                static std::string const    combined = std::string(query_c) + "\n" + query_cpp;
-                static language_entry const entry{.name = "cpp", .grammar = tree_sitter_cpp, .query = combined.c_str()};
+        language_entry const* find_language(language_id language) noexcept {
+            if (language == language_id::cpp) {
+                static std::string const    combined_query = std::string(query_c) + "\n" + query_cpp;
+                static std::string const    combined_tags  = std::string(tags_c) + "\n" + tags_cpp;
+                static language_entry const entry{
+                  .id      = language_id::cpp,
+                  .name    = "cpp",
+                  .grammar = tree_sitter_cpp,
+                  .query   = combined_query.c_str(),
+                  .tags    = combined_tags.c_str(),
+                };
                 return &entry;
             }
             for (auto const& entry : kEntries) {
-                if (entry.name == canonical) {
+                if (entry.id == language) {
                     return &entry;
                 }
             }
