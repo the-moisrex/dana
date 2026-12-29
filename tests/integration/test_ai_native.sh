@@ -294,10 +294,13 @@ PY
 # result. A new process with -c must replay them, not lose the turn or re-run it.
 db="$PROMPT_STATE_DIR/dana.db"
 [[ -s "$db" ]] || fail "native loop did not persist conversation state"
-state_data=$(sqlite3 "$db" "SELECT data FROM ai_conversation WHERE provider='openai' AND scope='global' AND kind='conversation';")
+state_data=$(sqlite3 "$db" "SELECT metadata FROM session WHERE id='ai/openai/global';")
 [[ -n "$state_data" ]] || fail "native loop did not persist conversation state"
-[[ $state_data == *'"messages"'* ]] || fail "state has no structured transcript: $state_data"
-[[ $state_data == *'"tool_call_id":"call_1"'* ]] || fail "state lost the tool result: $state_data"
+[[ $state_data == *'"provider_state"'* ]] || fail "state has no provider metadata: $state_data"
+state_messages=$(sqlite3 "$db" "SELECT data FROM message WHERE session_id='ai/openai/global' ORDER BY seq;")
+[[ $state_messages == *'"tool_call_id":"call_1"'* ]] || fail "state lost the tool result: $state_messages"
+legacy=$(sqlite3 "$db" "SELECT name FROM sqlite_master WHERE type='table' AND name='ai_conversation';")
+[[ -z $legacy ]] || fail "ai_conversation table should be retired"
 : >"$tmp/bodies.log"
 resumed=$(printf 'continue' | "$prompt" .note "continue" .ai.openai.build \
     --base-url "$base" --api-key test -m stub-model --no-thinking --max-turns 2 -c 2>"$tmp/resume.err")

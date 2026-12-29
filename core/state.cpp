@@ -382,16 +382,6 @@ CREATE TABLE IF NOT EXISTS stash (
   UNIQUE (scope, name)
 );
 
-CREATE TABLE IF NOT EXISTS ai_conversation (
-  provider TEXT NOT NULL,
-  scope TEXT NOT NULL,
-  kind TEXT NOT NULL,
-  data TEXT NOT NULL,
-  time_created INTEGER NOT NULL,
-  time_updated INTEGER NOT NULL,
-  PRIMARY KEY (provider, scope, kind)
-);
-
 CREATE TABLE IF NOT EXISTS workspace (
   directory TEXT PRIMARY KEY,
   open TEXT NOT NULL,
@@ -419,12 +409,15 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
 )SQL";
 
         bool migrate_locked(std::string& error) {
-            statement version;
-            if (!version.prepare("PRAGMA user_version") || !version.step()) {
-                error = "state: could not read the schema version: " + sqlite_error();
-                return false;
+            std::int64_t version_value = 0;
+            {
+                statement version;
+                if (!version.prepare("PRAGMA user_version") || !version.step()) {
+                    error = "state: could not read the schema version: " + sqlite_error();
+                    return false;
+                }
+                version_value = column_int(version.ptr, 0);
             }
-            auto const version_value = column_int(version.ptr, 0);
             if (version_value < 1) {
                 if (!exec_locked(kSchemaV1)) {
                     error = "state: could not create the schema: " + sqlite_error();
@@ -459,6 +452,153 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
                     return false;
                 }
                 if (!exec_locked("PRAGMA user_version = 3")) {
+                    error = "state: could not record the schema version: " + sqlite_error();
+                    return false;
+                }
+            }
+            if (version_value < 4) {
+                // Saved AI conversations move from their own table into the
+                // unified session/message store. Seed the default project first
+                // so migrated sessions satisfy the foreign key.
+                if (!exec_locked("INSERT OR IGNORE INTO project(id, worktree, vcs, name, time_created, time_updated) "
+                                 "VALUES ('default', '', NULL, 'default', 0, 0)"))
+                {
+                    error = "state: could not seed the default project: " + sqlite_error();
+                    return false;
+                }
+                bool has_table = false;
+                {
+                    statement exists;
+                    if (
+                      exists.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ai_conversation'") &&
+                      exists.step())
+                    {
+                        has_table = true;
+                    }
+                }
+                if (has_table) {
+                    struct legacy_row {
+                        std::string  provider;
+                        std::string  scope;
+                        std::string  kind;
+                        std::string  data;
+                        std::int64_t created = 0;
+                        std::int64_t updated = 0;
+                    };
+
+                    std::vector<legacy_row> legacy;
+                    {
+                        statement rows;
+                        if (!rows.prepare("SELECT provider, scope, kind, data, time_created, time_updated "
+                                          "FROM ai_conversation"))
+                        {
+                            error = "state: could not read saved AI conversations: " + sqlite_error();
+                            return false;
+                        }
+                        while (rows.step()) {
+                            legacy.push_back(legacy_row{
+                              .provider = column_text(rows.ptr, 0),
+                              .scope    = column_text(rows.ptr, 1),
+                              .kind     = column_text(rows.ptr, 2),
+                              .data     = column_text(rows.ptr, 3),
+                              .created  = column_int(rows.ptr, 4),
+                              .updated  = column_int(rows.ptr, 5),
+                            });
+                        }
+                    }
+                    for (auto const& row : legacy) {
+                        json data = json::parse(row.data, nullptr, false);
+                        if (data.is_discarded() || !data.is_object()) {
+                            continue;
+                        }
+                        if (row.provider == "debate") {
+                            // Keep the legacy participant payload in metadata;
+                            // the reader understands both this and the newer
+                            // provider-session-backed form.
+                            session_record session;
+                            session.id           = "ai/debate/" + row.kind;
+                            session.kind         = "ai-debate";
+                            session.provider     = "debate";
+                            session.metadata     = data.dump();
+                            session.time_created = row.created;
+                            session.time_updated = row.updated;
+                            if (!create_session(session, error)) {
+                                return false;
+                            }
+                            continue;
+                        }
+                        json history =
+                          data.contains("history") && data["history"].is_array() ? data["history"] : json::array();
+                        json messages =
+                          data.contains("messages") && data["messages"].is_array() ? data["messages"] : json::array();
+                        bool const structured = !messages.empty();
+                        auto const now        = now_seconds();
+
+                        session_record session;
+                        session.id           = "ai/" + row.provider + "/" + row.scope;
+                        session.kind         = "ai";
+                        session.provider     = row.provider;
+                        session.model        = data.value("model", "");
+                        session.time_created = row.created;
+                        session.time_updated = row.updated;
+                        json metadata{
+                          {"provider", row.provider},
+                          {"scope", row.scope},
+                          {"transcript", structured ? "messages" : "history"},
+                          {
+                           "provider_state", {
+                              {"conversation_id", data.value("conversation_id", "")},
+                              {"resume", data.contains("resume") ? data["resume"] : json::object()},
+                              {"catalog", data.value("catalog", "")},
+                              {"updated", data.value("updated", static_cast<double>(row.updated))},
+                            }, },
+                        };
+                        session.metadata = metadata.dump();
+                        if (!create_session(session, error)) {
+                            return false;
+                        }
+
+                        std::vector<message_record> rows;
+                        json const&                 source = structured ? messages : history;
+                        std::size_t                 index  = 0;
+                        for (auto const& entry : source) {
+                            if (!entry.is_object()) {
+                                continue;
+                            }
+                            message_record message;
+                            message.id         = session.id + "-m" + std::to_string(index);
+                            message.session_id = session.id;
+                            message.role       = entry.value("role", "");
+                            message.seq        = static_cast<std::int64_t>(index);
+                            if (structured) {
+                                message.data = entry.dump();
+                            } else {
+                                json payload{
+                                  {"text", entry.value("text", "")},
+                                };
+                                if (entry.contains("kind")) {
+                                    payload["kind"] = entry["kind"];
+                                }
+                                if (entry.contains("context")) {
+                                    payload["context"] = entry["context"];
+                                }
+                                message.data = payload.dump();
+                            }
+                            message.time_created = row.updated == 0 ? now : row.updated;
+                            message.time_updated = message.time_created;
+                            rows.push_back(std::move(message));
+                            ++index;
+                        }
+                        if (!replace_messages(session.id, rows, error)) {
+                            return false;
+                        }
+                    }
+                    if (!exec_locked("DROP TABLE IF EXISTS ai_conversation")) {
+                        error = "state: could not retire the ai_conversation table: " + sqlite_error();
+                        return false;
+                    }
+                }
+                if (!exec_locked("PRAGMA user_version = 4")) {
                     error = "state: could not record the schema version: " + sqlite_error();
                     return false;
                 }
@@ -1648,70 +1788,6 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               bind_text(stmt.ptr, 5, *updated);
               bind_int(stmt.ptr, 6, now);
               bind_int(stmt.ptr, 7, now);
-              return stmt.done();
-          },
-          error);
-    }
-
-    // ---- AI conversation state --------------------------------------------
-
-    std::optional<std::string>
-    ai_get(std::string_view provider, std::string_view scope, std::string_view kind, std::string& error) {
-        std::optional<std::string> out;
-        (void) with_read(
-          [&] {
-              statement stmt;
-              if (!stmt.prepare("SELECT data FROM ai_conversation WHERE provider = ? AND scope = ? AND kind = ?")) {
-                  return false;
-              }
-              bind_text(stmt.ptr, 1, provider);
-              bind_text(stmt.ptr, 2, scope);
-              bind_text(stmt.ptr, 3, kind);
-              if (stmt.step()) {
-                  out = column_text(stmt.ptr, 0);
-              }
-              return true;
-          },
-          error);
-        return out;
-    }
-
-    bool ai_set(std::string_view provider,
-                std::string_view scope,
-                std::string_view kind,
-                std::string_view data,
-                std::string&     error) {
-        return with_write(
-          [&] {
-              statement stmt;
-              if (!stmt.prepare("INSERT INTO ai_conversation (provider, scope, kind, data, time_created, time_updated) "
-                                "VALUES (?,?,?,?,?,?) ON CONFLICT(provider, scope, kind) DO UPDATE SET "
-                                "data=excluded.data, time_updated=excluded.time_updated"))
-              {
-                  return false;
-              }
-              auto const now = now_seconds();
-              bind_text(stmt.ptr, 1, provider);
-              bind_text(stmt.ptr, 2, scope);
-              bind_text(stmt.ptr, 3, kind);
-              bind_text(stmt.ptr, 4, data);
-              bind_int(stmt.ptr, 5, now);
-              bind_int(stmt.ptr, 6, now);
-              return stmt.done();
-          },
-          error);
-    }
-
-    bool ai_remove(std::string_view provider, std::string_view scope, std::string_view kind, std::string& error) {
-        return with_write(
-          [&] {
-              statement stmt;
-              if (!stmt.prepare("DELETE FROM ai_conversation WHERE provider = ? AND scope = ? AND kind = ?")) {
-                  return false;
-              }
-              bind_text(stmt.ptr, 1, provider);
-              bind_text(stmt.ptr, 2, scope);
-              bind_text(stmt.ptr, 3, kind);
               return stmt.done();
           },
           error);

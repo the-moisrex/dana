@@ -1,10 +1,14 @@
 #pragma once
 
 // Saved conversations for -c / -i / --reply. Every provider keeps the id of
-// its most recent conversation (plus an opaque resume object) and a trimmed
-// transcript in the unified dana.db store (core/state), under the
-// `ai_conversation` table. The same record is mirrored per terminal scope, and
-// a key/value entry names the provider that talked most recently there.
+// its most recent conversation (plus an opaque resume object) and the full
+// transcript in the unified dana.db store (core/state): each provider/scope is
+// a session of kind "ai" whose metadata carries the provider resume state and
+// whose message rows are the canonical transcript. The same record is mirrored
+// per terminal scope, and a key/value entry names the provider that talked most
+// recently there.
+//
+// The transcript is stored unbounded; replay/render code applies its own caps.
 
 #include "../core/strings.hpp"
 
@@ -17,11 +21,12 @@
 
 namespace dana::ai::state {
 
-    /// How many transcript entries to keep alongside the id.
+    /// Legacy replay cap for text history. Persistence keeps the whole
+    /// transcript; callers that replay a bounded window use this.
     inline constexpr std::size_t kMaxHistory = 20;
 
-    /// How many structured (API) messages to keep. A turn is two or three
-    /// messages (user, assistant, tool), so this is roughly kMaxHistory turns.
+    /// Legacy replay cap for structured API messages. Persistence keeps the
+    /// whole transcript; callers that replay a bounded window use this.
     inline constexpr std::size_t kMaxMessages = 60;
 
     /// A saved conversation older than this is ignored by --continue.

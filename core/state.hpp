@@ -281,19 +281,6 @@ namespace dana::state {
       std::function<std::optional<std::string>(std::string const*)> const& fn,
       std::string&                                                         error);
 
-    // ---- AI conversation state --------------------------------------------
-
-    [[nodiscard]] std::optional<std::string>
-    ai_get(std::string_view provider, std::string_view scope, std::string_view kind, std::string& error);
-    [[nodiscard]] bool ai_set(
-      std::string_view provider,
-      std::string_view scope,
-      std::string_view kind,
-      std::string_view data,
-      std::string&     error);
-    [[nodiscard]] bool
-    ai_remove(std::string_view provider, std::string_view scope, std::string_view kind, std::string& error);
-
     // ---- maintenance -------------------------------------------------------
 
     // Delete sessions updated before `cutoff` (0 = no time limit), keeping the

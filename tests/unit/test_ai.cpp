@@ -1,7 +1,9 @@
 // The native AI engine's foundations: prompt-file policy, state records, key
 // masking, attachments, the HTTP/SSE transport and the provider registry.
 
+#include "../../ai/conversation_store.hpp"
 #include "../../ai/files.hpp"
+#include "../../ai/handoff.hpp"
 #include "../../ai/history.hpp"
 #include "../../ai/http.hpp"
 #include "../../ai/keys.hpp"
@@ -132,6 +134,37 @@ namespace {
         auto const terminal = state::load_terminal("openrouter", "scope-test");
         check(terminal.has_value(), "state terminal mirror");
         check_equal(terminal->conversation_id, "conv-1", "state terminal id");
+
+        // Saving must keep the whole transcript; bounds belong at replay time.
+        state::conversation_record long_record;
+        long_record.conversation_id = "conv-long";
+        long_record.model           = "model-long";
+        for (int i = 0; i < 45; ++i) {
+            long_record.history.push_back({
+              {"role", i % 2 == 0 ? "user" : "assistant"},
+              {"text",    "history-" + std::to_string(i)},
+            });
+        }
+        std::ignore            = state::save("openrouter", long_record, "scope-test");
+        auto const long_loaded = state::load("openrouter");
+        check(long_loaded.has_value(), "long state load");
+        check(long_loaded->history.size() == 45, "state keeps full history beyond kMaxHistory");
+        check_equal(long_loaded->history.front().value("text", ""), "history-0", "state keeps oldest history entry");
+
+        state::conversation_record long_messages;
+        long_messages.conversation_id = "conv-long-messages";
+        long_messages.model           = "model-long";
+        for (int i = 0; i < 95; ++i) {
+            long_messages.messages.push_back({
+              {   "role",                         "user"},
+              {"content", "message-" + std::to_string(i)},
+            });
+        }
+        std::ignore                = state::save("openrouter", long_messages, "scope-test");
+        auto const messages_loaded = state::load("openrouter");
+        check(messages_loaded.has_value(), "long messages load");
+        check(messages_loaded->messages.size() == 95, "state keeps full messages beyond kMaxMessages");
+        check_equal(messages_loaded->messages.back().value("content", ""), "message-94", "state keeps newest message");
 
         state::clear("openrouter", "scope-test");
         check(!state::load("openrouter").has_value(), "state clear global");
@@ -381,6 +414,90 @@ namespace {
         int         port_   = 0;
         std::thread thread_;
     };
+
+    void test_handoff() {
+        using namespace dana::ai;
+        using namespace dana::ai::conversation_store;
+
+        // History normalization keeps only user/assistant turns with text.
+        auto const history      = nlohmann::json::array({
+          {     {"role", "user"},   {"text", "hello"}},
+          {   {"role", "system"}, {"text", "ignored"}},
+          {{"role", "assistant"},      {"text", "hi"}},
+          {{"role", "assistant"},        {"text", ""}},
+        });
+        auto const from_history = turns_from_history(history);
+        check(from_history.size() == 2, "history normalization skips system and empty");
+        check(from_history[0].role == "user" && from_history[0].text == "hello", "history user turn");
+        check(from_history[1].role == "assistant" && from_history[1].text == "hi", "history assistant turn");
+
+        // Structured transcripts flatten content parts and skip tool messages.
+        auto const messages      = nlohmann::json::array({
+          {   {"role", "system"},               {"content", "setup"}                                 },
+          {     {"role", "user"},
+           {"content",
+           nlohmann::json::array(
+           {{{"type", "text"}, {"text", "part one "}}, {{"type", "text"}, {"text", "part two"}}})}   },
+          {{"role", "assistant"},                                                 {"content", "done"}},
+          {     {"role", "tool"},                                               {"content", "result"}},
+        });
+        auto const from_messages = turns_from_messages(messages);
+        check(from_messages.size() == 2, "message normalization skips system and tool");
+        check_equal(from_messages[0].text, "part one part two", "message content parts flatten");
+
+        // History wins when both are present; messages are the fallback.
+        state::conversation_record record;
+        record.history  = history;
+        record.messages = messages;
+        check(turns_from_record(record).size() == 2, "record prefers history");
+        record.history = nlohmann::json::array();
+        check(turns_from_record(record).size() == 2, "record falls back to messages");
+
+        // `.ai.reply` dedupe rule for the next-step instruction.
+        check_equal(handoff::trailing_instruction("answer\nbuild it", "answer"), "build it", "dedupe previous answer");
+        check_equal(handoff::trailing_instruction("answer\nbuild it", "answer\n"),
+                    "build it",
+                    "dedupe trailing newline");
+        check_equal(handoff::trailing_instruction("answer", "answer"), "", "dedupe leaves empty");
+        check_equal(handoff::trailing_instruction("fresh", "answer"), "fresh", "no prefix keeps text");
+        check_equal(handoff::trailing_instruction("answerX", "answer"), "answerX", "partial prefix not stripped");
+
+        // Rendering: header, ordered turns, next step, and whole-turn bounding.
+        conversation_store::conversation source;
+        source.provider = "gap";
+        source.model    = "m1";
+        for (int i = 0; i < 6; ++i) {
+            source.turns.push_back({.role = "user", .text = "question " + std::to_string(i)});
+            source.turns.push_back({.role = "assistant", .text = "answer " + std::to_string(i)});
+        }
+        auto const full = handoff::render(source, "build it", 64 * 1024);
+        check(full.starts_with("# Handoff from gap (m1)"), "render header");
+        check(full.find("### User\n\nquestion 0") != std::string::npos, "render first user turn");
+        check(full.find("### Assistant\n\nanswer 5") != std::string::npos, "render last assistant turn");
+        check(full.ends_with("## Next step\n\nbuild it\n"), "render next step");
+        check(full.find("omitted") == std::string::npos, "full render omits nothing");
+
+        auto const bounded = handoff::render(source, "build it", 500);
+        check(bounded.size() <= 500, "bounded render respects max bytes");
+        check(bounded.starts_with("# Handoff from gap (m1)"), "bounded render keeps header");
+        check(bounded.find("question 0") != std::string::npos, "bounded render keeps original task");
+        check(bounded.find("answer 5") != std::string::npos, "bounded render keeps recent turn");
+        check(bounded.find("omitted") != std::string::npos, "bounded render marks omitted turns");
+        check(bounded.ends_with("## Next step\n\nbuild it\n"), "bounded render keeps next step");
+
+        // Chat agent preamble is stripped from the user turns.
+        conversation_store::conversation chat;
+        chat.provider = "chatgpt";
+        chat.turns.push_back({.role = "user",
+                              .text = "# Agent\npreamble\n\n# Task\n\nfix the bug\n\nThis session HAS the edit, write "
+                                      "and cli tools. Apply it."});
+        auto const cleaned = handoff::render(chat, "", 64 * 1024);
+        check(cleaned.find("fix the bug") != std::string::npos, "chat render keeps task body");
+        check(cleaned.find("preamble") == std::string::npos, "chat render strips agent preamble");
+        check(cleaned.find("This session HAS") == std::string::npos, "chat render strips tool note");
+        check(cleaned.find("Continue from where the previous conversation stopped.") != std::string::npos,
+              "chat render default next step");
+    }
 
     void test_http_retry();
 
@@ -756,6 +873,7 @@ int main() {
     test_promptfile();
     test_history();
     test_state();
+    test_handoff();
     test_conversation_seed();
     test_files();
     test_keys();

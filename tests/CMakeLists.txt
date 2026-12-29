@@ -32,6 +32,10 @@ add_test(NAME ai_reply
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ai_reply.sh
         $<TARGET_FILE:prompt>)
 
+add_test(NAME handoff
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_handoff.sh
+        $<TARGET_FILE:prompt>)
+
 add_test(NAME ai_debate_sink
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_ai_debate_sink.sh
         $<TARGET_FILE:prompt>)
