@@ -251,7 +251,8 @@ namespace dana::acp {
       std::string_view agent,
       std::int64_t     duration_ms,
       json const&      usage,
-      bool             folded) {
+      bool             folded,
+      int              exit_code) {
         json update{
           {"sessionUpdate", "tool_call_update"},
           {   "toolCallId",       tool_call_id},
@@ -271,6 +272,9 @@ namespace dana::acp {
         }
         if (folded) {
             update["folded"] = true;
+        }
+        if (exit_code >= 0) {
+            update["exitCode"] = exit_code;
         }
         return update;
     }

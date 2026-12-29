@@ -10,6 +10,27 @@ namespace dana::tui {
 
         constexpr std::size_t kLogLimit = 4000;
 
+        bool tool_is_active(std::string_view const status) {
+            return status.empty() || status == "in_progress" || status == "pending";
+        }
+
+        bool tool_is_finished(std::string_view const status) {
+            return status == "completed" || status == "failed" || status == "cancelled";
+        }
+
+        int exit_code_for_status(std::string_view const status) {
+            if (status == "completed") {
+                return 0;
+            }
+            if (status == "cancelled") {
+                return 130;
+            }
+            if (status == "failed") {
+                return 1;
+            }
+            return -1;
+        }
+
     } // namespace
 
     void app::on_update(acp::update const& update) {
@@ -34,12 +55,21 @@ namespace dana::tui {
                 if (auto* existing = find_entry(update.message_id); existing != nullptr) {
                     existing->text   += update.text;
                     existing->folded  = existing->folded || update.folded;
+                    if (!update.agent.empty()) {
+                        existing->agent = update.agent;
+                    }
+                    if (update.exit_code >= 0) {
+                        existing->exit_code = update.exit_code;
+                    }
                     return;
                 }
             }
             if (!update.text.empty()) {
                 add_entry(entry_kind::output, update.text, {}, {}, update.message_id, update.plain, update.folded);
-                transcript_.back().turn = current_turn_;
+                auto& target     = transcript_.back();
+                target.turn      = current_turn_;
+                target.agent     = update.agent.empty() ? agent_ : update.agent;
+                target.exit_code = update.exit_code;
             }
             return;
         }
@@ -84,6 +114,9 @@ namespace dana::tui {
                 }
                 if (update.duration_ms >= 0) {
                     target->duration_ms = update.duration_ms;
+                }
+                if (update.exit_code >= 0) {
+                    target->exit_code = update.exit_code;
                 }
                 if (!update.usage.empty()) {
                     target->usage = update.usage;
@@ -171,10 +204,34 @@ namespace dana::tui {
             entry* target = find_entry(update.tool_call_id);
             if (target == nullptr) {
                 add_entry(entry_kind::tool, {}, update.title, update.status, update.tool_call_id);
-                transcript_.back().turn = current_turn_;
+                target       = &transcript_.back();
+                target->turn = current_turn_;
             } else {
-                target->title  = update.title;
-                target->status = update.status;
+                if (!update.title.empty()) {
+                    target->title = update.title;
+                }
+                if (!update.status.empty()) {
+                    target->status = update.status;
+                }
+            }
+            if (update.agent.empty()) {
+                if (target->agent.empty()) {
+                    target->agent = agent_;
+                }
+            } else {
+                target->agent = update.agent;
+            }
+            if (tool_is_active(target->status)) {
+                // Only the newest active tool stays unfolded; older entries
+                // collapse back to their command line.
+                for (auto& item : transcript_) {
+                    if (item.kind == entry_kind::tool && &item != target) {
+                        item.expanded = false;
+                    }
+                }
+                target->expanded = true;
+            } else if (tool_is_finished(target->status)) {
+                target->expanded = false;
             }
             return;
         }
@@ -183,8 +240,10 @@ namespace dana::tui {
             entry* target = find_entry(update.tool_call_id);
             if (target == nullptr) {
                 add_entry(entry_kind::tool, {}, update.title, update.status, update.tool_call_id);
-                transcript_.back().turn = current_turn_;
-                target                  = &transcript_.back();
+                target       = &transcript_.back();
+                target->turn = current_turn_;
+            } else if (!update.title.empty()) {
+                target->title = update.title;
             }
             if (!update.status.empty()) {
                 target->status = update.status;
@@ -195,7 +254,11 @@ namespace dana::tui {
             if (update.folded) {
                 target->folded = true;
             }
-            if (!update.agent.empty()) {
+            if (update.agent.empty()) {
+                if (target->agent.empty()) {
+                    target->agent = agent_;
+                }
+            } else {
                 target->agent = update.agent;
             }
             if (!update.model.empty()) {
@@ -204,8 +267,24 @@ namespace dana::tui {
             if (update.duration_ms >= 0) {
                 target->duration_ms = update.duration_ms;
             }
+            if (update.exit_code >= 0) {
+                target->exit_code = update.exit_code;
+            } else if (target->exit_code < 0) {
+                target->exit_code = exit_code_for_status(target->status);
+            }
             if (!update.usage.empty()) {
                 target->usage = update.usage;
+            }
+            if (target->status == "in_progress" || target->status == "pending") {
+                for (auto& item : transcript_) {
+                    if (item.kind == entry_kind::tool && &item != target) {
+                        item.expanded = false;
+                    }
+                }
+                target->expanded = true;
+            } else if (tool_is_finished(target->status)) {
+                // The command just finished: fold it back to its header line.
+                target->expanded = false;
             }
             return;
         }

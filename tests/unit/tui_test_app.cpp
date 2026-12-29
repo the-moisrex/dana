@@ -824,15 +824,16 @@ namespace {
         ui.on_update(detail);
 
         std::string const before = render_text(ui);
-        check(before.find("detail-1") != std::string::npos, "the tool preview shows the first lines");
-        check(before.find("detail-10") == std::string::npos, "the tool preview hides the tail");
-        check(before.find("more line(s)") != std::string::npos, "the tool preview advertises the fold");
+        check(before.find("detail-1") == std::string::npos, "the collapsed tool hides its output");
+        check(before.find("detail-10") == std::string::npos, "the collapsed tool hides its tail");
+        check(before.find("more line(s)") == std::string::npos, "the collapsed tool has no preview marker");
 
         int const row = row_of(before, "read file");
         check(row >= 0, "the tool header is rendered");
         ui.handle_key(mouse(5, row, true, false));
         ui.handle_key(mouse(5, row, false, false));
         std::string const after = render_text(ui);
+        check(after.find("detail-1") != std::string::npos, "clicking the tool header expands its output");
         check(after.find("detail-10") != std::string::npos, "clicking the tool header expands the detail");
     }
 
@@ -2219,13 +2220,19 @@ namespace {
         std::string const text = render_text_sized(ui, 100, 30);
         check(text.find("fix the bug") != std::string::npos, "the stored user message is restored");
         check(text.find("edit src/main.cpp") != std::string::npos, "the stored tool call is restored");
-        check(text.find("completed") != std::string::npos, "the stored tool status is restored");
-        check(text.find("--- a/src/main.cpp") != std::string::npos, "the stored edit detail is restored");
+        check(text.find("exit 0") != std::string::npos, "the stored tool exit code is restored");
+        check(text.find("--- a/src/main.cpp") == std::string::npos, "stored tool detail starts folded");
         check(text.find("done") != std::string::npos, "the stored assistant reply is restored");
         check(text.find("hidden reasoning") == std::string::npos, "stored thoughts start folded");
         check(text.find("Build · gpt-4o · 2.4s · 1.2k tok (1.1k in · 100 out)") != std::string::npos,
               "the restored assistant reply keeps its footer metadata");
         check(text.find("Build · 0.3s") != std::string::npos, "the restored tool call keeps its footer metadata");
+        int const tool_row = row_of(text, "edit src/main.cpp");
+        check(tool_row >= 0, "the restored tool header row is found");
+        ui.handle_key(mouse(5, tool_row, true, false));
+        ui.handle_key(mouse(5, tool_row, false, false));
+        std::string const expanded = render_text_sized(ui, 100, 30);
+        check(expanded.find("--- a/src/main.cpp") != std::string::npos, "clicking restores the stored edit detail");
         check(text.find("openai/gpt-4o") != std::string::npos, "the restored session model is shown in the status bar");
         check(text.find("1.2k tok · 38% ctx") != std::string::npos,
               "the restored session token usage is shown in the status bar");

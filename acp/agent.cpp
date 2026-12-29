@@ -401,7 +401,8 @@ namespace dana::acp {
           std::string_view id,
           std::string_view status,
           std::string_view detail,
-          bool             folded = false) {
+          bool             folded    = false,
+          int              exit_code = -1) {
             if (auto* item = timeline_find(session, "tool", id)) {
                 if (!status.empty()) {
                     (*item)["status"] = std::string(status);
@@ -411,6 +412,9 @@ namespace dana::acp {
                 }
                 if (folded) {
                     (*item)["folded"] = true;
+                }
+                if (exit_code >= 0) {
+                    (*item)["exitCode"] = exit_code;
                 }
                 return;
             }
@@ -422,6 +426,9 @@ namespace dana::acp {
             };
             if (folded) {
                 entry["folded"] = true;
+            }
+            if (exit_code >= 0) {
+                entry["exitCode"] = exit_code;
             }
             session.record.timeline.push_back(std::move(entry));
         }
@@ -1530,8 +1537,15 @@ namespace dana::acp {
                     session.record.agent,
                     duration_ms,
                     json(),
-                    executed.folded)));
-                timeline_tool_finish(session, call.id, status, executed.content, executed.folded);
+                    executed.folded,
+                    to_exit_code(executed.status))));
+                timeline_tool_finish(
+                  session,
+                  call.id,
+                  status,
+                  executed.content,
+                  executed.folded,
+                  to_exit_code(executed.status));
                 timeline_set_meta(session, "tool", call.id, session.record.agent, duration_ms, json());
                 persist(session);
 
@@ -1668,10 +1682,12 @@ namespace dana::acp {
                 bool const        plain_output = first_name == "cli";
                 std::string const command_line = display_chain_line(user_text);
                 append_turn_boundary(session.record, user_text);
-                timeline_push(session,
-                              json{
-                                {"kind",       "user"},
-                                {"text", command_line},
+                timeline_push(
+                  session,
+                  json{
+                    { "kind",               "user"},
+                    { "text",         command_line},
+                    {"agent", session.record.agent},
                 });
                 persist(session);
 
@@ -1824,8 +1840,15 @@ namespace dana::acp {
                                     session.record.agent,
                                     duration_ms,
                                     json(),
-                                    payload.folded)));
-                                timeline_tool_finish(session, tool_id, status, payload.output, payload.folded);
+                                    payload.folded,
+                                    payload.exit_code)));
+                                timeline_tool_finish(
+                                  session,
+                                  tool_id,
+                                  status,
+                                  payload.output,
+                                  payload.folded,
+                                  payload.exit_code);
                                 timeline_set_meta(session, "tool", tool_id, session.record.agent, duration_ms, json());
                                 persist(session);
                             } else if constexpr (std::is_same_v<event_type, output_folded_event>) {
@@ -2023,10 +2046,12 @@ namespace dana::acp {
 
             std::string run_prompt(session_state& session, std::string const& user_text) {
                 append_turn_boundary(session.record, user_text);
-                timeline_push(session,
-                              json{
-                                {"kind",    "user"},
-                                {"text", user_text},
+                timeline_push(
+                  session,
+                  json{
+                    { "kind",               "user"},
+                    { "text",            user_text},
+                    {"agent", session.record.agent},
                 });
                 persist(session);
                 bool const        resumed = !session.record.history.empty() || !session.record.messages.empty();

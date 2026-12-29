@@ -22,7 +22,6 @@ namespace dana::tui {
         int const                block_width = std::max(1, width);
         int const                inset       = 2;
         style const              surface     = theme_.surface_style();
-        style const              bar         = theme_.accent_style().with_bg(theme_.surface);
         if (hits != nullptr) {
             hits->clear();
         }
@@ -70,7 +69,9 @@ namespace dana::tui {
             switch (item.kind) {
                 case entry_kind::user: {
                     style const user_style = theme_.base().with_fg(theme_.user).with_bg(theme_.surface);
-                    std::string user_text  = dana::text::rstrip_newlines(item.text);
+                    style const user_bar =
+                      theme_.accent_style().with_fg(agent_color_for_name(item.agent)).with_bg(theme_.surface);
+                    std::string user_text = dana::text::rstrip_newlines(item.text);
                     if (auto const note = detail::note_content(user_text); note.has_value()) {
                         user_text = *note;
                     }
@@ -83,7 +84,7 @@ namespace dana::tui {
                         for (auto const& raw : split_newlines(user_text)) {
                             content.push_back(detail::style_script_line(raw, user_style));
                         }
-                        detail::push_block(out, std::move(content), block_width, surface, bar, inset);
+                        detail::push_block(out, std::move(content), block_width, surface, user_bar, inset);
                     } else {
                         int const            inner    = std::max(1, block_width - inset - 1);
                         markdown_theme const markdown = make_markdown_theme(theme_, user_style);
@@ -93,7 +94,7 @@ namespace dana::tui {
                           std::move(lines),
                           block_width,
                           surface,
-                          bar,
+                          user_bar,
                           inset,
                           /*wrap_content=*/false);
                     }
@@ -111,17 +112,17 @@ namespace dana::tui {
                       theme_.base(),
                       inset,
                       /*wrap_content=*/false);
-                    if (
-                      auto const footer = detail::response_footer(item.agent, item.model, item.duration_ms, item.usage);
-                      !footer.empty())
-                    {
+                    auto const footer = detail::styled_response_footer(
+                      item.agent,
+                      item.model,
+                      item.duration_ms,
+                      item.usage,
+                      item.exit_code,
+                      theme_.base().with_fg(agent_color_for_name(item.agent)),
+                      theme_.dim());
+                    if (!footer.spans.empty()) {
                         out.emplace_back();
-                        detail::push_inset(
-                          out,
-                          {detail::make_line(footer, theme_.dim())},
-                          block_width,
-                          theme_.base(),
-                          inset);
+                        detail::push_inset(out, {std::move(footer)}, block_width, theme_.base(), inset);
                     }
                     break;
                 }
@@ -140,7 +141,7 @@ namespace dana::tui {
                     output_theme.bg                 = theme_.surface;
                     output_theme.code_bg            = theme_.surface;
                     style const          output_bg  = output_theme.base();
-                    style const          output_bar = output_theme.base().with_fg(theme_.muted);
+                    style const          output_bar = output_theme.base().with_fg(agent_color_for_name(item.agent));
                     markdown_theme const markdown   = make_markdown_theme(output_theme, output_bg);
                     auto                 rendered   = detail::render_output(
                       text,
@@ -173,17 +174,17 @@ namespace dana::tui {
                         row.append(std::string(static_cast<std::size_t>(margin), ' '), theme_.base());
                         out.push_back(std::move(row));
                     }
-                    if (
-                      auto const footer = detail::response_footer(item.agent, item.model, item.duration_ms, item.usage);
-                      !footer.empty())
-                    {
+                    auto const footer = detail::styled_response_footer(
+                      item.agent,
+                      item.model,
+                      item.duration_ms,
+                      item.usage,
+                      item.exit_code,
+                      theme_.base().with_fg(agent_color_for_name(item.agent)),
+                      theme_.dim());
+                    if (!footer.spans.empty()) {
                         out.emplace_back();
-                        detail::push_inset(
-                          out,
-                          {detail::make_line(footer, theme_.dim())},
-                          block_width,
-                          theme_.base(),
-                          inset);
+                        detail::push_inset(out, {std::move(footer)}, block_width, theme_.base(), inset);
                     }
                     break;
                 }
@@ -213,48 +214,55 @@ namespace dana::tui {
                 }
                 case entry_kind::tool: {
                     style const tool_style = theme_.base().with_fg(theme_.tool);
+                    bool const  has_detail = !item.detail.empty();
+                    bool const  folded     = !item.expanded;
                     styled_line line;
-                    if (!item.detail.empty()) {
+                    if (has_detail) {
                         line.append(item.expanded ? "▾ " : "▸ ", tool_style);
                     }
                     line.append("⚙ ", tool_style);
                     line.append(item.title.empty() ? std::string("tool") : item.title,
                                 tool_style.with_attrs(attr_bold));
-                    if (!item.status.empty()) {
+                    auto const footer = detail::styled_response_footer(
+                      item.agent,
+                      item.model,
+                      item.duration_ms,
+                      item.usage,
+                      item.exit_code,
+                      theme_.base().with_fg(agent_color_for_name(item.agent)),
+                      theme_.dim());
+                    bool const has_footer = !footer.spans.empty();
+                    if (folded && has_footer) {
+                        // Folded entries keep the command on one line: the
+                        // response footer (agent, duration, exit code) replaces
+                        // the bracketed status and the output stays hidden until
+                        // the header is clicked.
+                        line.append("  ", theme_.base());
+                        for (auto const& span : footer.spans) {
+                            line.append(span.text, span.st);
+                        }
+                    } else if (!item.status.empty()) {
                         line.append("  [" + item.status + "]", theme_.dim());
                     }
                     detail::push_inset(out, {std::move(line)}, block_width, theme_.base(), inset);
-                    if (!item.detail.empty()) {
-                        // Show what the call actually did (an edit's diff, a
-                        // command's output) without requiring a click: a short
-                        // preview inline, the whole thing when expanded.
-                        auto const        lines = split_newlines(item.detail);
-                        std::size_t const limit = item.expanded ? lines.size() : std::min<std::size_t>(lines.size(), 6);
-                        std::vector<styled_line> detail;
-                        detail.reserve(limit + 1);
-                        for (std::size_t index = 0; index < limit; ++index) {
-                            detail.push_back(detail::make_line(lines.at(index), theme_.dim()));
+                    if (has_detail) {
+                        if (item.expanded) {
+                            // Only the active tool is unfolded; once it finishes
+                            // the entry folds back to its header line.
+                            auto const               lines = split_newlines(item.detail);
+                            std::vector<styled_line> detail;
+                            detail.reserve(lines.size());
+                            for (auto const& raw : lines) {
+                                detail.push_back(detail::make_line(raw, theme_.dim()));
+                            }
+                            detail::push_inset(out, std::move(detail), block_width, theme_.base(), inset + 2);
                         }
-                        if (limit < lines.size()) {
-                            detail.push_back(detail::make_line(
-                              "… " + std::to_string(lines.size() - limit) + " more line(s) · click to expand",
-                              theme_.dim()));
-                        }
-                        detail::push_inset(out, std::move(detail), block_width, theme_.base(), inset + 2);
                         foldable          = true;
                         fold_header_lines = 1;
                     }
-                    if (
-                      auto const footer = detail::response_footer(item.agent, item.model, item.duration_ms, item.usage);
-                      !footer.empty())
-                    {
+                    if (!folded && has_footer) {
                         out.emplace_back();
-                        detail::push_inset(
-                          out,
-                          {detail::make_line(footer, theme_.dim())},
-                          block_width,
-                          theme_.base(),
-                          inset);
+                        detail::push_inset(out, {std::move(footer)}, block_width, theme_.base(), inset);
                     }
                     break;
                 }

@@ -100,7 +100,8 @@ namespace dana::acp {
       std::string_view agent       = {},
       std::int64_t     duration_ms = -1,
       json const&      usage       = json(),
-      bool             folded      = false);
+      bool             folded      = false,
+      int              exit_code   = -1);
     // Per-message metadata emitted after an assistant response completes.
     [[nodiscard]] json message_meta_update(
       std::string_view message_id,

@@ -23,7 +23,16 @@ namespace dana::tui::detail {
       std::string_view        agent,
       std::string_view        model,
       std::int64_t            duration_ms,
-      acp::token_usage const& usage);
+      acp::token_usage const& usage,
+      int                     exit_code = -1);
+    [[nodiscard]] styled_line styled_response_footer(
+      std::string_view        agent,
+      std::string_view        model,
+      std::int64_t            duration_ms,
+      acp::token_usage const& usage,
+      int                     exit_code,
+      style const&            agent_style,
+      style const&            rest_style);
     [[nodiscard]] std::string      relative_time(double epoch);
     [[nodiscard]] std::string      history_label(std::string const& text);
     [[nodiscard]] std::string      clip_to_width(std::string const& text, int columns);

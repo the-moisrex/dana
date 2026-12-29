@@ -89,6 +89,7 @@ namespace dana::tui {
             std::string      agent;
             std::string      model;
             std::int64_t     duration_ms = -1;
+            int              exit_code   = -1;
             acp::token_usage usage;
             bool             expanded = false;
             bool             plain    = false;
@@ -216,6 +217,7 @@ namespace dana::tui {
         void                                  update_agent_index();
         [[nodiscard]] acp::agent_entry const* current_agent() const;
         [[nodiscard]] color                   agent_color() const;
+        [[nodiscard]] color                   agent_color_for_name(std::string_view name) const;
         [[nodiscard]] std::string             agent_label() const;
 
         // Refresh the cached git snapshot used by the status bar.

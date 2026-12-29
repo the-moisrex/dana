@@ -287,6 +287,9 @@ namespace dana::tui {
                         {
                             value.duration_ms = duration->get<std::int64_t>();
                         }
+                        if (auto const code = item.find("exitCode"); code != item.end() && code->is_number_integer()) {
+                            value.exit_code = code->get<int>();
+                        }
                         if (auto const usage = item.find("usage"); usage != item.end() && usage->is_object()) {
                             value.usage = detail::usage_from_json(*usage);
                         }

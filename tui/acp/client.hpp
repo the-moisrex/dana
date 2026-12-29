@@ -40,6 +40,7 @@ namespace dana::tui::acp {
         std::string  agent;
         std::string  model;
         std::int64_t duration_ms = -1;
+        int          exit_code   = -1;
         token_usage  usage;
         // Cumulative session usage carried by `session_usage` updates.
         std::int64_t   input_tokens   = 0;

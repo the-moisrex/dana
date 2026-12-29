@@ -96,7 +96,8 @@ namespace dana::tui::detail {
       std::string_view        agent,
       std::string_view        model,
       std::int64_t            duration_ms,
-      acp::token_usage const& usage) {
+      acp::token_usage const& usage,
+      int                     exit_code) {
         std::vector<std::string> parts;
         if (!agent.empty()) {
             parts.emplace_back(capitalize_first(agent));
@@ -113,6 +114,9 @@ namespace dana::tui::detail {
         if (auto const text = format_usage(usage); !text.empty()) {
             parts.push_back(text);
         }
+        if (exit_code >= 0) {
+            parts.push_back("exit " + std::to_string(exit_code));
+        }
         std::string out;
         for (std::size_t index = 0; index < parts.size(); ++index) {
             if (index != 0) {
@@ -121,6 +125,42 @@ namespace dana::tui::detail {
             out += parts.at(index);
         }
         return out;
+    }
+
+    styled_line styled_response_footer(
+      std::string_view        agent,
+      std::string_view        model,
+      std::int64_t            duration_ms,
+      acp::token_usage const& usage,
+      int                     exit_code,
+      style const&            agent_style,
+      style const&            rest_style) {
+        styled_line line;
+        auto const  append = [&line, &rest_style](std::string_view text, style const& text_style) {
+            if (!line.spans.empty()) {
+                line.append(" · ", rest_style);
+            }
+            line.append(text, text_style);
+        };
+        if (!agent.empty()) {
+            append(capitalize_first(agent), agent_style);
+        }
+        if (!model.empty()) {
+            append(model, rest_style);
+        }
+        if (duration_ms >= 0) {
+            auto const text = format_duration(duration_ms);
+            if (!text.empty()) {
+                append(text, rest_style);
+            }
+        }
+        if (auto const text = format_usage(usage); !text.empty()) {
+            append(text, rest_style);
+        }
+        if (exit_code >= 0) {
+            append("exit " + std::to_string(exit_code), rest_style);
+        }
+        return line;
     }
 
     std::string relative_time(double epoch) {

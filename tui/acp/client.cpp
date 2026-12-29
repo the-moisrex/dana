@@ -410,6 +410,9 @@ namespace dana::tui::acp {
         if (auto const duration = raw.find("durationMs"); duration != raw.end() && duration->is_number_integer()) {
             event.duration_ms = duration->get<std::int64_t>();
         }
+        if (auto const code = raw.find("exitCode"); code != raw.end() && code->is_number_integer()) {
+            event.exit_code = code->get<int>();
+        }
         if (auto const usage = raw.find("usage"); usage != raw.end() && usage->is_object()) {
             auto const number = [&usage](char const* key) -> std::int64_t {
                 auto const entry = usage->find(key);

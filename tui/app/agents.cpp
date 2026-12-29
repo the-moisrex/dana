@@ -77,6 +77,16 @@ namespace dana::tui {
         return detail::agent_color_for(name);
     }
 
+    color app::agent_color_for_name(std::string_view const name) const {
+        if (name.empty()) {
+            return agent_color();
+        }
+        if (auto const found = agent_colors_.find(std::string(name)); found != agent_colors_.end()) {
+            return found->second;
+        }
+        return detail::agent_color_for(name);
+    }
+
     std::string app::agent_label() const {
         if (auto const* selected = current_agent(); selected != nullptr) {
             return detail::capitalize_first(selected->title.empty() ? selected->name : selected->title);
