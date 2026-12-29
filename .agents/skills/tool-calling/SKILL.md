@@ -476,7 +476,7 @@ provider tools.
   `session/close`, `session/prompt`, `session/cancel`, and
   `session/request_permission` for a policy `ask`. Turns run through the same
   ordinary agent nodes (`agents::agent_nodes()`), `agents::run_turn_driver`,
-  `agents::agent_session`, `ai::run_turn` and `tool_exec::execute` path as
+  `ai::run_turn` and `tool_exec::execute` path as
   `.ai.<provider>.<agent>`; native providers get structured tools, chat providers the text
   catalog. One `policy::engine` per connection; an `allow_always` decision is
   recorded with `add_session_rule` scoped to the exact tool argv, `allow_once`
@@ -580,7 +580,7 @@ them as part of tool calling:
 | Transcript / sessions | `ai/transcript.{hpp,cpp}`, `ai/state.cpp`, `ai/sink_session.*` |
 | Compaction | `ai/compaction.{hpp,cpp}` |
 | Native transport | `ai/providers/provider.hpp`, `ai/providers/openai_compat.*`, `ai/cli.hpp` |
-| Agent nodes / turn driver | `agents/nodes.{hpp,cpp}`, `agents/agent_runner.{hpp,cpp}`, `agents/{plain,plan,build,explore}.cpp`, `agents/agent_session.{hpp,cpp}`, `agents/turn_driver.{hpp,cpp}`, `agents/tool_batch.{hpp,cpp}`, `tools/ai.cpp` |
+| Agent nodes / turn driver | `agents/nodes.{hpp,cpp}`, `agents/{plain,plan,build,explore}.cpp`, `agents/agent_context.{hpp,cpp}`, `agents/turn_driver.{hpp,cpp}`, `agents/tool_batch.{hpp,cpp}`, `tools/ai.cpp` |
 | Catalog / sink | `tools/tools.cpp`, `tools/tools_run.cpp` |
 | MCP | `mcp/*`, `tools/mcp.cpp` |
 | ACP | `acp/*`, `tools/acp.cpp` |

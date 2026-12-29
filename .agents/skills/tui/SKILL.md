@@ -358,8 +358,8 @@ calls `state::remove_empty_sessions` to clear empty rows left by older builds.
 
 Each built-in agent is an ordinary node function (`plain` is a single turn with
 no tools, `plan` and `explore` are read-only, `build` has the full catalog); the
-ACP agent drives the same `run_turn_driver`/`agent_session` primitives as
-`.ai.<provider>.<agent>`. `Shift+Tab` (a bare `backtab` key with `mods == 0`) cycles the active agent;
+ACP agent drives the same `run_turn_driver` primitives as the built-in agents
+and `.ai.<provider>.<agent>`. `Shift+Tab` (a bare `backtab` key with `mods == 0`) cycles the active agent;
 `Ctrl+Shift+Tab` still means previous tab, so the two never collide. Each tab
 remembers its agent (`app::tab::agent`) and the header/status bar paint an agent
 badge in an agent-specific color. Presentation lives in the TUI, not the

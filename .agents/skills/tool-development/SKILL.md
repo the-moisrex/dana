@@ -75,8 +75,8 @@ The execution model is a coroutine middleware pipeline:
   limits stdin, embedded files or chain context; tools needing an input cap use
   `--input-head`.
 - **Agents.** Agents are ordinary node functions (`agents/<name>.cpp`, table/dispatch in `agents/nodes.*`), not a class
-  or framework; shared mechanics are primitives (`agent_session`,
-  `run_turn_driver`, `tool_batch_state`, `agent_flags`, `agent_ui`). See the
+  or framework; shared mechanics are primitives (`agent_context`,
+  `tool_batch_state`, `agent_flags`, `agent_ui`). See the
   `agents` skill.
 - **`.each`.** `.each` runs its structured body sub-plan in-process, not via
   child `prompt` processes; nested loops are capped at depth 2. See the

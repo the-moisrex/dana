@@ -1,6 +1,6 @@
 ---
 name: agents
-description: The dana agent layer under agents/ — ordinary node functions and the opened provider session. Covers nodes, agent_session, agent_flags, agent_ui, tool_batch, turn_driver, toolset, prompt_builder, permission, auto-registered .ai.*/.chat.* names, path aliasing, and how to add an agent.
+description: The dana agent layer under agents/ — ordinary node functions driving an agent_context. Covers nodes, agent_context, agent_flags, agent_ui, tool_batch, toolset, prompt_builder, permission, auto-registered .ai.*/.chat.* names, path aliasing, and how to add an agent.
 ---
 
 # Agents — `dana`
@@ -21,8 +21,8 @@ Two loops still exist and must not be conflated:
    loop, or the CLI chain dispatcher. It receives events: a user turn, cancel,
    a permission answer, an agent switch. It owns *when* an agent runs.
 2. **The agentic loop** — send a turn, run the tool calls it contains, feed the
-   results back, repeat. Each agent node owns this loop (via
-   `run_turn_driver` or directly).
+   results back, repeat. Each agent node owns this loop directly; there is no
+   shared `run_agent_loop` engine.
 
 The tool registry stays the **tool** registry. Agents select and use tools;
 they never register tools. Adding a tool is still one `DANA_TOOL`.
@@ -32,12 +32,11 @@ they never register tools. Adding a tool is still one `DANA_TOOL`.
 ```text
 agents/
   nodes.hpp/.cpp          # agent_node_info table, dispatch + invoke
-  agent_runner.hpp/.cpp   # shared turn-loop driver for tool-using agents
   plain.cpp               # plain_node
   plan.cpp                # plan_node + plan instructions
   build.cpp               # build_node + build instructions
   explore.cpp             # explore_node + explore instructions
-  agent_session.hpp/.cpp  # opened provider session: transport, fallback, handoff, save
+  agent_context.hpp/.cpp  # per-invocation state: transport, tools, instructions, fallback, handoff, compaction, save
   agent_flags.hpp/.cpp    # plain CLI flag values + provider resolution
   agent_ui.hpp/.cpp       # display helpers writing through the invocation ctx
   bridge.hpp/.cpp         # bridge ops seam + opened_transport metadata
@@ -86,29 +85,42 @@ node_task invoke_agent_node(agent_flags flags);
   `invoke_agent_node`. Every generated `.ai.*`/`.chat.*` descriptor and every
   bare provider sink points at this node.
 - Each built-in node receives the parsed `agent_flags`, constructs an
-  `agent_session`, configures its toolset/grant/instructions, optionally answers
-  `--print-prompt`, and runs the shared `run_agent_loop(session)` (or
-  `run_single_turn()` for `plain`).
+  `agent_context`, calls `prepare()`, sets its toolset/grant and instructions,
+  optionally answers `--print-prompt`, calls `start()`, and then runs its own
+  explicit turn loop over `ctx.ai(...)`, `ctx.run_tools(...)` /
+  `ctx.run_native_tools(...)`, `ctx.tool_prompt(...)`, and `ctx.finish(...)`.
+  `plain` skips the loop and calls `run_single_turn()`.
 
-`agent_session` is **not** an agent controller. It owns the opened provider
-session and the per-turn mechanics the node drives:
+`agent_context` owns everything agent-related for one invocation: the opened
+provider conversation, toolset/instructions, permission gate, display,
+budgets, compaction state, and persistence. It is not an agent controller; the
+node owns the loop:
 
 ```cpp
-struct agent_session {
-    agent_session(agent_flags flags);
+struct agent_context {
+    explicit agent_context(agent_flags flags);
 
     bool prepare();              // resolve provider/options/display; false on --list/--print-session
-    void configure(toolset base_tools, access granted_mask, std::string instructions);
+    void set_tools(toolset base_tools, access granted_mask);
+    void set_instructions(std::string instructions);
     bool print_prompt(bool single_turn);
     void start();                // open transport, build first prompt + loop options
     void run_single_turn();      // plain path: one turn, no tools
-    ai::turn_result turn(std::string_view prompt); // provider turn + fallback + chat handoff
+
+    co_task<ai::turn_result>           ai(std::string_view prompt); // provider turn + fallback + chat handoff
+    co_task<std::optional<tool_batch>> run_tools(std::string_view answer);
+    co_task<std::optional<tool_batch>> run_native_tools(std::vector<ai::native_call> const& calls);
+    std::string                        tool_prompt(std::string_view blocks) const; // truncate + compact
+    std::string                        compact_transcript(std::string_view transcript) const;
+    no_tool_call_decision              no_tool_call(no_tool_call_context const& info) const;
     void after_turn();           // persist after a successful turn
     void save();
     void set_final_step(bool final);
-    std::string pending_background() const;
-    loop_options make_loop_options() const;
-    resolved_permission resolve(permission_gate gate);
+    static std::string pending_background();
+    void finish(loop_result const& result); // publish output/facts, translate failures
+    loop_options const& loop() const noexcept;
+    bool tools_failed() const noexcept;
+    bool tools_cancelled() const noexcept;
 
     basic_context const& agent_view() const noexcept;
     alias::table const&  aliases() const noexcept;
@@ -230,22 +242,23 @@ These are called by agent nodes and never call back into them:
   agent rules over `permission::default_agent_policy`; `compose_gate` joins the
   agent's gate with the transport callbacks (`tty_ask`, ACP request,
   `on_always`, `question::tty_ask`).
-- **`turn_driver`** — `run_turn_driver(initial, loop_options, loop_io,
-  turn_policy)` returns `co_task<loop_result>`. It is provider-independent and
-  injects all side effects through `loop_io` callbacks (`turn`, `run_tools`,
-  `run_native_tools`, `after_turn`, `status`, `set_final_step`,
-  `pending_background`). `standard_policy(nudge_on_no_action, refusal_retries)`
-  supplies refusal retries, no-action nudging and the DONE completion marker.
-  `truncate_tool_result`/`truncate_tool_blocks` apply the per-result budget.
+- **`turn_driver`** — kept as a provider-independent helper used by ACP and
+  tests: `run_turn_driver(initial, loop_options, loop_io, turn_policy)` returns
+  `co_task<loop_result>` and injects all side effects through `loop_io`
+  callbacks. The built-in agent nodes do not use it; they run their own loop.
+  `standard_policy(nudge_on_no_action, refusal_retries)` supplies refusal
+  retries, no-action nudging and the DONE completion marker (used by
+  `agent_context`). `truncate_tool_result`/`truncate_tool_blocks` apply the
+  per-result budget.
 - **`agent_ui`** — writes status/usage/prose/tool results through the
   invocation context's typed output pipeline (`context.emit`, `context.write_stdout`,
   `context.write_stderr`) so streaming, filters and `--head` apply uniformly.
 
-`plain` does not use `run_turn_driver`: `run_single_turn()` sends one turn with
-no tools and no instructions. `plan`, `build` and `explore` each configure their
-own `agent_session` and then await the shared `run_agent_loop(session)`, which
-starts the session, builds a `tool_batch_state`, awaits `run_turn_driver(...)`
-with `standard_policy(session.tools().can_edit())`, and publishes the result.
+`plain` skips the loop: `run_single_turn()` sends one turn with no tools and no
+instructions. `plan`, `build` and `explore` each construct an `agent_context`,
+set their tools/grant/instructions, start it, and run the same explicit loop:
+check the turn budget, call `ctx.ai(...)`, run any tool calls, feed results back
+via `ctx.tool_prompt(...)`, and finish with `ctx.finish(result)`.
 
 ## Prompt names and auto-registration
 
@@ -306,7 +319,7 @@ A turn is self-describing even if the session agent later changes.
 - `turn_record.agent` and the `turn.agent` column exist.
 - Set it in `begin_turn`/`finish_turn` from the running agent name.
 - Surface it in `.history`, `.last`, and the ACP/TUI status.
-- `agent_session::prepare()` reports an agent change through
+- `agent_context::prepare()` reports an agent change through
   `chain_scope::emit_progress(agent_selected_event{...})` (once per changed
   agent in the process) only after `--list`/`--print-session` early returns and
   successful setup.
@@ -341,22 +354,23 @@ session and survive a resume through the store's facts timeline
 - **plain** — the default. `run_single_turn()`: one provider turn, no
   instructions, no tools. Preserves the plain-sink flags (`--list`,
   `--print-session`, `--system`, attachments).
-- **plan** — `run_turn_driver`; read-only access
+- **plan** — explicit node loop; read-only access
   (`read_only_access(access::question | access::todo)`), plan-phase
   instructions.
-- **build** — `run_turn_driver`; full toolset, native/text coding
+- **build** — explicit node loop; full toolset, native/text coding
   instructions, nudge/refusal behavior.
-- **explore** — `run_turn_driver`; read-only access, exploration-specialist
+- **explore** — explicit node loop; read-only access, exploration-specialist
   instructions.
 
 ## Adding an agent
 
 1. Add a new `agents/<name>.cpp` with `node_task <name>_node(agent_flags flags)`
    and declare it in `agents/nodes.hpp`.
-2. Construct an `agent_session`, call `prepare()`, choose the base `toolset`,
-   capability grant and instructions, call `configure(...)`, handle
-   `print_prompt(...)`, then `co_await run_agent_loop(session)` (or drive
-   `session.turn(...)` yourself for a single-turn agent).
+2. Construct an `agent_context`, call `prepare()`, call `set_tools(...)` and
+   `set_instructions(...)`, handle `print_prompt(...)`, call `start()`, then
+   run the turn loop with `co_await ctx.ai(...)`, `ctx.run_tools(...)` /
+   `ctx.run_native_tools(...)`, `ctx.tool_prompt(...)`, and `ctx.finish(...)`
+   (or `run_single_turn()` for a single-turn agent).
 3. Add one entry to the `agent_nodes()` table in `agents/nodes.cpp`; the
    dispatcher and generated descriptors pick it up automatically.
 4. Pick a name that does not collide with a provider token: `naming.cpp`
