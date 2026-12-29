@@ -504,15 +504,37 @@ namespace dana::ai {
             return canonical_provider(name);
         }
 
+        // A participant label is its provider name, with `#2`, `#3`, … added
+        // when the same provider appears more than once in one debate.
+        std::string_view base_provider(std::string_view label) {
+            auto const hash = label.rfind('#');
+            if (hash == std::string_view::npos || hash + 1 == label.size()) {
+                return label;
+            }
+            for (std::size_t index = hash + 1; index < label.size(); ++index) {
+                if (label[index] < '0' || label[index] > '9') {
+                    return label;
+                }
+            }
+            return label.substr(0, hash);
+        }
+
         std::pair<std::vector<std::string>, std::vector<std::string>> split_providers(text::string_views words) {
-            std::vector<std::string> names;
-            std::size_t              index = 0;
+            std::vector<std::string>   names;
+            std::map<std::string, int> counts;
+            std::size_t                index = 0;
             while (index < words.size()) {
                 auto const canonical = debate_alias(words[static_cast<std::ptrdiff_t>(index)]);
                 if (!canonical) {
                     break;
                 }
-                names.push_back(*canonical);
+                int const   occurrence = ++counts[*canonical];
+                std::string label      = *canonical;
+                if (occurrence > 1) {
+                    label += '#';
+                    label += std::to_string(occurrence);
+                }
+                names.push_back(std::move(label));
                 ++index;
             }
             return {
@@ -528,19 +550,31 @@ namespace dana::ai {
                 if (equals == std::string::npos) [[unlikely]] {
                     throw debate_usage_error(std::format("--model expects PROVIDER=MODEL, got '{}'", spec));
                 }
-                std::string const raw_name  = trim(spec.substr(0, equals));
-                std::string const model     = trim(spec.substr(equals + 1));
-                auto const        canonical = debate_alias(raw_name);
-                std::string const name      = canonical ? *canonical : raw_name;
-                if (std::ranges::find(names, name) == names.end()) [[unlikely]] {
+                std::string const raw_name = trim(spec.substr(0, equals));
+                std::string const model    = trim(spec.substr(equals + 1));
+                if (model.empty()) [[unlikely]] {
+                    throw debate_usage_error("--model " + raw_name + "= needs a model name");
+                }
+                std::vector<std::string> targets;
+                if (std::ranges::find(names, raw_name) != names.end()) {
+                    targets.push_back(raw_name);
+                } else {
+                    auto const        canonical = debate_alias(raw_name);
+                    std::string const base      = canonical ? *canonical : raw_name;
+                    for (auto const& name : names) {
+                        if (base_provider(name) == base) {
+                            targets.emplace_back(name);
+                        }
+                    }
+                }
+                if (targets.empty()) [[unlikely]] {
                     throw debate_usage_error(
-                      "--model names '" + name + "', which is not one of this debate's providers (" +
+                      "--model names '" + raw_name + "', which is not one of this debate's providers (" +
                       join(names, ", ") + ")");
                 }
-                if (model.empty()) [[unlikely]] {
-                    throw debate_usage_error("--model " + name + "= needs a model name");
+                for (auto const& name : targets) {
+                    models[name] = model;
                 }
-                models[name] = model;
             }
             return models;
         }
@@ -702,7 +736,7 @@ namespace dana::ai {
           debate_options const&                   options) {
             std::map<std::string, session::match> matches;
             for (auto const name : names) {
-                provider const* const instance = providers.at(std::string(name));
+                provider const* const instance = providers.at(std::string(base_provider(name)));
                 if (!instance->info().needs_session) {
                     // An API provider is configured, not signed in.
                     matches[std::string(name)] = session::match{};
@@ -897,7 +931,7 @@ namespace dana::ai {
                 for (auto const name : names) {
                     // todo: too many string copying
                     std::string const                         name_str(name);
-                    provider*                                 instance = providers.at(name_str);
+                    provider*                                 instance = providers.at(std::string(base_provider(name)));
                     std::optional<state::conversation_record> resume;
                     if (saved) {
                         auto const found = saved->find(name_str);
@@ -1032,14 +1066,6 @@ namespace dana::ai {
                     throw debate_usage_error(
                       "name at least two providers, e.g. `ai.debate grok dseek` (one of: " + join(known, ", ") + ")");
                 }
-                {
-                    std::set<std::string> seen;
-                    for (auto const& name : names) {
-                        if (!seen.insert(name).second) {
-                            throw debate_usage_error("each provider may appear only once");
-                        }
-                    }
-                }
                 if (options.rounds < 1) {
                     throw debate_usage_error("--rounds must be at least 1");
                 }
@@ -1085,7 +1111,7 @@ namespace dana::ai {
             if (options.print_session) {
                 nlohmann::ordered_json reports = nlohmann::ordered_json::object();
                 for (auto const& name : names) {
-                    provider*    instance = providers.at(name);
+                    provider*    instance = providers.at(std::string(base_provider(name)));
                     open_options open;
                     open.base_url = options.base_url;
                     open.api_key  = options.api_key;

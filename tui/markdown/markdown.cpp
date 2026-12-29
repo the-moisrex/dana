@@ -69,6 +69,85 @@ namespace dana::tui {
             return false;
         }
 
+        struct file_tag_info {
+            std::string_view name;
+            std::string_view lines;
+            bool             valid = false;
+        };
+
+        bool parse_file_tag_line(std::string_view line, file_tag_info& info) {
+            auto const trimmed = trim_view(line);
+            bool const is_file = trimmed.starts_with("<file ");
+            bool const is_dir  = trimmed.starts_with("<directory ");
+            if ((!is_file && !is_dir) || !trimmed.ends_with('>')) {
+                return false;
+            }
+            std::size_t const prefix = is_file ? 6 : 11;
+            auto const        attrs  = trimmed.substr(prefix, trimmed.size() - prefix - 1);
+            std::size_t       index  = 0;
+            while (index < attrs.size()) {
+                while (index < attrs.size() && is_hspace(attrs[index])) {
+                    ++index;
+                }
+                if (index >= attrs.size()) {
+                    break;
+                }
+                auto const key_start = index;
+                while (index < attrs.size() && attrs[index] != '=' && !is_hspace(attrs[index])) {
+                    ++index;
+                }
+                auto const key = attrs.substr(key_start, index - key_start);
+                while (index < attrs.size() && is_hspace(attrs[index])) {
+                    ++index;
+                }
+                if (index >= attrs.size() || attrs[index] != '=') {
+                    continue;
+                }
+                ++index;
+                while (index < attrs.size() && is_hspace(attrs[index])) {
+                    ++index;
+                }
+                if (index >= attrs.size()) {
+                    break;
+                }
+                std::string_view value;
+                if (attrs[index] == '"' || attrs[index] == '\'') {
+                    char const quote = attrs[index];
+                    ++index;
+                    auto const value_start = index;
+                    while (index < attrs.size() && attrs[index] != quote) {
+                        ++index;
+                    }
+                    value = attrs.substr(value_start, index - value_start);
+                    if (index < attrs.size()) {
+                        ++index;
+                    }
+                } else {
+                    auto const value_start = index;
+                    while (index < attrs.size() && !is_hspace(attrs[index])) {
+                        ++index;
+                    }
+                    value = attrs.substr(value_start, index - value_start);
+                }
+                if (key == "name") {
+                    info.name = value;
+                } else if (key == "lines") {
+                    info.lines = value;
+                }
+            }
+            info.valid = !info.name.empty();
+            return info.valid;
+        }
+
+        bool is_file_close_line(std::string_view line) {
+            auto const trimmed = trim_view(line);
+            return trimmed == "</file>" || trimmed == "</directory>";
+        }
+
+        bool is_file_metadata_line(std::string_view line) {
+            return trim_view(line).starts_with("File: ");
+        }
+
         bool is_rule(std::string_view line) {
             auto const trimmed = trim_view(line);
             if (trimmed.size() < 3) {
@@ -295,8 +374,9 @@ namespace dana::tui {
         bool is_block_start(std::vector<std::string> const& lines, std::size_t index) {
             auto const       line = std::string_view(lines[index]);
             std::string_view info;
+            file_tag_info    tag;
             if (parse_fence(line, info) || heading_level(line) > 0 || is_rule(line) || is_quote_line(line) ||
-                parse_list(line).has_value())
+                parse_list(line).has_value() || parse_file_tag_line(line, tag) || is_file_close_line(line))
             {
                 return true;
             }
@@ -564,6 +644,21 @@ namespace dana::tui {
             styled_line row;
             row.append(text, md.code_fence);
             out.push_back(std::move(row));
+        }
+
+        void
+        push_file_header(std::vector<styled_line>& out, file_tag_info const& tag, int width, markdown_theme const& md) {
+            styled_line row;
+            row.append(tag.name, md.heading[2]);
+            if (!tag.lines.empty()) {
+                row.append(" (lines ", md.code_fence);
+                row.append(tag.lines, md.code_fence);
+                row.append(")", md.code_fence);
+            }
+            auto wrapped = wrap_lines({row}, width);
+            for (auto& line : wrapped) {
+                out.push_back(std::move(line));
+            }
         }
 
         struct code_cell {
@@ -840,7 +935,8 @@ namespace dana::tui {
         auto const               lines = split_newlines(text);
         int const                w     = std::max(1, width);
 
-        std::size_t index = 0;
+        bool        in_file_block = false;
+        std::size_t index         = 0;
         while (index < lines.size()) {
             auto const line = std::string_view(lines[index]);
 
@@ -852,6 +948,25 @@ namespace dana::tui {
                 continue;
             }
 
+            if (is_file_close_line(line)) {
+                in_file_block = false;
+                ++index;
+                continue;
+            }
+
+            file_tag_info tag;
+            if (parse_file_tag_line(line, tag)) {
+                in_file_block = true;
+                push_file_header(out, tag, w, md);
+                ++index;
+                continue;
+            }
+
+            if (in_file_block && is_file_metadata_line(line)) {
+                ++index;
+                continue;
+            }
+
             std::string_view fence_info;
             if (parse_fence(line, fence_info)) {
                 push_fence(out, fence_info, w, md);
@@ -859,11 +974,12 @@ namespace dana::tui {
                 std::string body;
                 bool        first    = true;
                 bool        has_body = false;
+                bool        closed   = false;
                 while (index < lines.size()) {
                     auto const       code_line = std::string_view(lines[index]);
                     std::string_view ignored;
                     if (parse_fence(code_line, ignored)) {
-                        push_fence(out, {}, w, md);
+                        closed = true;
                         ++index;
                         break;
                     }
@@ -877,6 +993,9 @@ namespace dana::tui {
                 }
                 if (has_body) {
                     push_code_block(out, body, fence_info, w, md);
+                }
+                if (closed) {
+                    push_fence(out, {}, w, md);
                 }
                 continue;
             }
@@ -972,7 +1091,9 @@ namespace dana::tui {
 
             // Paragraph: join consecutive plain lines, then wrap.
             std::string paragraph;
-            while (index < lines.size() && !is_blank(lines[index]) && !is_block_start(lines, index)) {
+            while (index < lines.size() && !is_blank(lines[index]) && !is_block_start(lines, index) &&
+                   !(in_file_block && is_file_metadata_line(lines[index])))
+            {
                 if (!paragraph.empty()) {
                     paragraph += ' ';
                 }

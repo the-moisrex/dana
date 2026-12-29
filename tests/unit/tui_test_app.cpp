@@ -741,8 +741,8 @@ namespace {
         ui.on_update(update);
 
         std::string const text = render_text(ui);
-        check(text.find("<file name=\"input.cpp\" lines=\"1-3\">") != std::string::npos,
-              "read header is merged into the file tag");
+        check(text.find("input.cpp (lines 1-3)") != std::string::npos, "read header is merged into the file header");
+        check(text.find("<file") == std::string::npos, "the raw file tag is not rendered");
         check(text.find("Read file input.cpp") == std::string::npos, "the separate Read file header is not repeated");
         check(text.find("1: #include") != std::string::npos, "first source line is shown");
         check(text.find("3: int main") != std::string::npos, "last source line is shown");
@@ -856,8 +856,9 @@ namespace {
         ui.on_update(update);
 
         std::string const before = render_text_sized(ui, 80, 60);
-        check(before.find("<file name=\"input.cpp\" lines=\"1-20\">") != std::string::npos,
-              "the read header merges the line range into the file tag");
+        check(before.find("input.cpp (lines 1-20)") != std::string::npos,
+              "the read header merges the line range into the file header");
+        check(before.find("<file") == std::string::npos, "the raw file tag is not rendered");
         check(before.find("Read file input.cpp") == std::string::npos,
               "the separate Read file header is not shown inside the file block");
         check(before.find("1: line 1") != std::string::npos, "the folded body keeps its preview");
@@ -871,12 +872,46 @@ namespace {
         std::string const after = render_text_sized(ui, 80, 60);
         check(after.find("20: line 20") != std::string::npos, "clicking the fold marker expands the body");
 
-        int const row = row_of(after, "<file name=\"input.cpp\" lines=\"1-20\">");
+        int const row = row_of(after, "input.cpp (lines 1-20)");
         check(row >= 0, "the read header row is found");
         ui.handle_key(mouse(5, row, true, false));
         ui.handle_key(mouse(5, row, false, false));
         std::string const collapsed = render_text_sized(ui, 80, 60);
         check(collapsed.find("20: line 20") == std::string::npos, "clicking the read header collapses the body");
+    }
+
+    void test_file_tags_are_hidden_and_fences_bracket_the_code() {
+        terminal_session term;
+        term.set_size(80, 40);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update update;
+        update.kind = "chain_output";
+        update.text =
+          "<file name=\"src/f.cpp\" symbol=\"f\">\n"
+          "Symbol: f\n"
+          "File: src/f.cpp:12\n"
+          "\n"
+          "```cpp\n"
+          " 12: int f() { return 1; }\n"
+          "```\n"
+          "</file>\n";
+        ui.on_update(update);
+
+        std::string const text = render_text_sized(ui, 80, 40);
+        check(text.find("src/f.cpp") != std::string::npos, "the file header shows the path");
+        check(text.find("<file") == std::string::npos, "the opening file tag is not rendered");
+        check(text.find("</file>") == std::string::npos, "the closing file tag is not rendered");
+        check(text.find("File: src/f.cpp") == std::string::npos, "the redundant File: line is hidden");
+        check(text.find("Symbol: f") != std::string::npos, "the symbol header stays visible");
+        check(text.find("12: int f()") != std::string::npos, "the numbered code is rendered");
+
+        int const fence_row = row_of(text, "─ cpp");
+        int const code_row  = row_of(text, "12: int f()");
+        check(fence_row >= 0 && code_row == fence_row + 1, "only one fence line precedes the code block");
     }
 
     void test_folded_chain_output_collapses_and_expands() {
@@ -3018,6 +3053,7 @@ int main() {
     test_clicking_a_thought_header_expands_it();
     test_tool_detail_folds();
     test_read_file_output_folds_its_body();
+    test_file_tags_are_hidden_and_fences_bracket_the_code();
     test_folded_chain_output_collapses_and_expands();
     test_folded_markdown_output_collapses();
     test_tool_names_are_colored_in_composer_and_script();

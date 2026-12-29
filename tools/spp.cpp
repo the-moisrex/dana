@@ -144,18 +144,15 @@ namespace dana {
                 return;
             }
             for (auto const& part : expansion.parts) {
-                auto const        path   = path_label(part.location.path);
-                auto const        name   = std::format("{}:{}", path, part.location.line);
-                std::string const header = std::format("File: {}\n\n", name);
+                auto const        path = path_label(part.location.path);
                 std::string       numbered;
                 std::string const text = trim_context_nl(part.text, head_lines);
                 append_numbered_text(numbered, text, part.location.line);
                 std::string const     body = fenced_file_body("cpp", numbered);
                 file_attributes const attrs{
-                  {  "line", std::to_string(part.location.line)},
-                  {"symbol",                std::string(symbol)},
+                  {"symbol", std::string(symbol)},
                 };
-                output += render_file_block(name, header, body, attrs, api_mode);
+                output += render_file_block(path, std::string_view{}, body, attrs, api_mode);
             }
         }
 
@@ -283,16 +280,14 @@ namespace dana {
                 return;
             }
 
-            auto const        name   = std::format("{}:{}", entry.path, entry.line);
-            std::string const header = std::format("Symbol: {}\nFile: {}\n\n", entry.name, name);
+            std::string const header = std::format("Symbol: {}\n\n", entry.name);
             std::string       numbered;
             append_numbered_text(numbered, text, entry.line);
             std::string const     body = fenced_file_body("cpp", numbered);
             file_attributes const attrs{
-              {  "line", std::to_string(entry.line)},
-              {"symbol",                 entry.name},
+              {"symbol", entry.name},
             };
-            output += render_file_block(name, header, body, attrs, api_mode);
+            output += render_file_block(entry.path, header, body, attrs, api_mode);
         }
 
         void append_uncompressed_entries(
@@ -410,7 +405,6 @@ namespace dana {
             std::filesystem::path const root = context.env().git_root;
 
             std::string output;
-            output += "Additional C++ symbol context:\n\n";
 
             std::vector<toolkit::symbol_entry> dep_direct;
             std::vector<toolkit::symbol_entry> dep_all;
