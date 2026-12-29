@@ -11,6 +11,7 @@
 
 #include "../text.hpp"
 #include "../types.hpp"
+#include "../ui/syntax_theme.hpp"
 
 #include <string_view>
 #include <vector>
@@ -20,25 +21,26 @@ namespace dana::tui {
     struct theme;
 
     struct [[nodiscard]] markdown_theme {
-        style base{};
-        style heading[6]{};
-        style code{};
-        style code_block{};
-        style code_fence{};
-        style link{};
-        style link_url{};
-        style quote{};
-        style quote_bar{};
-        style bullet{};
-        style rule{};
-        style table_border{};
-        style table_header{};
-        style badge_success{};
-        style badge_error{};
-        style badge_warning{};
-        style badge_info{};
-        style badge_neutral{};
-        style badge_tool{};
+        style        base{};
+        style        heading[6]{};
+        style        code{};
+        style        code_block{};
+        style        code_fence{};
+        style        link{};
+        style        link_url{};
+        style        quote{};
+        style        quote_bar{};
+        style        bullet{};
+        style        rule{};
+        style        table_border{};
+        style        table_header{};
+        style        badge_success{};
+        style        badge_error{};
+        style        badge_warning{};
+        style        badge_info{};
+        style        badge_neutral{};
+        style        badge_tool{};
+        syntax_theme syntax{};
     };
 
     // Build the Markdown palette from the app theme. `base` is the style the
@@ -54,7 +56,7 @@ namespace dana::tui {
     // line-numbered listing `.read` prints), where paragraph joining would
     // destroy the line structure.
     [[nodiscard]] std::vector<styled_line>
-    render_preformatted(std::string_view text, int width, markdown_theme const& md);
+    render_preformatted(std::string_view text, int width, markdown_theme const& md, std::string_view language = {});
 
     // Render only inline Markdown (code, emphasis, strike, links). Block markers
     // like `#`, `-` or `>` stay literal, which is what a user message wants: its

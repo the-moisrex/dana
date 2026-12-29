@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.28)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" PROMPT_VERSION)
 string(STRIP "${PROMPT_VERSION}" PROMPT_VERSION)
 
-project(dana VERSION ${PROMPT_VERSION} LANGUAGES CXX)
+project(dana VERSION ${PROMPT_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -113,6 +113,25 @@ add_custom_command(
         VERBATIM
 )
 
+# Tree-sitter highlight queries are embedded as raw strings so the syntax
+# layer never reads grammar sources at run time.
+set(SYNTAX_QUERY_LIST "${TOOL_ASSET_DIR}/syntax_queries.list")
+set(SYNTAX_QUERY_HPP "${TOOL_ASSET_DIR}/syntax_queries.hpp")
+set(SYNTAX_QUERY_LIST_CONTENT "")
+foreach(query_spec IN LISTS DANA_GRAMMAR_QUERY_SPECS)
+    string(APPEND SYNTAX_QUERY_LIST_CONTENT "${query_spec}\n")
+endforeach()
+file(GENERATE OUTPUT "${SYNTAX_QUERY_LIST}" CONTENT "${SYNTAX_QUERY_LIST_CONTENT}")
+add_custom_command(
+        OUTPUT ${SYNTAX_QUERY_HPP}
+        COMMAND ${CMAKE_COMMAND}
+        "-DQUERY_OUT=${SYNTAX_QUERY_HPP}"
+        "-DQUERY_LIST=${SYNTAX_QUERY_LIST}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-queries.cmake"
+        DEPENDS ${SYNTAX_QUERY_LIST} ${DANA_GRAMMAR_QUERY_DEPS} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-queries.cmake"
+        VERBATIM
+)
+
 # Shared library for all internal components. Every executable links it, so the
 # engine (prompts, AI, MCP, ACP, extractors, compressors) lives in one copy on
 # disk and in memory. Prompt registration still happens at static-init time when
@@ -141,6 +160,9 @@ add_library(dana_lib SHARED
         core/state.cpp
         core/strings.cpp
         core/environment.cpp
+        syntax/language.cpp
+        syntax/highlight.cpp
+        syntax/parser.cpp
         runtime/access.cpp
         runtime/agent.cpp
         runtime/alias.cpp
@@ -199,7 +221,7 @@ add_library(dana_lib SHARED
         ${AGENT_SRCS}
         ${TOOL_SRCS}
 )
-target_sources(dana_lib PRIVATE ${TOOL_ASSET_HPP})
+target_sources(dana_lib PRIVATE ${TOOL_ASSET_HPP} ${SYNTAX_QUERY_HPP})
 set_target_properties(dana_lib PROPERTIES OUTPUT_NAME dana)
 
 if (DANA_UNITY_BUILD)
@@ -263,6 +285,8 @@ target_include_directories(dana_lib PUBLIC
 target_link_libraries(dana_lib PUBLIC
         nlohmann_json::nlohmann_json
         libgit2::libgit2package
+        dana_tree_sitter
+        ${DANA_GRAMMAR_TARGETS}
 )
 
 # Browser session support: SQLite cookie/storage databases, AES decryption and

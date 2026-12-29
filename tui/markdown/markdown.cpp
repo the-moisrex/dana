@@ -1,5 +1,7 @@
 #include "markdown.hpp"
 
+#include "../../syntax/highlight.hpp"
+#include "../../syntax/language.hpp"
 #include "../ui/theme.hpp"
 #include "core/strings.hpp"
 
@@ -8,6 +10,8 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dana::tui {
@@ -562,38 +566,122 @@ namespace dana::tui {
             out.push_back(std::move(row));
         }
 
-        void push_code_line(
-          std::vector<styled_line>& out,
-          std::string_view          raw,
-          int                       width,
-          style const&              st,
-          bool                      pad_left = true) {
-            int const   inner = std::max(1, width - (pad_left ? 2 : 0));
-            std::string chunk;
-            int         column = 0;
-            auto const  flush  = [&] {
-                styled_line row;
+        struct code_cell {
+            char32_t codepoint = U' ';
+            style    st{};
+            int      w = 1;
+        };
+
+        void push_code_cells(
+          std::vector<styled_line>&     out,
+          std::vector<code_cell> const& cells,
+          int                           width,
+          style const&                  base,
+          bool                          pad_left) {
+            int const              inner = std::max(1, width - (pad_left ? 2 : 0));
+            std::vector<code_cell> row;
+            int                    column = 0;
+            auto const             flush  = [&] {
+                styled_line line;
                 if (pad_left) {
-                    row.append(" ", st);
+                    line.append(" ", base);
                 }
-                row.append(chunk, st);
+                for (auto const& cell : row) {
+                    line.append(encode_utf8(cell.codepoint), cell.st);
+                }
                 int const used = (pad_left ? 1 : 0) + column;
                 if (used < width) {
-                    row.append(spaces(width - used), st);
+                    line.append(spaces(width - used), base);
                 }
-                out.push_back(std::move(row));
-                chunk.clear();
+                out.push_back(std::move(line));
+                row.clear();
                 column = 0;
             };
-            for (char32_t const cp : decode_utf8(raw)) {
-                int const w = codepoint_width(cp);
-                if (column + w > inner && column > 0) {
+            for (auto const& cell : cells) {
+                if (column + cell.w > inner && column > 0) {
                     flush();
                 }
-                chunk  += encode_utf8(cp);
-                column += w;
+                row.push_back(cell);
+                column += cell.w;
             }
             flush();
+        }
+
+        void push_styled_code_line(
+          std::vector<styled_line>& out,
+          styled_line const&        content,
+          int                       width,
+          style const&              base,
+          bool                      pad_left) {
+            std::vector<code_cell> cells;
+            for (auto const& span : content.spans) {
+                for (char32_t const codepoint : decode_utf8(span.text)) {
+                    cells.push_back(code_cell{.codepoint = codepoint, .st = span.st, .w = codepoint_width(codepoint)});
+                }
+            }
+            push_code_cells(out, cells, width, base, pad_left);
+        }
+
+        styled_line styled_code_line(
+          std::string_view                           raw,
+          std::size_t                                line_begin,
+          std::vector<syntax::highlight_span> const& spans,
+          std::size_t&                               span_index,
+          markdown_theme const&                      md_theme) {
+            styled_line       line;
+            std::size_t const line_end = line_begin + raw.size();
+            while (span_index < spans.size() && spans.at(span_index).end <= line_begin) {
+                ++span_index;
+            }
+            std::size_t cursor = 0;
+            std::size_t index  = span_index;
+            while (index < spans.size() && spans.at(index).begin < line_end) {
+                auto const&       span        = spans.at(index);
+                std::size_t const local_begin = std::max(span.begin, line_begin) - line_begin;
+                std::size_t const local_end   = std::min(span.end, line_end) - line_begin;
+                if (local_begin > cursor) {
+                    line.append(raw.substr(cursor, local_begin - cursor), md_theme.code_block);
+                }
+                if (local_end > local_begin) {
+                    line.append(raw.substr(local_begin, local_end - local_begin), md_theme.syntax.for_kind(span.kind));
+                }
+                cursor = std::max(cursor, local_end);
+                if (span.end <= line_end) {
+                    ++index;
+                } else {
+                    break;
+                }
+            }
+            if (cursor < raw.size()) {
+                line.append(raw.substr(cursor), md_theme.code_block);
+            }
+            span_index = index;
+            return line;
+        }
+
+        void push_code_block(
+          std::vector<styled_line>& out,
+          std::string_view          body,
+          std::string_view          info,
+          int                       width,
+          markdown_theme const&     md_theme) {
+            auto language = syntax::language_for_fence(info);
+            if (language.empty()) {
+                language = std::string(syntax::language_for_content(body));
+            }
+            auto const  spans      = syntax::highlight(language, body);
+            std::size_t span_index = 0;
+            std::size_t start      = 0;
+            while (start <= body.size()) {
+                auto const end  = body.find('\n', start);
+                auto const raw  = end == std::string_view::npos ? body.substr(start) : body.substr(start, end - start);
+                auto const line = styled_code_line(raw, start, spans, span_index, md_theme);
+                push_styled_code_line(out, line, width, md_theme.code_block, /*pad_left=*/true);
+                if (end == std::string_view::npos) {
+                    break;
+                }
+                start = end + 1;
+            }
         }
 
         void push_table(std::vector<styled_line>&                    out,
@@ -743,6 +831,7 @@ namespace dana::tui {
         md.badge_info    = badge(t.accent);
         md.badge_neutral = badge(t.muted);
         md.badge_tool    = badge(t.tool);
+        md.syntax        = make_syntax_theme(t, md.code_block);
         return md;
     }
 
@@ -751,22 +840,9 @@ namespace dana::tui {
         auto const               lines = split_newlines(text);
         int const                w     = std::max(1, width);
 
-        bool        in_code = false;
-        std::size_t index   = 0;
+        std::size_t index = 0;
         while (index < lines.size()) {
             auto const line = std::string_view(lines[index]);
-
-            if (in_code) {
-                std::string_view info;
-                if (parse_fence(line, info)) {
-                    push_fence(out, {}, w, md);
-                    in_code = false;
-                } else {
-                    push_code_line(out, line, w, md.code_block);
-                }
-                ++index;
-                continue;
-            }
 
             if (is_blank(line)) {
                 if (!out.empty() && !out.back().spans.empty()) {
@@ -779,8 +855,29 @@ namespace dana::tui {
             std::string_view fence_info;
             if (parse_fence(line, fence_info)) {
                 push_fence(out, fence_info, w, md);
-                in_code = true;
                 ++index;
+                std::string body;
+                bool        first    = true;
+                bool        has_body = false;
+                while (index < lines.size()) {
+                    auto const       code_line = std::string_view(lines[index]);
+                    std::string_view ignored;
+                    if (parse_fence(code_line, ignored)) {
+                        push_fence(out, {}, w, md);
+                        ++index;
+                        break;
+                    }
+                    if (!first) {
+                        body += '\n';
+                    }
+                    body     += code_line;
+                    first     = false;
+                    has_body  = true;
+                    ++index;
+                }
+                if (has_body) {
+                    push_code_block(out, body, fence_info, w, md);
+                }
                 continue;
             }
 
@@ -896,13 +993,28 @@ namespace dana::tui {
         return out;
     }
 
-    std::vector<styled_line> render_preformatted(std::string_view text, int width, markdown_theme const& md) {
+    std::vector<styled_line>
+    render_preformatted(std::string_view text, int width, markdown_theme const& md_theme, std::string_view language) {
         std::vector<styled_line> out;
-        int const                w = std::max(1, width);
-        for (auto const& raw : split_newlines(text)) {
+        int const                inner_width = std::max(1, width);
+        auto                     lang        = syntax::canonical_language(language);
+        if (lang.empty()) {
+            lang = std::string(syntax::language_for_content(text));
+        }
+        auto const  spans      = syntax::highlight(lang, text);
+        std::size_t span_index = 0;
+        std::size_t start      = 0;
+        while (start <= text.size()) {
+            auto const end  = text.find('\n', start);
+            auto const raw  = end == std::string_view::npos ? text.substr(start) : text.substr(start, end - start);
+            auto const line = styled_code_line(raw, start, spans, span_index, md_theme);
             // Output already sits inside a padded panel, so don't add a second
             // leading space here; the block inset supplies the padding.
-            push_code_line(out, raw, w, md.code_block, /*pad_left=*/false);
+            push_styled_code_line(out, line, inner_width, md_theme.code_block, /*pad_left=*/false);
+            if (end == std::string_view::npos) {
+                break;
+            }
+            start = end + 1;
         }
         return out;
     }

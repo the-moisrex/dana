@@ -5,12 +5,15 @@
 #include "../../core/sanitize.hpp"
 #include "../../core/strings.hpp"
 #include "../../markdown/markdown.hpp"
+#include "../../syntax/highlight.hpp"
+#include "../../syntax/language.hpp"
 #include "../../text.hpp"
 #include "../../types.hpp"
 #include "../../ui/theme.hpp"
 #include "../detail/formatting.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -69,68 +72,240 @@ namespace dana::tui::detail {
                    trimmed.starts_with("<file ") || trimmed.starts_with("<directory ");
         }
 
+        constexpr std::string_view kReadFilePrefix = "Read file ";
+        constexpr std::string_view kFileTagPrefix  = "<file ";
+
+        std::string read_listing_language(std::vector<std::string> const& raw) {
+            for (auto const& line : raw) {
+                auto const       trimmed = trim_view(line);
+                std::string_view rest;
+                if (trimmed.starts_with(kReadFilePrefix)) {
+                    rest = trimmed.substr(kReadFilePrefix.size());
+                } else if (trimmed.starts_with(kFileTagPrefix)) {
+                    rest = trimmed.substr(kFileTagPrefix.size());
+                } else {
+                    continue;
+                }
+                if (auto const comma = rest.find(','); comma != std::string_view::npos) {
+                    rest = rest.substr(0, comma);
+                }
+                while (
+                  !rest.empty() && (rest.back() == '>' || std::isspace(static_cast<unsigned char>(rest.back())) != 0))
+                {
+                    rest.remove_suffix(1);
+                }
+                return syntax::language_for_path(rest);
+            }
+            return {};
+        }
+
+        struct numbered_line {
+            std::string_view prefix;
+            std::string_view code;
+        };
+
+        numbered_line split_numbered(std::string_view line) noexcept {
+            auto const colon = line.find(':');
+            if (colon == std::string_view::npos) {
+                return numbered_line{.prefix = {}, .code = line};
+            }
+            std::size_t digits = 0;
+            for (std::size_t index = 0; index < colon; ++index) {
+                char const character = line.at(index);
+                if (character == ' ') {
+                    continue;
+                }
+                if (std::isdigit(static_cast<unsigned char>(character)) != 0) {
+                    ++digits;
+                    continue;
+                }
+                return numbered_line{.prefix = {}, .code = line};
+            }
+            if (digits == 0) {
+                return numbered_line{.prefix = {}, .code = line};
+            }
+            auto prefix = line.substr(0, colon + 1);
+            auto code   = line.substr(colon + 1);
+            if (!code.empty() && code.front() == ' ') {
+                prefix = line.substr(0, colon + 2);
+                code.remove_prefix(1);
+            }
+            return numbered_line{.prefix = prefix, .code = code};
+        }
+
+        void push_wrapped_numbered(
+          std::vector<styled_line>& out,
+          styled_line const&        content,
+          int                       prefix_width,
+          int                       width,
+          markdown_theme const&     md_theme) {
+            struct cell {
+                char32_t codepoint = U' ';
+                style    st{};
+                int      w = 1;
+            };
+
+            std::vector<cell> cells;
+            for (auto const& span : content.spans) {
+                for (char32_t const codepoint : decode_utf8(span.text)) {
+                    cells.push_back(cell{.codepoint = codepoint, .st = span.st, .w = codepoint_width(codepoint)});
+                }
+            }
+            std::vector<cell> row;
+            int               column = 0;
+            bool              first  = true;
+            auto const        flush  = [&] {
+                styled_line line;
+                if (!first) {
+                    line.append(std::string(static_cast<std::size_t>(prefix_width), ' '), md_theme.code_fence);
+                }
+                for (auto const& item : row) {
+                    line.append(encode_utf8(item.codepoint), item.st);
+                }
+                int const used = line.width();
+                if (used < width) {
+                    line.append(std::string(static_cast<std::size_t>(width - used), ' '), md_theme.code_block);
+                }
+                out.push_back(std::move(line));
+                row.clear();
+                column = 0;
+                first  = false;
+            };
+            for (auto const& item : cells) {
+                int const available = first ? width : std::max(1, width - prefix_width);
+                if (column + item.w > available && column > 0) {
+                    flush();
+                }
+                row.push_back(item);
+                column += item.w;
+            }
+            flush();
+        }
+
+        std::vector<styled_line> render_numbered_body(
+          std::vector<std::string> const& raw,
+          std::size_t                     first,
+          std::size_t                     limit,
+          int                             width,
+          markdown_theme const&           md_theme,
+          std::string_view                language) {
+            std::vector<numbered_line> lines;
+            lines.reserve(limit);
+            std::string body;
+            bool        first_line = true;
+            for (std::size_t index = first; index < first + limit; ++index) {
+                auto const item = split_numbered(raw.at(index));
+                if (!first_line) {
+                    body += '\n';
+                }
+                first_line  = false;
+                body       += item.code;
+                lines.push_back(item);
+            }
+            auto const               spans      = syntax::highlight(language, body);
+            std::size_t              span_index = 0;
+            std::size_t              line_begin = 0;
+            std::vector<styled_line> out;
+            for (auto const& item : lines) {
+                styled_line line;
+                int const   prefix_width = visible_width(item.prefix);
+                line.append(item.prefix, md_theme.code_fence);
+                std::size_t const line_end = line_begin + item.code.size();
+                while (span_index < spans.size() && spans.at(span_index).end <= line_begin) {
+                    ++span_index;
+                }
+                std::size_t cursor = 0;
+                std::size_t index  = span_index;
+                while (index < spans.size() && spans.at(index).begin < line_end) {
+                    auto const&       span        = spans.at(index);
+                    std::size_t const local_begin = std::max(span.begin, line_begin) - line_begin;
+                    std::size_t const local_end   = std::min(span.end, line_end) - line_begin;
+                    if (local_begin > cursor) {
+                        line.append(item.code.substr(cursor, local_begin - cursor), md_theme.code_block);
+                    }
+                    if (local_end > local_begin) {
+                        line.append(item.code.substr(local_begin, local_end - local_begin),
+                                    md_theme.syntax.for_kind(span.kind));
+                    }
+                    cursor = std::max(cursor, local_end);
+                    if (span.end <= line_end) {
+                        ++index;
+                    } else {
+                        break;
+                    }
+                }
+                if (cursor < item.code.size()) {
+                    line.append(item.code.substr(cursor), md_theme.code_block);
+                }
+                span_index = index;
+                push_wrapped_numbered(out, line, prefix_width, std::max(1, width), md_theme);
+                line_begin = line_end + 1;
+            }
+            return out;
+        }
 
     } // namespace
 
-    constexpr std::size_t kOutputFoldPreview = 8;
+    namespace {
 
-    output_render render_numbered_listing(
-      std::vector<std::string> const& raw,
-      int                             width,
-      markdown_theme const&           markdown,
-      bool                            expanded) {
-        output_render out;
-        std::size_t   first       = 0;
-        bool          read_header = false;
-        while (first < raw.size() && !is_numbered_line(raw.at(first))) {
-            if (is_read_header(raw.at(first))) {
-                read_header = true;
+        constexpr std::size_t kOutputFoldPreview = 8;
+
+        output_render render_numbered_listing(
+          std::vector<std::string> const& raw,
+          int                             width,
+          markdown_theme const&           markdown,
+          bool                            expanded) {
+            output_render out;
+            std::size_t   first       = 0;
+            bool          read_header = false;
+            while (first < raw.size() && !is_numbered_line(raw.at(first))) {
+                if (is_read_header(raw.at(first))) {
+                    read_header = true;
+                }
+                if (!trim_view(raw.at(first)).empty()) {
+                    auto header = render_markdown(raw.at(first), width, markdown);
+                    out.lines.insert(out.lines.end(), header.begin(), header.end());
+                }
+                ++first;
             }
-            if (!trim_view(raw.at(first)).empty()) {
-                auto header = render_markdown(raw.at(first), width, markdown);
-                out.lines.insert(out.lines.end(), header.begin(), header.end());
+            out.header_lines       = static_cast<int>(out.lines.size());
+            std::size_t body_lines = raw.size() - first;
+            while (body_lines > 0 && trim_view(raw.at(first + body_lines - 1)).empty()) {
+                --body_lines;
             }
-            ++first;
-        }
-        out.header_lines       = static_cast<int>(out.lines.size());
-        std::size_t body_lines = raw.size() - first;
-        while (body_lines > 0 && trim_view(raw.at(first + body_lines - 1)).empty()) {
-            --body_lines;
-        }
-        out.foldable = read_header && body_lines > kOutputFoldPreview;
+            out.foldable = read_header && body_lines > kOutputFoldPreview;
 
-        std::size_t const limit = out.foldable && !expanded ? std::min(body_lines, kOutputFoldPreview) : body_lines;
-        std::string       body;
-        for (std::size_t index = first; index < first + limit; ++index) {
-            body += raw.at(index);
-            body += '\n';
-        }
-        auto rendered = render_preformatted(body, width, markdown);
-        out.lines.insert(out.lines.end(), rendered.begin(), rendered.end());
+            std::size_t const limit = out.foldable && !expanded ? std::min(body_lines, kOutputFoldPreview) : body_lines;
+            auto const        language = read_listing_language(raw);
+            auto              rendered = render_numbered_body(raw, first, limit, width, markdown, language);
+            out.lines.insert(out.lines.end(), rendered.begin(), rendered.end());
 
-        if (out.foldable && !expanded) {
-            out.lines.push_back(make_line("… " + std::to_string(body_lines - limit) + " more line(s) · click to expand",
-                                          markdown.code_fence));
-        }
-        return out;
-    }
-
-    output_render
-    apply_output_fold(output_render out, bool const folded, bool const expanded, markdown_theme const& markdown) {
-        if (!folded || out.foldable || out.lines.empty() || out.lines.size() <= kOutputFoldPreview) {
+            if (out.foldable && !expanded) {
+                out.lines.push_back(
+                  make_line("… " + std::to_string(body_lines - limit) + " more line(s) · click to expand",
+                            markdown.code_fence));
+            }
             return out;
         }
-        out.foldable     = true;
-        out.header_lines = std::max(1, out.header_lines);
-        if (expanded) {
+
+        output_render
+        apply_output_fold(output_render out, bool const folded, bool const expanded, markdown_theme const& markdown) {
+            if (!folded || out.foldable || out.lines.empty() || out.lines.size() <= kOutputFoldPreview) {
+                return out;
+            }
+            out.foldable     = true;
+            out.header_lines = std::max(1, out.header_lines);
+            if (expanded) {
+                return out;
+            }
+            std::size_t const hidden = out.lines.size() - kOutputFoldPreview;
+            out.lines.resize(kOutputFoldPreview);
+            out.lines.push_back(
+              make_line("… " + std::to_string(hidden) + " more line(s) · click to expand", markdown.code_fence));
             return out;
         }
-        std::size_t const hidden = out.lines.size() - kOutputFoldPreview;
-        out.lines.resize(kOutputFoldPreview);
-        out.lines.push_back(
-          make_line("… " + std::to_string(hidden) + " more line(s) · click to expand", markdown.code_fence));
-        return out;
-    }
+
+    } // namespace
 
     output_render render_output(
       std::string const&    text,

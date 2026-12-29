@@ -32,6 +32,21 @@ namespace dana::tui {
         color quote;
         color selection;
         color thinking;
+        color syn_keyword;
+        color syn_type;
+        color syn_string;
+        color syn_number;
+        color syn_comment;
+        color syn_function;
+        color syn_operator;
+        color syn_constant;
+        color syn_variable;
+        color syn_property;
+        color syn_preprocessor;
+        color syn_tag;
+        color syn_attribute;
+        color syn_added;
+        color syn_removed;
 
         // todo: either make these free functions, or make them the colors above private.
         [[nodiscard]] style base() const noexcept {
