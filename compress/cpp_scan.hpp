@@ -31,10 +31,11 @@ namespace dana::compress::cpp {
         std::vector<symbol>      symbols;  // in source order, containers included
     };
 
-    // Scan a C/C++ translation unit or header. Comments and string literals are
-    // ignored structurally (they never open or close a brace) but a comment
-    // immediately above a declaration is attached as its doc. Heuristic by design:
-    // it handles the common declaration shapes, not every preprocessor trick.
+    // Scan a C/C++ translation unit or header with tree-sitter, keeping the
+    // heuristic scanner as a fallback for files that do not parse cleanly.
+    // Comments and string literals are ignored structurally (they never open or
+    // close a brace) but a comment immediately above a declaration is attached as
+    // its doc.
     [[nodiscard]] scan_result scan(std::string_view text);
 
     // True for an `#include <…>` line: a system or third-party header that the

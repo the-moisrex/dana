@@ -1,14 +1,16 @@
 #pragma once
 
-// The opened provider session and the per-turn mechanics an agent node drives.
-// This is not an agent controller: the node owns its toolset, instructions,
-// permission and turn loop; the session owns the provider transport, fallback
-// model, chat handoff and persistence.
+// Everything an agent node needs for one invocation: parsed flags, the opened
+// provider conversation, toolset/instructions, permission gate, display,
+// budgets, compaction and persistence. The node owns the loop; this object
+// owns the state and the per-turn mechanics it drives.
 
 #include "../ai/cli.hpp"
+#include "../ai/compaction.hpp"
 #include "../ai/sink_session.hpp"
 #include "../runtime/alias.hpp"
 #include "../runtime/catalog_snapshot.hpp"
+#include "../runtime/co_task.hpp"
 #include "../runtime/stage.hpp"
 #include "../runtime/tool_exec.hpp"
 #include "agent_flags.hpp"
@@ -32,27 +34,32 @@ namespace dana {
 
 namespace dana::agents {
 
+    struct tool_batch;
+    struct tool_batch_state;
+
     struct [[nodiscard]] transport_spec {
         std::vector<nlohmann::json> tools;
         std::string                 system_prompt;
         std::string                 catalog_fingerprint;
     };
 
-    struct [[nodiscard]] agent_session {
-        explicit agent_session(agent_flags flags);
+    struct [[nodiscard]] agent_context {
+        explicit agent_context(agent_flags flags);
 
-        agent_session(agent_session const&)            = delete;
-        agent_session& operator=(agent_session const&) = delete;
-        agent_session(agent_session&&)                 = delete;
-        agent_session& operator=(agent_session&&)      = delete;
-        ~agent_session()                               = default;
+        agent_context(agent_context const&)            = delete;
+        agent_context& operator=(agent_context const&) = delete;
+        agent_context(agent_context&&)                 = delete;
+        agent_context& operator=(agent_context&&)      = delete;
+        ~agent_context();
 
         // Resolve the provider, parse its options and prepare the display. Returns
         // false when `--list` or `--print-session` answered without a session.
         bool prepare();
 
-        // Apply the node's base toolset, capability grant and instructions.
-        void configure(toolset base_tools, access granted_mask, std::string instructions);
+        // Apply the node's base toolset and capability grant.
+        void set_tools(toolset base_tools, access granted_mask);
+        // Apply the node's instructions.
+        void set_instructions(std::string instructions);
 
         // Answer `--print-prompt` without opening a provider session. Returns true
         // when it handled the invocation.
@@ -65,13 +72,28 @@ namespace dana::agents {
         void run_single_turn();
 
         // One provider turn, including chat handoff and fallback-model retry.
-        ai::turn_result                  turn(std::string_view prompt);
+        [[nodiscard]] co_task<ai::turn_result>           ai(std::string_view prompt);
+        [[nodiscard]] co_task<std::optional<tool_batch>> run_tools(std::string_view answer);
+        [[nodiscard]] co_task<std::optional<tool_batch>> run_native_tools(std::vector<ai::native_call> const& calls);
+        [[nodiscard]] std::string                        tool_prompt(std::string_view blocks) const;
+        [[nodiscard]] std::string                        compact_transcript(std::string_view transcript) const;
+        [[nodiscard]] no_tool_call_decision              no_tool_call(no_tool_call_context const& info) const;
+
         void                             after_turn();
         void                             save();
         void                             set_final_step(bool final);
         [[nodiscard]] static std::string pending_background();
 
-        [[nodiscard]] loop_options        make_loop_options() const;
+        // Publish the final answer/facts and translate failures into errors.
+        void finish(loop_result const& result);
+
+        [[nodiscard]] bool tools_failed() const noexcept;
+        [[nodiscard]] bool tools_cancelled() const noexcept;
+
+        [[nodiscard]] loop_options const& loop() const noexcept {
+            return loop_;
+        }
+
         [[nodiscard]] resolved_permission resolve(permission_gate gate);
 
         [[nodiscard]] std::string const& initial_prompt() const noexcept {
@@ -136,6 +158,9 @@ namespace dana::agents {
         [[nodiscard]] std::unique_ptr<opened_transport>
                            open_transport(std::string_view model_override, transport_spec const& spec, bool fresh_chat);
         [[nodiscard]] bool open_fresh_chat(std::string_view next_step);
+        [[nodiscard]] ai::turn_result turn(std::string_view prompt);
+        [[nodiscard]] loop_options    make_loop_options() const;
+        void                          append_recent_tool_blocks(std::string_view blocks);
 
         basic_context* ctx_;
         agent_flags    flags_;
@@ -167,7 +192,11 @@ namespace dana::agents {
         catalog_snapshot            snapshot_;
 
         std::unique_ptr<opened_transport> transport_;
+        std::unique_ptr<tool_batch_state> runner_;
         loop_options                      loop_;
+        turn_policy                       policy_;
+        ai::compaction::budget            limits_;
+        ai::compaction::options           compact_options_;
         chat_context_policy               chat_policy_;
         std::string                       chat_setup_;
         std::string                       original_task_;

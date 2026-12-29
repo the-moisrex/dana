@@ -12,14 +12,14 @@
 
 namespace dana::toolkit {
 
-    // One declaration discovered by ctags or the lightweight C/C++ scanner. Paths
-    // are repository-relative whenever the index was built from a repository.
+    // One declaration discovered by ctags or the tree-sitter-backed C/C++ scanner.
+    // Paths are repository-relative whenever the index was built from a repository.
     struct [[nodiscard]] symbol_entry {
         std::string name;
         std::string path;
         std::size_t line     = 0; // 1-based declaration line
         std::size_t end_line = 0; // 1-based closing `}`/`;` (0 when unknown)
-        std::string kind;         // function, class, struct, enum, variable, ...
+        std::string kind;         // function, class, struct, enum, concept, variable, ...
         std::string signature;
     };
 

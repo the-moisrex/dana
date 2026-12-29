@@ -163,6 +163,198 @@ namespace {
         check(!run("cpp.symbols", only_system).changed, "a file of only system includes is left alone");
     }
 
+    void test_cpp_tree_sitter_features() {
+        std::string const src =
+          "#include <vector>\n"
+          "#define TWICE(x) \\\n"
+          "  ((x) * 2)\n"
+          "\n"
+          "// Box documentation.\n"
+          "template <typename T>\n"
+          "class Box {\n"
+          "public:\n"
+          "    // Returns the value.\n"
+          "    T get() const { return value_; }\n"
+          "private:\n"
+          "    T value_{};\n"
+          "};\n"
+          "\n"
+          "namespace outer {\n"
+          "namespace inner {\n"
+          "enum class Color : int { Red, Green };\n"
+          "struct Point { int x; int y; };\n"
+          "} // namespace inner\n"
+          "} // namespace outer\n"
+          "\n"
+          "namespace a::b {\n"
+          "template <typename T>\n"
+          "concept Addable = requires(T value) { value + value; };\n"
+          "using Alias = int;\n"
+          "extern \"C\" {\n"
+          "int c_func(int x);\n"
+          "}\n"
+          "}\n"
+          "\n"
+          "// Adds two values.\n"
+          "template <typename T>\n"
+          "T add(T a, T b) {\n"
+          "    return a + b;\n"
+          "}\n";
+
+        auto const scanned = compress::cpp::scan(src);
+        check(scanned.includes.size() == 1 && scanned.includes[0] == "#include <vector>", "tree-sitter keeps includes");
+        check(scanned.macros.size() == 1 && scanned.macros[0].contains("#define TWICE(x)"), "tree-sitter keeps macros");
+
+        auto const find_symbol = [&](std::string_view kind, std::string_view name) -> compress::cpp::symbol const* {
+            for (auto const& sym : scanned.symbols) {
+                if (sym.kind == kind && sym.name == name) {
+                    return &sym;
+                }
+            }
+            return nullptr;
+        };
+
+        auto const* box = find_symbol("class", "Box");
+        check(box != nullptr, "template class is extracted");
+        if (box != nullptr) {
+            check(box->container && box->line == 6 && box->end_line == 13, "template class range is exact");
+            check(box->doc == "Box documentation.", "template class keeps its doc comment");
+            check(box->signature.contains("template <typename T>") && box->signature.ends_with("class Box"),
+                  "template prefix stays in the signature");
+        }
+
+        auto const* get = find_symbol("function", "get");
+        check(get != nullptr, "member function is extracted");
+        if (get != nullptr) {
+            check(get->has_body && get->line == 10 && get->end_line == 10, "member function is elided");
+            check(get->doc == "Returns the value.", "member function keeps its doc comment");
+        }
+
+        auto const* value = find_symbol("variable", "value_");
+        check(value != nullptr, "brace-initialized field is a variable");
+        if (value != nullptr) {
+            check(!value->has_body && value->line == 12, "field range is exact");
+        }
+
+        auto const* outer = find_symbol("namespace", "outer");
+        check(outer != nullptr, "outer namespace is extracted");
+        if (outer != nullptr) {
+            check(outer->container && outer->depth == 0 && outer->line == 15 && outer->end_line == 20,
+                  "outer namespace range is exact");
+        }
+
+        auto const* inner = find_symbol("namespace", "inner");
+        check(inner != nullptr, "inner namespace is extracted");
+        if (inner != nullptr) {
+            check(inner->container && inner->depth == 1 && inner->line == 16 && inner->end_line == 19,
+                  "inner namespace range is exact");
+        }
+
+        auto const* color = find_symbol("enum", "Color");
+        check(color != nullptr, "enum class is extracted");
+        if (color != nullptr) {
+            check(color->verbatim && color->line == 17 && color->end_line == 17, "enum range is exact");
+            check(color->signature.starts_with("enum class Color") && color->signature.ends_with("};"),
+                  "enum class signature is verbatim");
+        }
+
+        auto const* point = find_symbol("struct", "Point");
+        check(point != nullptr, "nested struct is extracted");
+        if (point != nullptr) {
+            check(point->container && point->depth == 2 && point->line == 18, "nested struct depth is exact");
+        }
+
+        auto const* nested = find_symbol("namespace", "a::b");
+        check(nested != nullptr, "nested namespace syntax is extracted");
+        if (nested != nullptr) {
+            check(nested->container && nested->depth == 0 && nested->line == 22 && nested->end_line == 29,
+                  "nested namespace range is exact");
+        }
+
+        auto const* concept_symbol = find_symbol("concept", "Addable");
+        check(concept_symbol != nullptr, "concept is extracted");
+        if (concept_symbol != nullptr) {
+            check(concept_symbol->line == 23 && concept_symbol->signature.contains("template <typename T>") &&
+                    concept_symbol->signature.contains("concept Addable"),
+                  "concept keeps its template signature");
+        }
+
+        auto const* alias = find_symbol("using", "Alias");
+        check(alias != nullptr && alias->depth == 1, "using alias is extracted in the namespace");
+
+        auto const* extern_block = find_symbol("extern", "");
+        check(extern_block != nullptr && extern_block->container && extern_block->depth == 1,
+              "extern C block is a container");
+
+        auto const* c_func = find_symbol("function", "c_func");
+        check(c_func != nullptr && c_func->depth == 2 && !c_func->has_body, "extern C prototype is extracted");
+
+        auto const* add = find_symbol("function", "add");
+        check(add != nullptr, "template function is extracted");
+        if (add != nullptr) {
+            check(add->has_body && add->line == 32 && add->end_line == 35, "template function range is exact");
+            check(add->doc == "Adds two values.", "template function keeps its doc comment");
+            check(add->signature.contains("template <typename T>") && add->signature.contains("T add(T a, T b)"),
+                  "template function signature is complete");
+        }
+
+        auto const rendered = compress::cpp::render(scanned, 1);
+        check_absent(rendered, "return a + b", "function bodies are elided");
+        check_absent(rendered, "return value_", "member function bodies are elided");
+        check_contains(rendered, "// Box documentation.", "class doc comment renders");
+        check_contains(rendered, "// Returns the value.", "member doc comment renders");
+        check_contains(rendered, "concept Addable", "concept renders");
+
+        auto const level2 = compress::cpp::render(scanned, 2);
+        check_absent(level2, "Box documentation", "level 2 drops doc comments");
+        check_contains(level2, "#define TWICE", "level 2 keeps macros");
+
+        auto const level3 = compress::cpp::render(scanned, 3);
+        check_absent(level3, "#define TWICE", "level 3 drops macros");
+    }
+
+    void test_cpp_fallback() {
+        std::string const src =
+          "#include <string>\n"
+          "struct Broken {\n"
+          "    int x;\n";
+        auto const scanned = compress::cpp::scan(src);
+        check(scanned.includes.size() == 1 && scanned.includes[0] == "#include <string>", "fallback keeps includes");
+        bool found = false;
+        for (auto const& sym : scanned.symbols) {
+            found = found || (sym.kind == "struct" && sym.name == "Broken");
+        }
+        check(found, "fallback scanner handles an unclosed struct");
+    }
+
+    void test_cpp_tree_sitter_declarators() {
+        std::string const src =
+          "typedef struct { int field; } Foo;\n"
+          "typedef enum { Red, Green } Color;\n"
+          "int (*fp)(int);\n"
+          "int value = make(1);\n";
+        auto const scanned = compress::cpp::scan(src);
+
+        auto const find_symbol = [&](std::string_view kind, std::string_view name) -> compress::cpp::symbol const* {
+            for (auto const& sym : scanned.symbols) {
+                if (sym.kind == kind && sym.name == name) {
+                    return &sym;
+                }
+            }
+            return nullptr;
+        };
+
+        auto const* foo = find_symbol("typedef", "Foo");
+        check(foo != nullptr && foo->signature == "typedef struct Foo", "anonymous struct typedef keeps its alias");
+        auto const* color = find_symbol("typedef", "Color");
+        check(color != nullptr && color->signature == "typedef enum Color", "anonymous enum typedef keeps its alias");
+        auto const* fp = find_symbol("variable", "fp");
+        check(fp != nullptr && fp->line == 3, "function pointer is a variable");
+        auto const* value = find_symbol("variable", "value");
+        check(value != nullptr && value->line == 4, "call initializer is a variable, not a function");
+        check(find_symbol("function", "make") == nullptr, "call initializer does not invent a function");
+    }
+
     // -- csv.sample -------------------------------------------------------------
 
     void test_csv_sample() {
@@ -344,6 +536,9 @@ int main() {
         test_signals();
         test_cpp_symbols();
         test_cpp_render();
+        test_cpp_tree_sitter_features();
+        test_cpp_fallback();
+        test_cpp_tree_sitter_declarators();
         test_csv_sample();
         test_csv_small_untouched();
         test_csv_sniffed_from_text();

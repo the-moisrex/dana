@@ -1,4 +1,4 @@
-#include "agent_session.hpp"
+#include "agent_context.hpp"
 
 #include "../ai/providers/registry.hpp"
 #include "../core/state.hpp"
@@ -10,6 +10,7 @@
 #include "../runtime/facts.hpp"
 #include "../runtime/tool_call.hpp"
 #include "prompt_builder.hpp"
+#include "tool_batch.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -45,12 +46,12 @@ namespace dana::agents {
 
     } // namespace
 
-    agent_session::agent_session(agent_flags flags)
+    agent_context::agent_context(agent_flags flags)
       : ctx_(context.ptr()),
         flags_(std::move(flags)),
         agent_view_(context.derive(access::all, false)) {}
 
-    bool agent_session::prepare() {
+    bool agent_context::prepare() {
         dynamic_scope const scope{*ctx_};
         if (flags_.provider.empty()) {
             throw usage_error{"ai.agent: no provider given and no chat found; name one, e.g. `.ai.gap.build`\n"};
@@ -125,7 +126,9 @@ namespace dana::agents {
         return true;
     }
 
-    void agent_session::configure(toolset base_tools, access const granted_mask, std::string instructions) {
+    agent_context::~agent_context() = default;
+
+    void agent_context::set_tools(toolset base_tools, access const granted_mask) {
         native_ = provider_info_ != nullptr && provider_info_->native_tools;
         access granted{};
         {
@@ -144,11 +147,14 @@ namespace dana::agents {
             dynamic_scope const scope{agent_view_};
             catalog_ = build_chat_catalog(tools_, flags_.tools);
         }
-        fingerprint_  = catalog_fingerprint(catalog_);
+        fingerprint_ = catalog_fingerprint(catalog_);
+    }
+
+    void agent_context::set_instructions(std::string instructions) {
         instructions_ = std::move(instructions);
     }
 
-    bool agent_session::print_prompt(bool const single_turn) {
+    bool agent_context::print_prompt(bool const single_turn) {
         if (!flags_.print_prompt) {
             return false;
         }
@@ -176,7 +182,7 @@ namespace dana::agents {
         return true;
     }
 
-    std::unique_ptr<opened_transport> agent_session::open_transport(
+    std::unique_ptr<opened_transport> agent_context::open_transport(
       std::string_view const model_override,
       transport_spec const&  spec,
       bool const             fresh_chat) {
@@ -255,7 +261,7 @@ namespace dana::agents {
         }
     }
 
-    void agent_session::start() {
+    void agent_context::start() {
         dynamic_scope const scope{*ctx_};
         {
             dynamic_scope const view_scope{agent_view_};
@@ -340,9 +346,22 @@ namespace dana::agents {
         }
         original_task_ = std::string(context.text());
         fallback_      = flags_.fallback_model;
+
+        limits_.context_tokens =
+          loop_.context_tokens != 0 ? loop_.context_tokens : ai::compaction::default_context_tokens(false);
+        limits_.reserved_completion = loop_.reserved_completion;
+        limits_.safety_margin       = loop_.safety_margin;
+        limits_.fixed_tokens        = ai::compaction::estimate_tokens(initial_);
+        compact_options_.focus      = loop_.focus;
+        compact_options_.summarize  = loop_.summarize;
+        policy_                     = standard_policy(tools_.can_edit());
+
+        dynamic_scope const view_scope{agent_view_};
+        auto                resolved = compose_gate(permission_gate{}, transport_policy_);
+        runner_ = std::make_unique<tool_batch_state>(aliases_, flags_, ui_, std::move(resolved), &snapshot_, tools_);
     }
 
-    void agent_session::run_single_turn() {
+    void agent_context::run_single_turn() {
         dynamic_scope const scope{*ctx_};
         auto                transport = open_transport({}, {}, false);
         if (transport == nullptr) {
@@ -371,7 +390,7 @@ namespace dana::agents {
         }
     }
 
-    bool agent_session::open_fresh_chat(std::string_view const next_step) {
+    bool agent_context::open_fresh_chat(std::string_view const next_step) {
         if (!chat_policy_.can_handoff()) {
             return false;
         }
@@ -397,7 +416,7 @@ namespace dana::agents {
         return true;
     }
 
-    ai::turn_result agent_session::turn(std::string_view const prompt) {
+    ai::turn_result agent_context::turn(std::string_view const prompt) {
         ++turn_number_;
         ui_.turn_start(turn_number_, loop_.max_turns);
         std::string      actual_storage;
@@ -454,27 +473,27 @@ namespace dana::agents {
         return result;
     }
 
-    void agent_session::after_turn() {
+    void agent_context::after_turn() {
         transport_->operations().save();
     }
 
-    void agent_session::save() {
+    void agent_context::save() {
         if (transport_ != nullptr) {
             transport_->operations().save();
         }
     }
 
-    void agent_session::set_final_step(bool const final) {
+    void agent_context::set_final_step(bool const final) {
         if (native_ && transport_ != nullptr) {
             transport_->conversation().set_tool_choice(final ? "none" : "");
         }
     }
 
-    std::string agent_session::pending_background() {
+    std::string agent_context::pending_background() {
         return collect_pending_background();
     }
 
-    loop_options agent_session::make_loop_options() const {
+    loop_options agent_context::make_loop_options() const {
         loop_options loop;
         loop.max_turns           = flags_.max_turns;
         loop.max_calls_per_turn  = flags_.max_calls_per_turn;
@@ -493,16 +512,113 @@ namespace dana::agents {
         return loop;
     }
 
-    resolved_permission agent_session::resolve(permission_gate gate) {
+    resolved_permission agent_context::resolve(permission_gate gate) {
         dynamic_scope const scope{agent_view_};
         return compose_gate(std::move(gate), std::move(transport_policy_));
     }
 
-    void agent_session::append_session_text(std::string_view const text) {
+    void agent_context::append_session_text(std::string_view const text) {
         if (!session_context_.empty() && !session_context_.ends_with('\n')) {
             session_context_ += '\n';
         }
         session_context_ += text;
+    }
+
+    void agent_context::append_recent_tool_blocks(std::string_view const blocks) {
+        constexpr std::size_t kMaxRecentBytes = std::size_t{128} * 1024;
+        if (!recent_tool_blocks_.empty() && !recent_tool_blocks_.ends_with('\n')) {
+            recent_tool_blocks_ += '\n';
+        }
+        recent_tool_blocks_.append(blocks);
+        if (recent_tool_blocks_.size() > kMaxRecentBytes) {
+            recent_tool_blocks_.erase(0, recent_tool_blocks_.size() - kMaxRecentBytes);
+        }
+    }
+
+    co_task<ai::turn_result> agent_context::ai(std::string_view const prompt) {
+        co_return turn(prompt);
+    }
+
+    co_task<std::optional<tool_batch>> agent_context::run_tools(std::string_view const answer) {
+        auto batch = co_await runner_->run_text(answer);
+        if (!batch) {
+            co_return std::nullopt;
+        }
+        append_recent_tool_blocks(batch->blocks);
+        append_session_text(batch->blocks);
+        co_return batch;
+    }
+
+    co_task<std::optional<tool_batch>> agent_context::run_native_tools(std::vector<ai::native_call> const& calls) {
+        auto batch = co_await runner_->run_native(calls, operations());
+        if (!batch) {
+            co_return std::nullopt;
+        }
+        append_recent_tool_blocks(batch->blocks);
+        append_session_text(batch->blocks);
+        co_return batch;
+    }
+
+    std::string agent_context::tool_prompt(std::string_view const blocks) const {
+        std::string const tool_text = truncate_tool_blocks(blocks, loop_.tool_head_lines, loop_.tool_max_bytes);
+        auto const        compacted = ai::compaction::compact_text(tool_text, limits_, compact_options_);
+        return loop_.tool_result_prefix + compacted.text;
+    }
+
+    std::string agent_context::compact_transcript(std::string_view const transcript) const {
+        ai::compaction::options final_options = compact_options_;
+        final_options.summarize               = {};
+        auto report                           = ai::compaction::compact_text(transcript, limits_, final_options);
+        return std::move(report.text);
+    }
+
+    no_tool_call_decision agent_context::no_tool_call(no_tool_call_context const& info) const {
+        if (policy_.on_no_tool_call) {
+            return policy_.on_no_tool_call(info);
+        }
+        return {};
+    }
+
+    bool agent_context::tools_failed() const noexcept {
+        return runner_ != nullptr && runner_->last_failed();
+    }
+
+    bool agent_context::tools_cancelled() const noexcept {
+        return runner_ != nullptr && runner_->last_cancelled();
+    }
+
+    void agent_context::finish(loop_result const& result) {
+        dynamic_scope const scope{*ctx_};
+        save();
+        if (result.status != 0) {
+            throw soft_error{"ai.agent: " + result.error + "\n",
+                             std::string(context.out()),
+                             context.no_clipboard(),
+                             context.input().piped()};
+        }
+        if (result.cancelled) {
+            throw tool_error{130,
+                             "ai.agent: cancelled\n",
+                             std::string(context.out()),
+                             context.no_clipboard(),
+                             context.input().piped()};
+        }
+        if (result.exhausted) {
+            ui_.status(
+              "! stopped after " + std::to_string(result.turns) + " turns while the model was still calling tools\n");
+        }
+
+        std::string const out =
+          aliases_.reveal(flags_.transcript ? compact_transcript(result.transcript) : result.answer);
+        context.set_output(out);
+        context.published().set(fact_keys::ai_provider, provider_);
+        context.published().set(fact_keys::agent, flags_.agent);
+        if (!aliases_.empty()) {
+            context.published().set(fact_keys::path_alias, alias::encode(aliases_));
+        }
+        if (!out.empty()) {
+            context.published().set(fact_keys::ai_answer, out);
+        }
     }
 
 } // namespace dana::agents

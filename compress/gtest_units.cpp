@@ -1,4 +1,5 @@
 #include "../runtime/project.hpp"
+#include "../syntax/parser.hpp"
 #include "compress.hpp"
 #include "cpp_scan.hpp"
 #include "cpp_symbols.hpp"
@@ -8,6 +9,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -143,6 +145,103 @@ namespace dana::compress {
             return cases;
         }
 
+        bool is_test_macro(std::string_view name) {
+            return name == "TEST" || name == "TEST_F" || name == "TEST_P" || name == "TYPED_TEST" ||
+                   name == "TYPED_TEST_P";
+        }
+
+        constexpr std::string_view kTestQuery = R"QUERY(
+(function_definition
+  declarator: (function_declarator
+    declarator: (identifier) @macro
+    parameters: (parameter_list) @params)
+  body: (compound_statement) @body)
+)QUERY";
+
+        std::optional<std::vector<test_case>> find_tests_tree_sitter(std::string_view text) {
+            auto doc = syntax::document::parse("cpp", text);
+            if (!doc.has_value() || doc->has_error()) {
+                return std::nullopt;
+            }
+            static thread_local std::optional<syntax::query> query;
+            if (!query.has_value()) {
+                auto compiled = doc->compile_query(kTestQuery);
+                if (!compiled.has_value()) {
+                    return std::nullopt;
+                }
+                query = std::move(*compiled);
+            }
+            auto const macro_id  = query->capture_id("macro");
+            auto const params_id = query->capture_id("params");
+            auto const body_id   = query->capture_id("body");
+            if (!macro_id.has_value() || !params_id.has_value() || !body_id.has_value()) {
+                return std::nullopt;
+            }
+
+            std::vector<test_case> cases;
+            syntax::query_capture  macro_capture{};
+            syntax::query_capture  params_capture{};
+            syntax::query_capture  body_capture{};
+            bool                   has_macro  = false;
+            bool                   has_params = false;
+            bool                   has_body   = false;
+            bool                   has_match  = false;
+            std::uint32_t          match_id   = 0;
+
+            auto const flush = [&] {
+                if (!has_match || !has_macro || !has_params || !has_body) {
+                    return;
+                }
+                auto const macro = text.substr(macro_capture.begin, macro_capture.end - macro_capture.begin);
+                if (!is_test_macro(macro)) {
+                    return;
+                }
+                if (params_capture.end <= params_capture.begin + 1) {
+                    return;
+                }
+                auto const args  = text.substr(params_capture.begin + 1, params_capture.end - params_capture.begin - 2);
+                auto const comma = args.find(',');
+                if (comma == std::string_view::npos) {
+                    return;
+                }
+                auto const suite = last_identifier(args.substr(0, comma));
+                auto const name  = last_identifier(args.substr(comma + 1));
+                if (suite.empty() || name.empty()) {
+                    return;
+                }
+                test_case test;
+                test.suite      = std::string(suite);
+                test.name       = std::string(name);
+                test.display    = test.suite + "." + test.name;
+                test.body_open  = body_capture.begin;
+                test.body_close = body_capture.end;
+                cases.push_back(std::move(test));
+            };
+
+            doc->for_each_capture(*query, [&](syntax::query_capture const& capture) {
+                if (!has_match || capture.match_id != match_id) {
+                    flush();
+                    match_id   = capture.match_id;
+                    has_match  = true;
+                    has_macro  = false;
+                    has_params = false;
+                    has_body   = false;
+                }
+                if (capture.capture_id == *macro_id) {
+                    macro_capture = capture;
+                    has_macro     = true;
+                } else if (capture.capture_id == *params_id) {
+                    params_capture = capture;
+                    has_params     = true;
+                } else if (capture.capture_id == *body_id) {
+                    body_capture = capture;
+                    has_body     = true;
+                }
+            });
+            flush();
+            return cases;
+        }
+
         // GTest names a parameterized failure `Inst/Suite.Test/0`; the display name is
         // always a substring, so a containment test matches both shapes.
         bool held(test_case const& tc, text::string_views focus) {
@@ -182,8 +281,14 @@ namespace dana::compress {
         }
 
         outcome run_gtest(region const& r, signals const& s) {
-            std::string const      code  = cpp::structural_view(r.text);
-            std::vector<test_case> cases = find_tests(code);
+            std::vector<test_case> cases;
+            if (auto parsed = find_tests_tree_sitter(r.text)) {
+                cases = std::move(*parsed);
+            }
+            if (cases.empty()) {
+                std::string const code = cpp::structural_view(r.text);
+                cases                  = find_tests(code);
+            }
 
             // A `TEST(` in a comment or a helper name: this is not a test file, so let
             // the C++ symbol compressor have it.

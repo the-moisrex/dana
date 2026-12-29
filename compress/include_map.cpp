@@ -101,6 +101,9 @@ namespace dana::compress::include_map {
             if (sym.kind == "extern") {
                 return "extern";
             }
+            if (sym.kind == "concept") {
+                return "concept " + sym.name;
+            }
             if (sym.kind == "using" || sym.kind == "typedef") {
                 std::string const sig = normalize_whitespace(sym.signature);
                 return sig.size() <= 70 ? sig : sym.kind + " " + sym.name;
