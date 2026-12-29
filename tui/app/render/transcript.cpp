@@ -151,10 +151,12 @@ namespace dana::tui {
                       item.expanded,
                       item.plain,
                       item.folded);
-                    foldable          = rendered.foldable;
+                    foldable = rendered.foldable;
                     // +1 for the panel's blank top padding row, so the click
                     // target still lands on the first real header line.
-                    fold_header_lines = static_cast<std::size_t>(rendered.header_lines) + 1;
+                    int const click_lines =
+                      rendered.fold_click_lines > 0 ? rendered.fold_click_lines : rendered.header_lines;
+                    fold_header_lines = static_cast<std::size_t>(click_lines) + 1;
                     std::vector<styled_line> block;
                     detail::push_block(
                       block,

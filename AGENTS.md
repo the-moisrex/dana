@@ -63,3 +63,5 @@ warnings-as-errors; the whole tree must stay clang-format clean.
 
 See `tool-development` for the full workflow and the tool-registration
 contract.
+
+During implementation, make C++ Core Guidelines and clang-tidy happy, reduce allocations to minimum, and prefer enums/integers/bit-maniuplation/... over string views, and string views over strings; Be mindful of performance, but make sure the design is simple, and extensible.

@@ -63,38 +63,98 @@ namespace dana::tui::detail {
             return false;
         }
 
-        // A `.read` listing starts with a "Read file …" or "Read directory …"
-        // line. That header is the fold target: the body folds, the surrounding
-        // header stays visible.
-        bool is_read_header(std::string_view const line) noexcept {
-            std::string_view const trimmed = trim_view(line);
-            return trimmed.starts_with("Read file ") || trimmed.starts_with("Read directory ") ||
-                   trimmed.starts_with("<file ") || trimmed.starts_with("<directory ");
-        }
-
         constexpr std::string_view kReadFilePrefix = "Read file ";
         constexpr std::string_view kFileTagPrefix  = "<file ";
 
+        struct read_file_header {
+            std::string path;
+            std::string range;
+            bool        valid = false;
+        };
+
+        std::string escape_attribute(std::string_view const value) {
+            std::string out;
+            out.reserve(value.size());
+            for (char const c : value) {
+                switch (c) {
+                    case '&': out += "&amp;"; break;
+                    case '"': out += "&quot;"; break;
+                    case '<': out += "&lt;"; break;
+                    case '>': out += "&gt;"; break;
+                    default: out += c; break;
+                }
+            }
+            return out;
+        }
+
+        read_file_header parse_read_file_header(std::string_view const line) {
+            read_file_header result;
+            auto const       trimmed = trim_view(line);
+            if (!trimmed.starts_with(kReadFilePrefix)) {
+                return result;
+            }
+            auto const rest  = trimmed.substr(kReadFilePrefix.size());
+            auto const comma = rest.find(',');
+            auto const path  = trim_view(comma == std::string_view::npos ? rest : rest.substr(0, comma));
+            result.path      = std::string(path);
+            if (result.path.empty()) {
+                return result;
+            }
+            result.valid = true;
+            if (comma == std::string_view::npos) {
+                return result;
+            }
+            auto const tail = trim_view(rest.substr(comma + 1));
+            if (tail.starts_with("lines ")) {
+                auto const value = tail.substr(6);
+                auto const space = value.find(' ');
+                result.range     = std::string(value.substr(0, space));
+            } else if (tail.starts_with("0 lines")) {
+                result.range = "0";
+            }
+            return result;
+        }
+
+        std::string file_tag_with_lines(std::string_view const tag_line, read_file_header const& header) {
+            std::string tag(trim_view(tag_line));
+            if (header.range.empty() || tag.find(" lines=") != std::string::npos) {
+                return tag;
+            }
+            if (tag.ends_with('>')) {
+                tag.insert(tag.size() - 1, " lines=\"" + header.range + "\"");
+            }
+            return tag;
+        }
+
+        std::string synthesized_file_tag(read_file_header const& header) {
+            std::string tag = "<file name=\"" + escape_attribute(header.path) + "\"";
+            if (!header.range.empty()) {
+                tag += " lines=\"" + header.range + "\"";
+            }
+            tag += '>';
+            return tag;
+        }
+
         std::string read_listing_language(std::vector<std::string> const& raw) {
             for (auto const& line : raw) {
-                auto const       trimmed = trim_view(line);
-                std::string_view rest;
+                auto const trimmed = trim_view(line);
                 if (trimmed.starts_with(kReadFilePrefix)) {
-                    rest = trimmed.substr(kReadFilePrefix.size());
+                    auto const header = parse_read_file_header(trimmed);
+                    if (header.valid) {
+                        return syntax::language_for_path(header.path);
+                    }
                 } else if (trimmed.starts_with(kFileTagPrefix)) {
-                    rest = trimmed.substr(kFileTagPrefix.size());
-                } else {
-                    continue;
+                    auto const name_pos = trimmed.find("name=\"");
+                    if (name_pos == std::string_view::npos) {
+                        continue;
+                    }
+                    auto const begin = name_pos + 6;
+                    auto const end   = trimmed.find('"', begin);
+                    if (end == std::string_view::npos) {
+                        continue;
+                    }
+                    return syntax::language_for_path(trimmed.substr(begin, end - begin));
                 }
-                if (auto const comma = rest.find(','); comma != std::string_view::npos) {
-                    rest = rest.substr(0, comma);
-                }
-                while (
-                  !rest.empty() && (rest.back() == '>' || std::isspace(static_cast<unsigned char>(rest.back())) != 0))
-                {
-                    rest.remove_suffix(1);
-                }
-                return syntax::language_for_path(rest);
             }
             return {};
         }
@@ -256,17 +316,46 @@ namespace dana::tui::detail {
           markdown_theme const&           markdown,
           bool                            expanded) {
             output_render out;
-            std::size_t   first       = 0;
-            bool          read_header = false;
+            std::size_t   first = 0;
             while (first < raw.size() && !is_numbered_line(raw.at(first))) {
-                if (is_read_header(raw.at(first))) {
+                ++first;
+            }
+            bool             read_header = false;
+            std::size_t      tag_index   = raw.size();
+            std::size_t      read_index  = raw.size();
+            read_file_header read_file;
+            for (std::size_t index = 0; index < first; ++index) {
+                auto const trimmed = trim_view(raw.at(index));
+                if (trimmed.starts_with("Read file ") || trimmed.starts_with("Read directory ") ||
+                    trimmed.starts_with("<file ") || trimmed.starts_with("<directory "))
+                {
                     read_header = true;
                 }
-                if (!trim_view(raw.at(first)).empty()) {
-                    auto header = render_markdown(raw.at(first), width, markdown);
-                    out.lines.insert(out.lines.end(), header.begin(), header.end());
+                if (tag_index == raw.size() && trimmed.starts_with(kFileTagPrefix) && trimmed.ends_with('>')) {
+                    tag_index = index;
                 }
-                ++first;
+                if (read_index == raw.size() && trimmed.starts_with(kReadFilePrefix)) {
+                    read_index = index;
+                    read_file  = parse_read_file_header(raw.at(index));
+                }
+            }
+            bool const merge_read = read_file.valid && tag_index != raw.size() && read_index != raw.size();
+            bool const synthesize = read_file.valid && tag_index == raw.size() && read_index != raw.size();
+            for (std::size_t index = 0; index < first; ++index) {
+                if (merge_read && index == read_index) {
+                    continue;
+                }
+                if (trim_view(raw.at(index)).empty()) {
+                    continue;
+                }
+                std::string header_text = raw.at(index);
+                if (merge_read && index == tag_index) {
+                    header_text = file_tag_with_lines(raw.at(index), read_file);
+                } else if (synthesize && index == read_index) {
+                    header_text = synthesized_file_tag(read_file);
+                }
+                auto header = render_markdown(header_text, width, markdown);
+                out.lines.insert(out.lines.end(), header.begin(), header.end());
             }
             out.header_lines       = static_cast<int>(out.lines.size());
             std::size_t body_lines = raw.size() - first;
@@ -285,6 +374,7 @@ namespace dana::tui::detail {
                   make_line("… " + std::to_string(body_lines - limit) + " more line(s) · click to expand",
                             markdown.code_fence));
             }
+            out.fold_click_lines = out.foldable && !expanded ? static_cast<int>(out.lines.size()) : out.header_lines;
             return out;
         }
 
@@ -296,12 +386,14 @@ namespace dana::tui::detail {
             out.foldable     = true;
             out.header_lines = std::max(1, out.header_lines);
             if (expanded) {
+                out.fold_click_lines = out.header_lines;
                 return out;
             }
             std::size_t const hidden = out.lines.size() - kOutputFoldPreview;
             out.lines.resize(kOutputFoldPreview);
             out.lines.push_back(
               make_line("… " + std::to_string(hidden) + " more line(s) · click to expand", markdown.code_fence));
+            out.fold_click_lines = static_cast<int>(out.lines.size());
             return out;
         }
 

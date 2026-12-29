@@ -741,7 +741,9 @@ namespace {
         ui.on_update(update);
 
         std::string const text = render_text(ui);
-        check(text.find("Read file input.cpp") != std::string::npos, "read header is shown");
+        check(text.find("<file name=\"input.cpp\" lines=\"1-3\">") != std::string::npos,
+              "read header is merged into the file tag");
+        check(text.find("Read file input.cpp") == std::string::npos, "the separate Read file header is not repeated");
         check(text.find("1: #include") != std::string::npos, "first source line is shown");
         check(text.find("3: int main") != std::string::npos, "last source line is shown");
         check(text.find("1: #include \"input.hpp\" 2:") == std::string::npos,
@@ -847,24 +849,34 @@ namespace {
         app         ui(term, client, options);
         acp::update update;
         update.kind = "chain_output";
-        update.text = "Read file input.cpp, lines 1-20\n";
+        update.text = "<file name=\"input.cpp\">\nRead file input.cpp, lines 1-20\n";
         for (int index = 1; index <= 20; ++index) {
             update.text += std::to_string(index) + ": line " + std::to_string(index) + "\n";
         }
         ui.on_update(update);
 
         std::string const before = render_text_sized(ui, 80, 60);
-        check(before.find("Read file input.cpp") != std::string::npos, "the read header stays visible");
+        check(before.find("<file name=\"input.cpp\" lines=\"1-20\">") != std::string::npos,
+              "the read header merges the line range into the file tag");
+        check(before.find("Read file input.cpp") == std::string::npos,
+              "the separate Read file header is not shown inside the file block");
         check(before.find("1: line 1") != std::string::npos, "the folded body keeps its preview");
         check(before.find("20: line 20") == std::string::npos, "the folded body hides the tail");
         check(before.find("more line(s)") != std::string::npos, "the folded body advertises the fold");
 
-        int const row = row_of(before, "Read file input.cpp");
+        int const marker_row = row_of(before, "more line(s)");
+        check(marker_row >= 0, "the fold marker row is found");
+        ui.handle_key(mouse(5, marker_row, true, false));
+        ui.handle_key(mouse(5, marker_row, false, false));
+        std::string const after = render_text_sized(ui, 80, 60);
+        check(after.find("20: line 20") != std::string::npos, "clicking the fold marker expands the body");
+
+        int const row = row_of(after, "<file name=\"input.cpp\" lines=\"1-20\">");
         check(row >= 0, "the read header row is found");
         ui.handle_key(mouse(5, row, true, false));
         ui.handle_key(mouse(5, row, false, false));
-        std::string const after = render_text_sized(ui, 80, 60);
-        check(after.find("20: line 20") != std::string::npos, "clicking the read header expands the body");
+        std::string const collapsed = render_text_sized(ui, 80, 60);
+        check(collapsed.find("20: line 20") == std::string::npos, "clicking the read header collapses the body");
     }
 
     void test_folded_chain_output_collapses_and_expands() {

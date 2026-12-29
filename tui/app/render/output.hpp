@@ -18,6 +18,10 @@ namespace dana::tui::detail {
         std::vector<styled_line> lines;
         bool                     foldable     = false;
         int                      header_lines = 0;
+        // Number of leading rendered lines that act as the fold target. In the
+        // collapsed state this includes the preview and the "click to expand"
+        // marker so clicking the marker expands the entry too.
+        int fold_click_lines                  = 0;
     };
 
     [[nodiscard]] output_render render_output(
