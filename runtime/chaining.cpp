@@ -19,6 +19,11 @@ namespace dana {
                     return &d;
                 }
             }
+            for (auto const& d : registry) {
+                if (std::ranges::contains(d.aliases, name)) {
+                    return &d;
+                }
+            }
             return nullptr;
         };
 
@@ -137,7 +142,7 @@ namespace dana {
             if (!prompt_name.empty()) {
                 if (auto const* desc = find(prompt_name); desc != nullptr) {
                     save_current();
-                    pending      = prompt_name;
+                    pending      = desc->name;
                     pending_name = true;
                     ++matched_names;
                     awaiting_body = desc->takes_body;
@@ -181,7 +186,8 @@ namespace dana {
         std::vector<tool_descriptor const*> descriptors(chain.invocations.size(), nullptr);
         for (std::size_t i = 0; i < chain.invocations.size(); ++i) {
             for (auto const& d : registry) {
-                if (d.name == chain.invocations[i].name) {
+                if (d.name == chain.invocations[i].name || std::ranges::contains(d.aliases, chain.invocations[i].name))
+                {
                     descriptors[i] = &d;
                     break;
                 }

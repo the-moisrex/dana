@@ -234,14 +234,14 @@ assert response_at is not None and first_chunk_at is not None
 assert "".join(streamed) == "1\n2\n3\n4\n", streamed
 assert response_at - first_chunk_at >= 0.5, f"output was buffered: {response_at - first_chunk_at:.2f}s"
 
-# A modifier-only `.spp` continues the symbols from an earlier submission, and
+# A modifier-only `.symbol` continues the symbols from an earlier submission, and
 # the carried facts survive a session reload.
-message, _ = prompt(9, ".spp foo")
+message, _ = prompt(9, ".symbol foo")
 assert message["result"]["stopReason"] == "end_turn", message
 send({"jsonrpc": "2.0", "id": 10, "method": "session/load",
       "params": {"sessionId": session_id, "cwd": cwd, "mcpServers": []}})
 response_for(10)
-message, updates = prompt(11, ".spp +deps.all")
+message, updates = prompt(11, ".symbol +deps.all")
 assert message["result"]["stopReason"] == "end_turn", message
 outputs = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_output"]
 assert outputs and "Dependencies" in "".join(outputs), outputs

@@ -51,7 +51,7 @@ term must match.
 ## Snippet analysis
 
 `extract_cpp_blocks` pulls fenced `cpp`/`c++`/`cxx`/`cc`/`c`/header blocks out of
-the chain context. It understands the `.spp`/`.files` shape: a `File: path:line`
+the chain context. It understands the `.symbol`/`.files` shape: a `File: path:line`
 header and `  12: code` line prefixes are stripped, and evidence points at the
 original line number. When there are no fences, the whole text is one block only
 if it looks like C++ (it contains `;`, braces, `#include`, `#define`, or a

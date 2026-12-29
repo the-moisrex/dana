@@ -41,7 +41,7 @@ related guideline sections to the chain context.
 
 A QUERY is a slug (`state-preconditions`), a rule key (`I.5`), an anchor
 (`ri-pre`), a title, or a prefix of one. With no query, the accumulated chain
-context (for example the output of `.spp`) is analyzed.
+context (for example the output of `.symbol`) is analyzed.
 
 The Guidelines Markdown is downloaded and cached on first use. Set
 PROMPT_CPP_GUIDELINES to a local CppCoreGuidelines.md, or place one at
@@ -68,7 +68,7 @@ Examples:
   prompt .cpp.core "State preconditions"
   prompt .cpp.core I.5
   prompt .cpp.core --search ownership
-  prompt .spp function_name .cpp.core
+  prompt .symbol function_name .cpp.core
 )HELP";
 
     namespace {

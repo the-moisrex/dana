@@ -1,4 +1,4 @@
-#include "../toolkit/spp.hpp"
+#include "../toolkit/symbol.hpp"
 
 #include "../compress/compress.hpp"
 #include "../compress/cpp_scan.hpp"
@@ -12,6 +12,8 @@
 #include "../runtime/stage.hpp"
 #include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
+#include "../syntax/language.hpp"
+#include "../syntax/symbols.hpp"
 #include "../toolkit/symbol_index.hpp"
 
 #include <algorithm>
@@ -32,8 +34,9 @@ namespace dana {
 
     namespace {
 
-        struct [[nodiscard]] spp_request {
+        struct [[nodiscard]] symbol_request {
             std::vector<std::string> symbols;
+            toolkit::symbol_engine   engine              = toolkit::symbol_engine::auto_;
             bool                     file                = false;
             bool                     deps                = false;
             bool                     deps_all            = false;
@@ -45,16 +48,40 @@ namespace dana {
             bool                     callers_all_outline = false;
         };
 
-        [[nodiscard]] spp_request parse_spp_args(text::string_views args) {
-            spp_request request;
+        [[nodiscard]] toolkit::symbol_engine parse_engine(std::string_view value) {
+            if (value == "auto") {
+                return toolkit::symbol_engine::auto_;
+            }
+            if (value == "ts" || value == "tree-sitter" || value == "tree_sitter") {
+                return toolkit::symbol_engine::tree_sitter;
+            }
+            if (value == "clang") {
+                return toolkit::symbol_engine::clang;
+            }
+            throw usage_error{std::format("symbol: unknown engine: {}\nValid engines: auto, ts, clang\n", value)};
+        }
+
+        [[nodiscard]] symbol_request parse_symbol_args(text::string_views args) {
+            symbol_request request;
             request.symbols.reserve(args.size());
 
-            std::size_t index = 0;
-            for (auto const arg : args) {
+            for (std::size_t index = 0; index < args.size(); ++index) {
+                auto const arg = args[index];
                 if (arg == "--head") {
                     if (++index >= args.size()) [[unlikely]] {
-                        throw usage_error{"spp: --head requires an argument\n"};
+                        throw usage_error{"symbol: --head requires an argument\n"};
                     }
+                    continue;
+                }
+                if (arg == "--engine") {
+                    if (++index >= args.size()) [[unlikely]] {
+                        throw usage_error{"symbol: --engine requires an argument\n"};
+                    }
+                    request.engine = parse_engine(args[index]);
+                    continue;
+                }
+                if (arg.starts_with("--engine=")) {
+                    request.engine = parse_engine(arg.substr(std::string_view("--engine=").size()));
                     continue;
                 }
                 if (is_number_flag(arg) || arg == kNoDedupFlag) {
@@ -82,7 +109,7 @@ namespace dana {
                         request.callers_all_outline = true;
                     } else [[unlikely]] {
                         throw usage_error{std::format(
-                          "spp: unknown modifier: {}\n"
+                          "symbol: unknown modifier: {}\n"
                           "Valid modifiers: +file, +deps, +deps.all, +deps.outline, +deps.all.outline, "
                           "+callers, +callers.all, +callers.outline, +callers.all.outline\n",
                           arg)};
@@ -91,7 +118,7 @@ namespace dana {
                 }
 
                 if (arg.size() > 1 && arg.front() == '-' && arg != "-") [[unlikely]] {
-                    throw usage_error{std::format("spp: unknown option: {}\n", arg)};
+                    throw usage_error{std::format("symbol: unknown option: {}\n", arg)};
                 }
 
                 request.symbols.emplace_back(arg);
@@ -132,6 +159,11 @@ namespace dana {
             }
         }
 
+        [[nodiscard]] std::string fence_language(std::string_view path) {
+            auto const language = syntax::language_for_path(path);
+            return language.empty() ? std::string{"cpp"} : language;
+        }
+
         void append_expansion(
           std::string&               output,
           std::string_view           symbol,
@@ -148,7 +180,7 @@ namespace dana {
                 std::string       numbered;
                 std::string const text = trim_context_nl(part.text, head_lines);
                 append_numbered_text(numbered, text, part.location.line);
-                std::string const     body = fenced_file_body("cpp", numbered);
+                std::string const     body = fenced_file_body(fence_language(path), numbered);
                 file_attributes const attrs{
                   {"symbol", std::string(symbol)},
                 };
@@ -163,20 +195,37 @@ namespace dana {
                 return {};
             }
 
-            compress::region region;
-            region.path = path;
-            region.lang = "cpp";
-            region.text = content;
+            auto const language = syntax::language_for_path(path);
+            if (language == "cpp" || language == "c") {
+                compress::region region;
+                region.path = path;
+                region.lang = "cpp";
+                region.text = content;
 
-            compress::signals signals;
-            signals.project = project::detect(root, env);
-            signals.level   = 1;
+                compress::signals signals;
+                signals.project = project::detect(root, env);
+                signals.level   = 1;
 
-            auto const outcome = compress::cpp_symbols::compress(region, signals);
-            if (!outcome.markdown.empty()) {
-                return outcome.markdown;
+                auto const outcome = compress::cpp_symbols::compress(region, signals);
+                if (!outcome.markdown.empty()) {
+                    return outcome.markdown;
+                }
+                return compress::cpp::render(compress::cpp::scan(content), 1);
             }
-            return compress::cpp::render(compress::cpp::scan(content), 1);
+
+            std::string outline;
+            for (auto const& entry : toolkit::symbol_index(root)) {
+                if (entry.path != path) {
+                    continue;
+                }
+                outline += std::format("{} {}", syntax::symbol_kind_name(entry.kind), entry.name);
+                if (!entry.signature.empty()) {
+                    outline += ": ";
+                    outline += entry.signature;
+                }
+                outline.push_back('\n');
+            }
+            return outline;
         }
 
         void append_outline(
@@ -190,7 +239,7 @@ namespace dana {
                 return;
             }
             std::string const header  = std::format("### {}\n\n", path);
-            std::string const body    = fenced_file_body("cpp", outline);
+            std::string const body    = fenced_file_body(fence_language(path), outline);
             output                   += render_file_block(path, header, body, {}, api_mode);
         }
 
@@ -283,7 +332,7 @@ namespace dana {
             std::string const header = std::format("Symbol: {}\n\n", entry.name);
             std::string       numbered;
             append_numbered_text(numbered, text, entry.line);
-            std::string const     body = fenced_file_body("cpp", numbered);
+            std::string const     body = fenced_file_body(fence_language(entry.path), numbered);
             file_attributes const attrs{
               {"symbol", entry.name},
             };
@@ -346,7 +395,8 @@ namespace dana {
                   .path      = location.path,
                   .line      = location.line,
                   .end_line  = location.line,
-                  .kind      = {},
+                  .kind      = syntax::symbol_kind::unknown,
+                  .language  = syntax::language_id_for_path(location.path),
                   .signature = {},
                 };
             }
@@ -354,7 +404,9 @@ namespace dana {
         }
 
         // The `+` modifiers, shared by completion and the help text.
-        constexpr std::array<completion::item, 9> kSppModifiers = {
+        constexpr std::array<std::string_view, 1> kSymbolAliases = {"spp"};
+
+        constexpr std::array<completion::item, 9> kSymbolModifiers = {
           {
            {.value = "+file", .description = "Compressed outline of the defining file(s)"},
            {.value = "+deps", .description = "Direct dependencies, uncompressed"},
@@ -368,17 +420,17 @@ namespace dana {
            },
         };
 
-        void complete_spp(completion_request const& request, std::ostream& out) {
+        void complete_symbol(completion_request const& request, std::ostream& out) {
             // The token after `--head` is a number; leave it to the shell.
             if (!request.prior_args.empty() && request.prior_args.back() == "--head") {
                 return;
             }
             if (request.prefix.starts_with('+')) {
-                completion::write_items(out, request.prefix, kSppModifiers);
+                completion::write_items(out, request.prefix, kSymbolModifiers);
                 return;
             }
             if (request.prefix.empty()) {
-                completion::write_items(out, request.prefix, kSppModifiers);
+                completion::write_items(out, request.prefix, kSymbolModifiers);
                 return;
             }
             if (request.prefix.front() == '-') {
@@ -387,19 +439,20 @@ namespace dana {
             toolkit::complete_symbols(request.prefix, request.prior_args, request.git_root, out);
         }
 
-        static node_task execute_spp() {
+        static node_task execute_symbol() {
             auto const head_lines = head_lines_or_throw();
-            auto       request    = parse_spp_args(context.args());
+            auto       request    = parse_symbol_args(context.args());
 
-            // A modifier-only step (`.spp +deps.all`) continues the previous symbol
-            // step instead of failing, so `.spp X .spp +deps` means `.spp X .spp X +deps`.
+            // A modifier-only step (`.symbol +deps.all`) continues the previous symbol
+            // step instead of failing, so `.symbol X .symbol +deps` means `.symbol X .symbol X +deps`.
             if (request.symbols.empty()) {
                 if (auto const prior = context.prior().get(fact_keys::symbol_names)) {
                     request.symbols = text::split_lines(*prior);
                 }
             }
             if (request.symbols.empty()) {
-                throw usage_error{"Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]\n"};
+                throw usage_error{
+                  "Usage: prompt symbol [--head N] [--engine auto|ts|clang] [+modifiers] <symbol> [symbol...]\n"};
             }
 
             std::filesystem::path const root = context.env().git_root;
@@ -414,7 +467,7 @@ namespace dana {
 
             // The files this step emits, published as `keys::symbol_files` so a later
             // `.verify` can narrow its change context to them. Seeded from any prior
-            // value so several `.spp` steps accumulate instead of overwriting.
+            // value so several `.symbol` steps accumulate instead of overwriting.
             std::vector<std::string>        scope_paths;
             std::unordered_set<std::string> scope_seen;
             auto const                      add_scope = [&](std::string const& path) {
@@ -463,8 +516,11 @@ namespace dana {
                 }
             }
 
+            toolkit::symbol_options options;
+            options.root   = root;
+            options.engine = request.engine;
             for (auto const& symbol : request.symbols) {
-                auto const expansion = toolkit::expand_symbol(symbol);
+                auto const expansion = toolkit::expand_symbol(symbol, options);
                 append_expansion(output, symbol, expansion, head_lines, context.api_mode());
 
                 for (auto const& part : expansion.parts) {
@@ -610,7 +666,7 @@ namespace dana {
                 add_range(path, 1, std::numeric_limits<std::size_t>::max());
             }
 
-            // Remember the symbols so a later modifier-only `.spp` can continue them.
+            // Remember the symbols so a later modifier-only `.symbol` can continue them.
             std::string symbol_fact;
             for (auto const& symbol : request.symbols) {
                 symbol_fact += symbol;
@@ -640,15 +696,16 @@ namespace dana {
             context.diagnostic_buffer() = {};
         }
 
-        constexpr std::string_view help_spp = R"HELP(Usage: prompt spp [--head N] [+modifiers] <symbol> [symbol...]
+        constexpr std::string_view help_symbol =
+          R"HELP(Usage: prompt symbol [--head N] [--engine auto|ts|clang] [+modifiers] <symbol> [symbol...]
 
-Builds a C++ debugging prompt and expands the given symbols through `spp`.
+Builds a debugging prompt and expands the given symbols through `symbol`.
 The symbol's declaration file and line are printed before each expansion, and
 the expanded lines are numbered from that declaration line.
 
-A step with only modifiers (for example `.spp +deps.all`) reuses the symbols
-expanded by the previous `.spp`, so `.spp X .spp +deps` equals
-`.spp X .spp X +deps`.
+A step with only modifiers (for example `.symbol +deps.all`) reuses the symbols
+expanded by the previous `.symbol`, so `.symbol X .symbol +deps` equals
+`.symbol X .symbol X +deps`.
 
 Modifiers (order-independent, apply to every symbol on the line):
   +file                 Compressed outline of the file(s) defining the symbol
@@ -667,11 +724,17 @@ emitted here, so only changes inside these symbols are verified; add
 files, or `+all` to ignore the selection entirely.
 
 Options:
-  --head N   Keep only the first N lines of each uncompressed expansion
+  --head N             Keep only the first N lines of each uncompressed expansion
+  --engine auto|ts|clang
+                       Expansion backend. `ts` uses the tree-sitter symbol index,
+                       `clang` uses the C/C++ AST printer, `auto` prefers the index
+                       and falls back to clang for C/C++.
+
+The old `.spp` name is accepted as an alias.
 )HELP";
 
-        std::string spp_title(tool_title_context const& ctx) {
-            auto const operand = first_title_operand(ctx.args, {"--head"});
+        std::string symbol_title(tool_title_context const& ctx) {
+            auto const operand = first_title_operand(ctx.args, {"--head", "--engine"});
             if (!operand.empty()) {
                 return "Inspect " + std::string(operand);
             }
@@ -690,13 +753,14 @@ Options:
     // This file is the prompt: it implements it and registers it at static-init time
     // (no central list — see sdk/tool_registry.hpp).
     DANA_TOOL({
-      .name           = "spp",
-      .summary        = "Builds a C++ debugging prompt and expands the given symbols through `spp`.",
-      .render_help_fn = help_spp | dana::as_help,
-      .step_fn        = &execute_spp,
-      .complete_fn    = &complete_spp,
-      .title_fn       = &spp_title,
-      // A modifier-only step reads the symbols the previous `.spp` published.
+      .name           = "symbol",
+      .aliases        = kSymbolAliases,
+      .summary        = "Builds a debugging prompt and expands the given symbols through `symbol`.",
+      .render_help_fn = help_symbol | dana::as_help,
+      .step_fn        = &execute_symbol,
+      .complete_fn    = &complete_symbol,
+      .title_fn       = &symbol_title,
+      // A modifier-only step reads the symbols the previous `.symbol` published.
       .sequential     = true,
       .category       = dana::tool_category::code,
     });

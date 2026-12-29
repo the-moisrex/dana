@@ -123,6 +123,60 @@ namespace dana::syntax {
         return text.substr(signature_begin, signature_end - signature_begin);
     }
 
+    std::string_view symbol_kind_name(symbol_kind kind) noexcept {
+        switch (kind) {
+            case symbol_kind::function: return "function";
+            case symbol_kind::method: return "method";
+            case symbol_kind::class_: return "class";
+            case symbol_kind::struct_: return "struct";
+            case symbol_kind::enum_: return "enum";
+            case symbol_kind::namespace_: return "namespace";
+            case symbol_kind::module: return "module";
+            case symbol_kind::interface: return "interface";
+            case symbol_kind::type: return "type";
+            case symbol_kind::variable: return "variable";
+            case symbol_kind::constant: return "constant";
+            case symbol_kind::macro: return "macro";
+            case symbol_kind::concept_: return "concept";
+            case symbol_kind::unknown: return "unknown";
+        }
+        return "unknown";
+    }
+
+    symbol_kind symbol_kind_from_name(std::string_view name) noexcept {
+        for (auto const kind :
+             {
+               symbol_kind::function,
+               symbol_kind::method,
+               symbol_kind::class_,
+               symbol_kind::struct_,
+               symbol_kind::enum_,
+               symbol_kind::namespace_,
+               symbol_kind::module,
+               symbol_kind::interface,
+               symbol_kind::type,
+               symbol_kind::variable,
+               symbol_kind::constant,
+               symbol_kind::macro,
+               symbol_kind::concept_,
+             })
+        {
+            if (symbol_kind_name(kind) == name) {
+                return kind;
+            }
+        }
+        if (name == "union") {
+            return symbol_kind::struct_;
+        }
+        if (name == "typedef" || name == "using") {
+            return symbol_kind::type;
+        }
+        if (name == "extern") {
+            return symbol_kind::variable;
+        }
+        return symbol_kind::unknown;
+    }
+
     symbol_kind symbol_kind_for_capture(std::string_view capture) noexcept {
         if (!capture.starts_with(kDefinitionPrefix)) {
             return symbol_kind::unknown;
@@ -163,6 +217,9 @@ namespace dana::syntax {
         }
         if (kind == "macro") {
             return symbol_kind::macro;
+        }
+        if (kind == "concept") {
+            return symbol_kind::concept_;
         }
         return symbol_kind::unknown;
     }

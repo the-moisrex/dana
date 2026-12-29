@@ -101,7 +101,7 @@ namespace {
 
     // A change prompt (`.verify`, `.git-dirty`) that found nothing publishes
     // `no_changes`. An AI sink must not spend a turn on the context a selector
-    // step leaves behind (`.spp X .verify .ai.*`, `.files X .verify .chat.*`).
+    // step leaves behind (`.symbol X .verify .ai.*`, `.files X .verify .chat.*`).
     void refuse_if_no_changes() {
         if (auto const flag = context.prior().get(fact_keys::no_changes); flag && !flag->empty()) {
             throw soft_error{std::string(context.name()) + ": no changes to verify; nothing to send\n"};

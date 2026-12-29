@@ -1,6 +1,8 @@
 #pragma once
 
 #include "../core/strings.hpp"
+#include "../syntax/language.hpp"
+#include "../syntax/symbols.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -12,15 +14,17 @@
 
 namespace dana::toolkit {
 
-    // One declaration discovered by ctags or the tree-sitter-backed C/C++ scanner.
-    // Paths are repository-relative whenever the index was built from a repository.
+    // One declaration discovered by the tree-sitter-backed scanner or tags
+    // query. Paths are repository-relative whenever the index was built from a
+    // repository.
     struct [[nodiscard]] symbol_entry {
-        std::string name;
-        std::string path;
-        std::size_t line     = 0; // 1-based declaration line
-        std::size_t end_line = 0; // 1-based closing `}`/`;` (0 when unknown)
-        std::string kind;         // function, class, struct, enum, concept, variable, ...
-        std::string signature;
+        std::string         name;
+        std::string         path;
+        std::size_t         line     = 0; // 1-based declaration line
+        std::size_t         end_line = 0; // 1-based closing `}`/`;` (0 when unknown)
+        syntax::symbol_kind kind     = syntax::symbol_kind::unknown;
+        syntax::language_id language = syntax::language_id::none;
+        std::string         signature;
     };
 
     struct [[nodiscard]] dependency_options {
@@ -29,9 +33,10 @@ namespace dana::toolkit {
         std::size_t max_depth   = 8;
     };
 
-    // The project's C/C++ symbol index. Built from ctags (when available) and the
-    // `compress::cpp::scan` scanner in parallel, then cached under
-    // `$XDG_CACHE_HOME/prompt/symbols`. Only files whose mtime/size changed are
+    // The project's multi-language symbol index. C/C++ uses the tree-sitter
+    // scanner; other bundled languages use their embedded tags queries. ctags is
+    // optional and disabled by default. The index is cached under
+    // `$XDG_CACHE_HOME/prompt/symbols`; only files whose mtime/size changed are
     // rescanned, so repeated completions are cheap.
     [[nodiscard]] std::vector<symbol_entry> const& symbol_index(std::filesystem::path const& root);
 
@@ -46,7 +51,7 @@ namespace dana::toolkit {
     // source definition, ...). Empty when the name is unknown.
     [[nodiscard]] std::vector<symbol_entry> find_symbols(std::string_view name, std::filesystem::path const& root);
 
-    // Fuzzy symbol candidates for `.spp <prefix>`, one `name<TAB>path:line` per
+    // Fuzzy symbol candidates for `.symbol <prefix>`, one `name<TAB>path:line` per
     // line. Names already present in `prior` are omitted.
     void complete_symbols(
       std::string_view             prefix,

@@ -41,7 +41,7 @@ namespace dana::acp {
         // conversation at one of these boundaries.
         nlohmann::json turns       = nlohmann::json::array();
         // Chain-mode facts that must survive a `session/load` (currently the
-        // `.spp` symbol list and emitted ranges), as a key/value object.
+        // `.symbol` symbol list and emitted ranges), as a key/value object.
         nlohmann::json chain_facts = nlohmann::json::object();
         std::string    catalog_fingerprint;
         // Cumulative token usage and the latest context-window reading, so the

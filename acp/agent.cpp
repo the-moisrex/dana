@@ -254,7 +254,7 @@ namespace dana::acp {
             std::string              last_actor;
             std::string              last_answer;
             // Facts a later submission needs to continue the chain (currently
-            // the `.spp` symbol list and the ranges it emitted). Each chain
+            // the `.symbol` symbol list and the ranges it emitted). Each chain
             // child reads this set and returns the updated one.
             facts chain_facts;
             // The turn currently being produced, so a tool call can snapshot the
@@ -1157,7 +1157,7 @@ namespace dana::acp {
                     return error_for(request, kInternalError, failure.what());
                 }
                 if (reason == "end_turn") {
-                    // The chain may have published facts (e.g. `.spp` symbols)
+                    // The chain may have published facts (e.g. `.symbol` symbols)
                     // that make the title hint more specific.
                     if (session.record.title.empty() || session.record.title_source == "offline") {
                         apply_offline_title(session, text);

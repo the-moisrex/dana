@@ -445,7 +445,7 @@ namespace dana {
         // a fact an earlier segment publishes must run in argv order: each file prompt
         // publishes the files it emitted (`keys::files`) and a later one skips them,
         // `.files.only`/`.files.exclude`/`.files.scope` publish the filter a later
-        // file prompt reads, and a modifier-only `.spp` continues the previous `.spp`
+        // file prompt reads, and a modifier-only `.symbol` continues the previous `.symbol`
         // symbol list (`keys::symbol_names`). Other batches keep the parallel path.
         bool any_sequential(std::span<segment const> segs) {
             return std::ranges::any_of(segs, [](segment const& seg) {

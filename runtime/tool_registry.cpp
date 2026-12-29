@@ -132,8 +132,13 @@ namespace dana {
                 return &desc;
             }
         }
+        for (auto const& desc : tools_storage) {
+            if (std::ranges::contains(desc.aliases, name)) {
+                return &desc;
+            }
+        }
         for (auto const& desc : dynamic().tools) {
-            if (desc.name == name) {
+            if (desc.name == name || std::ranges::contains(desc.aliases, name)) {
                 return &desc;
             }
         }

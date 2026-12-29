@@ -1,4 +1,4 @@
-// The C/C++ symbol index behind `.spp`: the scanner fallback, the on-disk cache
+// The multi-language symbol index behind `.symbol`: the scanner, the on-disk cache
 // (including an incremental rescan after a file changes), dependency/caller
 // extraction, and the completion candidates. ctags is optional, so these tests
 // only rely on the built-in scanner and never on a particular ctags version.
@@ -6,6 +6,7 @@
 #include "../../runtime/completion.hpp"
 #include "../../runtime/stage.hpp"
 #include "../../runtime/tool_registry.hpp"
+#include "../../toolkit/symbol.hpp"
 #include "../../toolkit/symbol_index.hpp"
 
 #include <algorithm>
@@ -292,25 +293,95 @@ namespace {
           std::filesystem::perm_options::add,
           ec);
 
-        path_scope const path(bin);
+        path_scope const  path(bin);
+        char const* const previous = std::getenv("PROMPT_SYMBOL_CTAGS");
+        std::string const saved    = previous != nullptr ? previous : "";
+        bool const        had      = previous != nullptr;
+        ::setenv("PROMPT_SYMBOL_CTAGS", "1", 1);
         toolkit::reset_symbol_index();
         auto const& entries = toolkit::symbol_index(tree.root);
-        check(has_symbol(entries, "ctags_only"), "ctags: an entry only ctags knows about is merged in");
+        check(has_symbol(entries, "ctags_only"), "ctags: an entry only ctags knows about is merged in when enabled");
         check(has_symbol(entries, "helper"), "ctags: the scanner's entries survive the merge");
+        if (had) {
+            ::setenv("PROMPT_SYMBOL_CTAGS", saved.c_str(), 1);
+        } else {
+            ::unsetenv("PROMPT_SYMBOL_CTAGS");
+        }
+        toolkit::reset_symbol_index();
     }
 
-    // The `spp` prompt registered a complete_fn and offers the `+` modifiers.
+    void test_multi_language_index(temp_tree const& tree) {
+        cache_scope const cache(tree.root / "cache");
+        write_file(tree.root / "app.py",
+                   "MAX = 3\n"
+                   "class Greeter:\n"
+                   "    pass\n"
+                   "def greet(name):\n"
+                   "    return name\n");
+        write_file(tree.root / "app.js",
+                   "export class Box {}\n"
+                   "function hello() {}\n"
+                   "const arrow = () => {};\n");
+        write_file(tree.root / "lib.rs",
+                   "struct Point { x: i32 }\n"
+                   "fn add(a: i32) -> i32 { a }\n");
+        write_file(tree.root / "main.go",
+                   "package main\n"
+                   "type Point struct { X int }\n"
+                   "func add(a int) int { return a }\n");
+
+        auto const& entries      = toolkit::symbol_index(tree.root);
+        auto const  has_language = [&](std::string_view name, syntax::language_id language) {
+            return std::ranges::any_of(entries, [&](toolkit::symbol_entry const& entry) {
+                return entry.name == name && entry.language == language;
+            });
+        };
+        check(has_language("Greeter", syntax::language_id::python), "multi: python class is indexed");
+        check(has_language("greet", syntax::language_id::python), "multi: python function is indexed");
+        check(has_language("MAX", syntax::language_id::python), "multi: python constant is indexed");
+        check(has_language("Box", syntax::language_id::javascript), "multi: javascript class is indexed");
+        check(has_language("hello", syntax::language_id::javascript), "multi: javascript function is indexed");
+        check(has_language("Point", syntax::language_id::rust), "multi: rust struct is indexed");
+        check(has_language("add", syntax::language_id::rust), "multi: rust function is indexed");
+        check(has_language("Point", syntax::language_id::go), "multi: go type is indexed");
+        check(has_language("add", syntax::language_id::go), "multi: go function is indexed");
+
+        std::ostringstream                  completion;
+        std::vector<std::string_view> const prior;
+        toolkit::complete_symbols("gree", prior, tree.root, completion);
+        check(has_line(completion.str(), "greet\tapp.py:4"), "multi: completion includes python symbols");
+
+        toolkit::symbol_options options;
+        options.root               = tree.root;
+        options.engine             = toolkit::symbol_engine::tree_sitter;
+        auto const check_expansion = [&](std::string_view name, std::string_view path, std::string_view needle) {
+            auto const expanded = toolkit::expand_symbol(name, options);
+            check(!expanded.parts.empty(), "multi: symbol expands from the index");
+            auto const found = std::ranges::any_of(expanded.parts, [&](toolkit::expansion_part const& part) {
+                return part.location.path == path && part.text.contains(needle);
+            });
+            check(found, "multi: expansion slices the declaration in the expected file");
+        };
+        check_expansion("greet", "app.py", "def greet");
+        check_expansion("hello", "app.js", "function hello");
+        check_expansion("add", "lib.rs", "fn add");
+        check_expansion("add", "main.go", "func add");
+    }
+
+    // The `symbol` prompt registered a complete_fn and offers the `+` modifiers.
     void test_prompt_wiring(temp_tree const& tree) {
-        auto const* spp = find_tool("spp");
-        check(spp != nullptr, "wiring: spp is registered");
-        if (spp == nullptr || spp->complete_fn == nullptr) {
-            check(false, "wiring: spp registered a complete_fn");
+        auto const* symbol = find_tool("symbol");
+        auto const* spp    = find_tool("spp");
+        check(symbol != nullptr, "wiring: symbol is registered");
+        check(symbol != nullptr && symbol == spp, "wiring: spp is an alias of symbol");
+        if (symbol == nullptr || symbol->complete_fn == nullptr) {
+            check(false, "wiring: symbol registered a complete_fn");
             return;
         }
 
         std::ostringstream       out;
         completion_request const request{.prefix = "+", .prior_args = {}, .git_root = tree.root};
-        spp->complete_fn(request, out);
+        symbol->complete_fn(request, out);
         check(has_candidate(out.str(), "+deps"), "wiring: +deps is offered");
         check(has_candidate(out.str(), "+deps.all.outline"), "wiring: the outline variants are offered");
         check(has_candidate(out.str(), "+callers"), "wiring: +callers is offered");
@@ -318,7 +389,7 @@ namespace {
 
         std::ostringstream       empty;
         completion_request const bare{.prefix = "", .prior_args = {}, .git_root = tree.root};
-        spp->complete_fn(bare, empty);
+        symbol->complete_fn(bare, empty);
         check(has_candidate(empty.str(), "+deps"), "wiring: the empty prefix offers modifiers");
         check(!empty.str().contains("use_widget"), "wiring: the empty prefix does not dump every symbol");
     }
@@ -333,6 +404,7 @@ int main() {
     test_dependencies_and_callers(tree);
     test_completion(tree);
     test_ctags_merge(tree);
+    test_multi_language_index(tree);
     test_prompt_wiring(tree);
 
     if (failures != 0) {

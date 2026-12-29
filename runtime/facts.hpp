@@ -66,24 +66,24 @@ namespace dana {
         // `.read.grep X .files.grep X .files X .read X` embeds each file once.
         files,
 
-        // The symbols a symbol prompt (`.spp`) expanded, as newline-separated
-        // names. A `.spp` step with only modifiers (`.spp +deps`) reuses this list
+        // The symbols a symbol prompt (`.symbol`) expanded, as newline-separated
+        // names. A `.symbol` step with only modifiers (`.symbol +deps`) reuses this list
         // instead of failing with a usage error, so it continues the previous
-        // symbol step. `.spp` publishes the names it expanded, so the nearest
+        // symbol step. `.symbol` publishes the names it expanded, so the nearest
         // successful symbol step wins.
         symbol_names,
 
-        // The files a symbol prompt (`.spp`) emitted, as newline-separated
+        // The files a symbol prompt (`.symbol`) emitted, as newline-separated
         // repository-relative paths. Unlike `files`, this is a scope hint rather
         // than a dedup record: `.verify` narrows its change context to it (plus
-        // `files`) unless `+all` is given. `.spp` publishes the union with any
-        // prior value, so several `.spp` steps accumulate.
+        // `files`) unless `+all` is given. `.symbol` publishes the union with any
+        // prior value, so several `.symbol` steps accumulate.
         symbol_files,
 
-        // The source ranges a symbol prompt (`.spp`) emitted, one per line as
+        // The source ranges a symbol prompt (`.symbol`) emitted, one per line as
         // `path<TAB>start<TAB>end` (1-based, inclusive). `.verify` uses these to
         // keep only the diff hunks that touch the emitted symbols; `+file` and
-        // `+all` bypass the range filter. `.spp` publishes the union with any
+        // `+all` bypass the range filter. `.symbol` publishes the union with any
         // prior value.
         symbol_ranges,
 

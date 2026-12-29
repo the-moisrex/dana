@@ -27,6 +27,7 @@ namespace dana::syntax {
         variable,
         constant,
         macro,
+        concept_,
     };
 
     // NOLINTBEGIN(misc-non-private-member-variables-in-classes) — plain aggregate.
@@ -47,7 +48,9 @@ namespace dana::syntax {
 
     // NOLINTEND(misc-non-private-member-variables-in-classes)
 
-    [[nodiscard]] symbol_kind symbol_kind_for_capture(std::string_view capture) noexcept;
+    [[nodiscard]] symbol_kind      symbol_kind_for_capture(std::string_view capture) noexcept;
+    [[nodiscard]] std::string_view symbol_kind_name(symbol_kind kind) noexcept;
+    [[nodiscard]] symbol_kind      symbol_kind_from_name(std::string_view name) noexcept;
 
     // Visit declarations from the bundled tags query in source order. Languages
     // without a tags query simply yield nothing.

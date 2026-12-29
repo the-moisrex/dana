@@ -124,7 +124,7 @@ check "verify .files.only completion: sub file" 1 "$(printf '%s\n' "$out" | grep
 out=$("$prompt" --complete-line sub .files.only 2>/dev/null)
 check "files.only completion: sub file" 1 "$(printf '%s\n' "$out" | grep -c '^sub/b[.]cpp')"
 
-# --- .spp narrows .verify to the emitted symbol files and ranges ----------
+# --- .symbol narrows .verify to the emitted symbol files and ranges ----------
 if command -v clang >/dev/null 2>&1; then
     printf 'int target_fn() {\n    return 1;\n}\n\nint neighbor_fn() {\n    return 2;\n}\n' > sym.cpp
     printf 'int other_fn() { return 2; }\n' > other.cpp
@@ -133,25 +133,25 @@ if command -v clang >/dev/null 2>&1; then
     printf 'int target_fn() {\n    return 10;\n}\n\nint neighbor_fn() {\n    return 20;\n}\n' > sym.cpp
     printf 'int other_fn() { return 20; }\n' > other.cpp
 
-    out=$("$prompt" .spp target_fn .verify 2>/dev/null)
-    check "verify after .spp: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
-    check "verify after .spp: no other.cpp" 0 "$(printf '%s\n' "$out" | grep -c 'other[.]cpp')"
-    check "verify after .spp: target change" 1 "$(printf '%s\n' "$out" | grep -c '^+    return 10;')"
-    check "verify after .spp: neighbor change excluded" 0 "$(printf '%s\n' "$out" | grep -c '^+    return 20;')"
+    out=$("$prompt" .symbol target_fn .verify 2>/dev/null)
+    check "verify after .symbol: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
+    check "verify after .symbol: no other.cpp" 0 "$(printf '%s\n' "$out" | grep -c 'other[.]cpp')"
+    check "verify after .symbol: target change" 1 "$(printf '%s\n' "$out" | grep -c '^+    return 10;')"
+    check "verify after .symbol: neighbor change excluded" 0 "$(printf '%s\n' "$out" | grep -c '^+    return 20;')"
 
-    # A modifier-only `.spp` continues the previous symbol step.
-    out_inherit=$("$prompt" .spp target_fn .spp +deps.all 2>/dev/null)
-    out_explicit=$("$prompt" .spp target_fn .spp target_fn +deps.all 2>/dev/null)
-    check "spp modifier-only continues previous symbols" "$out_explicit" "$out_inherit"
+    # A modifier-only `.symbol` continues the previous symbol step.
+    out_inherit=$("$prompt" .symbol target_fn .symbol +deps.all 2>/dev/null)
+    out_explicit=$("$prompt" .symbol target_fn .symbol target_fn +deps.all 2>/dev/null)
+    check "symbol modifier-only continues previous symbols" "$out_explicit" "$out_inherit"
 
-    out=$("$prompt" .spp target_fn .verify +file 2>/dev/null)
-    check "verify +file after .spp: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
-    check "verify +file after .spp: no other.cpp" 0 "$(printf '%s\n' "$out" | grep -c 'other[.]cpp')"
-    check "verify +file after .spp: neighbor change kept" 1 "$(printf '%s\n' "$out" | grep -c '^+    return 20;')"
+    out=$("$prompt" .symbol target_fn .verify +file 2>/dev/null)
+    check "verify +file after .symbol: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
+    check "verify +file after .symbol: no other.cpp" 0 "$(printf '%s\n' "$out" | grep -c 'other[.]cpp')"
+    check "verify +file after .symbol: neighbor change kept" 1 "$(printf '%s\n' "$out" | grep -c '^+    return 20;')"
 
-    out=$("$prompt" .spp target_fn .verify +all 2>/dev/null)
-    check "verify +all after .spp: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
-    check "verify +all after .spp: other.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/other[.]cpp')"
+    out=$("$prompt" .symbol target_fn .verify +all 2>/dev/null)
+    check "verify +all after .symbol: sym.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/sym[.]cpp')"
+    check "verify +all after .symbol: other.cpp diff" 1 "$(printf '%s\n' "$out" | grep -c '^diff --git a/other[.]cpp')"
 fi
 
 # --- no changes: empty result, AI sinks refuse ---------------------------
@@ -185,8 +185,8 @@ if command -v clang >/dev/null 2>&1; then
     printf 'int target_fn() {\n    return 1;\n}\n' > sym.cpp
     git add sym.cpp
     git commit -qm add-symbol
-    out=$("$prompt" .spp target_fn .verify .ai.gap 2>&1 || true)
-    check "verify clean after .spp: sink refuses" 1 "$(printf '%s\n' "$out" | grep -c 'no changes to verify')"
+    out=$("$prompt" .symbol target_fn .verify .ai.gap 2>&1 || true)
+    check "verify clean after .symbol: sink refuses" 1 "$(printf '%s\n' "$out" | grep -c 'no changes to verify')"
 fi
 
 # A name-status entry that emits no file block (an untracked broken symlink)

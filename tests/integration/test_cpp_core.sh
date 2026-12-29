@@ -169,13 +169,13 @@ delete p;
 grep -q 'KEEP-ME' "$saved" || fail "saved context lost the original note"
 grep -q 'Related C++ Core Guidelines' "$saved" || fail "saved context lost the appended guidelines"
 
-# The full chain: .spp expands a symbol and .cpp.core analyzes the expansion.
+# The full chain: .symbol expands a symbol and .cpp.core analyzes the expansion.
 if command -v clang >/dev/null 2>&1; then
     root=$(git rev-parse --show-toplevel 2>/dev/null || true)
     if [[ -n $root ]]; then
-        out=$(cd "$root" && "$prompt" .spp slugify .cpp.core --brief 2>/dev/null || true)
-        [[ $out == *"Symbol: slugify"* ]] || fail ".spp ... .cpp.core dropped the expanded symbol"
-        [[ $out == *"SL.str.1"* ]] || fail ".spp ... .cpp.core did not analyze the expanded symbol"
+        out=$(cd "$root" && "$prompt" .symbol slugify .cpp.core --brief 2>/dev/null || true)
+        [[ $out == *"Symbol: slugify"* ]] || fail ".symbol ... .cpp.core dropped the expanded symbol"
+        [[ $out == *"SL.str.1"* ]] || fail ".symbol ... .cpp.core did not analyze the expanded symbol"
     fi
 fi
 

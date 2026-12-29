@@ -279,12 +279,6 @@ namespace dana::syntax {
             return nullptr;
         }
 
-        bool has_extension(language_def const& def, std::string_view extension) noexcept {
-            return std::ranges::any_of(def.extensions, [extension](std::string_view const candidate) noexcept {
-                return candidate == extension;
-            });
-        }
-
     } // namespace
 
     language_id language_id_for_name(std::string_view name) {
@@ -322,24 +316,49 @@ namespace dana::syntax {
         return canonical_language(info);
     }
 
-    std::string language_for_path(std::string_view path) {
-        auto const slash = path.find_last_of("/\\");
-        auto const base  = slash == std::string_view::npos ? path : path.substr(slash + 1);
-        auto const lower = lower_trim(base);
-        if (lower == ".bashrc" || lower == ".bash_profile" || lower == ".zshrc") {
-            return "bash";
+    language_id language_id_for_path(std::string_view path) noexcept {
+        auto const slash      = path.find_last_of("/\\");
+        auto const base       = slash == std::string_view::npos ? path : path.substr(slash + 1);
+        // Keep this allocation-free: the extension table is ASCII and paths are
+        // compared case-insensitively character by character.
+        auto const lower_char = [](char character) noexcept {
+            return (character >= 'A' && character <= 'Z') ? static_cast<char>(character - 'A' + 'a') : character;
+        };
+        auto const equals_ci = [&](std::string_view value, std::string_view expected) noexcept {
+            if (value.size() != expected.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < value.size(); ++i) {
+                if (lower_char(value.at(i)) != expected.at(i)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (equals_ci(base, ".bashrc") || equals_ci(base, ".bash_profile") || equals_ci(base, ".zshrc")) {
+            return language_id::bash;
         }
-        auto const dot = lower.find_last_of('.');
-        if (dot == std::string::npos || dot + 1 >= lower.size()) {
-            return {};
+        auto const dot = base.find_last_of('.');
+        if (dot == std::string_view::npos || dot + 1 >= base.size()) {
+            return language_id::none;
         }
-        auto const extension = std::string_view(lower).substr(dot + 1);
+        auto const extension = base.substr(dot + 1);
         for (auto const& def : kLanguages) {
-            if (has_extension(def, extension)) {
-                return std::string(def.name);
+            for (auto const candidate : def.extensions) {
+                if (equals_ci(extension, candidate)) {
+                    return def.id;
+                }
             }
         }
-        return {};
+        return language_id::none;
+    }
+
+    std::string language_for_path(std::string_view path) {
+        auto const language = language_id_for_path(path);
+        if (language == language_id::none) {
+            return {};
+        }
+        return std::string(language_name(language));
     }
 
     std::string_view language_for_content(std::string_view text) {

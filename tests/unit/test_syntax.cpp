@@ -53,6 +53,13 @@ namespace {
         check.expect(syntax::language_id_for_name("nope") == syntax::language_id::none, "unknown names are none");
         check.expect(syntax::language_name(syntax::language_id::python) == "python", "ids resolve back to names");
         check.expect(syntax::language_name(syntax::language_id::none).empty(), "none has no name");
+        check.expect(syntax::language_id_for_path("src/main.cpp") == syntax::language_id::cpp,
+                     "cpp paths resolve without allocating");
+        check.expect(syntax::language_id_for_path("script.py") == syntax::language_id::python, "python paths resolve");
+        check.expect(syntax::language_id_for_path("noext") == syntax::language_id::none, "unknown paths are none");
+        check.expect(syntax::symbol_kind_name(syntax::symbol_kind::concept_) == "concept",
+                     "concept has a stable kind name");
+        check.expect(syntax::symbol_kind_from_name("struct") == syntax::symbol_kind::struct_, "kind names round-trip");
     }
 
     void test_rich_captures(checker& check) {

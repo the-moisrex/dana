@@ -26,11 +26,11 @@ namespace dana {
             std::vector<std::string> exclude;
             std::vector<std::string> only;
             bool                     prompt_only = false;
-            // `+all` ignores the files earlier `.files`/`.read`/`.spp` steps emitted
+            // `+all` ignores the files earlier `.files`/`.read`/`.symbol` steps emitted
             // and verifies every change in the repository.
             bool all                             = false;
             // `+file` keeps the whole-file selection but skips the symbol-range
-            // filter, so a `.spp` step verifies every change in the symbol's files.
+            // filter, so a `.symbol` step verifies every change in the symbol's files.
             bool file                            = false;
         };
 
@@ -96,7 +96,7 @@ namespace dana {
         }
 
         // The files earlier chain steps emitted: `keys::files` (full file prompts)
-        // and `keys::symbol_files` (`.spp`). Deduplicated, order preserved. Empty
+        // and `keys::symbol_files` (`.symbol`). Deduplicated, order preserved. Empty
         // when no step narrowed the context.
         std::vector<std::string> prior_scope_files(facts const& prior) {
             std::vector<std::string>        files;
@@ -227,9 +227,9 @@ namespace dana {
         }
 
         // Keep only the diff hunks that overlap a symbol range. A ranged file's
-        // full-file block is dropped because `.spp` already emitted that source;
+        // full-file block is dropped because `.symbol` already emitted that source;
         // keeping both would duplicate the symbol. Files without a range are kept
-        // whole (`.files`/`.read` and `.spp +file`).
+        // whole (`.files`/`.read` and `.symbol +file`).
         std::string filter_symbol_context(std::string_view context, std::vector<symbol_range> const& ranges) {
             auto const has_ranges = [&](std::string_view path) {
                 return std::ranges::any_of(ranges, [&](symbol_range const& range) {
@@ -343,7 +343,7 @@ namespace dana {
                         flush_file_block();
                         continue;
                     }
-                    // A ranged file's source was already emitted by `.spp`; keeping
+                    // A ranged file's source was already emitted by `.symbol`; keeping
                     // the full-file block would duplicate the symbol.
                     if (file_block_skip) {
                         continue;
@@ -510,7 +510,7 @@ than inventing missing source or hunk coordinates.
             }
             filter = filter.with(parsed.opts.only, parsed.opts.exclude);
 
-            // Earlier `.files`/`.read`/`.spp` steps narrow the context unless `+all`.
+            // Earlier `.files`/`.read`/`.symbol` steps narrow the context unless `+all`.
             // This is another AND group, so explicit `--only`/FILE arguments intersect
             // with the earlier selection instead of replacing it.
             std::vector<std::string> const prior_files =
@@ -526,7 +526,7 @@ than inventing missing source or hunk coordinates.
                 co_return;
             }
 
-            // `.spp` also publishes the source ranges it emitted. Unless `+all`/`+file`
+            // `.symbol` also publishes the source ranges it emitted. Unless `+all`/`+file`
             // (or an explicit full-file output mode) widened the scope, keep only the
             // diff hunks inside them. git-dirty is asked for zero-context hunks so
             // unrelated changes in the same file do not ride along in a shared hunk.
@@ -553,7 +553,7 @@ than inventing missing source or hunk coordinates.
             // exits cleanly. A bare `.verify` (the first segment) has nothing to show
             // at all, so it errors instead of printing an empty template. The
             // `no_changes` fact lets an AI sink refuse the selector-only context a
-            // `.files`/`.spp` step would otherwise leave behind, so `.spp X .verify
+            // `.files`/`.symbol` step would otherwise leave behind, so `.symbol X .verify
             // .ai.*` and `.files X .verify .chat.*` still fail.
             auto const no_changes = [&](std::string_view message) {
                 if (context.index() == 0 && !piped) [[unlikely]] {
@@ -590,7 +590,7 @@ than inventing missing source or hunk coordinates.
                     args.emplace_back(pattern);
                 }
                 if (!has_output_mode) {
-                    // `.spp` already supplied the symbol source, so the diff alone is
+                    // `.symbol` already supplied the symbol source, so the diff alone is
                     // enough; `--full-diff` would repeat the symbol's file block.
                     args.emplace_back(ranges.empty() ? "--full-diff" : "--diff");
                 }
@@ -680,10 +680,10 @@ git-dirty, which embeds the full diff context (files + diffs); the AI is
 asked to validate correctness, catch bugs, regressions, and missing edge
 cases.
 
-When an earlier chain step embedded files (`.files`, `.read`, `.spp`, ...),
+When an earlier chain step embedded files (`.files`, `.read`, `.symbol`, ...),
 verify narrows the change context to those files. The restriction is an
 additional AND group, so explicit --only/FILE arguments intersect with it.
-When the earlier step was `.spp`, verify also keeps only the lines and diff
+When the earlier step was `.symbol`, verify also keeps only the lines and diff
 hunks inside the emitted symbols, so changes elsewhere in the same file are
 excluded. Pass +file (or --full/--full-diff) to keep whole files but ignore
 the symbol ranges, or +all to verify every change in the repository.
@@ -692,12 +692,12 @@ When there are no changes, a bare `.verify` errors (there is nothing to show);
 after another step, verify emits no context (a note goes to stderr) and the
 chain keeps whatever that step produced. An AI sink later in the chain refuses
 to run instead of sending an empty or selector-only prompt, so `.verify .chat.*`
-and `.spp X .verify .ai.*` fail cleanly.
+and `.symbol X .verify .ai.*` fail cleanly.
 
 All extra arguments are forwarded to git-dirty (e.g. --staged,
 --uncommitted, --except, --diff, --full, --full-diff). Default mode is
 --full-diff so the AI sees both the current file state and the diff
-markers; when `.spp` already supplied the symbol source, the default is
+markers; when `.symbol` already supplied the symbol source, the default is
 --diff to avoid repeating it.
 
 Context is embedded without adding line-number annotations. Unified

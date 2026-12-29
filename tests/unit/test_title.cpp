@@ -74,12 +74,12 @@ namespace {
         check_eq(offline_title(".read src/main.cpp .chat.gap"), "Read main.cpp", "read names the file");
         check_eq(offline_title(".edit src/a.cpp --old x --new y .chat.gap"), "Edit a.cpp", "edit names the file");
         check_eq(offline_title(".run --head 10 make test .chat.gap"), "Run make", "run skips flag values");
-        check_eq(offline_title(".spp foo .verify .chat.gap"), "Verify changes", "verify without prior facts");
+        check_eq(offline_title(".symbol foo .verify .chat.gap"), "Verify changes", "verify without prior facts");
 
         facts prior;
         prior.set(fact_keys::symbol_names, "Widget\nGadget\n");
         check_eq(offline_title(".verify .chat.gap", {}, prior), "Verify Widget", "verify uses prior symbols");
-        check_eq(offline_title(".spp .chat.gap", {}, prior), "Inspect Widget", "spp uses prior symbols");
+        check_eq(offline_title(".symbol .chat.gap", {}, prior), "Inspect Widget", "symbol uses prior symbols");
 
         check_eq(offline_title(".cat src/main.cpp .chat.gap"), "Cat main.cpp", "cat names the file");
         check_eq(offline_title(".files.grep TODO .chat.gap"), "Search files TODO", "files.grep names the query");
@@ -99,14 +99,18 @@ namespace {
         check_eq(offline_title(".nolint src/a.cpp --line 3 .chat.gap"), "Nolint a.cpp", "nolint names the file");
         check_eq(offline_title(".man git .chat.gap"), "Man page git", "man names the page");
         check_eq(offline_title(".cppman vector .chat.gap"), "C++ docs vector", "cppman names the component");
-        check_eq(offline_title(".history.find mutex .chat.gap"), "History search mutex", "history.find names the query");
+        check_eq(offline_title(".history.find mutex .chat.gap"),
+                 "History search mutex",
+                 "history.find names the query");
         check_eq(offline_title(".stash my-snap .chat.gap"), "Stash my-snap", "stash names the snapshot");
         check_eq(offline_title(".stashed my-snap .chat.gap"), "Restore my-snap", "stashed names the snapshot");
         check_eq(offline_title(".session.show abc .chat.gap"), "Show session abc", "session.show names the id");
         check_eq(offline_title(".skill docker .chat.gap"), "Skill docker", "skill names the skill");
         check_eq(offline_title(".compress src/a.cpp .chat.gap"), "Compress a.cpp", "compress names the file");
         check_eq(offline_title(".expect table:symbol .chat.gap"), "Expect table:symbol", "expect names the selector");
-        check_eq(offline_title(".extract table:symbol .chat.gap"), "Extract table:symbol", "extract names the selector");
+        check_eq(offline_title(".extract table:symbol .chat.gap"),
+                 "Extract table:symbol",
+                 "extract names the selector");
         check_eq(offline_title(".gh.issue 42 .chat.gap"), "Issue #42", "gh.issue names the issue");
         check_eq(offline_title(".gdb src/a.cpp .chat.gap"), "Debug a.cpp", "gdb names the file");
         check_eq(offline_title(".save .chat.gap"), "Save context", "save has a title");

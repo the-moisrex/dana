@@ -35,6 +35,15 @@ namespace {
         check(chain.invocations.size() == 1 && chain.invocations[0].name == "fix", "bare name resolves to fix");
     }
 
+    void test_prompt_alias() {
+        std::array<char const*, 3> argv  = {"prompt", ".spp", "helper"};
+        auto const                 chain = parse_chain(argv, all_tools());
+        check(chain.error.empty(), "alias: .spp resolves");
+        check(chain.invocations.size() == 1, "alias: one invocation");
+        check(chain.invocations.size() == 1 && chain.invocations[0].name == "symbol",
+              "alias: .spp canonicalizes to symbol");
+    }
+
     void test_prompt_with_args() {
         std::array<char const*, 4> argv  = {"prompt", "fix", "--head", "10"};
         auto                       chain = parse_chain(argv, all_tools());
@@ -460,6 +469,7 @@ namespace {
 
 int main() {
     test_bare_prompt_name();
+    test_prompt_alias();
     test_prompt_with_args();
     test_chain_two_prompts();
     test_unknown_defaults_to_auto();

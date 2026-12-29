@@ -47,7 +47,7 @@ namespace dana {
 
     std::string read_file(std::filesystem::path const& path);
 
-    // Append `line_number: line\n` to `output`. Shared by `.read` and `.spp` so
+    // Append `line_number: line\n` to `output`. Shared by `.read` and `.symbol` so
     // both use exactly the same numbered-line shape.
     void append_numbered_line(std::string& output, std::size_t line_number, std::string_view line);
 

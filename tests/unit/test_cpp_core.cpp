@@ -211,7 +211,7 @@ File: src/f.cpp:12
             return;
         }
         check_eq(blocks.front().label, "src/f.cpp", "extract: file label");
-        check(blocks.front().first_line == 12, "extract: first line from .spp prefix");
+        check(blocks.front().first_line == 12, "extract: first line from .symbol prefix");
         check(!blocks.front().code.contains("   12:"), "extract: line prefix stripped");
         check(blocks.front().code.contains("new int"), "extract: code kept");
     }

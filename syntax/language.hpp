@@ -55,6 +55,10 @@ namespace dana::syntax {
     // when nothing matches.
     [[nodiscard]] language_id      language_id_for_name(std::string_view name);
     [[nodiscard]] std::string_view language_name(language_id language) noexcept;
+    // Resolve a file path by its extension (or a known dotfile) without
+    // allocating a language-name string. Returns language_id::none when the
+    // path is not one of the bundled languages.
+    [[nodiscard]] language_id language_id_for_path(std::string_view path) noexcept;
 
     // Resolve a fence info string, file path, or content sample to a canonical
     // bundled language name. Returns an empty string when nothing matches.

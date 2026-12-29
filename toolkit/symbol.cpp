@@ -1,8 +1,9 @@
-#include "spp.hpp"
+#include "symbol.hpp"
 
 #include "../compress/cpp_scan.hpp"
 #include "../core/fs.hpp"
 #include "../core/process.hpp"
+#include "../syntax/language.hpp"
 #include "core/strings.hpp"
 #include "symbol_index.hpp"
 
@@ -307,7 +308,7 @@ namespace dana::toolkit {
             auto const* const            suffix = language == "c++" ? ".cpp" : ".c";
             auto const                   path =
               std::filesystem::temp_directory_path() /
-              std::format("prompt-spp-{}-{}{}", static_cast<long>(::getpid()), counter.fetch_add(1), suffix);
+              std::format("prompt-symbol-{}-{}{}", static_cast<long>(::getpid()), counter.fetch_add(1), suffix);
             std::ofstream out(path, std::ios::binary);
             out << "#include \"" << std::filesystem::absolute(header).string() << "\"\n";
             return path;
@@ -316,7 +317,7 @@ namespace dana::toolkit {
         [[nodiscard]] std::optional<extracted_file> extract_file(
           std::string_view                function,
           std::string const&              file,
-          spp_options const&              options,
+          symbol_options const&           options,
           std::vector<std::string> const& flags) {
             if (std::error_code ec; !std::filesystem::exists(file, ec) || ec) [[unlikely]] {
                 return {};
@@ -407,64 +408,151 @@ namespace dana::toolkit {
             }
         }
 
-    } // namespace
+        [[nodiscard]] std::string extract_range(std::string_view content, std::size_t start, std::size_t end) {
+            start = start == 0 ? 1 : start;
+            end   = std::max(start, end == 0 ? start : end);
 
-    expansion expand_symbol(std::string_view const function, spp_options const& options) {
-        std::vector<std::string> files = options.files;
-        if (files.empty()) {
-            // Prefer the indexed declaration files: grepping every mention also
-            // returns call sites, and clang then prints the declaration from an
-            // included header while the caller labels it with the call site.
-            auto const root = fs::find_git_root();
-            if (root) {
-                for (auto const& entry : find_symbols(function, *root)) {
-                    if (std::ranges::find(files, entry.path) == files.end()) {
-                        files.push_back(entry.path);
+            std::string out;
+            std::size_t line_no = 0;
+            std::size_t pos     = 0;
+            while (pos <= content.size()) {
+                auto const nl = content.find('\n', pos);
+                ++line_no;
+                if (line_no >= start && line_no <= end) {
+                    if (!out.empty()) {
+                        out.push_back('\n');
+                    }
+                    out.append(content.substr(pos, nl == std::string_view::npos ? std::string_view::npos : nl - pos));
+                }
+                if (line_no >= end || nl == std::string_view::npos) {
+                    break;
+                }
+                pos = nl + 1;
+            }
+            if (!out.empty()) {
+                out.push_back('\n');
+            }
+            return out;
+        }
+
+        [[nodiscard]] expansion expand_indexed(std::string_view function, symbol_options const& options) {
+            auto const root = !options.root.empty() ? options.root : fs::find_git_root();
+            if (!root) {
+                return {};
+            }
+
+            auto entries = find_symbols(function, *root);
+            if (!options.files.empty()) {
+                std::erase_if(entries, [&](symbol_entry const& entry) {
+                    return std::ranges::find(options.files, entry.path) == options.files.end();
+                });
+            }
+
+            std::vector<expansion_part>     parts;
+            std::unordered_set<std::string> seen;
+            for (auto const& entry : entries) {
+                if (entry.line == 0) {
+                    continue;
+                }
+                auto const key = entry.path + '\t' + std::to_string(entry.line) + '\t' + std::to_string(entry.end_line);
+                if (!seen.insert(key).second) {
+                    continue;
+                }
+                std::string const content = read_text_file(*root / entry.path);
+                if (content.empty()) {
+                    continue;
+                }
+                auto text = extract_range(content, entry.line, entry.end_line);
+                if (text.empty()) {
+                    continue;
+                }
+                parts.push_back(expansion_part{
+                  .location = {.path = entry.path, .line = entry.line},
+                  .text     = std::move(text),
+                });
+            }
+            return expansion{.parts = std::move(parts)};
+        }
+
+        [[nodiscard]] expansion expand_with_clang(std::string_view function, symbol_options const& options) {
+            std::vector<std::string> files = options.files;
+            if (files.empty()) {
+                auto const root = !options.root.empty() ? options.root : fs::find_git_root();
+                if (root) {
+                    for (auto const& entry : find_symbols(function, *root)) {
+                        if (entry.language != syntax::language_id::c && entry.language != syntax::language_id::cpp) {
+                            continue;
+                        }
+                        if (std::ranges::find(files, entry.path) == files.end()) {
+                            files.push_back(entry.path);
+                        }
                     }
                 }
-            }
-            if (files.empty()) {
-                files = grep_files(function, options.language.value_or(""), options.c_as_cxx, options.cxx_as_c);
-            }
-        }
-
-        auto const flags = read_clang_flags();
-
-        std::vector<expansion_part>     parts;
-        std::unordered_set<std::string> seen;
-        for (auto const& file : files) {
-            auto const extracted = extract_file(function, file, options, flags);
-            if (!extracted) {
-                continue;
-            }
-
-            // Keep one part per file: the block belongs to this file's declaration
-            // line, so numbering must restart for the next file. `seen` still drops
-            // a block the header and the source both produced.
-            std::vector<std::string> blocks;
-            add_blocks(extracted->text, blocks, seen);
-            if (blocks.empty()) {
-                continue;
-            }
-
-            std::string text;
-            for (std::size_t i = 0; i < blocks.size(); ++i) {
-                if (i != 0) {
-                    text += "\n\n";
+                if (files.empty()) {
+                    files = grep_files(function, options.language.value_or(""), options.c_as_cxx, options.cxx_as_c);
                 }
-                text += blocks[i];
             }
-            text.push_back('\n');
-            parts.push_back(expansion_part{
-              .location = {.path = file, .line = extracted->line},
-              .text     = std::move(text),
-            });
+
+            auto const flags = read_clang_flags();
+
+            std::vector<expansion_part>     parts;
+            std::unordered_set<std::string> seen;
+            for (auto const& file : files) {
+                auto const extracted = extract_file(function, file, options, flags);
+                if (!extracted) {
+                    continue;
+                }
+
+                // Keep one part per file: the block belongs to this file's declaration
+                // line, so numbering must restart for the next file. `seen` still drops
+                // a block the header and the source both produced.
+                std::vector<std::string> blocks;
+                add_blocks(extracted->text, blocks, seen);
+                if (blocks.empty()) {
+                    continue;
+                }
+
+                std::string text;
+                for (std::size_t i = 0; i < blocks.size(); ++i) {
+                    if (i != 0) {
+                        text += "\n\n";
+                    }
+                    text += blocks[i];
+                }
+                text.push_back('\n');
+                parts.push_back(expansion_part{
+                  .location = {.path = file, .line = extracted->line},
+                  .text     = std::move(text),
+                });
+            }
+
+            if (parts.empty()) {
+                return {};
+            }
+            return expansion{.parts = std::move(parts)};
         }
 
-        if (parts.empty()) {
-            return {};
+    } // namespace
+
+    expansion expand_symbol(std::string_view const function, symbol_options const& options) {
+        if (options.engine == symbol_engine::clang) {
+            return expand_with_clang(function, options);
         }
-        return expansion{.parts = std::move(parts)};
+        auto expanded = expand_indexed(function, options);
+        if (!expanded.parts.empty() || options.engine == symbol_engine::tree_sitter) {
+            return expanded;
+        }
+        // `auto` falls back to clang only when the caller explicitly targets
+        // C/C++ or named a C/C++ file. Other languages stay index-only.
+        bool clang_candidate = options.language == "c" || options.language == "c++";
+        if (!clang_candidate && !options.files.empty()) {
+            auto const language = syntax::language_id_for_path(options.files.front());
+            clang_candidate     = language == syntax::language_id::c || language == syntax::language_id::cpp;
+        }
+        if (clang_candidate) {
+            return expand_with_clang(function, options);
+        }
+        return expanded;
     }
 
 } // namespace dana::toolkit

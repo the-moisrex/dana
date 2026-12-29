@@ -6,6 +6,9 @@
 #include "../core/git.hpp"
 #include "../core/hash.hpp"
 #include "../core/process.hpp"
+#include "../syntax/language.hpp"
+#include "../syntax/parser.hpp"
+#include "../syntax/symbols.hpp"
 #include "core/strings.hpp"
 
 #include <algorithm>
@@ -35,25 +38,33 @@ namespace dana::toolkit {
 
     namespace {
 
-        constexpr std::string_view kCacheHeader      = "prompt-symbol-index 3";
+        constexpr std::string_view kCacheHeader      = "prompt-symbol-index 4";
         constexpr std::size_t      kMaxCandidates    = 100;
         constexpr std::size_t      kMinParallelFiles = 8;
-
-        constexpr std::array<std::string_view, 11> kCppExtensions =
-          {".c", ".h", ".cc", ".cpp", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".ixx", ".inl"};
-
-        constexpr std::array<std::string_view, 11> kCppGlobs =
-          {"*.c", "*.h", "*.cc", "*.cpp", "*.cxx", "*.c++", "*.hpp", "*.hh", "*.hxx", "*.ixx", "*.inl"};
 
         [[nodiscard]] bool is_word_char(char c) noexcept {
             return std::isalnum(static_cast<std::uint8_t>(c)) != 0 || c == '_';
         }
 
-        using dana::text::lower;
+        [[nodiscard]] bool is_indexed_language(syntax::language_id language) noexcept {
+            switch (language) {
+                case syntax::language_id::c:
+                case syntax::language_id::cpp:
+                case syntax::language_id::python:
+                case syntax::language_id::javascript:
+                case syntax::language_id::rust:
+                case syntax::language_id::go: return true;
+                default: return false;
+            }
+        }
 
-        [[nodiscard]] bool is_cpp_path(std::string_view path) {
-            auto const ext = lower(std::filesystem::path(path).extension().string());
-            return std::ranges::find(kCppExtensions, ext) != kCppExtensions.end();
+        [[nodiscard]] bool is_indexed_path(std::string_view path) noexcept {
+            return is_indexed_language(syntax::language_id_for_path(path));
+        }
+
+        [[nodiscard]] bool ctags_enabled() {
+            auto const value = env::get_nonempty("PROMPT_SYMBOL_CTAGS");
+            return value && (*value == "1" || *value == "true" || *value == "yes");
         }
 
         [[nodiscard]] std::filesystem::path canonical_root(std::filesystem::path const& root) {
@@ -89,7 +100,7 @@ namespace dana::toolkit {
                 }
                 if (!type_error && iterator->is_regular_file(type_error)) {
                     auto const relative = path.lexically_relative(base).generic_string();
-                    if (is_cpp_path(relative)) {
+                    if (is_indexed_path(relative)) {
                         files.push_back(relative);
                     }
                 }
@@ -99,7 +110,7 @@ namespace dana::toolkit {
             return files;
         }
 
-        [[nodiscard]] std::vector<std::string> cpp_files(std::filesystem::path const& root) {
+        [[nodiscard]] std::vector<std::string> indexed_files(std::filesystem::path const& root) {
             std::vector<std::string> files;
             if (git::is_inside_worktree(root.string())) {
                 try {
@@ -112,7 +123,7 @@ namespace dana::toolkit {
                 files = walk_files(root);
             }
             std::erase_if(files, [](std::string const& path) {
-                return !is_cpp_path(path);
+                return !is_indexed_path(path);
             });
             std::ranges::sort(files);
             files.erase(std::ranges::unique(files).begin(), files.end());
@@ -261,12 +272,14 @@ namespace dana::toolkit {
                 if (name.empty() || path.empty() || number == 0) {
                     continue;
                 }
+                auto const relative = relative_path(root, path);
                 entries.push_back(symbol_entry{
                   .name      = std::move(name),
-                  .path      = relative_path(root, path),
+                  .path      = relative,
                   .line      = number,
                   .end_line  = number,
-                  .kind      = std::move(kind),
+                  .kind      = syntax::symbol_kind_from_name(kind),
+                  .language  = syntax::language_id_for_path(relative),
                   .signature = {},
                 });
             }
@@ -288,7 +301,7 @@ namespace dana::toolkit {
             std::string const xformat = std::string("--_xformat=%N\t%F\t%n\t%K");
             auto              result =
               process::command{
-                std::vector<std::string>{"ctags", "-x", xformat, "--languages=C,C++", "-L", "-"}
+                std::vector<std::string>{"ctags", "-x", xformat, "-L", "-"}
             }
                 .stdin_data(stdin_data)
                 .capture_stderr()
@@ -299,7 +312,7 @@ namespace dana::toolkit {
 
             result =
               process::command{
-                std::vector<std::string>{"ctags", "-x", "--languages=C,C++", "-L", "-"}
+                std::vector<std::string>{"ctags", "-x", "-L", "-"}
             }
                 .stdin_data(stdin_data)
                 .capture_stderr()
@@ -308,6 +321,58 @@ namespace dana::toolkit {
                 return {};
             }
             return parse_ctags(result.stdout_data, root, false);
+        }
+
+        [[nodiscard]] std::vector<symbol_entry> scan_cpp_file(std::string const& relative, std::string const& content) {
+            auto const                scanned = compress::cpp::scan(content);
+            std::vector<symbol_entry> entries;
+            entries.reserve(scanned.symbols.size());
+            for (auto const& sym : scanned.symbols) {
+                if (sym.close || sym.kind == "access" || sym.name.empty()) {
+                    continue;
+                }
+                auto const kind = syntax::symbol_kind_from_name(sym.kind);
+                if (kind == syntax::symbol_kind::unknown) {
+                    continue;
+                }
+                entries.push_back(symbol_entry{
+                  .name      = sym.name,
+                  .path      = relative,
+                  .line      = sym.line,
+                  .end_line  = sym.end_line == 0 ? sym.line : sym.end_line,
+                  .kind      = kind,
+                  .language  = syntax::language_id_for_path(relative),
+                  .signature = single_line(sym.signature),
+                });
+            }
+            return entries;
+        }
+
+        [[nodiscard]] std::vector<symbol_entry>
+        scan_tags_file(std::string const& relative, std::string content, syntax::language_id language) {
+            auto doc = syntax::document::parse_owned(syntax::language_name(language), std::move(content));
+            if (!doc) {
+                return {};
+            }
+            std::vector<symbol_entry> entries;
+            auto const                text = doc->text();
+            syntax::for_each_symbol(*doc, [&](syntax::symbol const& sym) {
+                auto const name = sym.name(text);
+                if (name.empty()) {
+                    return;
+                }
+                auto const end_line = sym.end_line == 0 ? sym.start_line : sym.end_line;
+                entries.push_back(symbol_entry{
+                  .name      = std::string(name),
+                  .path      = relative,
+                  .line      = sym.start_line,
+                  .end_line  = end_line,
+                  .kind      = sym.kind,
+                  .language  = language,
+                  .signature = single_line(sym.signature(text)),
+                });
+            });
+            return entries;
         }
 
         [[nodiscard]] std::vector<symbol_entry> scan_files(std::filesystem::path const&    root,
@@ -319,23 +384,24 @@ namespace dana::toolkit {
             auto const scan_chunk = [&](std::size_t begin, std::size_t end) {
                 std::vector<symbol_entry> entries;
                 for (std::size_t i = begin; i < end; ++i) {
-                    std::string const content = read_text(root / files[i]);
+                    auto const language = syntax::language_id_for_path(files[i]);
+                    if (!is_indexed_language(language)) {
+                        continue;
+                    }
+                    std::string content = read_text(root / files[i]);
                     if (content.empty()) {
                         continue;
                     }
-                    auto const scanned = compress::cpp::scan(content);
-                    for (auto const& sym : scanned.symbols) {
-                        if (sym.close || sym.kind == "access" || sym.name.empty()) {
-                            continue;
-                        }
-                        entries.push_back(symbol_entry{
-                          .name      = sym.name,
-                          .path      = files[i],
-                          .line      = sym.line,
-                          .end_line  = sym.end_line == 0 ? sym.line : sym.end_line,
-                          .kind      = sym.kind,
-                          .signature = single_line(sym.signature),
-                        });
+                    if (language == syntax::language_id::c || language == syntax::language_id::cpp) {
+                        auto part = scan_cpp_file(files[i], content);
+                        entries.insert(entries.end(),
+                                       std::make_move_iterator(part.begin()),
+                                       std::make_move_iterator(part.end()));
+                    } else {
+                        auto part = scan_tags_file(files[i], std::move(content), language);
+                        entries.insert(entries.end(),
+                                       std::make_move_iterator(part.begin()),
+                                       std::make_move_iterator(part.end()));
                     }
                 }
                 return entries;
@@ -437,17 +503,24 @@ namespace dana::toolkit {
                     });
                 } else if (line.starts_with("S\t")) {
                     auto const fields = split_tabs(line);
-                    if (fields.size() < 7) {
+                    if (fields.size() < 8) {
                         continue;
                     }
-                    std::size_t number = 0;
-                    std::size_t end    = 0;
+                    std::size_t number   = 0;
+                    std::size_t end      = 0;
+                    unsigned    kind     = 0;
+                    unsigned    language = 0;
                     auto const [lptr, lec] =
                       std::from_chars(fields[3].data(), fields[3].data() + fields[3].size(), number);
                     auto const [eptr, eec] =
                       std::from_chars(fields[4].data(), fields[4].data() + fields[4].size(), end);
-                    if (lec != std::errc{} || eec != std::errc{} || lptr != fields[3].data() + fields[3].size() ||
-                        eptr != fields[4].data() + fields[4].size())
+                    auto const [kptr, kec] =
+                      std::from_chars(fields[5].data(), fields[5].data() + fields[5].size(), kind);
+                    auto const [gptr, gec] =
+                      std::from_chars(fields[6].data(), fields[6].data() + fields[6].size(), language);
+                    if (lec != std::errc{} || eec != std::errc{} || kec != std::errc{} || gec != std::errc{} ||
+                        lptr != fields[3].data() + fields[3].size() || eptr != fields[4].data() + fields[4].size() ||
+                        kptr != fields[5].data() + fields[5].size() || gptr != fields[6].data() + fields[6].size())
                     {
                         continue;
                     }
@@ -456,8 +529,9 @@ namespace dana::toolkit {
                       .path      = std::string(fields[2]),
                       .line      = number,
                       .end_line  = end,
-                      .kind      = std::string(fields[5]),
-                      .signature = std::string(fields[6]),
+                      .kind      = static_cast<syntax::symbol_kind>(kind),
+                      .language  = static_cast<syntax::language_id>(language),
+                      .signature = std::string(fields[7]),
                     });
                 }
             }
@@ -489,7 +563,8 @@ namespace dana::toolkit {
                 }
                 for (auto const& entry : data.entries) {
                     out << "S\t" << entry.name << '\t' << entry.path << '\t' << entry.line << '\t' << entry.end_line
-                        << '\t' << entry.kind << '\t' << single_line(entry.signature) << '\n';
+                        << '\t' << static_cast<unsigned>(entry.kind) << '\t' << static_cast<unsigned>(entry.language)
+                        << '\t' << single_line(entry.signature) << '\n';
                 }
             }
             std::filesystem::rename(temp, path, ec);
@@ -499,10 +574,10 @@ namespace dana::toolkit {
         }
 
         [[nodiscard]] std::vector<symbol_entry> build_index(std::filesystem::path const& root) {
-            auto const files     = cpp_files(root);
+            auto const files     = indexed_files(root);
             auto const path      = cache_file(root);
             auto const cached    = read_cache(path, root);
-            bool const has_ctags = process::tool_exists("ctags");
+            bool const has_ctags = ctags_enabled() && process::tool_exists("ctags");
             auto const version   = has_ctags ? ctags_version() : std::string{};
             bool const reusable  = cached.has_value() && cached->ctags == has_ctags && cached->ctags_version == version;
 
@@ -754,16 +829,17 @@ namespace dana::toolkit {
             if (git::is_inside_worktree(root.string())) {
                 std::vector<std::string>
                   argv{"git", "-C", root.string(), "grep", "-l", "-w", "--untracked", "-e", std::string(name), "--"};
-                for (auto const glob : kCppGlobs) {
-                    argv.emplace_back(glob);
-                }
                 auto const result = process::command{argv}.capture_stderr().run();
                 if (result.exit_code == 0) {
-                    std::size_t start = 0;
+                    std::unordered_set<std::string> const indexed(all_files.begin(), all_files.end());
+                    std::size_t                           start = 0;
                     while (start < result.stdout_data.size()) {
                         auto const nl = result.stdout_data.find('\n', start);
                         if (nl > start) {
-                            files.emplace_back(result.stdout_data.substr(start, nl - start));
+                            auto path = result.stdout_data.substr(start, nl - start);
+                            if (indexed.contains(path)) {
+                                files.push_back(std::move(path));
+                            }
                         }
                         start = nl == std::string::npos ? result.stdout_data.size() : nl + 1;
                     }
@@ -807,7 +883,7 @@ namespace dana::toolkit {
 
                     symbol_entry const* enclosing = nullptr;
                     for (auto const* entry : entries) {
-                        if (entry->line == 0) {
+                        if (entry->line == 0 || entry->language != target.language) {
                             continue;
                         }
                         std::size_t const end = entry->end_line == 0 ? entry->line : entry->end_line;
@@ -940,8 +1016,11 @@ namespace dana::toolkit {
         auto const                                   entries = symbol_index(root);
         auto const                                   names   = by_name(entries);
         std::unordered_map<std::string, std::string> contents;
-        auto const                                   closure    = include_closure(root, target.path);
-        auto const                                   target_dir = std::filesystem::path(target.path).parent_path();
+        bool const                                   use_closure =
+          target.language == syntax::language_id::c || target.language == syntax::language_id::cpp;
+        auto const closure =
+          use_closure ? include_closure(root, target.path) : std::unordered_map<std::string, std::size_t>{};
+        auto const target_dir = std::filesystem::path(target.path).parent_path();
 
         std::vector<symbol_entry>                        result;
         std::unordered_set<std::string>                  visited;
@@ -973,7 +1052,10 @@ namespace dana::toolkit {
                 for (auto const* dependency : found->second) {
                     // The definition's own name is in its range; skip every
                     // declaration of the target, not just the exact entry.
-                    if (dependency->name == target.name || !closure.contains(dependency->path)) {
+                    if (dependency->name == target.name || dependency->language != target.language) {
+                        continue;
+                    }
+                    if (use_closure && !closure.contains(dependency->path)) {
                         continue;
                     }
                     if (chosen == nullptr) {
@@ -981,13 +1063,15 @@ namespace dana::toolkit {
                         continue;
                     }
 
-                    auto const include_depth = closure.at(dependency->path);
-                    auto const best_depth    = closure.at(chosen->path);
-                    if (include_depth != best_depth) {
-                        if (include_depth < best_depth) {
-                            chosen = dependency;
+                    if (use_closure) {
+                        auto const include_depth = closure.at(dependency->path);
+                        auto const best_depth    = closure.at(chosen->path);
+                        if (include_depth != best_depth) {
+                            if (include_depth < best_depth) {
+                                chosen = dependency;
+                            }
+                            continue;
                         }
-                        continue;
                     }
 
                     bool const same_dir      = std::filesystem::path(dependency->path).parent_path() == target_dir;

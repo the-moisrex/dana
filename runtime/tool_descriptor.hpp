@@ -192,6 +192,8 @@ namespace dana {
         // header show; `tool_summary` is the model-facing description `.tools`
         // advertises and defaults to `summary` when empty.
         std::string_view name;
+        // Alternative names accepted by find_tool() (for example after a rename).
+        std::span<std::string_view const> aliases;
         // todo: do we need both of these summaries?
         std::string_view summary;
         std::string_view tool_summary;
@@ -239,7 +241,7 @@ namespace dana {
         bool            edits_files      = false;
         file_effect     files            = file_effect::none;
         file_completion files_completion = file_completion::all;
-        // Reads a fact an earlier segment publishes (`.spp` continuing a symbol
+        // Reads a fact an earlier segment publishes (`.symbol` continuing a symbol
         // list), so a batch containing it runs in argv order even without a file
         // effect.
         bool sequential                  = false;
