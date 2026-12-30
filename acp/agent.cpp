@@ -1686,6 +1686,24 @@ namespace dana::acp {
             }
 
             std::string run_chain(session_state& session, std::string const& user_text) {
+                // Record the submission before validation/execution so failed or
+                // cancelled commands still appear in session history and seed
+                // command history on reload.
+                std::string const command_line = display_chain_line(user_text);
+                append_turn_boundary(session.record, user_text);
+                session.record.history.push_back(json{
+                  {"role",       "user"},
+                  {"text", command_line},
+                });
+                timeline_push(
+                  session,
+                  json{
+                    { "kind",               "user"},
+                    { "text",         command_line},
+                    {"agent", session.record.agent},
+                });
+                persist(session);
+
                 std::vector<std::string> tokens   = tokenize_chain(user_text);
                 auto const               is_known = [](std::string_view token) {
                     if (token.size() < 2 || token.front() != '.') {
@@ -1754,17 +1772,7 @@ namespace dana::acp {
                         first_name.erase(0, 1);
                     }
                 }
-                bool const        plain_output = first_name == "cli";
-                std::string const command_line = display_chain_line(user_text);
-                append_turn_boundary(session.record, user_text);
-                timeline_push(
-                  session,
-                  json{
-                    { "kind",               "user"},
-                    { "text",         command_line},
-                    {"agent", session.record.agent},
-                });
-                persist(session);
+                bool const plain_output = first_name == "cli";
 
                 std::string const previous = session.chain_context;
                 std::string       output;
@@ -2051,10 +2059,6 @@ namespace dana::acp {
                     }
                 }
 
-                session.record.history.push_back(json{
-                  {"role",       "user"},
-                  {"text", command_line},
-                });
                 // Store the delta for display and the full context for replay, so
                 // reloading a chain session shows each turn's new output instead
                 // of the whole accumulated context again.

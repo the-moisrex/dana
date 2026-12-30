@@ -1299,6 +1299,26 @@ namespace {
         check(render_text(ui).find("draft") != std::string::npos, "Down restores the draft past the newest entry");
     }
 
+    void test_up_recalls_most_recent_command_first() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = scratch().string();
+
+        app ui(term, client, options);
+        for (std::string_view const message : {"frequent", "frequent", "frequent", "recent once"}) {
+            type_text(ui, message);
+            ui.handle_key(special(key_kind::enter));
+        }
+
+        ui.handle_key(special(key_kind::up));
+        check(render_text(ui).find("recent once") != std::string::npos,
+              "Up recalls the most recent command even if an older one is more frequent");
+        ui.handle_key(special(key_kind::up));
+        check(render_text(ui).find("frequent") != std::string::npos, "Up then walks older history");
+    }
+
     void test_ctrl_r_searches_history_fuzzily() {
         terminal_session term;
         term.set_size(80, 24);
@@ -3062,6 +3082,7 @@ int main() {
     test_drag_autoscrolls_at_body_edges();
     test_right_click_opens_selection_menu();
     test_up_recalls_history_with_a_draft();
+    test_up_recalls_most_recent_command_first();
     test_word_backspace_in_composer();
     test_ctrl_r_searches_history_fuzzily();
     test_history_ranks_by_usage_count();

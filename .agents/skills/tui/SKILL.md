@@ -400,11 +400,10 @@ directory (or a corrupt payload), `app::load_history` seeds usage counts from
 the stored user messages of that directory's sessions, then persists them;
 after that the kv record is authoritative, so usage survives the session window.
 `record_history` increments `uses`, updates `last_used`, prunes to 500 entries,
-persists, and rebuilds the composer order. Both Up/Down and the `Ctrl+R` overlay
-use the same ranking: the composer list is ascending score so `back()` is the
-most preferred, while the overlay fuzzy-searches with match quality first and
-frecency as the tie-break. Up/Down move, Enter inserts, Esc closes, and Ctrl+R
-again cycles to the next match.
+persists, and rebuilds the composer order. Up/Down recall commands
+chronologically by `last_used` (newest from `back()`), while the `Ctrl+R` overlay
+fuzzy-searches with match quality first and frecency as the tie-break. Up/Down
+move, Enter inserts, Esc closes, and Ctrl+R again cycles to the next match.
 
 ### Reloaded sessions
 

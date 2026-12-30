@@ -126,6 +126,7 @@ seq 1 20 >"$tmp/long.txt"
 cat >"$tmp/chain_peer.py" <<'PY'
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -258,6 +259,14 @@ assert not components[-1].get("actions"), components[-1]
 message, _ = prompt(6, ".reply")
 assert "error" in message, message
 assert "no .ai.* or .chat.*" in message["error"]["message"], message
+
+# A failed command is still recorded as a user message so command history can
+# be seeded from the session store.
+with sqlite3.connect(os.path.join(os.environ["PROMPT_STATE_DIR"], "dana.db")) as conn:
+    rows = conn.execute("select data from message where session_id=? and role='user'",
+                        (session_id,)).fetchall()
+texts = [json.loads(row[0]).get("text") for row in rows]
+assert ".reply" in texts, texts
 
 # session/reset drops the built script and context, so a cleared client does not
 # get its old history replayed on the next submission.

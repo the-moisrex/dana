@@ -91,15 +91,28 @@ namespace dana::tui {
     }
 
     void app::sync_composer_history() {
-        auto const               now    = history_now_ms();
-        auto const               ranked = rank_history(history_entries_, now);
-        std::vector<std::string> ordered;
-        ordered.reserve(ranked.size());
-        // The composer walks history from back() as the most preferred entry.
-        for (auto const& it : std::views::reverse(ranked)) {
-            ordered.push_back(it.text);
+        // Up/Down recall commands in recency order (newest first from back()),
+        // independent of the frecency ranking used by the Ctrl+R overlay.
+        std::vector<history_entry const*> ordered;
+        ordered.reserve(history_entries_.size());
+        for (auto const& item : history_entries_) {
+            ordered.push_back(&item);
         }
-        composer_.history_set(std::move(ordered));
+        std::ranges::sort(ordered, [](history_entry const* lhs, history_entry const* rhs) {
+            if (lhs->last_used != rhs->last_used) {
+                return lhs->last_used < rhs->last_used;
+            }
+            if (lhs->uses != rhs->uses) {
+                return lhs->uses < rhs->uses;
+            }
+            return lhs->text < rhs->text;
+        });
+        std::vector<std::string> texts;
+        texts.reserve(ordered.size());
+        for (auto const* item : ordered) {
+            texts.push_back(item->text);
+        }
+        composer_.history_set(std::move(texts));
     }
 
     void app::open_history_search() {
