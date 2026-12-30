@@ -13,7 +13,8 @@ protocol types); the session itself still goes through the child process, so the
 UI never drives the engine in-process.
 
 Companion skills: `tool-development` (build/lint/tool registration),
-`chain-contract` (basic_context/facts), `sinks`, `tool-calling`, `agents`.
+`chain-contract` (basic_context/facts), `sinks`, `tool-calling`, `agents`,
+`ui-components` (component/action rendering and ACP wire shape).
 
 ## Build, run, test
 

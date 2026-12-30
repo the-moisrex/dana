@@ -9,7 +9,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
-#include <utility>
+#include <version>
 
 // `__cpp_impl_reflection` is defined by the compiler only when the reflection
 // flag is active, so TUs compiled without it automatically take the fallback.

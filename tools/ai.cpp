@@ -60,8 +60,8 @@ namespace {
     using namespace dana;
 
     struct ai_provider {
-        std::string_view name;
-        std::string_view label;
+        std::string_view name{};
+        std::string_view label{};
         /// Speaks the OpenAI-compatible HTTP API instead of replaying a web session.
         bool api   = false;
         /// A local server the tool discovers on its own (LM Studio).
@@ -80,7 +80,7 @@ namespace {
         std::string_view family = "ai";
         /// The prompt suffix when it differs from the canonical provider name
         /// (`ai.gap` is the `gap-api` provider).
-        std::string_view prompt_name;
+        std::string_view prompt_name{};
     };
 
     std::string_view display_name(ai_provider const& provider) {
@@ -486,22 +486,6 @@ namespace {
                          context.out(),
                          context.no_clipboard(),
                          context.input().piped()};
-    }
-
-    // Resolve a provider token in the mode the prompt name selected: `ai.gap`
-    // means the API variant (`gap-api`) when one exists, while `chat.gap`
-    // always means the browser-session provider.
-    std::string canonical_for_mode(agents::agent_mode mode, std::string_view name) {
-        if (name.starts_with("ai.") || name.starts_with("chat.")) {
-            if (auto const canonical = canonical_provider(name); canonical) {
-                return *canonical;
-            }
-        }
-        std::string const qualified = std::string(agents::to_string(mode)) + "." + std::string(name);
-        if (auto const canonical = canonical_provider(qualified); canonical) {
-            return *canonical;
-        }
-        return std::string(name);
     }
 
     void execute_ai_argv(std::string_view provider, text::string_views args, std::string_view chain_text) {

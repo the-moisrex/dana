@@ -9,7 +9,6 @@
 #include <chrono>
 #include <ctime>
 #include <format>
-#include <initializer_list>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <ranges>
@@ -205,12 +204,8 @@ namespace dana::state {
 
         // ---- schema --------------------------------------------------------
 
-        constexpr std::string_view kSchemaV1 = R"SQL(
-CREATE TABLE IF NOT EXISTS migration (
-  id TEXT PRIMARY KEY,
-  time_completed INTEGER NOT NULL
-);
-
+        constexpr std::int64_t     kSchemaVersion = 6;
+        constexpr std::string_view kSchema        = R"SQL(
 CREATE TABLE IF NOT EXISTS project (
   id TEXT PRIMARY KEY,
   worktree TEXT NOT NULL,
@@ -219,14 +214,6 @@ CREATE TABLE IF NOT EXISTS project (
   time_created INTEGER NOT NULL,
   time_updated INTEGER NOT NULL,
   time_archived INTEGER
-);
-
-CREATE TABLE IF NOT EXISTS project_directory (
-  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-  directory TEXT NOT NULL,
-  strategy TEXT,
-  time_created INTEGER NOT NULL,
-  PRIMARY KEY (project_id, directory)
 );
 
 CREATE TABLE IF NOT EXISTS session (
@@ -242,7 +229,6 @@ CREATE TABLE IF NOT EXISTS session (
   model TEXT,
   agent TEXT,
   metadata TEXT,
-  cost REAL DEFAULT 0 NOT NULL,
   tokens_input INTEGER DEFAULT 0 NOT NULL,
   tokens_output INTEGER DEFAULT 0 NOT NULL,
   time_created INTEGER NOT NULL,
@@ -261,38 +247,20 @@ CREATE TABLE IF NOT EXISTS turn (
   ts INTEGER NOT NULL,
   kind TEXT NOT NULL,
   input TEXT,
-  output TEXT,
-  merge TEXT,
   facts_delta TEXT,
-  exit INTEGER,
-  incomplete INTEGER DEFAULT 0 NOT NULL,
-  redacted INTEGER DEFAULT 0 NOT NULL,
-  output_bytes INTEGER DEFAULT 0 NOT NULL,
+  exit_code INTEGER,
+  status INTEGER NOT NULL DEFAULT 0,
   time_created INTEGER NOT NULL,
   time_updated INTEGER NOT NULL,
   argv TEXT,
-  started TEXT,
   cwd TEXT,
-  git_root TEXT,
   terminal_sid INTEGER DEFAULT 0 NOT NULL,
   terminal_tty TEXT,
-  terminal_key TEXT,
   agent TEXT DEFAULT '' NOT NULL,
-  finished INTEGER DEFAULT 0 NOT NULL,
   UNIQUE (session_id, seq)
 );
-CREATE INDEX IF NOT EXISTS turn_session_seq ON turn(session_id, seq);
-CREATE INDEX IF NOT EXISTS turn_ts          ON turn(ts DESC);
-CREATE INDEX IF NOT EXISTS turn_parent      ON turn(parent_id);
-
-CREATE TABLE IF NOT EXISTS branch (
-  session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  head_turn_id TEXT REFERENCES turn(id),
-  time_created INTEGER NOT NULL,
-  time_updated INTEGER NOT NULL,
-  PRIMARY KEY (session_id, name)
-);
+CREATE INDEX IF NOT EXISTS turn_ts     ON turn(ts DESC);
+CREATE INDEX IF NOT EXISTS turn_parent ON turn(parent_id);
 
 CREATE TABLE IF NOT EXISTS segment (
   turn_id TEXT NOT NULL REFERENCES turn(id) ON DELETE CASCADE,
@@ -308,79 +276,27 @@ CREATE TABLE IF NOT EXISTS segment (
   emitted INTEGER DEFAULT 0 NOT NULL,
   redacted INTEGER DEFAULT 0 NOT NULL,
   original_bytes INTEGER DEFAULT 0 NOT NULL,
-  facts_delta TEXT,
   PRIMARY KEY (turn_id, idx)
 );
 
 CREATE TABLE IF NOT EXISTS message (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-  turn_id TEXT REFERENCES turn(id),
   role TEXT NOT NULL,
   seq INTEGER NOT NULL,
   data TEXT NOT NULL,
   time_created INTEGER NOT NULL,
-  time_updated INTEGER NOT NULL,
   UNIQUE (session_id, seq)
-);
-CREATE INDEX IF NOT EXISTS message_session_seq ON message(session_id, seq);
-CREATE INDEX IF NOT EXISTS message_turn        ON message(turn_id);
-
-CREATE TABLE IF NOT EXISTS part (
-  message_id TEXT NOT NULL REFERENCES message(id) ON DELETE CASCADE,
-  session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-  ordinal INTEGER NOT NULL,
-  type TEXT NOT NULL,
-  call_id TEXT,
-  data TEXT NOT NULL,
-  time_created INTEGER NOT NULL,
-  time_updated INTEGER NOT NULL,
-  PRIMARY KEY (message_id, ordinal)
-);
-
-CREATE TABLE IF NOT EXISTS facts_entry (
-  session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-  turn_id TEXT NOT NULL REFERENCES turn(id) ON DELETE CASCADE,
-  key TEXT NOT NULL,
-  value TEXT,
-  removed INTEGER DEFAULT 0 NOT NULL,
-  time_created INTEGER NOT NULL,
-  PRIMARY KEY (turn_id, key)
-);
-
-CREATE TABLE IF NOT EXISTS facts_state (
-  session_id TEXT PRIMARY KEY REFERENCES session(id) ON DELETE CASCADE,
-  epoch_start INTEGER NOT NULL,
-  through_seq INTEGER NOT NULL,
-  initial_values TEXT NOT NULL,
-  current_values TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS blob (
-  hash TEXT PRIMARY KEY,
-  mime TEXT NOT NULL,
-  bytes INTEGER NOT NULL,
-  data BLOB NOT NULL,
-  time_created INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS blob_ref (
-  session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-  turn_id TEXT,
-  hash TEXT NOT NULL REFERENCES blob(hash) ON DELETE CASCADE,
-  seq INTEGER NOT NULL,
-  PRIMARY KEY (session_id, hash, seq)
 );
 
 CREATE TABLE IF NOT EXISTS stash (
-  id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  scope TEXT,
+  scope TEXT NOT NULL,
   directory TEXT,
   data TEXT NOT NULL,
   time_created INTEGER NOT NULL,
   time_updated INTEGER NOT NULL,
-  UNIQUE (scope, name)
+  PRIMARY KEY (scope, name)
 );
 
 CREATE TABLE IF NOT EXISTS workspace (
@@ -398,50 +314,14 @@ CREATE TABLE IF NOT EXISTS kv (
 );
 
 CREATE TABLE IF NOT EXISTS permission (
-  id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL,
   action TEXT NOT NULL,
   resource TEXT NOT NULL,
   time_created INTEGER NOT NULL,
   time_updated INTEGER NOT NULL,
-  UNIQUE (project_id, action, resource)
+  PRIMARY KEY (project_id, action, resource)
 );
-CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, action);
 )SQL";
-
-        bool table_column_exists(std::string_view table, std::string_view column) {
-            statement info;
-            if (!info.prepare("PRAGMA table_info(" + std::string(table) + ")")) {
-                return false;
-            }
-            while (info.step()) {
-                if (column_text(info.ptr, 1) == column) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        bool drop_column_if_exists(std::string_view table, std::string_view column, std::string& error) {
-            if (!table_column_exists(table, column)) {
-                return true;
-            }
-            if (!exec_locked("ALTER TABLE " + std::string(table) + " DROP COLUMN " + std::string(column))) {
-                error =
-                  "state: could not drop " + std::string(table) + "." + std::string(column) + ": " + sqlite_error();
-                return false;
-            }
-            return true;
-        }
-
-        bool table_exists(std::string_view name) {
-            statement exists;
-            if (!exists.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")) {
-                return false;
-            }
-            bind_text(exists.ptr, 1, name);
-            return exists.step();
-        }
 
         bool migrate_locked(std::string& error) {
             std::int64_t version_value = 0;
@@ -453,312 +333,20 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
                 }
                 version_value = column_int(version.ptr, 0);
             }
-            if (version_value < 1) {
-                if (!exec_locked(kSchemaV1)) {
-                    error = "state: could not create the schema: " + sqlite_error();
-                    return false;
-                }
-                if (!exec_locked("PRAGMA user_version = 1")) {
-                    error = "state: could not record the schema version: " + sqlite_error();
-                    return false;
-                }
+            if (version_value == kSchemaVersion) {
+                return true;
             }
-            if (version_value < 2) {
-                // Idempotent: a fresh schema already has the column, so a
-                // duplicate-column error is expected and ignored.
-                (void) exec_locked("ALTER TABLE turn ADD COLUMN agent TEXT NOT NULL DEFAULT ''");
-                if (!exec_locked("PRAGMA user_version = 2")) {
-                    error = "state: could not record the schema version: " + sqlite_error();
-                    return false;
-                }
+            if (version_value != 0) {
+                error = "state: incompatible schema version " + std::to_string(version_value) + " (expected " +
+                        std::to_string(kSchemaVersion) + "); remove the database to start fresh";
+                return false;
             }
-            if (version_value < 3) {
-                // Project-scoped saved approvals. `project_id` is the worktree
-                // path, deliberately not a foreign key: a permission may be
-                // recorded before a session exists.
-                if (!exec_locked(
-                      "CREATE TABLE IF NOT EXISTS permission ("
-                      "id TEXT PRIMARY KEY, project_id TEXT NOT NULL, action TEXT NOT NULL, "
-                      "resource TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, "
-                      "UNIQUE (project_id, action, resource));"
-                      "CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, action);"))
-                {
-                    error = "state: could not create the permission table: " + sqlite_error();
-                    return false;
-                }
-                if (!exec_locked("PRAGMA user_version = 3")) {
-                    error = "state: could not record the schema version: " + sqlite_error();
-                    return false;
-                }
+            if (!exec_locked(kSchema)) {
+                error = "state: could not create the schema: " + sqlite_error();
+                return false;
             }
-            if (version_value < 4) {
-                // Saved AI conversations move from their own table into the
-                // unified session/message store. Seed the default project first
-                // so migrated sessions satisfy the foreign key.
-                if (!exec_locked("INSERT OR IGNORE INTO project(id, worktree, vcs, name, time_created, time_updated) "
-                                 "VALUES ('default', '', NULL, 'default', 0, 0)"))
-                {
-                    error = "state: could not seed the default project: " + sqlite_error();
-                    return false;
-                }
-                bool has_table = false;
-                {
-                    statement exists;
-                    if (
-                      exists.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ai_conversation'") &&
-                      exists.step())
-                    {
-                        has_table = true;
-                    }
-                }
-                if (has_table) {
-                    struct legacy_row {
-                        std::string  provider;
-                        std::string  scope;
-                        std::string  kind;
-                        std::string  data;
-                        std::int64_t created = 0;
-                        std::int64_t updated = 0;
-                    };
-
-                    std::vector<legacy_row> legacy;
-                    {
-                        statement rows;
-                        if (!rows.prepare("SELECT provider, scope, kind, data, time_created, time_updated "
-                                          "FROM ai_conversation"))
-                        {
-                            error = "state: could not read saved AI conversations: " + sqlite_error();
-                            return false;
-                        }
-                        while (rows.step()) {
-                            legacy.push_back(legacy_row{
-                              .provider = column_text(rows.ptr, 0),
-                              .scope    = column_text(rows.ptr, 1),
-                              .kind     = column_text(rows.ptr, 2),
-                              .data     = column_text(rows.ptr, 3),
-                              .created  = column_int(rows.ptr, 4),
-                              .updated  = column_int(rows.ptr, 5),
-                            });
-                        }
-                    }
-                    for (auto const& row : legacy) {
-                        json data = json::parse(row.data, nullptr, false);
-                        if (data.is_discarded() || !data.is_object()) {
-                            continue;
-                        }
-                        if (row.provider == "debate") {
-                            // Keep the legacy participant payload in metadata;
-                            // the reader understands both this and the newer
-                            // provider-session-backed form.
-                            session_record session;
-                            session.id           = "ai/debate/" + row.kind;
-                            session.kind         = "ai-debate";
-                            session.provider     = "debate";
-                            session.metadata     = data.dump();
-                            session.time_created = row.created;
-                            session.time_updated = row.updated;
-                            if (!create_session(session, error)) {
-                                return false;
-                            }
-                            continue;
-                        }
-                        json history =
-                          data.contains("history") && data["history"].is_array() ? data["history"] : json::array();
-                        json messages =
-                          data.contains("messages") && data["messages"].is_array() ? data["messages"] : json::array();
-                        bool const structured = !messages.empty();
-                        auto const now        = now_seconds();
-
-                        session_record session;
-                        session.id           = "ai/" + row.provider + "/" + row.scope;
-                        session.kind         = "ai";
-                        session.provider     = row.provider;
-                        session.model        = data.value("model", "");
-                        session.time_created = row.created;
-                        session.time_updated = row.updated;
-                        json metadata{
-                          {"provider", row.provider},
-                          {"scope", row.scope},
-                          {"transcript", structured ? "messages" : "history"},
-                          {
-                           "provider_state", {
-                              {"conversation_id", data.value("conversation_id", "")},
-                              {"resume", data.contains("resume") ? data["resume"] : json::object()},
-                              {"catalog", data.value("catalog", "")},
-                              {"updated", data.value("updated", static_cast<double>(row.updated))},
-                            }, },
-                        };
-                        session.metadata = metadata.dump();
-                        if (!create_session(session, error)) {
-                            return false;
-                        }
-
-                        std::vector<message_record> rows;
-                        json const&                 source = structured ? messages : history;
-                        std::size_t                 index  = 0;
-                        for (auto const& entry : source) {
-                            if (!entry.is_object()) {
-                                continue;
-                            }
-                            message_record message;
-                            message.id         = session.id + "-m" + std::to_string(index);
-                            message.session_id = session.id;
-                            message.role       = entry.value("role", "");
-                            message.seq        = static_cast<std::int64_t>(index);
-                            if (structured) {
-                                message.data = entry.dump();
-                            } else {
-                                json payload{
-                                  {"text", entry.value("text", "")},
-                                };
-                                if (entry.contains("kind")) {
-                                    payload["kind"] = entry["kind"];
-                                }
-                                if (entry.contains("context")) {
-                                    payload["context"] = entry["context"];
-                                }
-                                message.data = payload.dump();
-                            }
-                            message.time_created = row.updated == 0 ? now : row.updated;
-                            rows.push_back(std::move(message));
-                            ++index;
-                        }
-                        if (!replace_messages(session.id, rows, error)) {
-                            return false;
-                        }
-                    }
-                    if (!exec_locked("DROP TABLE IF EXISTS ai_conversation")) {
-                        error = "state: could not retire the ai_conversation table: " + sqlite_error();
-                        return false;
-                    }
-                }
-                if (!exec_locked("PRAGMA user_version = 4")) {
-                    error = "state: could not record the schema version: " + sqlite_error();
-                    return false;
-                }
-            }
-            if (version_value < 5) {
-                // Simplify the schema: drop dead tables/columns and redundant
-                // indexes, and replace the surrogate-keyed permission/stash
-                // tables with natural primary keys.
-                for (char const* sql :
-                     {
-                       "DROP INDEX IF EXISTS turn_session_seq",
-                       "DROP INDEX IF EXISTS message_session_seq",
-                       "DROP INDEX IF EXISTS message_turn",
-                       "DROP INDEX IF EXISTS permission_project_action",
-                       "DROP TABLE IF EXISTS part",
-                       "DROP TABLE IF EXISTS branch",
-                       "DROP TABLE IF EXISTS facts_entry",
-                       "DROP TABLE IF EXISTS facts_state",
-                       "DROP TABLE IF EXISTS blob_ref",
-                       "DROP TABLE IF EXISTS blob",
-                       "DROP TABLE IF EXISTS project_directory",
-                     })
-                {
-                    if (!exec_locked(sql)) {
-                        error = "state: could not simplify the schema: " + sqlite_error();
-                        return false;
-                    }
-                }
-                for (auto const& [table, column] :
-                     std::initializer_list<std::pair<char const*, char const*>>{
-                       {   "turn",       "output"},
-                       {   "turn",        "merge"},
-                       {   "turn",      "started"},
-                       {   "turn",     "git_root"},
-                       {   "turn", "terminal_key"},
-                       {   "turn", "output_bytes"},
-                       {   "turn",     "redacted"},
-                       {"segment",  "facts_delta"},
-                       {"message",      "turn_id"},
-                       {"session",         "cost"},
-                })
-                {
-                    if (!drop_column_if_exists(table, column, error)) {
-                        return false;
-                    }
-                }
-                if (table_exists("stash")) {
-                    if (!exec_locked(
-                          "DROP TABLE IF EXISTS stash_v5;"
-                          "CREATE TABLE stash_v5 ("
-                          "name TEXT NOT NULL, scope TEXT NOT NULL, directory TEXT, data TEXT NOT NULL, "
-                          "time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, "
-                          "PRIMARY KEY (scope, name));"
-                          "INSERT OR REPLACE INTO stash_v5(name, scope, directory, data, time_created, time_updated) "
-                          "SELECT name, COALESCE(scope, ''), directory, data, time_created, time_updated FROM stash;"
-                          "DROP TABLE stash;"
-                          "ALTER TABLE stash_v5 RENAME TO stash;"))
-                    {
-                        error = "state: could not simplify the stash table: " + sqlite_error();
-                        return false;
-                    }
-                }
-                if (table_exists("permission")) {
-                    if (
-                      !exec_locked(
-                        "DROP TABLE IF EXISTS permission_v5;"
-                        "CREATE TABLE permission_v5 ("
-                        "project_id TEXT NOT NULL, action TEXT NOT NULL, resource TEXT NOT NULL, "
-                        "time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, "
-                        "PRIMARY KEY (project_id, action, resource));"
-                        "INSERT OR REPLACE INTO permission_v5(project_id, action, resource, time_created, "
-                        "time_updated) SELECT project_id, action, resource, time_created, time_updated FROM permission;"
-                        "DROP TABLE permission;"
-                        "ALTER TABLE permission_v5 RENAME TO permission;"))
-                    {
-                        error = "state: could not simplify the permission table: " + sqlite_error();
-                        return false;
-                    }
-                }
-                if (!exec_locked("PRAGMA user_version = 5")) {
-                    error = "state: could not record the schema version: " + sqlite_error();
-                    return false;
-                }
-            }
-            if (version_value < 6) {
-                if (!table_column_exists("turn", "status")) {
-                    if (!exec_locked("ALTER TABLE turn ADD COLUMN status INTEGER NOT NULL DEFAULT 0")) {
-                        error = "state: could not add turn.status: " + sqlite_error();
-                        return false;
-                    }
-                }
-                if (table_column_exists("turn", "finished")) {
-                    if (!exec_locked("UPDATE turn SET status = CASE WHEN finished = 0 THEN 0 "
-                                     "WHEN incomplete != 0 THEN 2 ELSE 1 END"))
-                    {
-                        error = "state: could not migrate turn status: " + sqlite_error();
-                        return false;
-                    }
-                    if (!drop_column_if_exists("turn", "incomplete", error) ||
-                        !drop_column_if_exists("turn", "finished", error))
-                    {
-                        return false;
-                    }
-                }
-                if (table_column_exists("turn", "exit")) {
-                    if (!exec_locked("ALTER TABLE turn RENAME COLUMN exit TO exit_code")) {
-                        error = "state: could not rename turn.exit: " + sqlite_error();
-                        return false;
-                    }
-                }
-                if (!exec_locked("UPDATE session SET time_archived = NULL WHERE time_archived = 0")) {
-                    error = "state: could not normalize session.time_archived: " + sqlite_error();
-                    return false;
-                }
-                if (!drop_column_if_exists("message", "time_updated", error)) {
-                    return false;
-                }
-                if (!exec_locked("PRAGMA user_version = 6")) {
-                    error = "state: could not record the schema version: " + sqlite_error();
-                    return false;
-                }
-            }
-            if (!exec_locked("INSERT OR IGNORE INTO migration(id, time_completed) VALUES ('20261210_initial', " +
-                             std::to_string(now_seconds()) + ")"))
-            {
-                error = "state: could not record the migration: " + sqlite_error();
+            if (!exec_locked("PRAGMA user_version = " + std::to_string(kSchemaVersion))) {
+                error = "state: could not record the schema version: " + sqlite_error();
                 return false;
             }
             // A default project so every session has a valid project_id without

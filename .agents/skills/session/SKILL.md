@@ -1,6 +1,6 @@
 ---
 name: session
-description: The unified SQLite state store (dana.db) — sessions/turns/segments, the facts timeline, forking/branching, workspaces/tabs and migrations. Start here for any state work.
+description: The unified SQLite state store (dana.db) — sessions/turns/segments, the facts timeline, forking/branching, workspaces/tabs. Start here for any state work.
 ---
 
 # Session Store (`dana.db`)
@@ -20,8 +20,8 @@ writes a state file.
 - One process-wide connection owned by `core/state`.
 - Writes use `BEGIN IMMEDIATE`; that is the one global write lock. Keep
   transactions short. Reads are plain queries and see a consistent snapshot.
-- Schema version in `PRAGMA user_version`; ordered, idempotent migrations are
-  recorded in `migration`.
+- Schema version in `PRAGMA user_version`; a fresh database is created directly
+  with the current schema.
 
 ## Model
 
@@ -42,11 +42,6 @@ PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 5000;
-
-CREATE TABLE migration (
-  id TEXT PRIMARY KEY,
-  time_completed INTEGER NOT NULL
-);
 
 CREATE TABLE project (
   id TEXT PRIMARY KEY,
@@ -211,7 +206,7 @@ at a point by replaying deltas along the turn-parent chain.
 - Stashes — `stash`.
 - AI conversation state and terminal "last provider" — `kv`.
 - Open tabs / active session per directory — `workspace`.
-- Retention metadata and migrations.
+- Retention metadata.
 
 ## What does not live here
 
@@ -233,5 +228,4 @@ at a point by replaying deltas along the turn-parent chain.
 - Only `core/state` includes `<sqlite3.h>` and builds state paths.
 - Never store config in the DB; never store state in config files.
 - Every write goes through `transaction`.
-- Migrations are append-only and idempotent.
 - Tests use a temp DB or `:memory:`; never the real store.

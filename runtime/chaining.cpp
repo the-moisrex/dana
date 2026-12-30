@@ -47,9 +47,10 @@ namespace dana {
             // leading tokens stay in current_args and go to the auto fallback.
             if (pending_name) {
                 prompt_invocation invocation{
-                  .name = pending,
-                  .args = std::move(current_args),
-                  .body = std::move(current_body),
+                  .name             = pending,
+                  .args             = std::move(current_args),
+                  .body             = std::move(current_body),
+                  .body_invocations = {},
                 };
                 if (auto const* desc = find(pending); desc != nullptr && desc->takes_body && !invocation.body.empty()) {
                     std::vector<std::string_view> sub_argv;

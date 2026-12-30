@@ -136,19 +136,4 @@ set -e
 [[ $status -eq 2 ]] || fail "debate-last should exit 2 (got $status)"
 grep -q 'was a debate' "$tmp/debate.err" || fail "debate message: $(cat "$tmp/debate.err")"
 
-# --- legacy ai_conversation rows migrate into session/message -----------
-legacy_state="$tmp/legacy-state"
-mkdir -p "$legacy_state"
-PROMPT_STATE_DIR="$legacy_state" "$prompt" .note seed >/dev/null 2>&1
-legacy_db="$legacy_state/dana.db"
-sqlite3 "$legacy_db" "PRAGMA user_version=3;
-CREATE TABLE ai_conversation (provider TEXT NOT NULL, scope TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, PRIMARY KEY (provider, scope, kind));
-INSERT INTO ai_conversation VALUES('openai','global','conversation','{\"conversation_id\":\"c1\",\"model\":\"m1\",\"updated\":9999999999,\"history\":[{\"role\":\"user\",\"text\":\"legacy question\"},{\"role\":\"assistant\",\"text\":\"legacy answer\"}],\"messages\":[],\"resume\":{},\"catalog\":\"\"}',strftime('%s','now'),strftime('%s','now'));"
-legacy_out=$(PROMPT_STATE_DIR="$legacy_state" "$prompt" .handoff --any openai 2>/dev/null)
-[[ $legacy_out == *"legacy question"* ]] || fail "migrated conversation lost the user turn: $legacy_out"
-[[ $legacy_out == *"legacy answer"* ]] || fail "migrated conversation lost the assistant turn: $legacy_out"
-[[ $(sqlite3 "$legacy_db" "PRAGMA user_version;") == 4 ]] || fail "legacy DB did not migrate to schema 4"
-[[ -z $(sqlite3 "$legacy_db" "SELECT name FROM sqlite_master WHERE type='table' AND name='ai_conversation';") ]] \
-    || fail "legacy ai_conversation table was not retired"
-
 echo "test_handoff: ok"

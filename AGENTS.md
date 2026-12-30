@@ -28,6 +28,7 @@ location for OpenCode and other agent tools, so no config file is needed.
 | `tool-calling` | The tool-calling harness: typed schemas, `schema::parse`, `.tools`, `.tools.run`, extractors, canonical call/result, the shared executor, native vs text transports, sessions/transcript, the policy engine, compaction, MCP and ACP. |
 | `agents` | The `agents/` layer: ordinary agent node functions, `agent_context`, flags/UI/tool-batch/permission/prompt-builder helpers, auto-registered `.ai.*`/`.chat.*` names, path aliasing, and the `plain`/`plan`/`build` nodes. **Start here for any AI-agent work.** |
 | `lsp` | The native LSP client behind `lsp.*` (symbols, definition, references, hover, rename, diagnostics, servers, request), the reusable broker and `.lsp.json` overrides. |
+| `ui-components` | The `ui/` component layer: aggregate components, typed callback actions, codecs, reflection seam, `co_yield` dispatch, ACP `component`/`session/action` wire protocol, and TUI rendering. |
 | `tui` | `dana-tui` under `tui/`: the ACP client/agent split, chain mode (`.note`/`.reply`), the cell screen and element layout, the app model/view, input handling, autocomplete, and the test workflow. |
 
 ## Quick start

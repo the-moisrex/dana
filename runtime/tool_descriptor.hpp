@@ -191,12 +191,12 @@ namespace dana {
         // Identity & documentation. `summary` is what `prompt list` and the help
         // header show; `tool_summary` is the model-facing description `.tools`
         // advertises and defaults to `summary` when empty.
-        std::string_view name;
+        std::string_view name{};
         // Alternative names accepted by find_tool() (for example after a rename).
-        std::span<std::string_view const> aliases;
+        std::span<std::string_view const> aliases{};
         // todo: do we need both of these summaries?
-        std::string_view summary;
-        std::string_view tool_summary;
+        std::string_view summary{};
+        std::string_view tool_summary{};
 
         // Core callbacks. Every segment, sinks included, has the same signature: a
         // sink is a role in the descriptor, not a different function type.
@@ -233,7 +233,7 @@ namespace dana {
         // tool name is the action. The permission layer maps it to a resource
         // (a path, a command, a URL) and evaluates the rule set, so a tool's
         // category is metadata rather than a hard-coded name check.
-        std::string_view permission_action;
+        std::string_view permission_action{};
         // True when the tool can mutate the workspace. The agent catalog uses
         // this instead of hard-coding the edit/write tool names. It is narrower
         // than the permission layer's mutating actions: shell tools mutate too,
@@ -249,7 +249,7 @@ namespace dana {
         // The tool's optional typed input declaration. A tool that declares one
         // is a *callable tool*: `.tools --for chat` advertises it and `.tools.run`
         // can execute a model's JSON call against it. Empty means catalog-only.
-        std::optional<schema::input> input;
+        std::optional<schema::input> input = std::nullopt;
 
         // A JSON Schema literal for the tool's structured stdout. Parsed and
         // validated once at registry finalization; execution only reads the cache.
@@ -275,7 +275,7 @@ namespace dana {
         // registry owns the schema string; `execute_tool` calls
         // `remote_exec_fn` with the raw JSON input instead of parsing argv and
         // running a sub-tool.
-        std::string remote_input_schema_json;
+        std::string remote_input_schema_json{};
         tool_result (*remote_exec_fn)(tool_call::call const&, catalog_context const&) = nullptr;
 
         // Chosen by the tool itself. `none` means the tool forgot to declare it,

@@ -69,7 +69,7 @@ namespace dana {
         chain_state*               chain      = nullptr;
         chain_cursor*              cursor     = nullptr;
         std::optional<std::size_t> head_lines = std::nullopt;
-        cancel_token               cancel;
+        cancel_token               cancel{};
         executor*                  exec  = nullptr;
         chain_scope*               scope = nullptr;
     };
