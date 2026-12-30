@@ -391,13 +391,14 @@ namespace dana {
             if (!expansion.parts.empty()) {
                 auto const& location = expansion.parts.front().location;
                 return toolkit::symbol_entry{
-                  .name      = std::string(symbol),
-                  .path      = location.path,
-                  .line      = location.line,
-                  .end_line  = location.line,
-                  .kind      = syntax::symbol_kind::unknown,
-                  .language  = syntax::language_id_for_path(location.path),
-                  .signature = {},
+                  .name           = std::string(symbol),
+                  .path           = location.path,
+                  .line           = location.line,
+                  .end_line       = location.line,
+                  .kind           = syntax::symbol_kind::unknown,
+                  .language       = syntax::language_id_for_path(location.path),
+                  .signature      = {},
+                  .qualified_name = {},
                 };
             }
             return std::nullopt;

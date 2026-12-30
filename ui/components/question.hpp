@@ -32,6 +32,9 @@ namespace dana::ui {
         std::copyable_function<void()>       on_cancel;
     };
 
+    template <>
+    inline constexpr bool is_component_v<question> = true;
+
 #if !DANA_UI_HAS_REFLECTION
     template <>
     struct fields<question> {

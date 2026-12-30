@@ -345,14 +345,18 @@ namespace dana::tui {
                             value.kind = entry_kind::error;
                             value.text = std::move(text);
                         } else if (kind == "component") {
-                            last_user_cli       = false;
-                            auto const rendered = detail::component_text(item.value("component", std::string{}),
-                                                                         item.value("data", nlohmann::json::object()));
-                            if (rendered.empty()) {
+                            last_user_cli             = false;
+                            auto const component_kind = item.value("component", std::string{});
+                            auto const data           = item.value("data", nlohmann::json::object());
+                            if (component_kind.empty()) {
                                 continue;
                             }
-                            value.kind = entry_kind::info;
-                            value.text = rendered;
+                            value.kind      = entry_kind::component;
+                            value.component = nlohmann::json{
+                              {     "kind", component_kind},
+                              {"component",           data},
+                            };
+                            value.component_id = item.value("id", std::string{});
                         } else {
                             last_user_cli = false;
                             if (text.empty()) {

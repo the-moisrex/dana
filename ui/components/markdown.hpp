@@ -12,6 +12,9 @@ namespace dana::ui {
         std::string text;
     };
 
+    template <>
+    inline constexpr bool is_component_v<markdown> = true;
+
 #if !DANA_UI_HAS_REFLECTION
     template <>
     struct fields<markdown> {

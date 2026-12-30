@@ -13,7 +13,280 @@ namespace dana::tui {
 
         // A smooth braille spinner for the status bar. Ten frames keep the
         // motion continuous without the visible jump of the old `|/-\`.
-        constexpr std::array<std::string_view, 10> kSpinnerFrames = {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"};
+
+        struct component_result {
+            std::vector<styled_line> lines;
+            bool                     foldable          = false;
+            std::size_t              fold_header_lines = 0;
+        };
+
+        std::string json_text(nlohmann::json const& data, char const* key) {
+            return data.value(key, std::string{});
+        }
+
+        std::string component_tsv(nlohmann::json const& data) {
+            std::string out;
+            auto const  columns = data.find("columns");
+            if (columns != data.end() && columns->is_array()) {
+                for (std::size_t index = 0; index < columns->size(); ++index) {
+                    if (index != 0) {
+                        out += '\t';
+                    }
+                    out += columns->at(index).value("header", std::string{});
+                }
+                out += '\n';
+            }
+            auto const rows = data.find("rows");
+            if (rows != data.end() && rows->is_array()) {
+                for (auto const& row : *rows) {
+                    if (!row.is_array()) {
+                        continue;
+                    }
+                    for (std::size_t index = 0; index < row.size(); ++index) {
+                        if (index != 0) {
+                            out += '\t';
+                        }
+                        out += row.at(index).value("text", std::string{});
+                    }
+                    out += '\n';
+                }
+            }
+            return out;
+        }
+
+        component_result render_component_node(
+          nlohmann::json const& node,
+          int                   width,
+          theme const&          ui_theme,
+          std::string_view      agent,
+          bool                  expanded,
+          int                   inset);
+
+        component_result render_output_panel(
+          std::string const& text,
+          int                width,
+          theme const&       ui_theme,
+          std::string_view   agent,
+          bool               expanded,
+          bool               plain,
+          bool               folded) {
+            component_result result;
+            int const        margin         = width >= 8 ? 2 : 0;
+            int const        box_width      = std::max(1, width - margin * 2);
+            int const        inner          = std::max(1, box_width - 1 - 2);
+            theme            output_theme   = ui_theme;
+            output_theme.bg                 = ui_theme.surface;
+            output_theme.code_bg            = ui_theme.surface;
+            style const          output_bg  = output_theme.base();
+            style const          output_bar = output_theme.base().with_fg(detail::agent_color_for(agent));
+            markdown_theme const markdown   = make_markdown_theme(output_theme, output_bg);
+            auto rendered         = detail::render_output(text, inner, markdown, output_theme, expanded, plain, folded);
+            result.foldable       = rendered.foldable;
+            int const click_lines = rendered.fold_click_lines > 0 ? rendered.fold_click_lines : rendered.header_lines;
+            result.fold_header_lines = static_cast<std::size_t>(click_lines) + 1;
+            std::vector<styled_line> block;
+            detail::push_block(
+              block,
+              std::move(rendered.lines),
+              box_width,
+              output_bg,
+              output_bar,
+              2,
+              /*wrap_content=*/false,
+              "┃");
+            for (auto const& line : block) {
+                styled_line row;
+                row.append(std::string(static_cast<std::size_t>(margin), ' '), ui_theme.base());
+                for (auto const& span : line.spans) {
+                    row.append(span.text, span.st);
+                }
+                row.append(std::string(static_cast<std::size_t>(margin), ' '), ui_theme.base());
+                result.lines.push_back(std::move(row));
+            }
+            return result;
+        }
+
+        component_result render_component_node(
+          nlohmann::json const& node,
+          int                   width,
+          theme const&          ui_theme,
+          std::string_view      agent,
+          bool                  expanded,
+          int                   inset) {
+            component_result result;
+            if (!node.is_object()) {
+                return result;
+            }
+            auto const kind = node.value("kind", std::string{});
+            auto const data = node.value("component", nlohmann::json::object());
+            if (!data.is_object()) {
+                return result;
+            }
+            if (kind == "markdown") {
+                int const            inner    = std::max(1, width - inset - 1);
+                markdown_theme const markdown = make_markdown_theme(ui_theme, ui_theme.base());
+                auto                 lines    = render_markdown(json_text(data, "text"), inner, markdown);
+                detail::push_inset(result.lines, std::move(lines), width, ui_theme.base(), inset, false);
+                return result;
+            }
+            if (kind == "table") {
+                auto const           text     = component_tsv(data);
+                int const            inner    = std::max(1, width - inset - 1);
+                markdown_theme const markdown = make_markdown_theme(ui_theme, ui_theme.base());
+                auto rendered = detail::render_output(text, inner, markdown, ui_theme, expanded, false, false);
+                detail::push_inset(result.lines, std::move(rendered.lines), width, ui_theme.base(), inset, false);
+                return result;
+            }
+            if (kind == "cli") {
+                return render_output_panel(
+                  json_text(data, "text"),
+                  width,
+                  ui_theme,
+                  agent,
+                  expanded,
+                  data.value("plain", true),
+                  data.value("folded", false));
+            }
+            if (kind == "thinking") {
+                style const thought_style = ui_theme.base().with_fg(ui_theme.thinking).with_attrs(attr_italic);
+                auto const  lines         = split_newlines(json_text(data, "text"));
+                styled_line header;
+                header.append(expanded ? "▾ " : "▸ ", ui_theme.base().with_fg(ui_theme.thinking).with_attrs(attr_bold));
+                header.append("thinking", ui_theme.base().with_fg(ui_theme.thinking).with_attrs(attr_bold));
+                if (!expanded) {
+                    header.append(" · " + std::to_string(lines.size()) + (lines.size() == 1 ? " line" : " lines"),
+                                  ui_theme.dim().with_attrs(attr_italic));
+                }
+                detail::push_inset(result.lines, {std::move(header)}, width, ui_theme.base(), inset);
+                if (expanded) {
+                    std::vector<styled_line> content;
+                    content.reserve(lines.size());
+                    for (auto const& raw : lines) {
+                        content.push_back(detail::make_line(raw, thought_style));
+                    }
+                    detail::push_inset(result.lines, std::move(content), width, ui_theme.base(), inset + 2);
+                }
+                result.foldable          = true;
+                result.fold_header_lines = 1;
+                return result;
+            }
+            if (kind == "alert") {
+                auto const level      = data.value("level", std::string{"info"});
+                style      text_style = ui_theme.base();
+                if (level == "error") {
+                    text_style = text_style.with_fg(ui_theme.error);
+                } else if (level == "warning") {
+                    text_style = text_style.with_fg(ui_theme.accent);
+                } else if (level == "success") {
+                    text_style = text_style.with_fg(ui_theme.tool);
+                }
+                std::vector<styled_line> content;
+                auto const               title = json_text(data, "title");
+                if (!title.empty()) {
+                    content.push_back(detail::make_line(title, text_style.with_attrs(attr_bold)));
+                }
+                auto const body = json_text(data, "body");
+                if (!body.empty()) {
+                    for (auto const& raw : split_newlines(body)) {
+                        content.push_back(detail::make_line(raw, text_style));
+                    }
+                }
+                detail::push_inset(result.lines, std::move(content), width, ui_theme.base(), inset);
+                return result;
+            }
+            if (kind == "notification" || kind == "question") {
+                auto const               text = detail::component_text(kind, data);
+                std::vector<styled_line> content;
+                for (auto const& raw : split_newlines(text)) {
+                    content.push_back(detail::make_line(raw, ui_theme.dim()));
+                }
+                detail::push_inset(result.lines, std::move(content), width, ui_theme.base(), inset);
+                return result;
+            }
+            if (kind == "input") {
+                auto const               text        = data.value("text", std::string{});
+                auto const               placeholder = data.value("placeholder", std::string{});
+                std::vector<styled_line> content;
+                if (text.empty()) {
+                    content.push_back(detail::make_line(placeholder, ui_theme.dim()));
+                } else {
+                    for (auto const& raw : split_newlines(text)) {
+                        content.push_back(detail::make_line(raw, ui_theme.base()));
+                    }
+                }
+                detail::push_inset(result.lines, std::move(content), width, ui_theme.base(), inset);
+                return result;
+            }
+            if (kind == "box" || kind == "output_box") {
+                auto const children    = data.find("children");
+                int const  child_width = kind == "output_box" && width >= 8 ? std::max(1, width - 4) : width;
+                std::vector<styled_line> content;
+                bool                     child_foldable = false;
+                std::size_t              child_header   = 0;
+                if (children != data.end() && children->is_array()) {
+                    for (auto const& child : *children) {
+                        auto rendered = render_component_node(child, child_width, ui_theme, agent, expanded, inset);
+                        std::size_t const begin = content.size();
+                        for (auto& line : rendered.lines) {
+                            content.push_back(std::move(line));
+                        }
+                        if (rendered.foldable && !child_foldable) {
+                            child_foldable = true;
+                            child_header   = begin + rendered.fold_header_lines;
+                        }
+                    }
+                }
+                if (content.empty()) {
+                    auto const text = json_text(data, "text");
+                    for (auto const& raw : split_newlines(text)) {
+                        content.push_back(detail::make_line(raw, ui_theme.base()));
+                    }
+                }
+                if (kind == "box") {
+                    result.lines             = std::move(content);
+                    result.foldable          = child_foldable;
+                    result.fold_header_lines = child_header;
+                    return result;
+                }
+                int const margin                    = width >= 8 ? 2 : 0;
+                int const box_width                 = std::max(1, width - margin * 2);
+                theme     output_theme              = ui_theme;
+                output_theme.bg                     = ui_theme.surface;
+                output_theme.code_bg                = ui_theme.surface;
+                style const              output_bg  = output_theme.base();
+                style const              output_bar = output_theme.base().with_fg(detail::agent_color_for(agent));
+                std::vector<styled_line> block;
+                detail::push_block(
+                  block,
+                  std::move(content),
+                  box_width,
+                  output_bg,
+                  output_bar,
+                  2,
+                  /*wrap_content=*/false,
+                  "┃");
+                for (auto const& line : block) {
+                    styled_line row;
+                    row.append(std::string(static_cast<std::size_t>(margin), ' '), ui_theme.base());
+                    for (auto const& span : line.spans) {
+                        row.append(span.text, span.st);
+                    }
+                    row.append(std::string(static_cast<std::size_t>(margin), ' '), ui_theme.base());
+                    result.lines.push_back(std::move(row));
+                }
+                result.foldable          = child_foldable;
+                result.fold_header_lines = child_foldable ? child_header + 1 : 0;
+                return result;
+            }
+            // Unknown components fall back to their text field.
+            auto const               text = json_text(data, "text");
+            std::vector<styled_line> content;
+            for (auto const& raw : split_newlines(text)) {
+                content.push_back(detail::make_line(raw, ui_theme.base()));
+            }
+            detail::push_inset(result.lines, std::move(content), width, ui_theme.base(), inset);
+            return result;
+        }
 
     } // namespace
 
@@ -266,6 +539,16 @@ namespace dana::tui {
                         out.emplace_back();
                         detail::push_inset(out, {std::move(footer)}, block_width, theme_.base(), inset);
                     }
+                    break;
+                }
+                case entry_kind::component: {
+                    auto rendered =
+                      render_component_node(item.component, block_width, theme_, item.agent, item.expanded, inset);
+                    out.insert(out.end(),
+                               std::make_move_iterator(rendered.lines.begin()),
+                               std::make_move_iterator(rendered.lines.end()));
+                    foldable          = rendered.foldable;
+                    fold_header_lines = rendered.fold_header_lines;
                     break;
                 }
                 case entry_kind::error: {

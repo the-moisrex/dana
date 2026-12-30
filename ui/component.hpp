@@ -11,11 +11,17 @@
 
 #include "base.hpp"
 #include "components/alert.hpp"
+#include "components/box.hpp"
+#include "components/cli.hpp"
+#include "components/input.hpp"
 #include "components/markdown.hpp"
 #include "components/notification.hpp"
+#include "components/output_box.hpp"
 #include "components/question.hpp"
 #include "components/table.hpp"
+#include "components/thinking.hpp"
 #include "emitted.hpp"
+#include "node.hpp"
 
 #include <type_traits>
 

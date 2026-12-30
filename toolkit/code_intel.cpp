@@ -91,10 +91,18 @@ namespace dana::toolkit {
             return root / path;
         }
 
+        [[nodiscard]] std::string container_of(symbol_entry const& entry) {
+            if (entry.qualified_name.empty()) {
+                return {};
+            }
+            auto const pos = entry.qualified_name.rfind("::");
+            return pos == std::string_view::npos ? std::string{} : entry.qualified_name.substr(0, pos);
+        }
+
         [[nodiscard]] code_symbol to_code_symbol(std::filesystem::path const& root, symbol_entry const& entry) {
             return code_symbol{
               .name       = entry.name,
-              .container  = {},
+              .container  = container_of(entry),
               .signature  = entry.signature,
               .path       = indexed_path(root, entry.path),
               .line       = entry.line,
@@ -191,7 +199,9 @@ namespace dana::toolkit {
     workspace_symbols(std::filesystem::path const& root, std::string_view query, std::size_t limit) {
         std::vector<code_symbol> result;
         for (auto const& entry : symbol_index(root)) {
-            if (!query.empty() && !std::string_view(entry.name).contains(query)) {
+            if (!query.empty() && !std::string_view(entry.name).contains(query) &&
+                !std::string_view(entry.qualified_name).contains(query))
+            {
                 continue;
             }
             result.push_back(to_code_symbol(root, entry));

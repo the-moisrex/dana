@@ -205,12 +205,19 @@ namespace dana::acp {
         return update;
     }
 
-    json component_update(std::string_view kind, json const& data, json const& actions) {
+    json
+    component_update(std::string_view kind, json const& data, json const& actions, std::string_view id, bool append) {
         json update{
           {"sessionUpdate",                              "component"},
           {         "kind",                                     kind},
           {    "component", data.is_object() ? data : json::object()},
         };
+        if (!id.empty()) {
+            update["id"] = id;
+        }
+        if (append) {
+            update["append"] = true;
+        }
         if (actions.is_object() && !actions.empty()) {
             update["actions"] = actions;
         }

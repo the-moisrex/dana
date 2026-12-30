@@ -38,11 +38,14 @@ namespace dana::toolkit {
 
     namespace {
 
-        constexpr std::string_view kCacheHeader       = "prompt-symbol-index 5";
+        // Bump whenever the extraction format or scanner semantics change: the
+        // cache keeps unchanged files' old entries verbatim, so a stale entry list
+        // would otherwise survive a scanner fix.
+        constexpr std::string_view kCacheHeader       = "prompt-symbol-index 6";
         constexpr std::size_t      kMaxCandidates     = 100;
         constexpr std::size_t      kMinParallelFiles  = 8;
         constexpr std::size_t      kFileCacheFields   = 4;
-        constexpr std::size_t      kSymbolCacheFields = 10;
+        constexpr std::size_t      kSymbolCacheFields = 11;
         constexpr std::size_t      kFileFieldPath     = 1;
         constexpr std::size_t      kFileFieldMtime    = 2;
         constexpr std::size_t      kFileFieldSize     = 3;
@@ -55,6 +58,7 @@ namespace dana::toolkit {
         constexpr std::size_t      kSymbolFieldKind   = 7;
         constexpr std::size_t      kSymbolFieldLang   = 8;
         constexpr std::size_t      kSymbolFieldSig    = 9;
+        constexpr std::size_t      kSymbolFieldQual   = 10;
 
         [[nodiscard]] bool is_word_char(char c) noexcept {
             return std::isalnum(static_cast<std::uint8_t>(c)) != 0 || c == '_';
@@ -223,6 +227,37 @@ namespace dana::toolkit {
 
         [[nodiscard]] std::string entry_key(symbol_entry const& entry) {
             return entry.name + '\t' + entry.path + '\t' + std::to_string(entry.line);
+        }
+
+        // Join an enclosing scope chain and a declaration name with `::`.
+        [[nodiscard]] std::string join_scope(std::vector<std::string> const& scope, std::string_view name) {
+            if (scope.empty()) {
+                return std::string(name);
+            }
+            std::size_t size = name.size();
+            for (auto const& part : scope) {
+                size += part.size() + 2;
+            }
+            std::string out;
+            out.reserve(size);
+            for (auto const& part : scope) {
+                out += part;
+                out += "::";
+            }
+            out += name;
+            return out;
+        }
+
+        [[nodiscard]] bool is_scope_kind(syntax::symbol_kind kind) noexcept {
+            switch (kind) {
+                case syntax::symbol_kind::class_:
+                case syntax::symbol_kind::struct_:
+                case syntax::symbol_kind::enum_:
+                case syntax::symbol_kind::namespace_:
+                case syntax::symbol_kind::module:
+                case syntax::symbol_kind::interface: return true;
+                default: return false;
+            }
         }
 
         [[nodiscard]] std::size_t column_for_offset(std::string_view text, std::size_t offset) noexcept {
@@ -438,15 +473,16 @@ namespace dana::toolkit {
                 }
                 auto const relative = relative_path(root, path);
                 entries.push_back(symbol_entry{
-                  .name       = std::move(name),
-                  .path       = relative,
-                  .line       = number,
-                  .column     = 0,
-                  .end_line   = number,
-                  .end_column = 0,
-                  .kind       = syntax::symbol_kind_from_name(kind),
-                  .language   = syntax::language_id_for_path(relative),
-                  .signature  = {},
+                  .name           = std::move(name),
+                  .path           = relative,
+                  .line           = number,
+                  .column         = 0,
+                  .end_line       = number,
+                  .end_column     = 0,
+                  .kind           = syntax::symbol_kind_from_name(kind),
+                  .language       = syntax::language_id_for_path(relative),
+                  .signature      = {},
+                  .qualified_name = {},
                 });
             }
             return entries;
@@ -489,32 +525,191 @@ namespace dana::toolkit {
             return parse_ctags(result.stdout_data, root, false);
         }
 
+        // The nested-name-specifier immediately before `name` in a declaration
+        // signature (`bool file_scope::seen(...)` -> `file_scope`), or empty for
+        // an unqualified declaration. This is how out-of-line definitions carry
+        // their class scope; the scanner's container stack only knows namespaces
+        // and classes whose bodies enclose the declaration.
+        [[nodiscard]] std::string declaration_qualifier(std::string_view signature, std::string_view name) {
+            if (name.empty()) {
+                return {};
+            }
+            auto const        limit      = signature.find_first_of("(={;");
+            std::size_t const search_end = limit == std::string_view::npos ? signature.size() : limit;
+            std::size_t       pos        = 0;
+            std::size_t       found      = std::string_view::npos;
+            while ((pos = signature.find(name, pos)) != std::string_view::npos) {
+                auto const end = pos + name.size();
+                if (end > search_end) {
+                    break;
+                }
+                bool const left_ok  = pos == 0 || !is_word_char(signature[pos - 1]);
+                bool const right_ok = end >= signature.size() || !is_word_char(signature[end]);
+                if (left_ok && right_ok) {
+                    found = pos;
+                }
+                pos = end;
+            }
+            if (found == std::string_view::npos) {
+                return {};
+            }
+
+            std::size_t                   cursor = found;
+            std::vector<std::string_view> parts;
+            while (cursor > 0) {
+                while (cursor > 0 && std::isspace(static_cast<std::uint8_t>(signature[cursor - 1])) != 0) {
+                    --cursor;
+                }
+                if (cursor < 2 || signature[cursor - 1] != ':' || signature[cursor - 2] != ':') {
+                    break;
+                }
+                cursor -= 2;
+                while (cursor > 0 && std::isspace(static_cast<std::uint8_t>(signature[cursor - 1])) != 0) {
+                    --cursor;
+                }
+                std::size_t const ident_end = cursor;
+                while (cursor > 0 && is_word_char(signature[cursor - 1])) {
+                    --cursor;
+                }
+                if (cursor == ident_end) {
+                    break;
+                }
+                parts.push_back(signature.substr(cursor, ident_end - cursor));
+            }
+            if (parts.empty()) {
+                return {};
+            }
+            std::string out;
+            for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
+                if (!out.empty()) {
+                    out += "::";
+                }
+                out += *it;
+            }
+            return out;
+        }
+
+        [[nodiscard]] std::string qualified_declaration(
+          std::vector<std::string> const& scope,
+          std::string_view                signature,
+          std::string_view                name) {
+            auto const  qualifier = declaration_qualifier(signature, name);
+            std::string scope_prefix;
+            for (auto const& part : scope) {
+                if (!scope_prefix.empty()) {
+                    scope_prefix += "::";
+                }
+                scope_prefix += part;
+            }
+            if (qualifier.empty()) {
+                return join_scope(scope, name);
+            }
+            std::string full;
+            bool const  already_scoped =
+              !scope_prefix.empty() &&
+              (qualifier == scope_prefix ||
+               (qualifier.size() > scope_prefix.size() + 1 && qualifier.starts_with(scope_prefix) &&
+                qualifier[scope_prefix.size()] == ':' && qualifier[scope_prefix.size() + 1] == ':'));
+            if (scope_prefix.empty() || already_scoped) {
+                full = qualifier;
+            } else {
+                full  = scope_prefix;
+                full += "::";
+                full += qualifier;
+            }
+            full += "::";
+            full += name;
+            return full;
+        }
+
         [[nodiscard]] std::vector<symbol_entry> scan_cpp_file(std::string const& relative, std::string const& content) {
-            auto const                scanned = compress::cpp::scan(content);
+            auto const                scanned  = compress::cpp::scan(content);
+            auto const                language = syntax::language_id_for_path(relative);
             std::vector<symbol_entry> entries;
             entries.reserve(scanned.symbols.size());
+            std::vector<std::string> scope;
             for (auto const& sym : scanned.symbols) {
-                if (sym.close || sym.kind == "access" || sym.name.empty()) {
+                if (sym.close) {
+                    if (!scope.empty()) {
+                        scope.pop_back();
+                    }
+                    continue;
+                }
+                if (sym.kind == "access" || sym.name.empty()) {
                     continue;
                 }
                 auto const kind = syntax::symbol_kind_from_name(sym.kind);
                 if (kind == syntax::symbol_kind::unknown) {
                     continue;
                 }
-                auto const column = column_for_line(content, sym.line, sym.name);
+                while (scope.size() > sym.depth) {
+                    scope.pop_back();
+                }
+                auto const column    = column_for_line(content, sym.line, sym.name);
+                auto       qualified = qualified_declaration(scope, sym.signature, sym.name);
                 entries.push_back(symbol_entry{
-                  .name       = sym.name,
-                  .path       = relative,
-                  .line       = sym.line,
-                  .column     = column,
-                  .end_line   = sym.end_line == 0 ? sym.line : sym.end_line,
-                  .end_column = column == 0 ? 0 : column + sym.name.size(),
-                  .kind       = kind,
-                  .language   = syntax::language_id_for_path(relative),
-                  .signature  = single_line(sym.signature),
+                  .name           = sym.name,
+                  .path           = relative,
+                  .line           = sym.line,
+                  .column         = column,
+                  .end_line       = sym.end_line == 0 ? sym.line : sym.end_line,
+                  .end_column     = column == 0 ? 0 : column + sym.name.size(),
+                  .kind           = kind,
+                  .language       = language,
+                  .signature      = single_line(sym.signature),
+                  .qualified_name = qualified == sym.name ? std::string{} : std::move(qualified),
                 });
+                if (sym.container) {
+                    scope.push_back(sym.name);
+                }
             }
             return entries;
+        }
+
+        struct [[nodiscard]] tag_symbol {
+            std::string         name;
+            syntax::symbol_kind kind     = syntax::symbol_kind::unknown;
+            std::uint32_t       begin    = 0;
+            std::uint32_t       end      = 0;
+            std::size_t         line     = 0;
+            std::size_t         column   = 0;
+            std::size_t         end_line = 0;
+            std::string         signature;
+        };
+
+        [[nodiscard]] std::string qualified_tag_name(std::vector<tag_symbol> const& items, std::size_t index) {
+            std::vector<std::size_t> chain;
+            std::size_t              current = index;
+            for (std::size_t guard = 0; guard <= items.size(); ++guard) {
+                std::size_t best      = items.size();
+                std::size_t best_span = 0;
+                for (std::size_t j = 0; j < items.size(); ++j) {
+                    if (j == current || !is_scope_kind(items[j].kind)) {
+                        continue;
+                    }
+                    if (items[j].begin <= items[current].begin && items[current].end <= items[j].end &&
+                        (items[j].begin != items[current].begin || items[j].end != items[current].end))
+                    {
+                        auto const span = items[j].end - items[j].begin;
+                        if (best == items.size() || span < best_span) {
+                            best      = j;
+                            best_span = span;
+                        }
+                    }
+                }
+                if (best == items.size()) {
+                    break;
+                }
+                chain.push_back(best);
+                current = best;
+            }
+            std::string out;
+            for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+                out += items[*it].name;
+                out += "::";
+            }
+            out += items[index].name;
+            return out;
         }
 
         [[nodiscard]] std::vector<symbol_entry>
@@ -523,27 +718,44 @@ namespace dana::toolkit {
             if (!doc) {
                 return {};
             }
-            std::vector<symbol_entry> entries;
-            auto const                text = doc->text();
+            auto const text = doc->text();
+
+            std::vector<tag_symbol> collected;
             syntax::for_each_symbol(*doc, [&](syntax::symbol const& sym) {
                 auto const name = sym.name(text);
                 if (name.empty()) {
                     return;
                 }
-                auto const end_line = sym.end_line == 0 ? sym.start_line : sym.end_line;
-                auto const column   = column_for_offset(text, sym.name_begin);
-                entries.push_back(symbol_entry{
-                  .name       = std::string(name),
-                  .path       = relative,
-                  .line       = sym.start_line,
-                  .column     = column,
-                  .end_line   = end_line,
-                  .end_column = column + name.size(),
-                  .kind       = sym.kind,
-                  .language   = language,
-                  .signature  = single_line(sym.signature(text)),
+                collected.push_back(tag_symbol{
+                  .name      = std::string(name),
+                  .kind      = sym.kind,
+                  .begin     = sym.start_byte,
+                  .end       = sym.end_byte,
+                  .line      = sym.start_line,
+                  .column    = column_for_offset(text, sym.name_begin),
+                  .end_line  = sym.end_line == 0 ? sym.start_line : sym.end_line,
+                  .signature = single_line(sym.signature(text)),
                 });
             });
+
+            std::vector<symbol_entry> entries;
+            entries.reserve(collected.size());
+            for (std::size_t i = 0; i < collected.size(); ++i) {
+                auto const& item      = collected[i];
+                auto        qualified = qualified_tag_name(collected, i);
+                entries.push_back(symbol_entry{
+                  .name           = item.name,
+                  .path           = relative,
+                  .line           = item.line,
+                  .column         = item.column,
+                  .end_line       = item.end_line,
+                  .end_column     = item.column + item.name.size(),
+                  .kind           = item.kind,
+                  .language       = language,
+                  .signature      = item.signature,
+                  .qualified_name = qualified == item.name ? std::string{} : std::move(qualified),
+                });
+            }
             return entries;
         }
 
@@ -688,6 +900,7 @@ namespace dana::toolkit {
                     auto const& kind_field       = fields.at(kSymbolFieldKind);
                     auto const& language_field   = fields.at(kSymbolFieldLang);
                     auto const& signature_field  = fields.at(kSymbolFieldSig);
+                    auto const& qualified_field  = fields.at(kSymbolFieldQual);
                     std::size_t number           = 0;
                     std::size_t column           = 0;
                     std::size_t end              = 0;
@@ -709,15 +922,16 @@ namespace dana::toolkit {
                         continue;
                     }
                     data.entries.push_back(symbol_entry{
-                      .name       = std::string(name_field),
-                      .path       = std::string(path_field),
-                      .line       = number,
-                      .column     = column,
-                      .end_line   = end,
-                      .end_column = end_column,
-                      .kind       = static_cast<syntax::symbol_kind>(kind),
-                      .language   = static_cast<syntax::language_id>(language),
-                      .signature  = std::string(signature_field),
+                      .name           = std::string(name_field),
+                      .path           = std::string(path_field),
+                      .line           = number,
+                      .column         = column,
+                      .end_line       = end,
+                      .end_column     = end_column,
+                      .kind           = static_cast<syntax::symbol_kind>(kind),
+                      .language       = static_cast<syntax::language_id>(language),
+                      .signature      = std::string(signature_field),
+                      .qualified_name = std::string(qualified_field),
                     });
                 }
             }
@@ -751,7 +965,7 @@ namespace dana::toolkit {
                     out << "S\t" << entry.name << '\t' << entry.path << '\t' << entry.line << '\t' << entry.column
                         << '\t' << entry.end_line << '\t' << entry.end_column << '\t'
                         << static_cast<unsigned>(entry.kind) << '\t' << static_cast<unsigned>(entry.language) << '\t'
-                        << single_line(entry.signature) << '\n';
+                        << single_line(entry.signature) << '\t' << entry.qualified_name << '\n';
                 }
             }
             std::filesystem::rename(temp, path, error_code);
@@ -1120,18 +1334,64 @@ namespace dana::toolkit {
         g_index.reset();
     }
 
+    std::string_view symbol_leaf(std::string_view name) noexcept {
+        auto const pos = name.rfind("::");
+        return pos == std::string_view::npos ? name : name.substr(pos + 2);
+    }
+
+    bool symbol_name_matches(symbol_entry const& entry, std::string_view name) noexcept {
+        if (entry.name == name) {
+            return true;
+        }
+        if (!name.contains("::")) {
+            return false;
+        }
+        std::string_view const qualified =
+          entry.qualified_name.empty() ? std::string_view(entry.name) : std::string_view(entry.qualified_name);
+        if (qualified == name) {
+            return true;
+        }
+        if (qualified.size() > name.size() && qualified.ends_with(name)) {
+            auto const slash = qualified.size() - name.size();
+            if (slash >= 2 && qualified[slash - 1] == ':' && qualified[slash - 2] == ':') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    namespace {
+
+        // 3: exact qualified match, 2: exact unqualified name, 1: `::`-suffix match.
+        [[nodiscard]] int match_rank(symbol_entry const& entry, std::string_view name) noexcept {
+            std::string_view const qualified =
+              entry.qualified_name.empty() ? std::string_view(entry.name) : std::string_view(entry.qualified_name);
+            if (qualified == name) {
+                return 3;
+            }
+            if (entry.name == name) {
+                return 2;
+            }
+            return symbol_name_matches(entry, name) ? 1 : 0;
+        }
+
+    } // namespace
+
     std::optional<symbol_entry> find_symbol(std::string_view name, std::filesystem::path const& root) {
         std::optional<symbol_entry> best;
+        int                         best_rank = 0;
         for (auto const& entry : symbol_index(root)) {
-            if (entry.name != name) {
+            auto const rank = match_rank(entry, name);
+            if (rank == 0) {
                 continue;
             }
             // Prefer the definition (the widest range) over a header declaration,
             // so dependency extraction sees the body.
             auto const span      = entry.end_line > entry.line ? entry.end_line - entry.line : 0;
             auto const best_span = best && best->end_line > best->line ? best->end_line - best->line : 0;
-            if (!best || span > best_span) {
-                best = entry;
+            if (!best || rank > best_rank || (rank == best_rank && span > best_span)) {
+                best      = entry;
+                best_rank = rank;
             }
         }
         return best;
@@ -1140,7 +1400,7 @@ namespace dana::toolkit {
     std::vector<symbol_entry> find_symbols(std::string_view name, std::filesystem::path const& root) {
         std::vector<symbol_entry> matches;
         for (auto const& entry : symbol_index(root)) {
-            if (entry.name == name) {
+            if (symbol_name_matches(entry, name)) {
                 matches.push_back(entry);
             }
         }
@@ -1363,11 +1623,12 @@ namespace dana::toolkit {
         }
 
         auto const& entries = symbol_index(root);
+        auto const  leaf    = symbol_leaf(name);
 
         std::vector<syntax::language_id> languages;
         std::vector<symbol_entry const*> declarations;
         for (auto const& entry : entries) {
-            if (entry.name != name) {
+            if (!symbol_name_matches(entry, name)) {
                 continue;
             }
             declarations.push_back(&entry);
@@ -1384,7 +1645,7 @@ namespace dana::toolkit {
                 return std::ranges::find(languages, syntax::language_id_for_path(path)) == languages.end();
             });
         }
-        auto const files = reference_files(root, name, all_files);
+        auto const files = reference_files(root, leaf, all_files);
 
         std::vector<reference_location> result;
         for (auto const& file : files) {
@@ -1394,7 +1655,7 @@ namespace dana::toolkit {
             }
             auto const language = syntax::language_id_for_path(file);
             for_each_identifier_span(content, language, [&](std::string_view word, std::size_t line, std::size_t col) {
-                if (word != name) {
+                if (word != leaf) {
                     return;
                 }
                 if (!include_declaration) {
@@ -1412,7 +1673,7 @@ namespace dana::toolkit {
                   .line       = line,
                   .column     = col,
                   .end_line   = line,
-                  .end_column = col + name.size(),
+                  .end_column = col + leaf.size(),
                 });
             });
         }

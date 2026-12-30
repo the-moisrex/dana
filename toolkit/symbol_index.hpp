@@ -27,6 +27,9 @@ namespace dana::toolkit {
         syntax::symbol_kind kind       = syntax::symbol_kind::unknown;
         syntax::language_id language   = syntax::language_id::none;
         std::string         signature;
+        // Fully-qualified name (`dana::file_scope::seen`), or empty when it is
+        // the same as `name` (top-level declarations).
+        std::string qualified_name;
     };
 
     struct [[nodiscard]] reference_location {
@@ -58,8 +61,17 @@ namespace dana::toolkit {
     [[nodiscard]] std::optional<symbol_entry> find_symbol(std::string_view name, std::filesystem::path const& root);
 
     // Every indexed declaration of `name` (overloads, a header declaration and its
-    // source definition, ...). Empty when the name is unknown.
+    // source definition, ...). `name` may be unqualified (`seen`), qualified
+    // (`file_scope::seen`), or fully qualified (`dana::file_scope::seen`). Empty
+    // when the name is unknown.
     [[nodiscard]] std::vector<symbol_entry> find_symbols(std::string_view name, std::filesystem::path const& root);
+
+    // The unqualified leaf of a possibly qualified name: `a::b::c` -> `c`.
+    [[nodiscard]] std::string_view symbol_leaf(std::string_view name) noexcept;
+
+    // True when `entry` matches `name` as an unqualified name, an exact qualified
+    // name, or a `::`-delimited suffix of its qualified name.
+    [[nodiscard]] bool symbol_name_matches(symbol_entry const& entry, std::string_view name) noexcept;
 
     // Fuzzy symbol candidates for `.symbol <prefix>`, one `name<TAB>path:line` per
     // line. Names already present in `prior` are omitted.

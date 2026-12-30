@@ -408,6 +408,42 @@ namespace dana::acp {
             session.record.timeline.push_back(std::move(entry));
         }
 
+        void timeline_component_append(
+          session_state&   session,
+          std::string_view component_kind,
+          std::string_view id,
+          json const&      data) {
+            if (!id.empty()) {
+                for (auto& item : session.record.timeline) {
+                    if (!item.is_object() || item.value("kind", std::string{}) != "component" ||
+                        item.value("id", std::string{}) != id ||
+                        item.value("component", std::string{}) != component_kind)
+                    {
+                        continue;
+                    }
+                    auto& stored = item["data"];
+                    if (data.contains("text") && data["text"].is_string()) {
+                        stored["text"] = stored.value("text", std::string{}) + data["text"].get<std::string>();
+                    }
+                    for (auto const& [key, value] : data.items()) {
+                        if (key != "text") {
+                            stored[key] = value;
+                        }
+                    }
+                    return;
+                }
+            }
+            json entry{
+              {     "kind",                 "component"},
+              {"component", std::string(component_kind)},
+              {     "data",                        data},
+            };
+            if (!id.empty()) {
+                entry["id"] = std::string(id);
+            }
+            session.record.timeline.push_back(std::move(entry));
+        }
+
         void timeline_tool_start(
           session_state&   session,
           std::string_view id,
@@ -1824,9 +1860,23 @@ namespace dana::acp {
                     if (step_folded) {
                         folded_sent = true;
                     }
-                    m_connection.write(
-                      session_update(session.record.id,
-                                     chain_output_update(piece, plain_output, output_id, step_folded)));
+                    if (plain_output) {
+                        json data{
+                          { "text", std::string(piece)},
+                          {"plain",               true},
+                        };
+                        if (step_folded) {
+                            data["folded"] = true;
+                        }
+                        m_connection.write(
+                          session_update(session.record.id,
+                                         component_update("cli", data, json::object(), output_id, true)));
+                        timeline_component_append(session, "cli", output_id, data);
+                    } else {
+                        m_connection.write(
+                          session_update(session.record.id,
+                                         chain_output_update(piece, plain_output, output_id, step_folded)));
+                    }
                 };
 
                 auto const on_stdout = [&](std::string_view chunk) {
@@ -1864,9 +1914,13 @@ namespace dana::acp {
                             using event_type = std::decay_t<decltype(payload)>;
                             if constexpr (std::is_same_v<event_type, thinking_event>) {
                                 if (!payload.text.empty()) {
-                                    m_connection.write(session_update(session.record.id,
-                                                                      agent_thought_update(payload.text, thought_id)));
-                                    timeline_append_text(session, "thought", thought_id, payload.text);
+                                    json data{
+                                      {"text", payload.text}
+                                    };
+                                    m_connection.write(session_update(
+                                      session.record.id,
+                                      component_update("thinking", data, json::object(), thought_id, true)));
+                                    timeline_component_append(session, "thinking", thought_id, data);
                                 }
                             } else if constexpr (std::is_same_v<event_type, model_event>) {
                                 if (!payload.model.empty()) {
@@ -1938,9 +1992,20 @@ namespace dana::acp {
                                 step_folded = step_folded || payload.folded;
                                 if (step_folded && stream_chain_output && output_started && !folded_sent) {
                                     folded_sent = true;
-                                    m_connection.write(
-                                      session_update(session.record.id,
-                                                     chain_output_update({}, plain_output, output_id, true)));
+                                    if (plain_output) {
+                                        json data{
+                                          {  "text",   ""},
+                                          {"folded", true}
+                                        };
+                                        m_connection.write(session_update(
+                                          session.record.id,
+                                          component_update("cli", data, json::object(), output_id, true)));
+                                        timeline_component_append(session, "cli", output_id, data);
+                                    } else {
+                                        m_connection.write(
+                                          session_update(session.record.id,
+                                                         chain_output_update({}, plain_output, output_id, true)));
+                                    }
                                 }
                             }
                         },
@@ -2046,8 +2111,20 @@ namespace dana::acp {
                     } else {
                         if (stream_chain_output && output_started && step_folded && !folded_sent) {
                             folded_sent = true;
-                            m_connection.write(session_update(session.record.id,
-                                                              chain_output_update({}, plain_output, output_id, true)));
+                            if (plain_output) {
+                                json data{
+                                  {  "text",   ""},
+                                  {"folded", true}
+                                };
+                                m_connection.write(
+                                  session_update(session.record.id,
+                                                 component_update("cli", data, json::object(), output_id, true)));
+                                timeline_component_append(session, "cli", output_id, data);
+                            } else {
+                                m_connection.write(
+                                  session_update(session.record.id,
+                                                 chain_output_update({}, plain_output, output_id, true)));
+                            }
                         }
                         m_connection.write(session_update(
                           session.record.id,
@@ -2185,9 +2262,13 @@ namespace dana::acp {
                     };
                     turn_options.on_event = [this, &session, thought_id](ai::stream_event const& event) {
                         if (event.kind == ai::event_kind::thinking && !event.text.empty()) {
+                            json data{
+                              {"text", event.text}
+                            };
                             m_connection.write(
-                              session_update(session.record.id, agent_thought_update(event.text, thought_id)));
-                            timeline_append_text(session, "thought", thought_id, event.text);
+                              session_update(session.record.id,
+                                             component_update("thinking", data, json::object(), thought_id, true)));
+                            timeline_component_append(session, "thinking", thought_id, data);
                         }
                     };
                     auto const turn_start = std::chrono::steady_clock::now();

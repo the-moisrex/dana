@@ -184,6 +184,16 @@ namespace {
             check(helper->end_line >= helper->line, "index: the closing line is recorded");
         }
 
+        auto const qualified = toolkit::find_symbol("Widget::size", tree.root);
+        check(qualified.has_value(), "index: a qualified name resolves");
+        if (qualified) {
+            check(qualified->path == "a.cpp", "index: a qualified lookup prefers the definition");
+            check(qualified->qualified_name == "Widget::size", "index: the qualified name is recorded");
+        }
+        auto const qualified_matches = toolkit::find_symbols("Widget::size", tree.root);
+        check(qualified_matches.size() == 2, "index: qualified lookup finds declaration and definition");
+        check(toolkit::find_symbols("Other::size", tree.root).empty(), "index: an unrelated qualifier does not match");
+
         check(!toolkit::find_symbol("no_such_symbol", tree.root).has_value(), "index: an unknown name is absent");
     }
 
@@ -203,6 +213,19 @@ namespace {
             }
         }
         check(cache_exists, "cache: an .idx file is written");
+
+        // A cache from an older scanner version must be rejected, not reused, so
+        // stale or incomplete entries cannot survive an extractor change.
+        for (auto const& entry : std::filesystem::directory_iterator(tree.root / "cache", ec)) {
+            if (entry.path().extension() != ".idx") {
+                continue;
+            }
+            std::ofstream out(entry.path(), std::ios::binary | std::ios::trunc);
+            out << "prompt-symbol-index 5\n";
+        }
+        toolkit::reset_symbol_index();
+        auto const& rebuilt = toolkit::symbol_index(tree.root);
+        check(has_symbol(rebuilt, "helper") && has_symbol(rebuilt, "Widget"), "cache: an old header forces a rebuild");
 
         // A second lookup in a fresh process-memo state reads the cache and keeps
         // every symbol.

@@ -19,6 +19,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace dana::ui {
 
@@ -33,6 +34,11 @@ namespace dana::ui {
         left,
         right,
         center,
+    };
+
+    enum struct direction : std::uint8_t {
+        vertical,
+        horizontal,
     };
 
     template <>
@@ -85,6 +91,25 @@ namespace dana::ui {
         }
     };
 
+    template <>
+    struct codec<direction> {
+        static nlohmann::json encode(direction value) {
+            switch (value) {
+                case direction::vertical: return "vertical";
+                case direction::horizontal: return "horizontal";
+            }
+            return "vertical";
+        }
+
+        static direction decode(nlohmann::json const& json) {
+            auto const text = json.get<std::string>();
+            if (text == "horizontal") {
+                return direction::horizontal;
+            }
+            return direction::vertical;
+        }
+    };
+
     // ---- actions -----------------------------------------------------------
 
     template <class T>
@@ -127,6 +152,25 @@ namespace dana::ui {
     template <class T>
     concept component = std::is_aggregate_v<std::remove_cvref_t<T>>;
 
+    // Explicitly marks a type as a nested component rather than plain data.
+    // Payload aggregates (question::answer, table::column, ...) stay false.
+    template <class T>
+    inline constexpr bool is_component_v = false;
+
+    // Type-erased child handle, defined in `node.hpp`. The traits live here so
+    // `to_wire` can recurse without pulling node's definition into base.hpp.
+    template <class T>
+    inline constexpr bool is_node_v = false;
+
+    template <class T>
+    struct is_node_vector : std::false_type {};
+
+    template <class T>
+    struct is_node_vector<std::vector<T>> : std::bool_constant<is_node_v<std::remove_cvref_t<T>>> {};
+
+    template <class T>
+    inline constexpr bool is_node_vector_v = is_node_vector<std::remove_cvref_t<T>>::value;
+
     // ---- wire shape and sink ----------------------------------------------
 
     struct wire_component {
@@ -143,6 +187,17 @@ namespace dana::ui {
         virtual void        emit_component(wire_component const& component)                 = 0;
     };
 
+    inline nlohmann::json nested_component_json(wire_component const& wire) {
+        nlohmann::json out{
+          {     "kind", wire.kind},
+          {"component", wire.data},
+        };
+        if (!wire.actions.empty()) {
+            out["actions"] = wire.actions;
+        }
+        return out;
+    }
+
     template <component C>
     wire_component to_wire(C const& value, sink& target) {
         wire_component out{.kind = std::string(kind_of<C>())};
@@ -152,6 +207,16 @@ namespace dana::ui {
                 if (member) {
                     out.actions[std::string(name)] = target.bind_action(bind_action(member));
                 }
+            } else if constexpr (is_node_v<M>) {
+                out.data[std::string(name)] = nested_component_json(member.lower(target));
+            } else if constexpr (is_node_vector_v<M>) {
+                auto children = nlohmann::json::array();
+                for (auto const& child : member) {
+                    children.push_back(nested_component_json(child.lower(target)));
+                }
+                out.data[std::string(name)] = std::move(children);
+            } else if constexpr (is_component_v<M>) {
+                out.data[std::string(name)] = nested_component_json(to_wire(member, target));
             } else {
                 out.data[std::string(name)] = encode(member);
             }

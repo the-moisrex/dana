@@ -50,7 +50,12 @@ namespace dana::tui::acp {
         std::int64_t   context_limit  = 0;
         bool           plain          = false;
         bool           folded         = false;
-        nlohmann::json raw            = nlohmann::json::object();
+        std::string    component_kind;
+        std::string    component_id;
+        nlohmann::json component_data    = nlohmann::json::object();
+        nlohmann::json component_actions = nlohmann::json::object();
+        bool           component_append  = false;
+        nlohmann::json raw               = nlohmann::json::object();
     };
 
     /// One selectable agent, as advertised by the ACP `initialize` response.

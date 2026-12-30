@@ -26,6 +26,9 @@ namespace dana::ui {
         std::copyable_function<void(std::size_t)> on_row_click;
     };
 
+    template <>
+    inline constexpr bool is_component_v<table> = true;
+
 #if !DANA_UI_HAS_REFLECTION
     template <>
     struct fields<table> {
@@ -69,7 +72,7 @@ namespace dana::ui {
         // intact instead of collapsing into Markdown prose, and the TUI's table
         // renderer consumes the same shape.
         std::string out;
-        auto        append_row = [&](auto&& cell_text) {
+        auto const  append_row = [&](auto&& cell_text) {
             for (std::size_t i = 0; i < value.columns.size(); ++i) {
                 if (i != 0) {
                     out += '\t';

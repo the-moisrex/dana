@@ -16,6 +16,9 @@ namespace dana::ui {
         std::copyable_function<void()> on_close;
     };
 
+    template <>
+    inline constexpr bool is_component_v<notification> = true;
+
 #if !DANA_UI_HAS_REFLECTION
     template <>
     struct fields<notification> {

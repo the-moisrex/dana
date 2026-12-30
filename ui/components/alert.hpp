@@ -14,6 +14,9 @@ namespace dana::ui {
         std::string body;
     };
 
+    template <>
+    inline constexpr bool is_component_v<alert> = true;
+
 #if !DANA_UI_HAS_REFLECTION
     template <>
     struct fields<alert> {

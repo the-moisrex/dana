@@ -74,14 +74,57 @@ namespace dana::tui {
             return;
         }
         if (update.kind == "component") {
-            // Data components (markdown, table, alert) already arrive as text
-            // through the normal output path; only render the UI-only kinds.
-            auto const kind      = update.raw.value("kind", std::string{});
-            auto const component = update.raw.value("component", nlohmann::json::object());
-            auto       text      = detail::component_text(kind, component);
-            if (!text.empty()) {
-                add_entry(entry_kind::info, std::move(text));
+            auto const kind =
+              !update.component_kind.empty() ? update.component_kind : update.raw.value("kind", std::string{});
+            auto const data    = update.component_data.is_object()
+                                   ? update.component_data
+                                   : update.raw.value("component", nlohmann::json::object());
+            auto const actions = update.component_actions.is_object()
+                                   ? update.component_actions
+                                   : update.raw.value("actions", nlohmann::json::object());
+            auto const id = !update.component_id.empty() ? update.component_id : update.raw.value("id", std::string{});
+            bool const append = update.component_append || update.raw.value("append", false);
+            if (kind.empty()) {
+                return;
             }
+            // Data leaf components already arrive as text through chain_output;
+            // rendering both would duplicate them in the transcript.
+            if (kind == "markdown" || kind == "table" || kind == "alert") {
+                return;
+            }
+            nlohmann::json node{
+              {     "kind", kind},
+              {"component", data},
+            };
+            if (actions.is_object() && !actions.empty()) {
+                node["actions"] = actions;
+            }
+            if (!id.empty()) {
+                for (auto& existing : transcript_) {
+                    if (existing.kind != entry_kind::component || existing.component_id != id ||
+                        existing.component.value("kind", std::string{}) != kind)
+                    {
+                        continue;
+                    }
+                    if (append) {
+                        auto& target = existing.component["component"];
+                        if (data.contains("text") && data["text"].is_string()) {
+                            target["text"] = target.value("text", std::string{}) + data["text"].get<std::string>();
+                        }
+                        if (node.contains("actions")) {
+                            existing.component["actions"] = node["actions"];
+                        }
+                    } else {
+                        existing.component = std::move(node);
+                    }
+                    return;
+                }
+            }
+            add_entry(entry_kind::component, {});
+            auto& target        = transcript_.back();
+            target.turn         = current_turn_;
+            target.component    = std::move(node);
+            target.component_id = id;
             return;
         }
         if (update.kind == "session_title") {

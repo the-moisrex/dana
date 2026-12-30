@@ -48,23 +48,34 @@ namespace dana {
                     auto const& resolved = *resolution.server;
                     try {
                         if (!symbol.empty()) {
-                            target = lsp_prompt::resolve_symbol_target(opt, resolved, symbol);
+                            auto const found = lsp_prompt::try_resolve_symbol_target(opt, resolved, symbol, hint);
+                            if (!found.has_value()) {
+                                if (opt.fallback == lsp_prompt::fallback_mode::off) {
+                                    throw soft_error(std::format("lsp: symbol not found: {}\n", symbol));
+                                }
+                                fallback = true;
+                                reason   = std::format("symbol not found: {}", symbol);
+                            } else {
+                                target = *found;
+                            }
                         }
-                        if (target.path.empty() || !target.has_position) {
-                            throw usage_error("lsp.definition: expected FILE:LINE:COL or --symbol NAME\n");
+                        if (!fallback) {
+                            if (target.path.empty() || !target.has_position) {
+                                throw usage_error("lsp.definition: expected FILE:LINE:COL or --symbol NAME\n");
+                            }
+                            auto const language = lsp::language_id_for(resolved.server, target.path.string());
+                            auto const result   = lsp_prompt::run(
+                              opt,
+                              resolved,
+                              "definition",
+                              json{
+                                {       "path", target.path.string()},
+                                {       "line",      target.pos.line},
+                                {  "character", target.pos.character},
+                                {"language_id",             language},
+                            });
+                            locations = lsp::collect_locations(result);
                         }
-                        auto const language = lsp::language_id_for(resolved.server, target.path.string());
-                        auto const result   = lsp_prompt::run(
-                          opt,
-                          resolved,
-                          "definition",
-                          json{
-                            {       "path", target.path.string()},
-                            {       "line",      target.pos.line},
-                            {  "character", target.pos.character},
-                            {"language_id",             language},
-                        });
-                        locations = lsp::collect_locations(result);
                     } catch (lsp_prompt::server_unavailable_error const& error) {
                         if (opt.fallback == lsp_prompt::fallback_mode::off) {
                             throw;

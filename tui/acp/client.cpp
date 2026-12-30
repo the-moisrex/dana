@@ -396,17 +396,22 @@ namespace dana::tui::acp {
         auto const params = message.value("params", nlohmann::json::object());
         auto const raw    = params.value("update", nlohmann::json::object());
         update     event;
-        event.kind         = raw.value("sessionUpdate", std::string{});
-        event.message_id   = raw.value("messageId", std::string{});
-        event.tool_call_id = raw.value("toolCallId", std::string{});
-        event.title        = raw.value("title", std::string{});
-        event.name         = raw.value("name", std::string{});
-        event.status       = raw.value("status", std::string{});
-        event.agent        = raw.value("agent", std::string{});
-        event.model        = raw.value("model", std::string{});
-        event.plain        = raw.value("plain", false);
-        event.folded       = raw.value("folded", false);
-        event.raw          = raw;
+        event.kind              = raw.value("sessionUpdate", std::string{});
+        event.message_id        = raw.value("messageId", std::string{});
+        event.tool_call_id      = raw.value("toolCallId", std::string{});
+        event.title             = raw.value("title", std::string{});
+        event.name              = raw.value("name", std::string{});
+        event.status            = raw.value("status", std::string{});
+        event.agent             = raw.value("agent", std::string{});
+        event.model             = raw.value("model", std::string{});
+        event.plain             = raw.value("plain", false);
+        event.folded            = raw.value("folded", false);
+        event.component_kind    = raw.value("kind", std::string{});
+        event.component_id      = raw.value("id", std::string{});
+        event.component_data    = raw.value("component", nlohmann::json::object());
+        event.component_actions = raw.value("actions", nlohmann::json::object());
+        event.component_append  = raw.value("append", false);
+        event.raw               = raw;
         if (auto const duration = raw.find("durationMs"); duration != raw.end() && duration->is_number_integer()) {
             event.duration_ms = duration->get<std::int64_t>();
         }

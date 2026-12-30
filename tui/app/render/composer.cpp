@@ -1,3 +1,4 @@
+#include "../../../ui/components/input.hpp"
 #include "../../markdown/markdown.hpp"
 #include "../app.hpp"
 #include "../detail/agent.hpp"
@@ -34,13 +35,17 @@ namespace dana::tui {
         int const   inset   = 2;
         int const   inner   = std::max(1, width - 1 - inset);
 
+        ui::input const box{
+          .text        = composer_.text(),
+          .placeholder = provider_.empty() ? "Write a prompt (.note, .ai.*, .reply)…" : "Ask anything…",
+          .focused     = true,
+          .multiline   = true,
+        };
         std::vector<styled_line> content;
-        if (composer_.empty()) {
-            content.push_back(
-              detail::make_line(provider_.empty() ? "Write a prompt (.note, .ai.*, .reply)…" : "Ask anything…",
-                                theme_.dim().with_bg(theme_.surface)));
+        if (box.text.empty()) {
+            content.push_back(detail::make_line(box.placeholder, theme_.dim().with_bg(theme_.surface)));
         } else {
-            for (auto const& raw : split_newlines(composer_.text())) {
+            for (auto const& raw : split_newlines(box.text)) {
                 content.push_back(detail::style_script_line(raw, theme_.base().with_bg(theme_.surface)));
             }
         }

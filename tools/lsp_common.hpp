@@ -598,7 +598,14 @@ namespace dana::lsp_prompt {
         return out;
     }
 
-    [[nodiscard]] inline target resolve_symbol_target(common const& opt, resolved const& r, std::string_view name) {
+    // Ask the language server for `name`, preferring a match in `hint` when the
+    // caller supplied a file. Returns nullopt when the server knows no such
+    // symbol; protocol/transport failures still throw.
+    [[nodiscard]] inline std::optional<target> try_resolve_symbol_target(
+      common const&                opt,
+      resolved const&              r,
+      std::string_view             name,
+      std::filesystem::path const& hint = {}) {
         auto const result =
           run(opt,
               r,
@@ -606,14 +613,37 @@ namespace dana::lsp_prompt {
               json{
                 {"query", std::string(name)},
         });
-        auto const symbols = lsp::collect_symbols(result);
+        auto const      symbols = lsp::collect_symbols(result);
+        std::error_code error_code;
+        auto const      hint_path =
+          hint.empty() ? std::filesystem::path{} : std::filesystem::weakly_canonical(absolute_path(hint), error_code);
+        std::optional<target> fallback_choice;
         for (auto const& symbol : symbols) {
             if (symbol.path.empty()) {
                 continue;
             }
-            return target{.path = symbol.path, .pos = symbol.range.start, .has_position = true};
+            target candidate{.path = symbol.path, .pos = symbol.range.start, .has_position = true};
+            if (hint_path.empty()) {
+                return candidate;
+            }
+            std::error_code path_error;
+            auto const      path = std::filesystem::weakly_canonical(symbol.path, path_error);
+            if (!path_error && path == hint_path) {
+                return candidate;
+            }
+            if (!fallback_choice) {
+                fallback_choice = std::move(candidate);
+            }
         }
-        throw soft_error(std::format("lsp: symbol not found: {}\n", name));
+        return fallback_choice;
+    }
+
+    [[nodiscard]] inline target resolve_symbol_target(common const& opt, resolved const& r, std::string_view name) {
+        auto found = try_resolve_symbol_target(opt, r, name);
+        if (!found.has_value()) {
+            throw soft_error(std::format("lsp: symbol not found: {}\n", name));
+        }
+        return std::move(*found);
     }
 
     [[nodiscard]] inline std::vector<std::filesystem::path> collect_files(std::vector<std::string_view> const& rest) {

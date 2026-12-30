@@ -78,6 +78,7 @@ namespace dana::tui {
             tool,
             error,
             info,
+            component,
         };
 
         struct entry {
@@ -97,6 +98,9 @@ namespace dana::tui {
             bool             folded   = false;
             // 0-based turn boundary this entry belongs to, or -1 when unknown.
             int turn                  = -1;
+            // Structured component node: `{kind, component, actions?}`.
+            nlohmann::json component  = nlohmann::json::object();
+            std::string    component_id;
         };
 
         // One open conversation tab. Only the active tab is live in the agent;
