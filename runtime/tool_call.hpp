@@ -76,12 +76,12 @@ namespace dana::tool_call {
         std::string    turn_id{};           // assistant message/turn identity
         call_source    source = call_source::text_json;
         nlohmann::json provider_metadata{}; // e.g. an Anthropic block index
-        std::string    description{};       // optional `_description` annotation
+        std::string    intent{};            // optional `intent` annotation
         // NOLINTEND(readability-redundant-member-init)
     };
 
-    // Move the reserved `_description` annotation out of `value.input` into
-    // `value.description`. The annotation is protocol-level, not tool input, so
+    // Move the reserved `intent` annotation out of `value.input` into
+    // `value.intent`. The annotation is protocol-level, not tool input, so
     // it must be removed before schema parsing, policy and execution.
     void take_annotation(call& value);
 
@@ -101,7 +101,7 @@ namespace dana::tool_call {
     // `read tools/x.cpp (1-631)`, `grep "TODO"`, `cli git status --short`. The
     // full JSON is the model's protocol, not something a person wants to read.
     [[nodiscard]] std::string describe(std::string_view name, nlohmann::json const& input);
-    [[nodiscard]] std::string describe(call const& value, bool include_description = true);
+    [[nodiscard]] std::string describe(call const& value, bool include_intent = true);
 
     // A string or string-array field from a call's JSON input. Missing or
     // non-string entries are skipped.

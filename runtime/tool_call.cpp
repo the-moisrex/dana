@@ -953,12 +953,12 @@ namespace dana::tool_call {
         if (!value.input.is_object()) {
             return;
         }
-        auto const it = value.input.find("_description");
+        auto const it = value.input.find("intent");
         if (it == value.input.end()) {
             return;
         }
         if (it->is_string()) {
-            value.description = it->get<std::string>();
+            value.intent = it->get<std::string>();
         }
         value.input.erase(it);
     }
@@ -1022,11 +1022,11 @@ namespace dana::tool_call {
         return out;
     }
 
-    std::string describe(call const& value, bool const include_description) {
-        if (include_description && !value.description.empty()) {
+    std::string describe(call const& value, bool const include_intent) {
+        if (include_intent && !value.intent.empty()) {
             std::string out(value.name);
             out                      += ' ';
-            out                      += value.description;
+            out                      += value.intent;
             std::string const detail  = describe(value.name, value.input);
             auto const        space   = detail.find(' ');
             if (space != std::string::npos) {

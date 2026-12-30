@@ -712,6 +712,7 @@ namespace {
         acp::update update;
         update.kind = "chain_output";
         update.text =
+          "Prompt\tDescription\n"
           "acp\tConnect to an external ACP agent.\n"
           "agents\tFind and embed agent instruction files.\n"
           "\n2 prompts\n";
@@ -2192,11 +2193,11 @@ namespace {
             messages.push_back(std::move(message));
         };
         add("user", ".list");
-        add("assistant", "row1\trow2\nrow3\trow4\n");
+        add("assistant", "Prompt\tDescription\nrow1\trow2\nrow3\trow4\n");
         add("user", ".note hello");
-        add("assistant", "row1\trow2\nrow3\trow4\nhello\n");
+        add("assistant", "Prompt\tDescription\nrow1\trow2\nrow3\trow4\nhello\n");
         add("user", ".cli echo hi");
-        add("assistant", "row1\trow2\nrow3\trow4\nhello\nhi\n");
+        add("assistant", "Prompt\tDescription\nrow1\trow2\nrow3\trow4\nhello\nhi\n");
         check(dana::state::replace_messages("sess_chain_history", messages, error), "the chain history is stored");
 
         terminal_session term;

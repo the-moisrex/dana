@@ -443,24 +443,23 @@ Here is the file:
     void test_annotation() {
         tool_call::call call{
           .name  = "cli",
-          .input = {{"command", {"git", "status", "--short"}}, {"_description", "Show working tree status"}},
+          .input = {{"command", {"git", "status", "--short"}}, {"intent", "Show working tree status"}},
           .block = {},
         };
         tool_call::take_annotation(call);
-        check_equal(call.description, "Show working tree status", "annotation moves to call.description");
-        check(!call.input.contains("_description"), "annotation is removed from input");
+        check_equal(call.intent, "Show working tree status", "annotation moves to call.intent");
+        check(!call.input.contains("intent"), "annotation is removed from input");
         check(call.input.contains("command"), "ordinary input survives annotation extraction");
         check_equal(tool_call::describe(call),
                     "cli Show working tree status \xE2\x80\x94 git status --short",
                     "describe includes the annotation");
         check_equal(tool_call::describe(call, false), "cli git status --short", "describe can hide the annotation");
 
-        auto const extracted =
-          tool_call::extract(R"({"tool":"cli","input":{"command":["ls"],"_description":"List files"}})");
+        auto const extracted = tool_call::extract(R"({"tool":"cli","input":{"command":["ls"],"intent":"List files"}})");
         check(extracted.size() == 1, "annotation call is extracted");
         if (extracted.size() == 1) {
-            check_equal(extracted[0].description, "List files", "extract takes the annotation");
-            check(!extracted[0].input.contains("_description"), "extract strips the annotation");
+            check_equal(extracted[0].intent, "List files", "extract takes the annotation");
+            check(!extracted[0].input.contains("intent"), "extract strips the annotation");
         }
     }
 

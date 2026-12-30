@@ -434,60 +434,96 @@ namespace dana::tui::detail {
             break;
         }
 
-        std::vector<std::pair<std::string, std::string>> rows;
-        std::vector<std::string>                         footer;
+        std::vector<std::vector<std::string>> rows;
+        std::vector<std::string>              footer;
         for (auto const& line : raw) {
-            auto const tab = line.find('\t');
-            if (tab != std::string::npos) {
-                rows.emplace_back(std::string(trim_view(line.substr(0, tab))),
-                                  std::string(trim_view(line.substr(tab + 1))));
+            if (line.contains('\t')) {
+                std::vector<std::string> cells;
+                std::string_view         rest = line;
+                while (true) {
+                    auto const tab = rest.find('\t');
+                    if (tab == std::string_view::npos) {
+                        cells.emplace_back(trim_view(rest));
+                        break;
+                    }
+                    cells.emplace_back(trim_view(rest.substr(0, tab)));
+                    rest = rest.substr(tab + 1);
+                }
+                rows.push_back(std::move(cells));
             } else if (!trim_view(line).empty()) {
                 footer.emplace_back(trim_view(line));
             }
         }
-        if (!first_has_tab || rows.size() < 2) {
+        if (!first_has_tab || rows.size() < 2 || rows.front().empty()) {
             output_render out{.lines = render_markdown(body, width, markdown)};
             return apply_output_fold(std::move(out), folded, expanded, markdown);
         }
 
-        int name_w = 0;
-        for (auto const& [name, description] : rows) {
-            (void) description;
-            name_w = std::max(name_w, visible_width(name));
+        auto const&          header = rows.front();
+        std::size_t const    cols   = header.size();
+        std::vector<int>     widths(cols, 0);
+        for (std::size_t col = 0; col + 1 < cols; ++col) {
+            int natural = visible_width(header.at(col));
+            for (std::size_t row = 1; row < rows.size(); ++row) {
+                if (col < rows.at(row).size()) {
+                    natural = std::max(natural, visible_width(rows.at(row).at(col)));
+                }
+            }
+            int const cap = cols == 2 ? std::max(4, width / 3) : std::max(4, width / static_cast<int>(cols * 2));
+            widths[col]   = std::clamp(natural, 4, cap);
         }
-        name_w           = std::clamp(name_w, 4, std::max(4, width / 3));
-        int const desc_w = std::max(1, width - name_w - 2);
+        int fixed = 0;
+        for (std::size_t col = 0; col + 1 < cols; ++col) {
+            fixed += widths.at(col) + 2;
+        }
+        int const last_w = std::max(1, width - fixed);
 
         style const name_style = ui_theme.accent_style().with_attrs(attr_bold);
         style const head_style = ui_theme.accent_style().with_attrs(attr_bold);
         style const rule_style = ui_theme.dim();
 
         std::vector<styled_line> lines;
-        styled_line              header;
-        header.append(pad_to_width("Prompt", name_w) + "  ", head_style);
-        header.append("Description", head_style);
-        lines.push_back(std::move(header));
+        styled_line              head;
+        for (std::size_t col = 0; col < cols; ++col) {
+            if (col != 0) {
+                head.append("  ", head_style);
+            }
+            if (col + 1 < cols) {
+                head.append(pad_to_width(clip_to_width(header.at(col), widths.at(col)), widths.at(col)), head_style);
+            } else {
+                head.append(header.at(col), head_style);
+            }
+        }
+        lines.push_back(std::move(head));
 
         styled_line rule;
         rule.append(repeat(U'─', std::max(1, width)), rule_style);
         lines.push_back(std::move(rule));
 
-        for (auto const& [name, description] : rows) {
-            auto desc_lines = wrap_lines({make_line(description, markdown.base)}, desc_w);
+        for (std::size_t row_index = 1; row_index < rows.size(); ++row_index) {
+            auto const& row = rows.at(row_index);
+            auto const  cell_at = [&](std::size_t col) -> std::string_view {
+                return col < row.size() ? std::string_view(row.at(col)) : std::string_view{};
+            };
+            auto desc_lines = wrap_lines({make_line(cell_at(cols - 1), markdown.base)}, last_w);
             if (desc_lines.empty()) {
                 desc_lines.emplace_back();
             }
             for (std::size_t index = 0; index < desc_lines.size(); ++index) {
-                styled_line row;
-                if (index == 0) {
-                    row.append(pad_to_width(clip_to_width(name, name_w), name_w) + "  ", name_style);
-                } else {
-                    row.append(std::string(static_cast<std::size_t>(name_w + 2), ' '), markdown.base);
+                styled_line line;
+                for (std::size_t col = 0; col + 1 < cols; ++col) {
+                    if (index == 0) {
+                        line.append(pad_to_width(clip_to_width(std::string(cell_at(col)), widths.at(col)), widths.at(col)) +
+                                      "  ",
+                                    col == 0 ? name_style : markdown.base);
+                    } else {
+                        line.append(std::string(static_cast<std::size_t>(widths.at(col) + 2), ' '), markdown.base);
+                    }
                 }
                 for (auto const& span : desc_lines.at(index).spans) {
-                    row.append(span.text, span.st);
+                    line.append(span.text, span.st);
                 }
-                lines.push_back(std::move(row));
+                lines.push_back(std::move(line));
             }
         }
         if (!footer.empty()) {

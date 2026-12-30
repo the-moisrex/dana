@@ -130,7 +130,7 @@ Options:
               "  `echo \"====\";` or `printf '---'`; the output becomes noisy.\n";
             if (ctx.cli_description) {
                 out +=
-                  "- When calling `cli`, include `_description` with one short sentence\n"
+                  "- When calling `cli`, include `intent` with one short sentence\n"
                   "  describing what the command is doing; it is shown to the user.\n";
             }
             return out;

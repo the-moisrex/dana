@@ -65,26 +65,16 @@ namespace dana::ui {
 #endif
 
     inline std::string render_text(table const& value) {
-        std::vector<std::size_t> widths(value.columns.size(), 0);
-        for (std::size_t i = 0; i < value.columns.size(); ++i) {
-            widths.at(i) = value.columns.at(i).header.size();
-        }
-        for (auto const& row : value.rows) {
-            for (std::size_t i = 0; i < row.size() && i < widths.size(); ++i) {
-                widths.at(i) = std::max(widths.at(i), row.at(i).text.size());
-            }
-        }
+        // Tab-separated rows: the plain-text fallback keeps column boundaries
+        // intact instead of collapsing into Markdown prose, and the TUI's table
+        // renderer consumes the same shape.
         std::string out;
         auto        append_row = [&](auto&& cell_text) {
             for (std::size_t i = 0; i < value.columns.size(); ++i) {
                 if (i != 0) {
-                    out += "  ";
+                    out += '\t';
                 }
-                auto const text  = cell_text(i);
-                out             += text;
-                if (i + 1 < value.columns.size() && text.size() < widths.at(i)) {
-                    out.append(widths.at(i) - text.size(), ' ');
-                }
+                out += cell_text(i);
             }
             out += '\n';
         };
