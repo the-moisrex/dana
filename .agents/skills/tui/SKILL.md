@@ -56,6 +56,72 @@ tui/main.cpp             CLI parsing, poll loop
 
 `types.hpp` is the bottom of the graph; nothing there knows about the engine.
 
+## View-host redesign (in progress)
+
+The TUI is migrating from component-specific render switches to a generic
+`ui::view` host. Target ownership:
+
+- **Components/server** own semantics and `render_view`.
+- **TUI view host** owns measurement, layout, painting, hit testing, focus,
+  scroll, and local fold state.
+- **TUI app** keeps transport, session state, transcript semantics
+  (`entry_kind`, IDs, revisions), commands, overlays, and composer.
+
+Target flow:
+
+```text
+ACP component update { view, viewVersion, id, revision, op }
+  -> decode_view() -> ui::view
+  -> measure/layout with host_state (fold/focus/selection)
+  -> paint via theme role mapping
+  -> hit regions -> local fold toggle or session/action
+```
+
+Rules and gotchas:
+
+- `tui/app/render/` must not mention component kinds (`markdown`, `file`,
+  `table`, `tool_call`, `thought`, ...). It only lays out and paints views.
+- Do not build a second layout engine. Reuse or evolve `tui/ui/element`
+  (`box`/`text`/`fill`/`spacer`, `layout()`, `paint()`); avoid having both
+  `element` and a parallel view layout engine long-term.
+- Layout must consume interaction state (fold expansion, focus, selection).
+  Painting should paint the computed layout; it must not decide which fold
+  children exist.
+- Cache laid-out/rendered entries immediately, not in a late cleanup phase:
+  key by entry id, content revision, width, and layout-state revision. Theme-only
+  changes should repaint without relayout. Virtualize the transcript: only lay
+  out/paint entries intersecting the viewport.
+- Never store raw `ui::view const*` in cached layout trees; use an owned
+  snapshot or stable node indices.
+- Host owns the fold disclosure indicator (`▸`/`▾`) and toggle hit region;
+  server headers do not hardcode it. Fold state survives replacement/resize.
+- Keep `entry_kind` and semantic metadata in the app model for reload, export,
+  search, copy, tool lifecycle, and streaming aggregation; only remove it from
+  the renderer.
+- Keep legacy component/text rendering as a fallback until all live and
+  persisted paths emit views. Do not delete `render_markdown` before then.
+- Composer, status bar, palette, overlays, and fuzzy completion stay local TUI
+  code. Do not force them into `ui::view`; input editing is not a wire widget.
+- Legacy text heuristics move to a compatibility adapter
+  (`ui/document/legacy_output`), not a second canonical pipeline. Prefer typed
+  component output from tools.
+- Unknown/malformed views must fall back safely (plain text) and never crash or
+  emit control sequences.
+
+Migration checklist (see `ui-components` skill for the full phase list):
+
+- [ ] Phase 0: baseline snapshots and perf/streaming baselines.
+- [ ] Phase 1: neutral `ui::view` + codec.
+- [ ] Phase 2: TUI view host (measure/layout/paint, cache, virtualization).
+- [ ] Phase 3: one complete ACP view slice with legacy fallback.
+- [ ] Phase 4: identity/revisions/streaming/action lifetime.
+- [ ] Phase 5: Markdown migration; delete TUI Markdown renderer only after
+  fallback paths are gone.
+- [ ] Phase 6: file/fold/action proving case.
+- [ ] Phase 7: tables/listings/tool output; remove TUI output heuristics.
+- [ ] Phase 8: generic transcript rendering; keep app semantics.
+- [ ] Phase 9: cleanup; composer/overlays remain local.
+
 ## Two modes
 
 - **Chain mode** (default, `--chain` passed to the agent). The composer is a

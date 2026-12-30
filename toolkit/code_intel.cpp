@@ -347,7 +347,7 @@ namespace dana::toolkit {
             return {};
         }
 
-        std::filesystem::path const diagnostic_path{path};
+        std::filesystem::path const  diagnostic_path{path};
         std::vector<code_diagnostic> result;
         doc->for_each_error([&](syntax::syntax_error const& error) {
             std::string message = "syntax error";
@@ -383,15 +383,15 @@ namespace dana::toolkit {
         std::string out;
         auto const  count = std::min(diagnostics.size(), limit);
         for (std::size_t index = 0; index < count; ++index) {
-            auto const& diagnostic = diagnostics[index];
-            out += diagnostic.path.generic_string();
-            out += ':';
-            out += std::to_string(diagnostic.line);
-            out += ':';
-            out += std::to_string(diagnostic.column);
-            out += ": ";
-            out += diagnostic.message;
-            out += '\n';
+            auto const& diagnostic  = diagnostics[index];
+            out                    += diagnostic.path.generic_string();
+            out                    += ':';
+            out                    += std::to_string(diagnostic.line);
+            out                    += ':';
+            out                    += std::to_string(diagnostic.column);
+            out                    += ": ";
+            out                    += diagnostic.message;
+            out                    += '\n';
         }
         if (diagnostics.size() > count) {
             out += std::format("... and {} more\n", diagnostics.size() - count);

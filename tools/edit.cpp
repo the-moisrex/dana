@@ -1289,7 +1289,13 @@ namespace dana {
             std::vector<syntax::symbol> matches;
             auto const                  wanted = std::string_view{*symbol_name};
             syntax::for_each_symbol(*doc, [&](syntax::symbol const& sym) {
-                if (sym.name(source) == wanted) {
+                if (sym.name(source) != wanted) {
+                    return;
+                }
+                auto const duplicate = std::ranges::any_of(matches, [&](syntax::symbol const& existing) {
+                    return existing.start_byte == sym.start_byte && existing.end_byte == sym.end_byte;
+                });
+                if (!duplicate) {
                     matches.push_back(sym);
                 }
             });
@@ -1486,9 +1492,9 @@ namespace dana {
         if (!allow_syntax_errors) {
             auto const errors = toolkit::introduced_syntax_errors(path, source, replaced);
             if (!errors.empty()) {
-                throw soft_error{"edit: syntax error(s) introduced in " + path + ":\n" +
-                                 toolkit::format_syntax_diagnostics(errors) +
-                                 "Pass --allow-syntax-errors to write anyway.\n"};
+                throw soft_error{
+                  "edit: syntax error(s) introduced in " + path + ":\n" + toolkit::format_syntax_diagnostics(errors) +
+                  "Pass --allow-syntax-errors to write anyway.\n"};
             }
         }
 
@@ -1537,7 +1543,9 @@ namespace dana {
 
     static std::string render_help_edit() {
         std::string out;
-        out += file_usage_help("edit", "[--old <text> | --line N [--end M] | --symbol NAME] --new <text> [--all] [--diff] [--dry-run]");
+        out += file_usage_help(
+          "edit",
+          "[--old <text> | --line N [--end M] | --symbol NAME] --new <text> [--all] [--diff] [--dry-run]");
         out += R"EOF(
 Find text in a file and replace it. The file is edited in place.
 
@@ -1623,7 +1631,16 @@ Options:
         std::string edit_title(tool_title_context const& ctx) {
             auto const operand = first_title_operand(
               ctx.args,
-              {"--old", "--new", "--symbol", "--line", "--end", "--expect", "--old-file", "--new-file", "--input-head", "--head"});
+              {"--old",
+               "--new",
+               "--symbol",
+               "--line",
+               "--end",
+               "--expect",
+               "--old-file",
+               "--new-file",
+               "--input-head",
+               "--head"});
             if (!operand.empty()) {
                 return "Edit " + title_basename(operand);
             }

@@ -228,8 +228,8 @@ namespace {
             check.expect(diagnostics.front().line >= 1, "diagnostic line is 1-based");
         }
 
-        std::string const valid   = "def ok():\n    return 1\n";
-        std::string const invalid = "def ok(:\n    return 1\n";
+        std::string const valid      = "def ok():\n    return 1\n";
+        std::string const invalid    = "def ok(:\n    return 1\n";
         auto const        introduced = toolkit::introduced_syntax_errors("sample.py", valid, invalid);
         check.expect(!introduced.empty(), "a clean-to-broken edit introduces syntax errors");
         check.expect(toolkit::introduced_syntax_errors("sample.py", invalid, invalid).empty(),

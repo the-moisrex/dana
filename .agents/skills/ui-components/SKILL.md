@@ -40,6 +40,93 @@ Each component owns its struct, its fallback `fields<T>` specializations, its
 Shared infrastructure lives in `ui/base.hpp`; include `ui/component.hpp` for the
 full set plus `make_emitted`.
 
+## Redesign target (in progress)
+
+The component layer is being split into two contracts:
+
+1. **Typed components** (authoring/server side): plain aggregates with callbacks,
+   codecs, `render_text`, and `render_view`.
+2. **`ui::view`** (portable presentation/document contract): a small,
+   versioned, backend-neutral tree serialized to JSON for ACP and painted by
+   clients. It is a document protocol, **not** a remote widget framework.
+
+Target flow:
+
+```text
+tool -> typed component -> render_view() -> ui::view
+     -> encode_view() -> ACP JSON -> decode_view() -> layout -> paint
+```
+
+Invariants:
+
+- `ui/` never includes `tui/`.
+- Clients decode `view` JSON into generic primitives only; they never decode
+  component JSON into `ui::file`, `ui::table`, etc.
+- Views contain no callbacks, terminal colors, or terminal widths.
+- Components own presentation semantics; clients own measurement, layout,
+  painting, hit testing, and transient interaction state.
+- Transcript semantics (`entry_kind`, IDs, revisions) stay in the app model;
+  only component-specific rendering branches leave the TUI.
+- Legacy component/text rendering stays as a fallback until every live and
+  persisted path emits views.
+
+View primitives (minimal document set):
+
+- `text` / paragraph with styled runs (`role`, composable `text_attr` bitmask,
+  optional `href`), wrap modes `wrap` / `preformatted` / `inline_text`.
+- `code_block` with semantic `source` + `language` (do not serialize syntax
+  token runs by default; hosts may highlight).
+- `stack`, `rule`, `box` (padding, border, gutter/bar, background role),
+  `grid` (columns, alignment, borders/separators), `fold`, `interactive` /
+  `action_ref`, and `badge` if fixtures require it.
+- **No `input`, composer, overlays, focus framework, or general widget model**
+  in the first migration; those stay local to TUI.
+
+C++ model rules:
+
+- Recursive `view` must be value-semantic: use `std::indirect<view>` or a small
+  deep-copy `recursive_box<T>` for child fields (`box`, `fold`, `interactive`);
+  never raw `view` members.
+- `wrap_mode::inline_text` (not reserved `inline`).
+- `text_attr` is a bitmask (`bold | italic`).
+- Keep `style.hpp` / `view.hpp` independent of component/action machinery.
+
+Identity and streaming:
+
+- Distinguish entry id, component id, view node id, and action token.
+- Views carry `viewVersion` and `revision`; start with `op: "replace"`.
+  Design `append_text` / `replace_subtree` for later, do not implement a patch
+  protocol before streaming behavior is proven.
+- Action tokens are stable per `(component path, action field)` and bound
+  **once** in a lowering pass; `render_view` receives resolved `action_ref`
+  (`token` + static `payload`), not raw callbacks.
+- Action lifetime: rebinding updates handler; removed components/session
+  disposal unregister; persisted views are display-only and stale tokens render
+  inactive.
+- Unknown/malformed views decode to safe text fallback with limits on depth,
+  nodes, text size, grid dimensions, and control characters.
+
+Migration order (checklist):
+
+- [ ] Phase 0: baseline snapshots, invariants, perf/streaming baselines.
+- [ ] Phase 1: `ui/style.hpp`, `ui/view.hpp`, `ui/view_codec.*` (minimal
+  primitives, versioned codec, C++ fixes above).
+- [ ] Phase 2: TUI view host reusing/adapting `tui/ui/element`; measure/layout/
+  paint; layout consumes host state; cache + viewport virtualization.
+- [ ] Phase 3: one complete ACP slice (e.g. `greeting` component) with legacy
+  fallback active.
+- [ ] Phase 4: identity, revisions, streaming/finalization, action lifetime.
+- [ ] Phase 5: Markdown migration with fixture corpus; keep legacy fallback.
+- [ ] Phase 6: file/fold/action proving case; host owns disclosure indicator.
+- [ ] Phase 7: tables/listings/tool output; typed output preferred; legacy
+  parser isolated as `parse_legacy_output`.
+- [ ] Phase 8: generic transcript rendering; keep `entry_kind` semantics.
+- [ ] Phase 9: cleanup, capability negotiation, remove duplicate payloads.
+- Follow-up (separate): local chrome/composer reuse of primitives.
+
+Acceptance test for the redesign: adding a component composed of existing
+primitives works in the TUI **without modifying any file under `tui/`**.
+
 `runtime/co_task.hpp` includes `ui/component.hpp` so `co_yield component` works
 from any tool coroutine. `runtime/invoke.cpp` pulls yielded components and calls
 `basic_context::emit_component`. `runtime/chain_scope.hpp` carries the optional
@@ -253,8 +340,10 @@ Client → server:
 
 1. Add the aggregate (or callback field) in `ui/components/<name>.hpp` (or a
    tool-local aggregate payload).
-2. Add `render_text` for a new component type; add `is_ui_only_v` specialization
-   only if it should not produce text when a rich sink is present.
+2. Add `render_text` for a new component type; add `render_view` returning
+   `ui::view` for rich UIs (target redesign; migrate existing components as
+   slices land). Add `is_ui_only_v` specialization only if it should not produce
+   text when a rich sink is present.
 3. Add fallback `fields<T>` specializations for the new type and any nested
    aggregate payload if Clang must compile it.
 4. If the new type lives in a TU that should use reflection, add that TU to the

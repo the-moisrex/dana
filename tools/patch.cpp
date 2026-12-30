@@ -184,7 +184,7 @@ namespace dana {
             return std::string{};
         }
 
-        bool read_file(std::string const&      path,
+        bool read_file(std::string const&        path,
                        std::vector<std::string>& lines,
                        bool&                     trailing_newline,
                        bool&                     exists,
@@ -323,8 +323,7 @@ namespace dana {
             bool allow_syntax_errors = false;
             if (auto const allow = call.input.find("allowSyntaxErrors"); allow != call.input.end()) {
                 if (!allow->is_boolean()) {
-                    return fail(call, tool_status::invalid_arguments,
-                                "patch: `allowSyntaxErrors` must be a boolean\n");
+                    return fail(call, tool_status::invalid_arguments, "patch: `allowSyntaxErrors` must be a boolean\n");
                 }
                 allow_syntax_errors = allow->get<bool>();
             }
@@ -390,7 +389,8 @@ namespace dana {
                     message += toolkit::format_syntax_diagnostics(errors);
                 }
                 if (!message.empty()) {
-                    return fail(call, tool_status::invalid_arguments,
+                    return fail(call,
+                                tool_status::invalid_arguments,
                                 "patch: syntax error(s) introduced:\n" + message +
                                   "Set `allowSyntaxErrors` to true to apply anyway.\n");
                 }

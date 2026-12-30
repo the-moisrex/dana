@@ -312,10 +312,9 @@ namespace {
 
         auto const cpp = dir / "broken.cpp";
         std::ofstream(cpp) << "int helper() {\n    return 1;\n}\n";
-        std::string const invalid_diff =
-          "--- a/" + cpp.string() + "\n+++ b/" + cpp.string() +
-          "\n@@ -1,3 +1,3 @@\n int helper() {\n-    return 1;\n+    return 1\n }\n";
-        auto const invalid_call = tool_call::call{
+        std::string const invalid_diff = "--- a/" + cpp.string() + "\n+++ b/" + cpp.string() +
+                                         "\n@@ -1,3 +1,3 @@\n int helper() {\n-    return 1;\n+    return 1\n }\n";
+        auto const        invalid_call = tool_call::call{
           .name  = "patch",
           .input = {{"patchText", invalid_diff}},
           .block = {},
