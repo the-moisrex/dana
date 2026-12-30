@@ -2,6 +2,7 @@
 #include "../runtime/access.hpp"
 #include "../runtime/tool_call.hpp"
 #include "agent_context.hpp"
+#include "agent_flags.hpp"
 #include "nodes.hpp"
 #include "tool_batch.hpp"
 
@@ -69,8 +70,8 @@ Produce a structured plan with these sections:
 
     } // namespace
 
-    node_task plan_node(agent_flags flags) {
-        agent_context ctx(std::move(flags));
+    node_task plan_node() {
+        agent_context ctx(parse_agent_flags());
         if (!ctx.prepare()) {
             co_return;
         }

@@ -138,6 +138,46 @@ namespace {
         std::filesystem::remove(path, ec);
     }
 
+    void test_symbol_targeted_edit() {
+        auto const        path = temp_file("dana_edit_symbol.cpp");
+        std::string const body =
+          "int helper() {\n    return 1;\n}\n\nint main() {\n    return helper();\n}\n";
+        write_file(path, body);
+
+        fixture    ctx;
+        auto const result = run_edit(
+          ctx, {path.string(), "--symbol", "helper", "--new", "int helper() {\n    return 2;\n}"});
+        check(result.error.empty(), "symbol: replacement succeeds");
+        check_contains(read_file(path), "return 2;", "symbol: function body replaced");
+        check_contains(read_file(path), "return helper();", "symbol: unrelated function preserved");
+
+        auto const missing = run_edit(ctx, {path.string(), "--symbol", "missing", "--new", "int missing() {}"});
+        check(!missing.error.empty(), "symbol: unknown symbol is rejected");
+
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
+
+    void test_syntax_validation() {
+        auto const        path = temp_file("dana_edit_syntax.cpp");
+        std::string const body = "int helper() {\n    return 1;\n}\n";
+        write_file(path, body);
+
+        fixture    ctx;
+        auto const rejected = run_edit(ctx, {path.string(), "--old", "return 1;", "--new", "return 1"});
+        check(!rejected.error.empty(), "syntax: invalid edit is rejected");
+        check_contains(rejected.error, "syntax error", "syntax: reports diagnostics");
+        check(read_file(path) == body, "syntax: rejected edit leaves the file unchanged");
+
+        auto const allowed = run_edit(
+          ctx, {path.string(), "--old", "return 1;", "--new", "return 1", "--allow-syntax-errors"});
+        check(allowed.error.empty(), "syntax: opt-out permits the edit");
+        check_contains(read_file(path), "return 1\n", "syntax: opt-out writes the change");
+
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
+
 } // namespace
 
 int main() {
@@ -145,6 +185,8 @@ int main() {
     test_ambiguous_names_lines();
     test_stale_line_relocates();
     test_past_eof_reports_count();
+    test_symbol_targeted_edit();
+    test_syntax_validation();
 
     if (failures != 0) {
         std::println(stderr, "{} check(s) failed", failures);

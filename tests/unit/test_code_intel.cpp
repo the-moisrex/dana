@@ -227,6 +227,17 @@ namespace {
             check.expect(diagnostics.front().severity == "error", "diagnostic severity is error");
             check.expect(diagnostics.front().line >= 1, "diagnostic line is 1-based");
         }
+
+        std::string const valid   = "def ok():\n    return 1\n";
+        std::string const invalid = "def ok(:\n    return 1\n";
+        auto const        introduced = toolkit::introduced_syntax_errors("sample.py", valid, invalid);
+        check.expect(!introduced.empty(), "a clean-to-broken edit introduces syntax errors");
+        check.expect(toolkit::introduced_syntax_errors("sample.py", invalid, invalid).empty(),
+                     "an edit that adds no errors is allowed");
+        check.expect(toolkit::introduced_syntax_errors("sample.txt", valid, invalid).empty(),
+                     "an unsupported language is ignored");
+        auto const formatted = toolkit::format_syntax_diagnostics(introduced);
+        check.expect(formatted.contains("sample.py:1:"), "formatted diagnostics include path and position");
     }
 
 } // namespace

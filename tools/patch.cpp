@@ -15,6 +15,7 @@
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../runtime/tool_result.hpp"
+#include "../toolkit/code_intel.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -183,19 +184,34 @@ namespace dana {
             return std::string{};
         }
 
-        bool read_file(std::string const& path, std::vector<std::string>& lines, bool& trailing_newline, bool& exists) {
+        bool read_file(std::string const&      path,
+                       std::vector<std::string>& lines,
+                       bool&                     trailing_newline,
+                       bool&                     exists,
+                       std::string&              content) {
             std::ifstream input(path, std::ios::binary);
             exists = input.good();
             if (!exists) {
                 return true;
             }
-            std::string content((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            content.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
             trailing_newline = !content.empty() && content.back() == '\n';
             lines            = split_lines(content);
             if (trailing_newline && !lines.empty() && lines.back().empty()) {
                 lines.pop_back();
             }
             return true;
+        }
+
+        std::string render_lines(std::vector<std::string> const& lines, bool trailing_newline) {
+            std::string content;
+            for (std::size_t index = 0; index < lines.size(); ++index) {
+                content += lines[index];
+                if (index + 1 < lines.size() || trailing_newline) {
+                    content += '\n';
+                }
+            }
+            return content;
         }
 
         bool write_file(std::string const& path, std::vector<std::string> const& lines, bool trailing_newline) {
@@ -207,12 +223,7 @@ namespace dana {
             if (!out.good()) {
                 return false;
             }
-            for (std::size_t index = 0; index < lines.size(); ++index) {
-                out << lines[index];
-                if (index + 1 < lines.size() || trailing_newline) {
-                    out << '\n';
-                }
-            }
+            out << render_lines(lines, trailing_newline);
             return out.good();
         }
 
@@ -309,6 +320,15 @@ namespace dana {
                 return fail(call, tool_status::invalid_arguments, "patch: `patchText` must be a non-empty string\n");
             }
 
+            bool allow_syntax_errors = false;
+            if (auto const allow = call.input.find("allowSyntaxErrors"); allow != call.input.end()) {
+                if (!allow->is_boolean()) {
+                    return fail(call, tool_status::invalid_arguments,
+                                "patch: `allowSyntaxErrors` must be a boolean\n");
+                }
+                allow_syntax_errors = allow->get<bool>();
+            }
+
             std::vector<file_patch> files;
             std::string             error;
             if (!parse_patch(text->get_ref<std::string const&>(), files, error)) {
@@ -319,6 +339,8 @@ namespace dana {
             struct staged {
                 std::string              path;
                 std::vector<std::string> lines;
+                std::string              original_content;
+                std::string              new_content;
                 bool                     trailing_newline = true;
                 bool                     existed          = false;
             };
@@ -336,7 +358,7 @@ namespace dana {
                 staged current;
                 current.path = path;
                 bool exists  = false;
-                if (!read_file(path, current.lines, current.trailing_newline, exists)) {
+                if (!read_file(path, current.lines, current.trailing_newline, exists, current.original_content)) {
                     return fail(call, tool_status::internal_error, "patch: could not read " + path + "\n");
                 }
                 current.existed = exists;
@@ -351,7 +373,27 @@ namespace dana {
                         return fail(call, tool_status::invalid_arguments, std::move(error));
                     }
                 }
+                current.new_content = render_lines(current.lines, current.trailing_newline);
                 staged_files.push_back(std::move(current));
+            }
+
+            if (!allow_syntax_errors) {
+                std::string message;
+                for (auto const& file : staged_files) {
+                    auto const errors =
+                      toolkit::introduced_syntax_errors(file.path, file.original_content, file.new_content);
+                    if (errors.empty()) {
+                        continue;
+                    }
+                    message += file.path;
+                    message += ":\n";
+                    message += toolkit::format_syntax_diagnostics(errors);
+                }
+                if (!message.empty()) {
+                    return fail(call, tool_status::invalid_arguments,
+                                "patch: syntax error(s) introduced:\n" + message +
+                                  "Set `allowSyntaxErrors` to true to apply anyway.\n");
+                }
             }
 
             std::string summary;
@@ -387,7 +429,7 @@ namespace dana {
       .permission_action = "edit",
       .edits_files       = true,
       .remote_input_schema_json =
-        R"({"type":"object","properties":{"patchText":{"type":"string","description":"A unified diff with ---/+++ file headers and @@ hunks."}},"required":["patchText"],"additionalProperties":false})",
+        R"({"type":"object","properties":{"patchText":{"type":"string","description":"A unified diff with ---/+++ file headers and @@ hunks."},"allowSyntaxErrors":{"type":"boolean","description":"Apply the patch even when it introduces syntax errors."}},"required":["patchText"],"additionalProperties":false})",
       .remote_exec_fn = &execute_patch,
       .category       = dana::tool_category::code,
       .required       = access::write,

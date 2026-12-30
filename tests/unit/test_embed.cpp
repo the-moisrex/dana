@@ -1,6 +1,7 @@
 #include "../../runtime/args.hpp"
 #include "../../runtime/errors.hpp"
 
+#include <array>
 #include <cstdio>
 #include <initializer_list>
 #include <print>
@@ -197,6 +198,65 @@ namespace {
                  "directory listings use <directory> delimiters");
     }
 
+    void test_append_file_block() {
+        auto const reference =
+          [](std::string_view       name,
+             std::string_view       header,
+             std::string_view       lang,
+             std::string_view       content,
+             file_options           opts,
+             file_attributes const& attrs,
+             bool                   api_mode,
+             bool                   blank) {
+              return render_file_block(
+                name,
+                header,
+                fenced_file_body(lang, number_lines(trim_context(content, opts.head_lines), opts.numbered), blank),
+                attrs,
+                api_mode);
+          };
+
+        struct block_case {
+            std::string_view name;
+            std::string_view header;
+            std::string_view content;
+            file_options     opts;
+            bool             api_mode;
+            bool             blank;
+        };
+
+        std::array<block_case, 6> const cases{
+          {
+           {"a.cpp", "File a.cpp\n\n", "int a;\n", file_options{}, false, true},
+           {"a.cpp", "File a.cpp\n\n", "int a;\n", file_options{}, true, true},
+           {"a.cpp", "File a.cpp (first 2 lines)\n\n", "1\n2\n3\n", file_options{2}, false, true},
+           {"a.cpp", "File a.cpp\n\n", "a\nb\nc", file_options{std::nullopt, true, true}, true, true},
+           {"a.cpp", "File a.cpp\n\n", "a\nb\n", file_options{1, true, true}, false, false},
+           {"a.cpp", "File a.cpp\n\n", "x", file_options{}, false, false},
+           }
+        };
+        for (auto const& item : cases) {
+            file_attributes const attrs{
+              {"lines", "1-2"}
+            };
+            std::string got;
+            append_file_block(
+              got,
+              item.name,
+              item.header,
+              "cpp",
+              item.content,
+              item.opts,
+              attrs,
+              item.api_mode,
+              item.blank);
+            check_eq(
+              got,
+              reference(item.name, item.header, "cpp", item.content, item.opts, attrs, item.api_mode, item.blank),
+              "append_file_block matches render_file_block");
+        }
+    }
+
     void test_render_file_block_modes() {
         check_eq(fenced_file_body("cpp", "int a;\n"),
                  "```cpp\nint a;\n```\n",
@@ -256,6 +316,7 @@ int main() {
     test_argument_filtering();
     test_help_helpers();
     test_wrap_file_block();
+    test_append_file_block();
     test_render_file_block_modes();
 
     if (failures != 0) {

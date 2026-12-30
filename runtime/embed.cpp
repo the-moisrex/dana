@@ -280,6 +280,61 @@ namespace dana {
             return out;
         }
 
+        std::string_view trim_context_view(std::string_view content, std::optional<std::size_t> head_lines) {
+            if (!head_lines) {
+                return content;
+            }
+            std::size_t const limit = *head_lines == 0 ? 1 : *head_lines;
+            std::size_t       lines = 0;
+            std::size_t       pos   = 0;
+            while (pos < content.size() && lines < limit) {
+                pos = content.find('\n', pos);
+                if (pos == std::string_view::npos) {
+                    break;
+                }
+                ++pos;
+                ++lines;
+            }
+            return content.substr(0, pos);
+        }
+
+        void append_numbered_text(std::string& out, std::string_view text, bool const numbered) {
+            if (!numbered || text.empty()) {
+                out.append(text);
+                return;
+            }
+
+            bool const                    ends_with_newline = text.back() == '\n';
+            std::vector<std::string_view> lines;
+            std::size_t                   start = 0;
+            while (start < text.size()) {
+                std::size_t const end = text.find('\n', start);
+                if (end == std::string_view::npos) {
+                    lines.push_back(text.substr(start));
+                    break;
+                }
+                lines.push_back(text.substr(start, end - start));
+                start = end + 1;
+            }
+            if (lines.empty()) {
+                out.append(text);
+                return;
+            }
+
+            std::size_t const width = std::to_string(lines.size()).size();
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                std::string const number = std::to_string(i + 1);
+                out.append(width - number.size(), ' ');
+                out += number;
+                out += " | ";
+                out += lines[i];
+                out += '\n';
+            }
+            if (!ends_with_newline) {
+                out.pop_back();
+            }
+        }
+
         std::string render_tag(
           std::string_view       tag,
           std::string_view       name,
@@ -337,6 +392,39 @@ namespace dana {
       file_attributes const& attributes,
       bool const             api_mode) {
         return render_tag("file", name, header, body, attributes, api_mode);
+    }
+
+    void append_file_block(
+      std::string&           out,
+      std::string_view const name,
+      std::string_view const header,
+      std::string_view const lang,
+      std::string_view const content,
+      file_options const     opts,
+      file_attributes const& attributes,
+      bool const             api_mode,
+      bool const             blank_line_before_close) {
+        out += std::format("<file name=\"{}\"", escape_attribute(name));
+        if (api_mode) {
+            for (auto const& [key, value] : attributes) {
+                out += std::format(" {}=\"{}\"", key, escape_attribute(value));
+            }
+        }
+        out += ">\n";
+        if (!api_mode && !header.empty()) {
+            out.append(header);
+        }
+
+        out                            += "```";
+        out                            += lang;
+        out                            += '\n';
+        std::string_view const trimmed  = trim_context_view(content, opts.head_lines);
+        append_numbered_text(out, trimmed, opts.numbered);
+        bool const ends_with_newline = !trimmed.empty() && trimmed.back() == '\n';
+        if (blank_line_before_close || (!trimmed.empty() && !ends_with_newline)) {
+            out += '\n';
+        }
+        out += "```\n</file>\n\n";
     }
 
     std::string render_directory_block(

@@ -330,19 +330,24 @@ namespace dana::toolkit {
     }
 
     std::vector<code_diagnostic> syntax_diagnostics(std::filesystem::path const& path) {
-        auto const language = syntax::language_id_for_path(path.generic_string());
-        if (language == syntax::language_id::none) {
-            return {};
-        }
         auto content = read_file(path);
         if (content.empty()) {
             return {};
         }
-        auto doc = syntax::document::parse_owned(syntax::language_name(language), std::move(content));
+        return syntax_diagnostics(path.generic_string(), content);
+    }
+
+    std::vector<code_diagnostic> syntax_diagnostics(std::string_view path, std::string_view content) {
+        auto const language = syntax::language_id_for_path(path);
+        if (language == syntax::language_id::none || content.empty()) {
+            return {};
+        }
+        auto doc = syntax::document::parse_owned(syntax::language_name(language), std::string{content});
         if (!doc.has_value()) {
             return {};
         }
 
+        std::filesystem::path const diagnostic_path{path};
         std::vector<code_diagnostic> result;
         doc->for_each_error([&](syntax::syntax_error const& error) {
             std::string message = "syntax error";
@@ -351,7 +356,7 @@ namespace dana::toolkit {
                   error.node_type.empty() ? std::string("missing token") : std::format("missing {}", error.node_type);
             }
             result.push_back(code_diagnostic{
-              .path       = path,
+              .path       = diagnostic_path,
               .line       = static_cast<std::size_t>(error.start.row) + 1,
               .column     = static_cast<std::size_t>(error.start.column) + 1,
               .end_line   = static_cast<std::size_t>(error.end_point.row) + 1,
@@ -362,6 +367,36 @@ namespace dana::toolkit {
             });
         });
         return result;
+    }
+
+    std::vector<code_diagnostic>
+    introduced_syntax_errors(std::string_view path, std::string_view before, std::string_view after) {
+        auto const before_errors = syntax_diagnostics(path, before);
+        auto       after_errors  = syntax_diagnostics(path, after);
+        if (after_errors.size() <= before_errors.size()) {
+            return {};
+        }
+        return after_errors;
+    }
+
+    std::string format_syntax_diagnostics(std::span<code_diagnostic const> diagnostics, std::size_t limit) {
+        std::string out;
+        auto const  count = std::min(diagnostics.size(), limit);
+        for (std::size_t index = 0; index < count; ++index) {
+            auto const& diagnostic = diagnostics[index];
+            out += diagnostic.path.generic_string();
+            out += ':';
+            out += std::to_string(diagnostic.line);
+            out += ':';
+            out += std::to_string(diagnostic.column);
+            out += ": ";
+            out += diagnostic.message;
+            out += '\n';
+        }
+        if (diagnostics.size() > count) {
+            out += std::format("... and {} more\n", diagnostics.size() - count);
+        }
+        return out;
     }
 
 } // namespace dana::toolkit

@@ -54,6 +54,13 @@ namespace dana::agents {
         agent_mode  mode           = agent_mode::ai;
     };
 
+    // The agent selected by a prompt name: an explicit agent wins, then the
+    // terminal's active agent, then the mode default (`plain` for chat, `build`
+    // for ai).
+    [[nodiscard]] std::string_view select_agent(agent_prompt_name const& parsed);
+
+    // Parse the standard flags for a single-provider agent node. Nodes call
+    // this themselves; the dispatcher only selects the node.
     [[nodiscard]] agent_flags parse_agent_flags();
 
     // The provider that talked most recently (this terminal, or globally).

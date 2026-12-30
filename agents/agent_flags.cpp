@@ -78,6 +78,16 @@ namespace dana::agents {
         return value;
     }
 
+    std::string_view select_agent(agent_prompt_name const& parsed) {
+        if (parsed.agent_explicit) {
+            return parsed.agent;
+        }
+        if (context.scope() != nullptr && !context.scope()->active_agent.empty()) {
+            return context.scope()->active_agent;
+        }
+        return parsed.mode == agent_mode::chat ? "plain" : "build";
+    }
+
     agent_flags parse_agent_flags() {
         auto const  parsed = parse_agent_prompt(context.name());
         agent_flags flags;
@@ -200,18 +210,10 @@ namespace dana::agents {
             return arg == "-m" || arg == "--model" || arg.starts_with("--model=");
         });
 
-        if (flags.agent.empty()) {
-            flags.agent_explicit = parsed.agent_explicit;
-            if (parsed.agent_explicit) {
-                flags.agent = std::string(parsed.agent);
-                if (context.scope() != nullptr) {
-                    context.scope()->active_agent = flags.agent;
-                }
-            } else if (context.scope() != nullptr && !context.scope()->active_agent.empty()) {
-                flags.agent = context.scope()->active_agent;
-            } else {
-                flags.agent = parsed.mode == agent_mode::chat ? "plain" : "build";
-            }
+        flags.agent_explicit = parsed.agent_explicit;
+        flags.agent          = std::string(select_agent(parsed));
+        if (flags.agent_explicit && context.scope() != nullptr) {
+            context.scope()->active_agent = flags.agent;
         }
 
         // Resolve a providerless `.chat.<agent>` / `.ai.<agent>` from the chain

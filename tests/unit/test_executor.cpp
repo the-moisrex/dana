@@ -310,6 +310,43 @@ namespace {
         check(!ok(rejected), "patch: missing context is rejected");
         check(rejected.status == tool_status::invalid_arguments, "patch: typed argument error");
 
+        auto const cpp = dir / "broken.cpp";
+        std::ofstream(cpp) << "int helper() {\n    return 1;\n}\n";
+        std::string const invalid_diff =
+          "--- a/" + cpp.string() + "\n+++ b/" + cpp.string() +
+          "\n@@ -1,3 +1,3 @@\n int helper() {\n-    return 1;\n+    return 1\n }\n";
+        auto const invalid_call = tool_call::call{
+          .name  = "patch",
+          .input = {{"patchText", invalid_diff}},
+          .block = {},
+        };
+        auto const syntax_rejected = ctx.with_context([&] {
+            return execute_tool(invalid_call, ctx.context(), opts);
+        });
+        check(!ok(syntax_rejected), "patch: syntax-breaking patch is rejected");
+        check(syntax_rejected.status == tool_status::invalid_arguments, "patch: syntax error is a typed error");
+        {
+            std::ifstream     input(cpp);
+            std::string const content((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            check(content == "int helper() {\n    return 1;\n}\n",
+                  "patch: rejected syntax edit leaves the file unchanged");
+        }
+
+        auto const allowed_call = tool_call::call{
+          .name  = "patch",
+          .input = {{"patchText", invalid_diff}, {"allowSyntaxErrors", true}},
+          .block = {},
+        };
+        auto const syntax_allowed = ctx.with_context([&] {
+            return execute_tool(allowed_call, ctx.context(), opts);
+        });
+        check(ok(syntax_allowed), "patch: allowSyntaxErrors permits the patch");
+        {
+            std::ifstream     input(cpp);
+            std::string const content((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            check(content == "int helper() {\n    return 1\n}\n", "patch: opt-out writes the change");
+        }
+
         std::filesystem::remove_all(dir, ec);
     }
 

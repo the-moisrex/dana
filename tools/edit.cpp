@@ -11,6 +11,8 @@
 #include "../runtime/tool_call.hpp"
 #include "../runtime/tool_descriptor.hpp"
 #include "../runtime/tool_hooks.hpp"
+#include "../syntax/symbols.hpp"
+#include "../toolkit/code_intel.hpp"
 #include "core/strings.hpp"
 
 #include <algorithm>
@@ -1058,10 +1060,12 @@ namespace dana {
         std::optional<std::string> new_file;
         std::optional<std::size_t> line_number;
         std::optional<std::size_t> end_number;
+        std::optional<std::string> symbol_name;
         std::optional<std::string> expect_text;
         bool                       replace_all{};
         bool                       dry_run{};
         bool                       show_diff{};
+        bool                       allow_syntax_errors{};
         bool                       path_set{};
         // Reported back to the model so line-mode edits in the same batch stay valid.
         std::optional<std::size_t> applied_line_start;
@@ -1129,6 +1133,14 @@ namespace dana {
                 i          += 2;
                 continue;
             }
+            if (arg == "--symbol") {
+                if (i + 1 >= context.args().size()) [[unlikely]] {
+                    throw usage_error{"--symbol requires a name.\n"};
+                }
+                symbol_name  = std::string{context.args()[i + 1]};
+                i           += 2;
+                continue;
+            }
             if (arg == "--expect") {
                 if (i + 1 >= context.args().size()) [[unlikely]] {
                     throw usage_error{"--expect requires a value.\n"};
@@ -1152,6 +1164,11 @@ namespace dana {
                 ++i;
                 continue;
             }
+            if (arg == "--allow-syntax-errors") {
+                allow_syntax_errors = true;
+                ++i;
+                continue;
+            }
             if (arg.size() > 1 && arg.front() == '-') [[unlikely]] {
                 throw usage_error{"Unknown option: " + std::string{arg} + "\n"};
             }
@@ -1167,7 +1184,20 @@ namespace dana {
         if (!path_set) [[unlikely]] {
             throw usage_error{"Missing <path>.\n"};
         }
-        if (line_number) {
+        if (symbol_name) {
+            if (line_number || end_number) [[unlikely]] {
+                throw usage_error{"--symbol and --line/--end are mutually exclusive.\n"};
+            }
+            if (old_string || old_file) [[unlikely]] {
+                throw usage_error{"--symbol and --old/--old-file are mutually exclusive.\n"};
+            }
+            if (expect_text) [[unlikely]] {
+                throw usage_error{"--expect requires --line.\n"};
+            }
+            if (replace_all) [[unlikely]] {
+                throw usage_error{"--all cannot be combined with --symbol.\n"};
+            }
+        } else if (line_number) {
             if (old_string || old_file) [[unlikely]] {
                 throw usage_error{"--line and --old/--old-file are mutually exclusive.\n"};
             }
@@ -1225,7 +1255,7 @@ namespace dana {
         auto const new_text = read_arg(new_string, new_file, "new");
 
         std::string old_text;
-        if (!line_number) {
+        if (!line_number && !symbol_name) {
             old_text = read_arg(old_string, old_file, "old");
             if (old_text.empty()) [[unlikely]] {
                 throw usage_error{"oldString must not be empty; provide a non-empty anchor.\n"};
@@ -1246,7 +1276,56 @@ namespace dana {
         std::size_t replacements = 1;
         bool        endings_only = false;
 
-        if (line_number) {
+        if (symbol_name) {
+            auto const language = syntax::language_id_for_path(path);
+            if (language == syntax::language_id::none) {
+                throw soft_error{"edit: --symbol is not supported for " + path + "\n"};
+            }
+            auto doc = syntax::document::parse(syntax::language_name(language), source);
+            if (!doc.has_value()) [[unlikely]] {
+                throw soft_error{"edit: could not parse " + path + "\n"};
+            }
+
+            std::vector<syntax::symbol> matches;
+            auto const                  wanted = std::string_view{*symbol_name};
+            syntax::for_each_symbol(*doc, [&](syntax::symbol const& sym) {
+                if (sym.name(source) == wanted) {
+                    matches.push_back(sym);
+                }
+            });
+            if (matches.empty()) [[unlikely]] {
+                throw soft_error{"edit: symbol not found in " + path + ": " + *symbol_name + "\n"};
+            }
+            if (matches.size() > 1) [[unlikely]] {
+                std::string where;
+                for (auto const& match : matches) {
+                    if (!where.empty()) {
+                        where += ", ";
+                    }
+                    where += std::to_string(match.start_line);
+                }
+                throw soft_error{"edit: symbol '" + *symbol_name + "' is ambiguous in " + path + " (lines " + where +
+                                 "); use --line or --old\n"};
+            }
+
+            auto const&       sym      = matches.front();
+            auto const        begin    = static_cast<std::size_t>(sym.start_byte);
+            auto const        end      = static_cast<std::size_t>(sym.end_byte);
+            auto const        region   = std::string_view{source}.substr(begin, end - begin);
+            auto const        file_end = line_ending(source, lf_only);
+            std::string const replacement =
+              with_region_endings(region, normalize_newlines(new_text), line_ending(region, file_end));
+
+            replaced = std::string{source};
+            replaced.replace(begin, end - begin, replacement);
+            if (replaced == source) {
+                co_yield "No change: the edit leaves " + path + " unchanged.\n";
+                context.set_no_clipboard(true);
+                co_return;
+            }
+            first_match_line = sym.start_line;
+            replacements     = 1;
+        } else if (line_number) {
             // Line mode: replace a 1-based line range without repeating its text.
             // The model read the file with numbered lines, so it can name the lines
             // it wants to change and send only the replacement.
@@ -1404,6 +1483,15 @@ namespace dana {
             replacements = matches.size();
         }
 
+        if (!allow_syntax_errors) {
+            auto const errors = toolkit::introduced_syntax_errors(path, source, replaced);
+            if (!errors.empty()) {
+                throw soft_error{"edit: syntax error(s) introduced in " + path + ":\n" +
+                                 toolkit::format_syntax_diagnostics(errors) +
+                                 "Pass --allow-syntax-errors to write anyway.\n"};
+            }
+        }
+
         std::string diff;
         if (show_diff) {
             diff = unified_diff(path, source, replaced);
@@ -1449,13 +1537,14 @@ namespace dana {
 
     static std::string render_help_edit() {
         std::string out;
-        out += file_usage_help("edit", "[--old <text> | --line N [--end M]] --new <text> [--all] [--diff] [--dry-run]");
+        out += file_usage_help("edit", "[--old <text> | --line N [--end M] | --symbol NAME] --new <text> [--all] [--diff] [--dry-run]");
         out += R"EOF(
 Find text in a file and replace it. The file is edited in place.
 
-Two ways to name the region:
+Three ways to name the region:
 
   --old <text>             Replace exact text (the default).
+  --symbol NAME            Replace the full declaration of a symbol in the file.
   --line N [--end M]       Replace lines N..M (1-based, inclusive; M defaults to N)
                            without repeating their content. `read` numbers every
                            line, so use those numbers. --expect <text> optionally
@@ -1474,6 +1563,7 @@ occurrence is replaced. --all cannot be combined with --line.
 
 Options:
   --old <text>             The text to find (must not be empty).
+  --symbol NAME            Replace the full declaration of a symbol in the file.
   --line N                 Replace line N (1-based) instead of matching text.
   --end M                  Last line of the --line range (default: N).
   --expect <text>          With --line: require the region to start with this.
@@ -1483,6 +1573,7 @@ Options:
   --all, --replace-all     Replace every occurrence, not just a unique one.
   --diff                   Also print a unified diff of the change.
   --dry-run                Scan and report, but do not write the file.
+  --allow-syntax-errors    Write even when the edit introduces syntax errors.
 )EOF";
         out += file_options_help("the scan region (--input-head limits how many lines are searched)");
         return out;
@@ -1495,7 +1586,9 @@ Options:
                    "- Use `edit` for a targeted change and `write` to create or replace a whole file.\n"
                    "- `read` numbers every line. To change a few lines, call `edit` with `line`/`end`\n"
                    "  and `new` (plus optional `expect`) instead of repeating the old text.\n"
-                   "- `edit` also accepts exact `old`/`new` text; `--all` replaces every occurrence.\n";
+                   "- `edit` also accepts exact `old`/`new` text; `--all` replaces every occurrence.\n"
+                   "- Edits that introduce syntax errors are rejected by default; use\n"
+                   "  `--allow-syntax-errors` only for intentional intermediate edits.\n";
         }
 
         // A line-mode edit without `expect`/`old` is only safe when the file was
@@ -1530,7 +1623,7 @@ Options:
         std::string edit_title(tool_title_context const& ctx) {
             auto const operand = first_title_operand(
               ctx.args,
-              {"--old", "--new", "--line", "--end", "--expect", "--old-file", "--new-file", "--input-head", "--head"});
+              {"--old", "--new", "--symbol", "--line", "--end", "--expect", "--old-file", "--new-file", "--input-head", "--head"});
             if (!operand.empty()) {
                 return "Edit " + title_basename(operand);
             }
@@ -1553,6 +1646,7 @@ Options:
       .input             = schema::make_input(
         {
           schema::str_flag("old", "The exact text to find (must not be empty).", "TEXT"),
+          schema::str_flag("symbol", "Replace the full declaration of this symbol by name.", "NAME"),
           schema::int_flag("line", "Replace this 1-based line instead of matching text."),
           schema::int_flag("end", "Last line of the `line` range (default: `line`)."),
           schema::str_flag("expect", "With `line`: require the region to start with this text.", "TEXT"),
@@ -1562,6 +1656,7 @@ Options:
           schema::bool_flag("all", "Replace every occurrence, not just a unique one."),
           schema::bool_flag("diff", "Also print a unified diff of the change."),
           schema::bool_flag("dry-run", "Scan and report, but do not write the file."),
+          schema::bool_flag("allow-syntax-errors", "Write even when the edit introduces syntax errors."),
           schema::int_flag("input-head", "Only search the first N lines."),
         },
         {schema::argument("path", "The file to edit.", true)}),

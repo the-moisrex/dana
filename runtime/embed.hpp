@@ -84,6 +84,21 @@ namespace dana {
       file_attributes const& attributes = {},
       bool                   api_mode   = false);
 
+    // Append the same block as render_file_block(name, header,
+    // fenced_file_body(lang, number_lines(trim_context(content, opts.head_lines),
+    // opts.numbered), blank_line_before_close), attributes, api_mode) directly to
+    // `out`, avoiding the intermediate full-size strings.
+    void append_file_block(
+      std::string&           out,
+      std::string_view       name,
+      std::string_view       header,
+      std::string_view       lang,
+      std::string_view       content,
+      file_options           opts,
+      file_attributes const& attributes,
+      bool                   api_mode,
+      bool                   blank_line_before_close = false);
+
     // The same delimiter for a directory listing (<directory ...>).
     std::string render_directory_block(
       std::string_view       name,

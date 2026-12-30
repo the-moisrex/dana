@@ -93,6 +93,26 @@ chmod +x "$stub/fzf"
 out=$(PATH="$stub:$PATH" "$prompt" .files 2>/dev/null)
 check "picker skipped without a tty" 0 "$(test -e "$marker" && echo 1 || echo 0)"
 
+# Directory arguments in a Git repository select only tracked files by default;
+# `+all` opts into walking untracked/ignored files and skips binary content.
+printf 'untracked\n' > untracked.txt
+printf 'ignored.log\n' > .gitignore
+printf 'ignored\n' > ignored.log
+mkdir -p build
+printf 'int generated;\n' > build/gen.cpp
+printf '\0binary\n' > bin.dat
+
+out=$("$prompt" .files . 2>/dev/null)
+check "tracked dir: File count" 4 "$(printf '%s\n' "$out" | grep -c '^File')"
+check "tracked dir: drops untracked" 0 "$(printf '%s\n' "$out" | grep -c 'untracked[.]txt')"
+check "tracked dir: drops ignored" 0 "$(printf '%s\n' "$out" | grep -c 'ignored[.]log')"
+
+out=$("$prompt" .files . +all 2>/dev/null)
+check "+all dir: keeps untracked" 1 "$(printf '%s\n' "$out" | grep -c '^File untracked[.]txt$')"
+check "+all dir: keeps ignored" 1 "$(printf '%s\n' "$out" | grep -c '^File ignored[.]log$')"
+check "+all dir: walks build" 1 "$(printf '%s\n' "$out" | grep -c '^File build/gen[.]cpp$')"
+check "+all dir: skips binary" 0 "$(printf '%s\n' "$out" | grep -c 'bin[.]dat')"
+
 rm -rf "$stub"
 if [ "$fail" -ne 0 ]; then
     exit 1

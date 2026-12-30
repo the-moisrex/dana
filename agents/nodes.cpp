@@ -1,28 +1,29 @@
 #include "nodes.hpp"
 
+#include "../runtime/basic_context.hpp"
 #include "../runtime/co_task.hpp"
 #include "../runtime/errors.hpp"
 #include "agent_flags.hpp"
+#include "naming.hpp"
 
 #include <array>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 
 namespace dana::agents {
 
     node_task dispatch_agent_node() {
-        auto flags = parse_agent_flags();
-        co_await invoke_agent_node(std::move(flags));
+        auto const parsed = parse_agent_prompt(context.name());
+        co_await invoke_agent_node(select_agent(parsed));
     }
 
-    node_task invoke_agent_node(agent_flags flags) {
-        auto const* const info = find_agent_node(flags.agent);
+    node_task invoke_agent_node(std::string_view const agent) {
+        auto const* const info = find_agent_node(agent);
         if (info == nullptr) {
-            throw usage_error{"ai.agent: unknown agent '" + flags.agent + "'\n"};
+            throw usage_error{"ai.agent: unknown agent '" + std::string(agent) + "'\n"};
         }
-        co_await info->fn(std::move(flags));
+        co_await info->fn();
     }
 
     std::span<agent_node_info const> agent_nodes() noexcept {

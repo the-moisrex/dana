@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -75,5 +76,19 @@ namespace dana::toolkit {
 
     // Tree-sitter ERROR/MISSING nodes for one file.
     [[nodiscard]] std::vector<code_diagnostic> syntax_diagnostics(std::filesystem::path const& path);
+
+    // The same diagnostics for already-loaded content, without touching disk.
+    [[nodiscard]] std::vector<code_diagnostic>
+    syntax_diagnostics(std::string_view path, std::string_view content);
+
+    // Diagnostics introduced by replacing `before` with `after`. Empty when the
+    // language is unsupported or the edit does not increase the error count, so
+    // edits to an already-invalid file are not blocked unnecessarily.
+    [[nodiscard]] std::vector<code_diagnostic>
+    introduced_syntax_errors(std::string_view path, std::string_view before, std::string_view after);
+
+    // Compact `path:line:column: message` rendering, capped at `limit` entries.
+    [[nodiscard]] std::string format_syntax_diagnostics(std::span<code_diagnostic const> diagnostics,
+                                                        std::size_t                    limit = 10);
 
 } // namespace dana::toolkit
