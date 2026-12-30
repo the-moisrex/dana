@@ -218,12 +218,23 @@ namespace dana::tui {
                 return result;
             }
             if (kind == "box" || kind == "output_box") {
-                auto const children    = data.find("children");
-                int const  child_width = kind == "output_box" && width >= 8 ? std::max(1, width - 4) : width;
+                auto const children     = data.find("children");
+                bool const has_children = children != data.end() && children->is_array() && !children->empty();
+                if (kind == "output_box" && !has_children) {
+                    return render_output_panel(
+                      json_text(data, "text"),
+                      width,
+                      ui_theme,
+                      agent,
+                      expanded,
+                      data.value("plain", false),
+                      data.value("folded", false));
+                }
+                int const child_width = kind == "output_box" && width >= 8 ? std::max(1, width - 4) : width;
                 std::vector<styled_line> content;
                 bool                     child_foldable = false;
                 std::size_t              child_header   = 0;
-                if (children != data.end() && children->is_array()) {
+                if (has_children) {
                     for (auto const& child : *children) {
                         auto rendered = render_component_node(child, child_width, ui_theme, agent, expanded, inset);
                         std::size_t const begin = content.size();
@@ -235,26 +246,44 @@ namespace dana::tui {
                             child_header   = begin + rendered.fold_header_lines;
                         }
                     }
-                }
-                if (content.empty()) {
+                } else {
                     auto const text = json_text(data, "text");
                     for (auto const& raw : split_newlines(text)) {
                         content.push_back(detail::make_line(raw, ui_theme.base()));
                     }
                 }
+                bool const folded = data.value("folded", false);
                 if (kind == "box") {
+                    if (folded && !expanded && content.size() > 3) {
+                        std::size_t const hidden = content.size() - 3;
+                        content.resize(3);
+                        content.push_back(
+                          detail::make_line("… " + std::to_string(hidden) + " more line(s) · click to expand",
+                                            ui_theme.dim()));
+                        child_foldable = true;
+                        child_header   = content.size();
+                    }
                     result.lines             = std::move(content);
                     result.foldable          = child_foldable;
                     result.fold_header_lines = child_header;
                     return result;
                 }
-                int const margin                    = width >= 8 ? 2 : 0;
-                int const box_width                 = std::max(1, width - margin * 2);
-                theme     output_theme              = ui_theme;
-                output_theme.bg                     = ui_theme.surface;
-                output_theme.code_bg                = ui_theme.surface;
-                style const              output_bg  = output_theme.base();
-                style const              output_bar = output_theme.base().with_fg(detail::agent_color_for(agent));
+                int const margin       = width >= 8 ? 2 : 0;
+                int const box_width    = std::max(1, width - margin * 2);
+                theme     output_theme = ui_theme;
+                output_theme.bg        = ui_theme.surface;
+                output_theme.code_bg   = ui_theme.surface;
+                style const output_bg  = output_theme.base();
+                style const output_bar = output_theme.base().with_fg(detail::agent_color_for(agent));
+                if (folded && !expanded && content.size() > 3) {
+                    std::size_t const hidden = content.size() - 3;
+                    content.resize(3);
+                    content.push_back(
+                      detail::make_line("… " + std::to_string(hidden) + " more line(s) · click to expand",
+                                        ui_theme.dim()));
+                    child_foldable = true;
+                    child_header   = content.size();
+                }
                 std::vector<styled_line> block;
                 detail::push_block(
                   block,

@@ -3047,6 +3047,139 @@ namespace {
         check(background() == make_theme("midnight").bg, "Esc restores the previous theme");
     }
 
+    void test_component_streaming_merges_by_id() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update thought;
+        thought.kind           = "component";
+        thought.component_kind = "thinking";
+        thought.component_id   = "t1";
+        thought.component_data = nlohmann::json{
+          {"text", "secret "}
+        };
+        thought.component_append = true;
+        ui.on_update(thought);
+        thought.component_data = nlohmann::json{
+          {"text", "reasoning\n"}
+        };
+        ui.on_update(thought);
+
+        std::string text = render_text(ui);
+        check(text.find("thinking") != std::string::npos, "a thinking component shows its header");
+        check(text.find("secret reasoning") == std::string::npos, "collapsed thinking hides its streamed body");
+
+        ui.handle_key(ctrl(U'e'));
+        text = render_text(ui);
+        check(text.find("secret reasoning") != std::string::npos, "expanded thinking shows merged chunks");
+
+        acp::update cli_update;
+        cli_update.kind           = "component";
+        cli_update.component_kind = "cli";
+        cli_update.component_id   = "c1";
+        cli_update.component_data = nlohmann::json{
+          { "text", "line one\n"},
+          {"plain",         true}
+        };
+        cli_update.component_append = true;
+        ui.on_update(cli_update);
+        cli_update.component_data = nlohmann::json{
+          { "text", "line two\n"},
+          {"plain",         true}
+        };
+        ui.on_update(cli_update);
+        cli_update.component_data = nlohmann::json{
+          {  "text",   ""},
+          { "plain", true},
+          {"folded", true}
+        };
+        ui.on_update(cli_update);
+
+        text = render_text(ui);
+        check(text.find("line one") != std::string::npos, "a cli component shows its first chunk");
+        check(text.find("line two") != std::string::npos, "a cli component appends later chunks by id");
+    }
+
+    void test_component_box_and_output_box_render() {
+        terminal_session term;
+        term.set_size(100, 30);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update box_update;
+        box_update.kind           = "component";
+        box_update.component_kind = "box";
+        box_update.component_data = nlohmann::json{
+          {     "dir","vertical"                      },
+          {   "title",     "Root"},
+          {"children",
+           nlohmann::json::array({
+           nlohmann::json{
+           {"kind", "markdown"},
+           {"component", nlohmann::json{{"text", "nested **markdown**"}}},
+           },
+           nlohmann::json{
+           {"kind", "alert"},
+           {"component", nlohmann::json{{"level", "warning"}, {"title", "Heads up"}, {"body", "Body text"}}},
+           },
+           })                    },
+        };
+        ui.on_update(box_update);
+
+        std::string text = render_text(ui);
+        check(text.find("nested markdown") != std::string::npos, "a box renders nested markdown children");
+        check(text.find("Heads up") != std::string::npos, "a box renders nested alert titles");
+        check(text.find("Body text") != std::string::npos, "a box renders nested alert bodies");
+
+        acp::update output;
+        output.kind           = "component";
+        output.component_kind = "output_box";
+        output.component_id   = "o1";
+        output.component_data = nlohmann::json{
+          { "text", "row 1\nrow 2\nrow 3\nrow 4\nrow 5\nrow 6\nrow 7\nrow 8\nrow 9\nrow 10\n"},
+          {"plain",                                                                      true}
+        };
+        output.component_append = true;
+        ui.on_update(output);
+        output.component_data = nlohmann::json{
+          {  "text",   ""},
+          { "plain", true},
+          {"folded", true}
+        };
+        ui.on_update(output);
+
+        text = render_text(ui);
+        check(text.find("row 1") != std::string::npos, "an output_box shows its streamed content");
+        check(text.find("more line(s)") != std::string::npos, "a folded output_box collapses to a preview");
+    }
+
+    void test_input_component_renders() {
+        terminal_session term;
+        term.set_size(80, 24);
+        acp::client client;
+        app_options options;
+        options.cwd = "/tmp";
+
+        app         ui(term, client, options);
+        acp::update input;
+        input.kind           = "component";
+        input.component_kind = "input";
+        input.component_data = nlohmann::json{
+          {       "text", "hello input"},
+          {"placeholder",   "type here"}
+        };
+        ui.on_update(input);
+
+        std::string const text = render_text(ui);
+        check(text.find("hello input") != std::string::npos, "an input component renders its text");
+    }
+
 } // namespace
 
 int main() {
@@ -3072,6 +3205,9 @@ int main() {
     test_numbered_listing_keeps_line_breaks();
     test_thought_folds_and_ctrl_e_toggles();
     test_clicking_a_thought_header_expands_it();
+    test_component_streaming_merges_by_id();
+    test_component_box_and_output_box_render();
+    test_input_component_renders();
     test_tool_detail_folds();
     test_read_file_output_folds_its_body();
     test_file_tags_are_hidden_and_fences_bracket_the_code();

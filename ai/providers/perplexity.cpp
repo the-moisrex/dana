@@ -552,6 +552,15 @@ namespace dana::ai {
                 sink(ai::error(message));
                 return;
             }
+            json const upsell = object_or_empty(event, "upsell_information");
+            if (string_value(upsell, "name") == "fraud_authwall_upsell") {
+                error_ =
+                  "Perplexity treated the request as signed out (fraud authwall); "
+                  "make sure you are logged in to www.perplexity.ai";
+                done_ = true;
+                sink(ai::error(error_));
+                return;
+            }
             if (std::string value = string_value(event, "backend_uuid"); !value.empty()) {
                 backend_uuid = std::move(value);
             }
@@ -745,6 +754,84 @@ namespace dana::ai {
                     {      "Origin",       info_.origin},
                     {     "Referer", info_.origin + "/"},
                 });
+                // Perplexity's account-scoped session cookie (`__Secure-pplx.session.<uuid>`)
+                // is not enough on its own: the backend silently treats the request as
+                // anonymous unless the legacy `__Secure-next-auth.session-token` cookie is
+                // also present (and, for multi-account browsers, `x-pplx-account` names the
+                // active account). Synthesize both from the active account's cookie.
+                std::string active_account;
+                if (auto const value = session::cookie_value(match, "__Host-pplx-last-active-account");
+                    value && !value->empty())
+                {
+                    active_account = *value;
+                }
+                if (active_account.empty()) {
+                    if (auto const value = session::storage_value(match, {"pplx-last-active-account"});
+                        value && !value->empty())
+                    {
+                        active_account = *value;
+                    }
+                }
+
+                constexpr std::string_view kSessionPrefix = "__Secure-pplx.session.";
+                std::string                session_value;
+                std::string                session_account;
+                if (match.cookies.is_array()) {
+                    for (auto const& cookie : match.cookies) {
+                        if (!cookie.is_object()) {
+                            continue;
+                        }
+                        std::string const name = cookie.value("name", std::string{});
+                        if (!name.starts_with(kSessionPrefix)) {
+                            continue;
+                        }
+                        std::string const value = cookie.value("value", std::string{});
+                        if (value.empty()) {
+                            continue;
+                        }
+                        std::string const account = name.substr(kSessionPrefix.size());
+                        if (!active_account.empty() && account == active_account) {
+                            session_value   = value;
+                            session_account = account;
+                            break;
+                        }
+                        if (session_value.empty()) {
+                            session_value   = value;
+                            session_account = account;
+                        }
+                    }
+                }
+
+                if (!session_value.empty()) {
+                    bool has_legacy = false;
+                    for (auto const& header : headers) {
+                        if (header.first == "Cookie" && header.second.contains("__Secure-next-auth.session-token=")) {
+                            has_legacy = true;
+                        }
+                    }
+                    if (!has_legacy) {
+                        bool appended = false;
+                        for (auto& header : headers) {
+                            if (header.first == "Cookie") {
+                                if (!header.second.empty()) {
+                                    header.second += "; ";
+                                }
+                                header.second += "__Secure-next-auth.session-token=" + session_value;
+                                appended       = true;
+                                break;
+                            }
+                        }
+                        if (!appended) {
+                            headers.emplace_back("Cookie", "__Secure-next-auth.session-token=" + session_value);
+                        }
+                    }
+                }
+
+                std::string const account = !session_account.empty() ? session_account : active_account;
+                if (!account.empty()) {
+                    set_header(headers, "x-pplx-account", account);
+                }
+
                 auto const token = session::storage_value(match, {"accessToken", "access_token", "userToken"});
                 bool       has_authorization = false;
                 for (auto const& header : headers) {

@@ -108,8 +108,12 @@ namespace dana::tui {
                     }
                     if (append) {
                         auto& target = existing.component["component"];
-                        if (data.contains("text") && data["text"].is_string()) {
-                            target["text"] = target.value("text", std::string{}) + data["text"].get<std::string>();
+                        for (auto const& [key, value] : data.items()) {
+                            if (key == "text" && value.is_string()) {
+                                target["text"] = target.value("text", std::string{}) + value.get<std::string>();
+                            } else {
+                                target[key] = value;
+                            }
                         }
                         if (node.contains("actions")) {
                             existing.component["actions"] = node["actions"];

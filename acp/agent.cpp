@@ -260,13 +260,16 @@ namespace dana::acp {
             }
 
             void emit_component(ui::wire_component const& component) override {
-                // Persist the display data without the action tokens: a reloaded
-                // component is display-only.
-                record.timeline.push_back(json{
-                  {     "kind",    "component"},
-                  {"component", component.kind},
-                  {     "data", component.data},
-                });
+                // UI-only components have no text echo, so persist them directly.
+                // Data components already reach the timeline as output_box/cli
+                // text; persisting both would duplicate them on reload.
+                if (component.ui_only) {
+                    record.timeline.push_back(json{
+                      {     "kind",    "component"},
+                      {"component", component.kind},
+                      {     "data", component.data},
+                    });
+                }
                 if (connection != nullptr) {
                     connection->write(
                       session_update(record.id,
@@ -847,13 +850,14 @@ namespace dana::acp {
                         handler(payload);
                     } catch (std::exception const& failure) {
                         session.emit_component(ui::wire_component{
-                          .kind = "alert",
+                          .kind = "notification",
                           .data =
                             json{
                                  {"level", "error"},
                                  {"title", "Action failed"},
                                  {"body", failure.what()},
                                  },
+                          .ui_only = true,
                         });
                     }
                 }
@@ -1860,23 +1864,17 @@ namespace dana::acp {
                     if (step_folded) {
                         folded_sent = true;
                     }
-                    if (plain_output) {
-                        json data{
-                          { "text", std::string(piece)},
-                          {"plain",               true},
-                        };
-                        if (step_folded) {
-                            data["folded"] = true;
-                        }
-                        m_connection.write(
-                          session_update(session.record.id,
-                                         component_update("cli", data, json::object(), output_id, true)));
-                        timeline_component_append(session, "cli", output_id, data);
-                    } else {
-                        m_connection.write(
-                          session_update(session.record.id,
-                                         chain_output_update(piece, plain_output, output_id, step_folded)));
+                    json data{
+                      { "text", std::string(piece)},
+                      {"plain",       plain_output},
+                    };
+                    if (step_folded) {
+                        data["folded"] = true;
                     }
+                    auto const kind = plain_output ? "cli" : "output_box";
+                    m_connection.write(
+                      session_update(session.record.id, component_update(kind, data, json::object(), output_id, true)));
+                    timeline_component_append(session, kind, output_id, data);
                 };
 
                 auto const on_stdout = [&](std::string_view chunk) {
@@ -1992,20 +1990,16 @@ namespace dana::acp {
                                 step_folded = step_folded || payload.folded;
                                 if (step_folded && stream_chain_output && output_started && !folded_sent) {
                                     folded_sent = true;
-                                    if (plain_output) {
-                                        json data{
-                                          {  "text",   ""},
-                                          {"folded", true}
-                                        };
-                                        m_connection.write(session_update(
-                                          session.record.id,
-                                          component_update("cli", data, json::object(), output_id, true)));
-                                        timeline_component_append(session, "cli", output_id, data);
-                                    } else {
-                                        m_connection.write(
-                                          session_update(session.record.id,
-                                                         chain_output_update({}, plain_output, output_id, true)));
-                                    }
+                                    json data{
+                                      {  "text",           ""},
+                                      {"folded",         true},
+                                      { "plain", plain_output},
+                                    };
+                                    auto const kind = plain_output ? "cli" : "output_box";
+                                    m_connection.write(
+                                      session_update(session.record.id,
+                                                     component_update(kind, data, json::object(), output_id, true)));
+                                    timeline_component_append(session, kind, output_id, data);
                                 }
                             }
                         },
@@ -2111,20 +2105,16 @@ namespace dana::acp {
                     } else {
                         if (stream_chain_output && output_started && step_folded && !folded_sent) {
                             folded_sent = true;
-                            if (plain_output) {
-                                json data{
-                                  {  "text",   ""},
-                                  {"folded", true}
-                                };
-                                m_connection.write(
-                                  session_update(session.record.id,
-                                                 component_update("cli", data, json::object(), output_id, true)));
-                                timeline_component_append(session, "cli", output_id, data);
-                            } else {
-                                m_connection.write(
-                                  session_update(session.record.id,
-                                                 chain_output_update({}, plain_output, output_id, true)));
-                            }
+                            json data{
+                              {  "text",           ""},
+                              {"folded",         true},
+                              { "plain", plain_output},
+                            };
+                            auto const kind = plain_output ? "cli" : "output_box";
+                            m_connection.write(
+                              session_update(session.record.id,
+                                             component_update(kind, data, json::object(), output_id, true)));
+                            timeline_component_append(session, kind, output_id, data);
                         }
                         m_connection.write(session_update(
                           session.record.id,

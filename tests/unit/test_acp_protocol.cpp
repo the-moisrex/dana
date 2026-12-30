@@ -222,6 +222,18 @@ namespace {
         })
                  .contains("actions"),
               "a component update without actions omits the map");
+        check(!component.contains("id") && !component.contains("append"),
+              "a non-streaming component update omits id and append");
+        auto const streamed = component_update(
+          "cli",
+          nlohmann::json{
+            {"text", "out"}
+        },
+          nlohmann::json::object(),
+          "c1",
+          true);
+        check(streamed.value("id", "") == "c1", "a streaming component update carries its id");
+        check(streamed.value("append", false), "a streaming component update can append");
 
         auto const action = action_notification(
           "s1",

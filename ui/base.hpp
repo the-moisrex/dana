@@ -152,6 +152,12 @@ namespace dana::ui {
     template <class T>
     concept component = std::is_aggregate_v<std::remove_cvref_t<T>>;
 
+    // Components that exist only for the interactive UI and should not be
+    // echoed as plain text when a rich sink is installed. Component headers
+    // specialize this for their type.
+    template <class T>
+    inline constexpr bool is_ui_only_v = false;
+
     // Explicitly marks a type as a nested component rather than plain data.
     // Payload aggregates (question::answer, table::column, ...) stay false.
     template <class T>
@@ -177,6 +183,7 @@ namespace dana::ui {
         std::string    kind;
         nlohmann::json data    = nlohmann::json::object();
         nlohmann::json actions = nlohmann::json::object();
+        bool           ui_only = false;
     };
 
     struct sink {
@@ -200,7 +207,7 @@ namespace dana::ui {
 
     template <component C>
     wire_component to_wire(C const& value, sink& target) {
-        wire_component out{.kind = std::string(kind_of<C>())};
+        wire_component out{.kind = std::string(kind_of<C>()), .ui_only = is_ui_only_v<C>};
         for_each_member(value, [&](std::string_view name, auto const& member) {
             using M = std::remove_cvref_t<decltype(member)>;
             if constexpr (is_action_v<M>) {
@@ -228,11 +235,5 @@ namespace dana::ui {
     void emit(sink& target, C const& value) {
         target.emit_component(to_wire(value, target));
     }
-
-    // Components that exist only for the interactive UI and should not be
-    // echoed as plain text when a rich sink is installed. Component headers
-    // specialize this for their type.
-    template <class T>
-    inline constexpr bool is_ui_only_v = false;
 
 } // namespace dana::ui

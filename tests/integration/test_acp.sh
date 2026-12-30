@@ -192,24 +192,25 @@ assert scripts and scripts[-1] == '.note "hello context"\n.note second\n', scrip
 assert contexts and contexts[-1] == "second\n", contexts
 
 message, updates = prompt(5, '.cli "printf hello-cli"')
-chunks = [u for u in updates if u["sessionUpdate"] == "chain_output"]
-assert chunks and "".join(u["content"]["text"] for u in chunks) == "hello-cli\n", chunks
-assert chunks[-1].get("plain") is True
-assert chunks[-1].get("folded") is True
+chunks = [u for u in updates if u["sessionUpdate"] == "component" and u.get("kind") == "cli"]
+assert chunks and "".join(u["component"]["text"] for u in chunks) == "hello-cli\n", chunks
+assert chunks[-1].get("append") is True, chunks[-1]
+assert chunks[-1]["component"].get("plain") is True
+assert chunks[-1]["component"].get("folded") is True
 
 # A writer command stays expanded; a read-only command asks the client to fold.
 message, updates = prompt(13, '.cli "cp --version"')
 assert message["result"]["stopReason"] == "end_turn", message
-chunks = [u for u in updates if u["sessionUpdate"] == "chain_output"]
-assert chunks and "".join(u["content"]["text"] for u in chunks), chunks
-assert chunks[-1].get("plain") is True, chunks
-assert not chunks[-1].get("folded", False), chunks[-1]
+chunks = [u for u in updates if u["sessionUpdate"] == "component" and u.get("kind") == "cli"]
+assert chunks and "".join(u["component"]["text"] for u in chunks), chunks
+assert chunks[-1]["component"].get("plain") is True, chunks
+assert not chunks[-1]["component"].get("folded", False), chunks[-1]
 
 message, updates = prompt(14, ".read long.txt")
 assert message["result"]["stopReason"] == "end_turn", message
-chunks = [u for u in updates if u["sessionUpdate"] == "chain_output"]
-assert chunks and "".join(u["content"]["text"] for u in chunks), chunks
-assert chunks[-1].get("folded") is True, chunks
+chunks = [u for u in updates if u["sessionUpdate"] == "component" and u.get("kind") == "output_box"]
+assert chunks and "".join(u["component"]["text"] for u in chunks), chunks
+assert chunks[-1]["component"].get("folded") is True, chunks
 
 # Output streams as it is produced: the first chunk must arrive well before the
 # command exits, not in one buffered update at the end.
@@ -227,9 +228,9 @@ while True:
         break
     if message.get("method") == "session/update":
         update = message["params"]["update"]
-        if update["sessionUpdate"] == "chain_output":
-            streamed.append(update["content"]["text"])
-            if first_chunk_at is None and update["content"]["text"]:
+        if update["sessionUpdate"] == "component" and update.get("kind") == "cli":
+            streamed.append(update["component"]["text"])
+            if first_chunk_at is None and update["component"]["text"]:
                 first_chunk_at = now
 assert response_at is not None and first_chunk_at is not None
 assert "".join(streamed) == "1\n2\n3\n4\n", streamed
@@ -244,13 +245,14 @@ send({"jsonrpc": "2.0", "id": 10, "method": "session/load",
 response_for(10)
 message, updates = prompt(11, ".symbol +deps.all")
 assert message["result"]["stopReason"] == "end_turn", message
-outputs = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_output"]
+outputs = [u["component"]["text"] for u in updates
+           if u["sessionUpdate"] == "component" and u.get("kind") == "output_box"]
 assert outputs and "Dependencies" in "".join(outputs), outputs
 
 # A component-yielding tool sends a structured update alongside its text.
 message, updates = prompt(16, ".list")
 assert message["result"]["stopReason"] == "end_turn", message
-components = [u for u in updates if u["sessionUpdate"] == "component"]
+components = [u for u in updates if u["sessionUpdate"] == "component" and u.get("kind") == "table"]
 assert components and components[-1]["kind"] == "table", components
 assert components[-1]["component"]["columns"][0]["header"] == "Prompt", components[-1]
 assert components[-1]["component"]["rows"], components[-1]

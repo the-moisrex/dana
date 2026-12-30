@@ -20,12 +20,18 @@ Companion skills: `chain-contract` (`basic_context` output), `sinks`,
 ui/reflect.hpp              P2996 seam + explicit `fields<T>` fallback for Clang
 ui/codec.hpp                `codec<T>`, `serializable`, encode/decode
 ui/emitted.hpp              type-erased `emitted_component` (kept light for co_task)
-ui/base.hpp                 severity/align, action traits, sink, `to_wire`, `emit`
+ui/base.hpp                 severity/align/direction, action traits, sink, `to_wire`, `emit`
+ui/node.hpp                 type-erased `node` child handle for nested components
 ui/components/markdown.hpp  markdown
 ui/components/alert.hpp     alert
 ui/components/table.hpp     table (+ column/cell)
 ui/components/notification.hpp  notification
 ui/components/question.hpp  question (+ option/item/answer)
+ui/components/box.hpp       box (direction/children/title)
+ui/components/output_box.hpp  output_box (id/children/title/metadata/fold state)
+ui/components/thinking.hpp  thinking (id/text/expanded)
+ui/components/cli.hpp       cli (id/text/plain/folded)
+ui/components/input.hpp     input (text/placeholder/focused/multiline)
 ui/component.hpp            umbrella: includes all components, defines `make_emitted`
 ```
 
@@ -63,8 +69,15 @@ Rules:
 - Callback payloads are guaranteed serializable by `bind_action`'s
   `static_assert((serializable<Args> && ...))`; aggregates get a generic codec.
 - Built-in components live in `ui/components/`: `markdown`, `alert`, `table`,
-  `notification`, `question`.
-- `question::answer` and similar payload structs are ordinary aggregates.
+  `notification`, `question`, `box`, `output_box`, `thinking`, `cli`, `input`.
+- `question::answer` and similar payload structs are ordinary aggregates; they
+  are **not** marked `is_component_v`, so `to_wire` serializes them as data.
+- `is_component_v<T>` explicitly marks a type as a nested component (including
+  all built-in components). `is_node_v<node>` / `is_node_vector_v` mark
+  `ui::node` and `std::vector<ui::node>` child fields.
+- `is_ui_only_v<T>` marks components that exist only for the rich UI and must
+  not echo their text into the normal output pipeline (`notification`,
+  `question`, `thinking`, `input`).
 
 ## Emitting from a tool
 
@@ -84,11 +97,51 @@ co_yield table;
    pipeline (so CLI streaming, hooks, model context and persistence still work).
 2. If a `ui::sink` is installed on the chain scope, dispatches the typed
    component to the sink.
-3. UI-only components (`notification`, `question`) skip the text emission when a
-   rich sink is installed; without a sink (CLI) they still render as text.
+3. UI-only components (`notification`, `question`, `thinking`, `input`) skip
+   the text emission when a rich sink is installed; without a sink (CLI) they
+   still render as text.
 
 A yielded component is erased into `ui::emitted_component` (`text`, `dispatch`,
 `ui_only`) by `make_emitted`.
+
+## Nested components
+
+A container component holds children as `ui::node` (or `std::vector<ui::node>`):
+
+```cpp
+struct card {
+    std::string       title;
+    std::vector<ui::node> children;
+    std::copyable_function<void()> on_close;
+};
+ui::box root{
+  .dir      = ui::direction::vertical,
+  .children = {ui::node(ui::markdown{.text = "hello"}), ui::node(card{...})},
+  .title    = "Root",
+};
+co_yield root;
+```
+
+`ui::node` type-erases a component behind a shared `concept_t` with `kind()`,
+`ui_only()`, `text()` and `lower(sink&)`. `to_wire` recurses:
+
+- `is_node_v<M>` / `is_node_vector_v<M>` lower each child to nested JSON.
+- `is_component_v<M>` lowers a nested component value directly.
+- Everything else is encoded as plain data.
+
+Nested wire shape is `{"kind": ..., "component": ..., "actions": ...}` (the
+`actions` map is omitted when empty). Actions inside nested components still
+bind opaque tokens on the enclosing sink.
+
+Container/streaming components:
+
+- `box`: `direction` (`vertical`/`horizontal`), `children`, `title`.
+- `output_box`: `id`, `children`, `title`, metadata (`agent`, `model`,
+  `duration_ms`, `exit_code`), `folded`.
+- `thinking`: `id`, `text`, `expanded` (UI-only).
+- `cli`: `id`, `text`, `plain`, `folded`.
+- `input`: `text`, `placeholder`, `focused`, `multiline` (UI-only). The TUI
+  composer builds an `input` view from its live editing state.
 
 ## Reflection seam
 
@@ -134,7 +187,22 @@ Server → client (`acp/protocol.{hpp,cpp}`):
 }
 ```
 
-`actions` is omitted when empty.
+`actions` is omitted when empty. Streaming updates add optional `id` and
+`append`:
+
+```json
+{
+  "sessionUpdate": "component",
+  "kind": "cli",
+  "component": { "text": "chunk", "plain": true },
+  "id": "msg_...",
+  "append": true
+}
+```
+
+`id` identifies a component across updates; `append: true` appends a string
+`text` field and replaces other fields. The ACP agent streams `thinking` and
+`cli`/`output_box` output this way; the TUI merges updates by `(kind, id)`.
 
 Client → server:
 
@@ -152,23 +220,32 @@ Client → server:
 - The current ACP server loop is synchronous, so action handlers run inline in
   `handle_notification`. `co_await` request/response sugar would require async
   prompt execution and is not wired yet.
-- Persistence: `session_state::emit_component` appends a `kind: "component"`
-  timeline entry with `data` only (actions stripped). `session/load` replays
-  those as display-only component updates.
+- Persistence: `session_state::emit_component` persists UI-only components
+  (actions stripped) as `kind: "component"` timeline entries; data components
+  already reach the timeline as `output_box`/`cli` text and are not persisted
+  twice. `session/load` replays stored components as display-only updates.
+- `thinking`, `cli`, `output_box` and `thinking` chunks are persisted with
+  their `id` so reload collapses them into one entry.
 
 ## TUI handling
 
-- `tui/acp/client.{hpp,cpp}` parses `component` updates and exposes
+- `tui/acp/client.{hpp,cpp}` parses `component` updates (including `id`,
+  `append`, `component`, `actions`) and exposes
   `send_action(session, token, payload)`.
-- `tui/app/events.cpp` renders UI-only kinds via
-  `detail::component_text(kind, data)`; data components (`markdown`, `table`,
-  `alert`) already arrive as text through `chain_output`, so they are ignored
-  here to avoid duplication.
+- `tui/app/events.cpp` stores component updates as transcript entries whose
+  `component` field is a `{kind, component, actions?}` node. Streaming updates
+  merge by `(kind, id)`: `append` concatenates `text` and replaces other fields.
+  Legacy `chain_output` / `agent_thought_chunk` parsing is retained for old
+  sessions.
+- `tui/app/render/transcript.cpp` recursively renders component trees:
+  `markdown`, `table`, `alert`, `notification`, `question`, `input`, `box`,
+  `output_box`, `cli`, `thinking`, plus a text fallback for unknown kinds.
+  Fold/expand is local UI state (`entry.expanded`), not a server round trip.
 - `table::render_text` emits tab-separated rows (header first) so the TUI's
   `render_output` recognizes and renders them as a table instead of Markdown
   prose.
-- `tui/app/sessions.cpp` renders persisted `component` timeline entries the same
-  way on session reload.
+- `tui/app/sessions.cpp` loads persisted `component` timeline entries as
+  component entries on session reload.
 - `tui/app/detail/formatting.{hpp,cpp}` owns the shared plain-text renderer for
   `notification` and `question`.
 
@@ -182,10 +259,11 @@ Client → server:
    aggregate payload if Clang must compile it.
 4. If the new type lives in a TU that should use reflection, add that TU to the
    CMake `-freflection` source list.
-5. Add a TUI rendering branch in `detail::component_text` if the component is
-   UI-only.
-6. Cover it in `tests/unit/test_ui.cpp` (codec, wire, action payload) and, for
-   protocol shape, `tests/unit/test_acp_protocol.cpp`.
+5. Add a TUI rendering branch in `tui/app/render/transcript.cpp` (and in
+   `detail::component_text` if it is UI-only).
+6. Cover it in `tests/unit/test_ui.cpp` (codec, wire, action payload, nested
+   lowering), `tests/unit/test_acp_protocol.cpp` (protocol shape) and
+   `tests/unit/tui_test_app.cpp` (rendering/streaming).
 
 ## Tests
 
@@ -195,8 +273,8 @@ cmake --preset dev-tests && cmake --build --preset dev-tests -j 8
 ./build-debug-tests/tests/test_acp_protocol
 ctest --test-dir build-debug-tests -R '^acp$' --output-on-failure
 clang-format --dry-run -Werror ui/*.hpp ui/components/*.hpp runtime/co_task.hpp acp/protocol.* acp/agent.cpp \
-  tui/acp/client.* tui/app/events.cpp tui/app/sessions.cpp \
-  tui/app/detail/formatting.* tools/list.cpp tests/unit/test_ui.cpp
+  tui/acp/client.* tui/app/events.cpp tui/app/sessions.cpp tui/app/render/transcript.cpp \
+  tui/app/detail/formatting.* tools/list.cpp tests/unit/test_ui.cpp tests/unit/tui_test_app.cpp
 ```
 
 For Clang fallback verification without a full build, syntax-check a TU with
