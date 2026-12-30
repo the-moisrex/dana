@@ -164,6 +164,9 @@ Client → server:
   `detail::component_text(kind, data)`; data components (`markdown`, `table`,
   `alert`) already arrive as text through `chain_output`, so they are ignored
   here to avoid duplication.
+- `table::render_text` emits tab-separated rows (header first) so the TUI's
+  `render_output` recognizes and renders them as a table instead of Markdown
+  prose.
 - `tui/app/sessions.cpp` renders persisted `component` timeline entries the same
   way on session reload.
 - `tui/app/detail/formatting.{hpp,cpp}` owns the shared plain-text renderer for

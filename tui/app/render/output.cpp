@@ -459,9 +459,9 @@ namespace dana::tui::detail {
             return apply_output_fold(std::move(out), folded, expanded, markdown);
         }
 
-        auto const&          header = rows.front();
-        std::size_t const    cols   = header.size();
-        std::vector<int>     widths(cols, 0);
+        auto const&       header = rows.front();
+        std::size_t const cols   = header.size();
+        std::vector<int>  widths(cols, 0);
         for (std::size_t col = 0; col + 1 < cols; ++col) {
             int natural = visible_width(header.at(col));
             for (std::size_t row = 1; row < rows.size(); ++row) {
@@ -501,7 +501,7 @@ namespace dana::tui::detail {
         lines.push_back(std::move(rule));
 
         for (std::size_t row_index = 1; row_index < rows.size(); ++row_index) {
-            auto const& row = rows.at(row_index);
+            auto const& row     = rows.at(row_index);
             auto const  cell_at = [&](std::size_t col) -> std::string_view {
                 return col < row.size() ? std::string_view(row.at(col)) : std::string_view{};
             };
@@ -513,9 +513,9 @@ namespace dana::tui::detail {
                 styled_line line;
                 for (std::size_t col = 0; col + 1 < cols; ++col) {
                     if (index == 0) {
-                        line.append(pad_to_width(clip_to_width(std::string(cell_at(col)), widths.at(col)), widths.at(col)) +
-                                      "  ",
-                                    col == 0 ? name_style : markdown.base);
+                        line.append(
+                          pad_to_width(clip_to_width(std::string(cell_at(col)), widths.at(col)), widths.at(col)) + "  ",
+                          col == 0 ? name_style : markdown.base);
                     } else {
                         line.append(std::string(static_cast<std::size_t>(widths.at(col) + 2), ' '), markdown.base);
                     }
