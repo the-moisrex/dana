@@ -40,37 +40,81 @@ namespace dana {
                 }
             }
 
-            auto const files    = lsp_prompt::target_files(explicit_files);
-            auto const hint     = files.empty() ? std::filesystem::path{} : files.front();
-            auto const resolved = lsp_prompt::resolve_server(opt, hint);
+            auto const  files         = lsp_prompt::target_files(explicit_files);
+            auto const  hint          = files.empty() ? std::filesystem::path{} : files.front();
+            auto const  root          = lsp_prompt::project_root();
+            bool        fallback      = opt.fallback == lsp_prompt::fallback_mode::force;
+            bool        used_fallback = false;
+            std::string reason;
 
             std::vector<lsp::symbol_info> symbols;
-            if (!workspace && !files.empty()) {
-                for (auto const& file : files) {
-                    auto const language = lsp::language_id_for(resolved.server, file.string());
-                    auto const result   = lsp_prompt::run(
-                      opt,
-                      resolved,
-                      "documentSymbols",
-                      json{
-                        {       "path", file.string()},
-                        {"language_id",      language},
-                    });
-                    for (auto& symbol : lsp::collect_symbols(result, file)) {
-                        if (query.empty() || symbol.name.contains(query)) {
-                            symbols.push_back(std::move(symbol));
+            if (!fallback) {
+                auto const resolution = lsp_prompt::try_resolve_server(opt, hint);
+                if (!resolution.server.has_value()) {
+                    if (opt.fallback == lsp_prompt::fallback_mode::off) {
+                        throw soft_error(resolution.reason + "\n");
+                    }
+                    fallback = true;
+                    reason   = resolution.reason;
+                } else {
+                    auto const& resolved = *resolution.server;
+                    try {
+                        if (!workspace && !files.empty()) {
+                            for (auto const& file : files) {
+                                auto const language = lsp::language_id_for(resolved.server, file.string());
+                                auto const result   = lsp_prompt::run(
+                                  opt,
+                                  resolved,
+                                  "documentSymbols",
+                                  json{
+                                    {       "path", file.string()},
+                                    {"language_id",      language},
+                                });
+                                for (auto& symbol : lsp::collect_symbols(result, file)) {
+                                    if (query.empty() || symbol.name.contains(query)) {
+                                        symbols.push_back(std::move(symbol));
+                                    }
+                                }
+                            }
+                        } else {
+                            auto const result = lsp_prompt::run(
+                              opt,
+                              resolved,
+                              "symbols",
+                              json{
+                                {"query", query},
+                            });
+                            symbols = lsp::collect_symbols(result);
                         }
+                    } catch (lsp_prompt::server_unavailable_error const& error) {
+                        if (opt.fallback == lsp_prompt::fallback_mode::off) {
+                            throw;
+                        }
+                        fallback = true;
+                        reason   = error.what();
                     }
                 }
-            } else {
-                auto const result = lsp_prompt::run(
-                  opt,
-                  resolved,
-                  "symbols",
-                  json{
-                    {"query", query},
-                });
-                symbols = lsp::collect_symbols(result);
+            }
+
+            if (fallback) {
+                used_fallback = true;
+                lsp_prompt::report_fallback("lsp.symbols", reason);
+                if (!workspace && !files.empty()) {
+                    for (auto const& file : files) {
+                        auto const outline = toolkit::document_outline(lsp_prompt::absolute_path(file));
+                        for (auto const& symbol : outline) {
+                            if (query.empty() || std::string_view(symbol.name).contains(query)) {
+                                symbols.push_back(lsp_prompt::to_lsp_symbol(symbol));
+                            }
+                        }
+                    }
+                } else {
+                    auto const found = toolkit::workspace_symbols(root, query, limit.value_or(0));
+                    symbols.reserve(found.size());
+                    for (auto const& symbol : found) {
+                        symbols.push_back(lsp_prompt::to_lsp_symbol(symbol));
+                    }
+                }
             }
 
             if (limit && symbols.size() > *limit) {
@@ -80,7 +124,11 @@ namespace dana {
             if (opt.json) {
                 json out = json::array();
                 for (auto const& symbol : symbols) {
-                    out.push_back(lsp_prompt::symbol_to_json(symbol));
+                    auto entry = lsp_prompt::symbol_to_json(symbol);
+                    if (used_fallback) {
+                        entry["source"] = "tree-sitter";
+                    }
+                    out.push_back(std::move(entry));
                 }
                 co_yield out.dump(2);
                 co_yield std::string_view("\n");
@@ -112,6 +160,7 @@ Options:
   --config PATH     Read the LSP configuration from PATH
   --timeout SEC     Request timeout in seconds (default 30)
   --no-broker       Run a one-shot server instead of the reusable broker
+  --fallback MODE   auto (default), off, or force tree-sitter when no server is available
   --verbose         Show server log messages on stderr
   -h, --help        Show this help
 )HELP";
@@ -120,7 +169,8 @@ Options:
 
     std::string lsp_symbols_title(tool_title_context const& ctx) {
         auto const operand =
-          first_title_operand(ctx.args, {"--file", "--limit", "--server", "--lang", "--config", "--timeout"});
+          first_title_operand(ctx.args,
+                              {"--file", "--limit", "--server", "--lang", "--config", "--timeout", "--fallback"});
         if (!operand.empty()) {
             return "LSP symbols " + std::string(operand);
         }

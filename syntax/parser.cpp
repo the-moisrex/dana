@@ -14,6 +14,7 @@
 #include <string_view>
 #include <tree_sitter/api.h>
 #include <utility>
+#include <vector>
 
 namespace dana::syntax {
 
@@ -443,6 +444,51 @@ namespace dana::syntax {
             }
         }
         ts_query_cursor_delete(cursor);
+    }
+
+    void document::for_each_error(std::function_ref<void(syntax_error const&)> visit) const {
+        if (state_ == nullptr || state_->tree_ == nullptr) {
+            return;
+        }
+        auto const* entry = detail::find_language(state_->language_);
+        if (entry == nullptr) {
+            return;
+        }
+
+        std::vector<TSNode> stack;
+        stack.push_back(ts_tree_root_node(state_->tree_));
+        while (!stack.empty()) {
+            TSNode const node = stack.back();
+            stack.pop_back();
+            if (ts_node_is_null(node)) {
+                continue;
+            }
+            bool const missing = ts_node_is_missing(node);
+            bool const error   = ts_node_is_error(node);
+            if (missing || error) {
+                auto const         type = ts_node_symbol(node);
+                char const*        name = ts_language_symbol_name(entry->grammar(), type);
+                syntax_error const record{
+                  .begin     = ts_node_start_byte(node),
+                  .end       = ts_node_end_byte(node),
+                  .start     = point_from(ts_node_start_point(node)),
+                  .end_point = point_from(ts_node_end_point(node)),
+                  .node_type = name == nullptr ? std::string_view{} : std::string_view(name),
+                  .missing   = missing,
+                };
+                visit(record);
+                if (missing) {
+                    continue;
+                }
+            }
+            if (!ts_node_has_error(node)) {
+                continue;
+            }
+            auto const count = ts_node_child_count(node);
+            for (std::uint32_t index = count; index > 0; --index) {
+                stack.push_back(ts_node_child(node, index - 1));
+            }
+        }
     }
 
     std::optional<std::uint16_t> document::type_id(std::string_view name) const noexcept {

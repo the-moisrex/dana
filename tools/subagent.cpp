@@ -4,7 +4,7 @@
 // call, so it gets its own provider session, tool loop and permission gate. It
 // runs synchronously for now: the parent waits for the result, which keeps the
 // transcript deterministic and avoids a background job supervisor. The `agent`
-// field selects a registered agent; `general` and `explore` are the intended
+// field selects a registered agent; `plan` and `build` are the intended
 // targets, and both exclude this tool so a child cannot recurse without bound.
 
 #include "../agents/nodes.hpp"
@@ -184,7 +184,7 @@ namespace dana {
       .permission_action = "subagent",
       .tool_available_fn = &subagent_available,
       .remote_input_schema_json =
-        R"({"type":"object","properties":{"agent":{"type":"string","description":"A registered agent name, e.g. build or explore."},"description":{"type":"string","description":"A short label for the task."},"prompt":{"type":"string","description":"The self-contained task for the child."},"model":{"type":"string","description":"Optional model override."}},"required":["agent","description","prompt"],"additionalProperties":false})",
+        R"({"type":"object","properties":{"agent":{"type":"string","description":"A registered agent name, e.g. build or plan."},"description":{"type":"string","description":"A short label for the task."},"prompt":{"type":"string","description":"The self-contained task for the child."},"model":{"type":"string","description":"Optional model override."}},"required":["agent","description","prompt"],"additionalProperties":false})",
       .remote_exec_fn = &execute_subagent,
       .category       = dana::tool_category::core,
       .required       = access::subagent,

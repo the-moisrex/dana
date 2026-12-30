@@ -422,10 +422,11 @@ namespace dana::tool_call {
                     }
                 }
                 call found;
-                found.name     = name;
-                found.input    = std::move(input);
-                found.block    = std::string(block);
-                found.source   = source;
+                found.name   = name;
+                found.input  = std::move(input);
+                found.block  = std::string(block);
+                found.source = source;
+                take_annotation(found);
                 previous_tool  = found.name;
                 previous_input = found.input;
                 calls.push_back(std::move(found));
@@ -455,6 +456,7 @@ namespace dana::tool_call {
                 found.input  = input_of(value);
                 found.block  = std::string(block);
                 found.source = source;
+                take_annotation(found);
                 calls.push_back(std::move(found));
             } else if (value.is_array()) {
                 for (auto const& item : value) {
@@ -755,6 +757,7 @@ namespace dana::tool_call {
                 std::size_t const original_end   = mapped.origin[close + 8] + 1;
                 found.block  = std::string(text.substr(original_begin, original_end - original_begin));
                 found.source = call_source::text_dsml;
+                take_annotation(found);
                 calls.push_back(std::move(found));
             }
             return calls;
@@ -946,6 +949,20 @@ namespace dana::tool_call {
         return schema::parse(*desc->input, value.input);
     }
 
+    void take_annotation(call& value) {
+        if (!value.input.is_object()) {
+            return;
+        }
+        auto const it = value.input.find("_description");
+        if (it == value.input.end()) {
+            return;
+        }
+        if (it->is_string()) {
+            value.description = it->get<std::string>();
+        }
+        value.input.erase(it);
+    }
+
     std::string describe(std::string_view name, nlohmann::json const& input) {
         std::string out(name);
 
@@ -1005,7 +1022,19 @@ namespace dana::tool_call {
         return out;
     }
 
-    std::string describe(call const& value) {
+    std::string describe(call const& value, bool const include_description) {
+        if (include_description && !value.description.empty()) {
+            std::string out(value.name);
+            out                      += ' ';
+            out                      += value.description;
+            std::string const detail  = describe(value.name, value.input);
+            auto const        space   = detail.find(' ');
+            if (space != std::string::npos) {
+                out += " \xE2\x80\x94 ";
+                out += detail.substr(space + 1);
+            }
+            return out;
+        }
         return describe(value.name, value.input);
     }
 

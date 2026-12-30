@@ -205,6 +205,34 @@ namespace {
           true);
         check(folded_tool.value("folded", false), "a tool status update can ask the client to fold it");
         check(!done.contains("folded"), "a normal tool status update omits the fold flag");
+
+        auto const component = component_update(
+          "table",
+          nlohmann::json{
+            {"columns", nlohmann::json::array()}
+        },
+          nlohmann::json{{"on_row_click", "act_1"}});
+        check(component.value("sessionUpdate", "") == "component", "a component update is typed");
+        check(component.value("kind", "") == "table", "a component update carries its kind");
+        check(component.value("actions", nlohmann::json::object()).value("on_row_click", "") == "act_1",
+              "a component update carries its action tokens");
+        check(!component_update("alert",
+                                nlohmann::json{
+                                  {"body", "hi"}
+        })
+                 .contains("actions"),
+              "a component update without actions omits the map");
+
+        auto const action = action_notification(
+          "s1",
+          "act_1",
+          nlohmann::json{
+            {"row", 2}
+        });
+        check(action.value("method", "") == "session/action", "an action notification has its method");
+        check(action.at("params").value("sessionId", "") == "s1", "an action notification carries the session");
+        check(action.at("params").value("token", "") == "act_1", "an action notification carries the token");
+        check(action.at("params").at("payload").value("row", 0) == 2, "an action notification carries the payload");
     }
 
 } // namespace

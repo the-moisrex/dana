@@ -64,6 +64,7 @@ namespace dana::agents {
             converted.input  = std::move(input);
             converted.id     = call.id;
             converted.source = tool_call::call_source::native;
+            tool_call::take_annotation(converted);
             batch.push_back(std::move(converted));
         }
 

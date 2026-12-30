@@ -146,6 +146,9 @@ namespace dana::tui::acp {
         // empty optional cancels the question.
         void respond_question(std::int64_t request_id, nlohmann::json const& answers);
         void cancel_question(std::int64_t request_id);
+        // Invoke a component action by echoing the opaque token the agent sent
+        // in a `component` update.
+        void send_action(std::string const& session, std::string const& token, nlohmann::json const& payload = {});
 
         // Drain whatever the child has written. `timeout_ms` only bounds the
         // wait for the first byte.

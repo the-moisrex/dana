@@ -440,6 +440,30 @@ Here is the file:
                     "replace_calls removes multiple DSML calls in one answer");
     }
 
+    void test_annotation() {
+        tool_call::call call{
+          .name  = "cli",
+          .input = {{"command", {"git", "status", "--short"}}, {"_description", "Show working tree status"}},
+          .block = {},
+        };
+        tool_call::take_annotation(call);
+        check_equal(call.description, "Show working tree status", "annotation moves to call.description");
+        check(!call.input.contains("_description"), "annotation is removed from input");
+        check(call.input.contains("command"), "ordinary input survives annotation extraction");
+        check_equal(tool_call::describe(call),
+                    "cli Show working tree status \xE2\x80\x94 git status --short",
+                    "describe includes the annotation");
+        check_equal(tool_call::describe(call, false), "cli git status --short", "describe can hide the annotation");
+
+        auto const extracted =
+          tool_call::extract(R"({"tool":"cli","input":{"command":["ls"],"_description":"List files"}})");
+        check(extracted.size() == 1, "annotation call is extracted");
+        if (extracted.size() == 1) {
+            check_equal(extracted[0].description, "List files", "extract takes the annotation");
+            check(!extracted[0].input.contains("_description"), "extract strips the annotation");
+        }
+    }
+
     void test_describe() {
         check_equal(
           tool_call::describe({
@@ -501,6 +525,7 @@ int main() {
     test_format();
     test_replace_calls();
     test_ids();
+    test_annotation();
     test_describe();
     if (failures != 0) {
         std::println(stderr, "{} tool-call check(s) failed", failures);

@@ -29,26 +29,91 @@ namespace dana {
             if (!target.path.empty()) {
                 target.path = lsp_prompt::resolve_file(target.path);
             }
-            auto const hint     = target.path;
-            auto const resolved = lsp_prompt::resolve_server(opt, hint);
-            if (!symbol.empty()) {
-                target = lsp_prompt::resolve_symbol_target(opt, resolved, symbol);
-            }
-            if (target.path.empty() || !target.has_position) {
-                throw usage_error("lsp.hover: expected FILE:LINE:COL or --symbol NAME\n");
+            auto const  hint     = target.path;
+            auto const  root     = lsp_prompt::project_root();
+            bool        fallback = opt.fallback == lsp_prompt::fallback_mode::force;
+            std::string reason;
+
+            json result = json::object();
+            if (!fallback) {
+                auto const resolution = lsp_prompt::try_resolve_server(opt, hint);
+                if (!resolution.server.has_value()) {
+                    if (opt.fallback == lsp_prompt::fallback_mode::off) {
+                        throw soft_error(resolution.reason + "\n");
+                    }
+                    fallback = true;
+                    reason   = resolution.reason;
+                } else {
+                    auto const& resolved = *resolution.server;
+                    try {
+                        if (!symbol.empty()) {
+                            target = lsp_prompt::resolve_symbol_target(opt, resolved, symbol);
+                        }
+                        if (target.path.empty() || !target.has_position) {
+                            throw usage_error("lsp.hover: expected FILE:LINE:COL or --symbol NAME\n");
+                        }
+                        auto const language = lsp::language_id_for(resolved.server, target.path.string());
+                        result              = lsp_prompt::run(
+                          opt,
+                          resolved,
+                          "hover",
+                          json{
+                            {       "path", target.path.string()},
+                            {       "line",      target.pos.line},
+                            {  "character", target.pos.character},
+                            {"language_id",             language},
+                        });
+                    } catch (lsp_prompt::server_unavailable_error const& error) {
+                        if (opt.fallback == lsp_prompt::fallback_mode::off) {
+                            throw;
+                        }
+                        fallback = true;
+                        reason   = error.what();
+                    }
+                }
             }
 
-            auto const language = lsp::language_id_for(resolved.server, target.path.string());
-            auto const result   = lsp_prompt::run(
-              opt,
-              resolved,
-              "hover",
-              json{
-                {       "path", target.path.string()},
-                {       "line",      target.pos.line},
-                {  "character", target.pos.character},
-                {"language_id",             language},
-            });
+            if (fallback) {
+                lsp_prompt::report_fallback("lsp.hover", reason);
+                std::optional<toolkit::code_symbol> hover;
+                if (!symbol.empty()) {
+                    hover = toolkit::hover_symbol(symbol, root);
+                } else {
+                    if (target.path.empty() || !target.has_position) {
+                        throw usage_error("lsp.hover: expected FILE:LINE:COL or --symbol NAME\n");
+                    }
+                    auto const path    = lsp_prompt::absolute_path(target.path);
+                    auto const content = lsp::read_text_file(path);
+                    if (!content.empty()) {
+                        auto const offset = lsp::offset_for_position(content, target.pos, "utf-8");
+                        hover             = toolkit::hover_at(path, offset, root);
+                    }
+                }
+                if (!hover.has_value()) {
+                    if (opt.json) {
+                        co_yield std::string_view("{}\n");
+                        co_return;
+                    }
+                    context.diagnostic_buffer() += "lsp.hover: no hover information\n";
+                    co_return;
+                }
+                auto const value = !hover->signature.empty() ? hover->signature : hover->name;
+                if (opt.json) {
+                    result = json{
+                      {"contents", json{{"kind", "plaintext"}, {"value", value}}},
+                      {  "source",                                 "tree-sitter"},
+                    };
+                    co_yield result.dump(2);
+                    co_yield std::string_view("\n");
+                    co_return;
+                }
+                std::string out = value;
+                if (out.empty() || out.back() != '\n') {
+                    out += '\n';
+                }
+                co_yield out;
+                co_return;
+            }
 
             if (opt.json) {
                 std::string out  = result.dump(2);
@@ -87,6 +152,7 @@ Options:
   --config PATH     Read the LSP configuration from PATH
   --timeout SEC     Request timeout in seconds (default 30)
   --no-broker       Run a one-shot server instead of the reusable broker
+  --fallback MODE   auto (default), off, or force tree-sitter when no server is available
   --verbose         Show server log messages on stderr
   -h, --help        Show this help
 )HELP";
@@ -99,7 +165,8 @@ Options:
             return "LSP hover " + std::string(symbol);
         }
         auto const operand =
-          first_title_operand(ctx.args, {"--line", "--col", "--server", "--lang", "--config", "--timeout"});
+          first_title_operand(ctx.args,
+                              {"--line", "--col", "--server", "--lang", "--config", "--timeout", "--fallback"});
         if (!operand.empty()) {
             return "LSP hover " + title_basename(operand);
         }

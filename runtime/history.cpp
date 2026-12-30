@@ -1,6 +1,7 @@
 #include "history.hpp"
 
 #include "../core/env.hpp"
+#include "../core/fs.hpp"
 #include "../core/sanitize.hpp"
 #include "../core/state.hpp"
 #include "../core/strings.hpp"
@@ -112,22 +113,20 @@ namespace dana {
 
         stored_run to_run(state::turn_record const& turn, std::vector<state::segment_record> const& segments) {
             stored_run run;
-            run.id            = turn.id;
-            run.ts            = turn.ts;
-            run.started       = turn.started;
-            run.argv          = parse_string_array(turn.argv);
-            run.cwd           = turn.cwd;
-            run.git_root      = turn.git_root;
+            run.id      = turn.id;
+            run.ts      = turn.ts;
+            run.started = now_iso(std::chrono::system_clock::from_time_t(static_cast<std::time_t>(turn.ts)));
+            run.argv    = parse_string_array(turn.argv);
+            run.cwd     = turn.cwd;
+            run.git_root =
+              turn.cwd.empty() ? std::string{} : fs::find_git_root(turn.cwd).value_or(std::filesystem::path{}).string();
             run.parent        = turn.parent_id;
             run.agent         = turn.agent;
             run.terminal.sid  = turn.terminal_sid;
             run.terminal.tty  = turn.terminal_tty;
-            run.terminal.key  = turn.terminal_key;
             run.exit_code     = static_cast<std::size_t>(turn.exit_code < 0 ? 0 : turn.exit_code);
-            run.finished      = turn.finished;
-            run.redacted      = turn.redacted;
-            run.incomplete    = turn.incomplete;
-            run.output_bytes  = turn.output_bytes;
+            run.finished      = turn.status != state::turn_status::running;
+            run.incomplete    = turn.status == state::turn_status::interrupted;
             // A virtual path: the run is a database row now, but the display and
             // save helpers still want a stable, id-named location.
             run.path          = runs_dir().empty() ? std::filesystem::path{} : runs_dir() / (turn.id + ".md");
@@ -136,7 +135,11 @@ namespace dana {
                 run.segments.push_back(to_segment(record));
                 bytes += record.text.size() + record.input.size() + 64;
             }
-            run.bytes = bytes;
+            run.bytes                  = bytes;
+            bool              redacted = false;
+            std::string const body     = join_emitted(run.segments, redacted);
+            run.redacted               = redacted;
+            run.output_bytes = body.size() + (redacted && !body.empty() ? sanitize::kRedactionLegend.size() + 1 : 0);
             return run;
         }
 
@@ -260,7 +263,6 @@ namespace dana {
             stored_run marker;
             marker.terminal.sid = turn.terminal_sid;
             marker.terminal.tty = turn.terminal_tty;
-            marker.terminal.key = turn.terminal_key;
             if (in_terminal(marker, who)) {
                 return load_turn_run(turn.id);
             }
@@ -277,7 +279,6 @@ namespace dana {
             stored_run marker;
             marker.terminal.sid = turn.terminal_sid;
             marker.terminal.tty = turn.terminal_tty;
-            marker.terminal.key = turn.terminal_key;
             if (!in_terminal(marker, who)) {
                 continue;
             }
@@ -468,20 +469,6 @@ namespace dana {
         std::string error;
         auto const  ts = static_cast<std::int64_t>(std::chrono::system_clock::to_time_t(started_));
 
-        json terminal_meta{
-          {"sid", info_.terminal.sid},
-          {"tty", info_.terminal.tty},
-        };
-        if (!info_.terminal.key.empty()) {
-            terminal_meta["key"] = info_.terminal.key;
-        }
-        json meta{
-          {"git_root",               info_.git_root.string()},
-          {     "tty",                             info_.tty},
-          {     "pid", static_cast<std::int64_t>(::getpid())},
-          {"terminal",              std::move(terminal_meta)},
-        };
-
         state::session_record session;
         session.id        = id_;
         session.kind      = "cli";
@@ -494,7 +481,6 @@ namespace dana {
             title_input += info_.argv[index];
         }
         session.title        = offline_title(title_input);
-        session.metadata     = meta.dump();
         session.time_created = ts;
         session.time_updated = ts;
 
@@ -528,13 +514,9 @@ namespace dana {
         turn.ts           = ts;
         turn.kind         = "chain";
         turn.argv         = json(info_.argv).dump();
-        turn.started      = now_iso(started_);
         turn.cwd          = info_.cwd.string();
-        turn.git_root     = info_.git_root.string();
         turn.terminal_sid = info_.terminal.sid;
         turn.terminal_tty = info_.terminal.tty;
-        turn.terminal_key = info_.terminal.key;
-        turn.finished     = false;
         turn.time_created = ts;
         turn.time_updated = ts;
 
@@ -675,18 +657,13 @@ namespace dana {
         }
         finished_ = true;
 
-        auto const        now      = std::chrono::system_clock::now();
-        bool              redacted = false;
-        std::string const body     = join_emitted(recorded_, redacted);
+        auto const now = std::chrono::system_clock::now();
 
         std::string error;
         auto        turn = state::load_turn(id_, error);
         if (turn) {
             turn->exit_code    = exit_code;
-            turn->incomplete   = incomplete;
-            turn->redacted     = redacted;
-            turn->output_bytes = body.size() + (redacted && !body.empty() ? sanitize::kRedactionLegend.size() + 1 : 0);
-            turn->finished     = true;
+            turn->status       = incomplete ? state::turn_status::interrupted : state::turn_status::completed;
             turn->time_updated = static_cast<std::int64_t>(std::chrono::system_clock::to_time_t(now));
             (void) state::append_turn(*turn, error);
         }

@@ -33,11 +33,15 @@ namespace dana::tui::detail {
       int                     exit_code,
       style const&            agent_style,
       style const&            rest_style);
-    [[nodiscard]] std::string      relative_time(double epoch);
-    [[nodiscard]] std::string      history_label(std::string const& text);
-    [[nodiscard]] std::string      clip_to_width(std::string const& text, int columns);
-    [[nodiscard]] styled_line      clip_styled_line(styled_line const& line, int columns);
-    [[nodiscard]] std::string      shell_quote(std::string_view value);
+    [[nodiscard]] std::string relative_time(double epoch);
+    [[nodiscard]] std::string history_label(std::string const& text);
+    [[nodiscard]] std::string clip_to_width(std::string const& text, int columns);
+    [[nodiscard]] styled_line clip_styled_line(styled_line const& line, int columns);
+    [[nodiscard]] std::string shell_quote(std::string_view value);
+    // Plain-text rendering for the UI-only component kinds (notification,
+    // question). Data components return an empty string because their text
+    // already arrives through the normal output path.
+    [[nodiscard]] std::string      component_text(std::string_view kind, nlohmann::json const& data);
     [[nodiscard]] std::string_view strip_redaction_legend(std::string_view text);
     [[nodiscard]] styled_line      make_line(std::string_view text, style const& text_style);
     [[nodiscard]] std::string      repeat(char32_t codepoint, int count);

@@ -1,12 +1,12 @@
 #include "../runtime/args.hpp"
 #include "../runtime/basic_context.hpp"
 #include "../runtime/tool_registry.hpp"
+#include "../ui/component.hpp"
 
 #include <algorithm>
 #include <iostream>
 #include <optional>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 namespace dana {
@@ -40,32 +40,31 @@ namespace dana {
             }
             std::sort(sorted.begin(), sorted.end(), tool_descriptor_less);
 
-            std::string output;
-
             if (names_only) {
+                std::string output;
                 for (auto const* desc : sorted) {
                     output += std::string(desc->name) + "\n";
                 }
-            } else {
-                bool const is_tty = isatty(STDOUT_FILENO) != 0;
-
-                if (is_tty) {
-                    output += "Prompt              Description\n------              -----------\n";
-                }
-
-                for (auto const* desc : sorted) {
-                    if (is_tty) {
-                        output += std::string(desc->name);
-                        output += std::string(18 - std::min<std::size_t>(18, desc->name.size()), ' ');
-                        output += std::format("  {}\n", std::string(desc->summary));
-                    } else {
-                        output += std::string(desc->name) + "\t" + std::string(desc->summary) + "\n";
-                    }
-                }
+                output += std::format("\n{} prompts\n", sorted.size());
+                co_yield output;
+                context.set_no_clipboard(true);
+                co_return;
             }
 
-            output += std::format("\n{} prompts\n", sorted.size());
-            co_yield output;
+            ui::table table;
+            table.columns = {
+              {     .header = "Prompt", .alignment = ui::align::left},
+              {.header = "Description", .alignment = ui::align::left},
+            };
+            table.rows.reserve(sorted.size());
+            for (auto const* desc : sorted) {
+                table.rows.push_back({
+                  ui::table::cell{std::string(desc->name)},
+                  ui::table::cell{std::string(desc->summary)},
+                });
+            }
+            co_yield table;
+            co_yield std::format("\n{} prompts\n", sorted.size());
             context.set_no_clipboard(true);
         }
 

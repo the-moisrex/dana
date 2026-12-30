@@ -344,6 +344,15 @@ namespace dana::tui {
                             }
                             value.kind = entry_kind::error;
                             value.text = std::move(text);
+                        } else if (kind == "component") {
+                            last_user_cli       = false;
+                            auto const rendered = detail::component_text(item.value("component", std::string{}),
+                                                                         item.value("data", nlohmann::json::object()));
+                            if (rendered.empty()) {
+                                continue;
+                            }
+                            value.kind = entry_kind::info;
+                            value.text = rendered;
                         } else {
                             last_user_cli = false;
                             if (text.empty()) {

@@ -18,6 +18,11 @@
 #include <string>
 #include <vector>
 
+namespace dana::ui {
+    struct sink;
+    struct emitted_component;
+} // namespace dana::ui
+
 namespace dana {
 
     struct [[nodiscard]] chain_scope {
@@ -54,6 +59,10 @@ namespace dana {
 
         // Progress/events.
         std::function<void(progress_event const&)> on_progress;
+
+        // Optional rich UI sink. Tools that yield components dispatch here; the
+        // text rendering still goes through the normal output pipeline.
+        ui::sink* ui_sink = nullptr;
 
         // Emit a typed progress event when a receiver is installed.
         void emit_progress(progress_event const& event) const {

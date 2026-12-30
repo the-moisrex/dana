@@ -20,11 +20,21 @@ namespace dana::toolkit {
     struct [[nodiscard]] symbol_entry {
         std::string         name;
         std::string         path;
-        std::size_t         line     = 0; // 1-based declaration line
-        std::size_t         end_line = 0; // 1-based closing `}`/`;` (0 when unknown)
-        syntax::symbol_kind kind     = syntax::symbol_kind::unknown;
-        syntax::language_id language = syntax::language_id::none;
+        std::size_t         line       = 0; // 1-based declaration line
+        std::size_t         column     = 0; // 1-based declaration column
+        std::size_t         end_line   = 0; // 1-based closing `}`/`;` (0 when unknown)
+        std::size_t         end_column = 0; // 1-based exclusive end column of the name
+        syntax::symbol_kind kind       = syntax::symbol_kind::unknown;
+        syntax::language_id language   = syntax::language_id::none;
         std::string         signature;
+    };
+
+    struct [[nodiscard]] reference_location {
+        std::string path;
+        std::size_t line       = 0;
+        std::size_t column     = 0;
+        std::size_t end_line   = 0;
+        std::size_t end_column = 0;
     };
 
     struct [[nodiscard]] dependency_options {
@@ -67,5 +77,11 @@ namespace dana::toolkit {
     // Symbols whose source range contains a reference to `target`.
     [[nodiscard]] std::vector<symbol_entry>
     callers(symbol_entry const& target, std::filesystem::path const& root, dependency_options const& options = {});
+
+    // Every exact identifier occurrence of `name` in indexed project files.
+    // Comments and string literals are ignored. Declaration sites are omitted
+    // unless `include_declaration` is true.
+    [[nodiscard]] std::vector<reference_location>
+    find_references(std::string_view name, std::filesystem::path const& root, bool include_declaration = false);
 
 } // namespace dana::toolkit

@@ -54,6 +54,13 @@ namespace dana {
                 config.title.model.clear();
             }
         }
+        if (auto const entry = data.find("cli_description"); entry != data.end()) {
+            if (entry->is_boolean()) {
+                config.cli_description = entry->get<bool>();
+            } else if (entry->is_null()) {
+                config.cli_description = true;
+            }
+        }
     }
 
     app_config load_config(std::filesystem::path const& git_root) {

@@ -26,6 +26,7 @@ namespace {
     void test_apply_json() {
         app_config config;
         check(!config.title.ai_enabled, "disabled by default");
+        check(config.cli_description, "cli descriptions enabled by default");
 
         apply_config_json(config,
                           nlohmann::json{
@@ -62,6 +63,30 @@ namespace {
         });
         check(config.title.ai_enabled && config.title.provider == "chat.gap", "chat provider is accepted");
 
+        apply_config_json(config,
+                          nlohmann::json{
+                            {"cli_description", false}
+        });
+        check(!config.cli_description, "false disables cli descriptions");
+
+        apply_config_json(config,
+                          nlohmann::json{
+                            {"cli_description", true}
+        });
+        check(config.cli_description, "true enables cli descriptions");
+
+        apply_config_json(config,
+                          nlohmann::json{
+                            {"cli_description", nullptr}
+        });
+        check(config.cli_description, "null resets cli descriptions to default");
+
+        apply_config_json(config,
+                          nlohmann::json{
+                            {"cli_description", "no"}
+        });
+        check(config.cli_description, "non-boolean cli_description is ignored");
+
         apply_config_json(config, nlohmann::json::array());
         check(config.title.provider == "chat.gap", "non-object JSON is ignored");
     }
@@ -78,7 +103,7 @@ namespace {
         }
         {
             std::ofstream out(root / "project" / ".prompt" / "config.json");
-            out << R"({"title_ai":"project-provider"})";
+            out << R"({"title_ai":"project-provider","cli_description":false})";
         }
 
         auto const        old_xdg = std::getenv("XDG_CONFIG_HOME");
@@ -89,6 +114,7 @@ namespace {
         check(config.title.ai_enabled, "project config enables AI titles");
         check(config.title.provider == "project-provider", "project config overrides provider");
         check(config.title.model == "user-model", "project config keeps user model");
+        check(!config.cli_description, "project config disables cli descriptions");
 
         if (old_xdg != nullptr) {
             env::set("XDG_CONFIG_HOME", saved);

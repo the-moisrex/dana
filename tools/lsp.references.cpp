@@ -33,34 +33,78 @@ namespace dana {
             if (!target.path.empty()) {
                 target.path = lsp_prompt::resolve_file(target.path);
             }
-            auto const hint     = target.path;
-            auto const resolved = lsp_prompt::resolve_server(opt, hint);
-            if (!symbol.empty()) {
-                target = lsp_prompt::resolve_symbol_target(opt, resolved, symbol);
-            }
-            if (target.path.empty() || !target.has_position) {
-                throw usage_error("lsp.references: expected FILE:LINE:COL or --symbol NAME\n");
+            auto const  hint          = target.path;
+            auto const  root          = lsp_prompt::project_root();
+            bool        fallback      = opt.fallback == lsp_prompt::fallback_mode::force;
+            bool        used_fallback = false;
+            std::string reason;
+
+            std::vector<lsp::location> locations;
+            if (!fallback) {
+                auto const resolution = lsp_prompt::try_resolve_server(opt, hint);
+                if (!resolution.server.has_value()) {
+                    if (opt.fallback == lsp_prompt::fallback_mode::off) {
+                        throw soft_error(resolution.reason + "\n");
+                    }
+                    fallback = true;
+                    reason   = resolution.reason;
+                } else {
+                    auto const& resolved = *resolution.server;
+                    try {
+                        if (!symbol.empty()) {
+                            target = lsp_prompt::resolve_symbol_target(opt, resolved, symbol);
+                        }
+                        if (target.path.empty() || !target.has_position) {
+                            throw usage_error("lsp.references: expected FILE:LINE:COL or --symbol NAME\n");
+                        }
+                        auto const language = lsp::language_id_for(resolved.server, target.path.string());
+                        auto const result   = lsp_prompt::run(
+                          opt,
+                          resolved,
+                          "references",
+                          json{
+                            {               "path", target.path.string()},
+                            {               "line",      target.pos.line},
+                            {          "character", target.pos.character},
+                            {"include_declaration",  include_declaration},
+                            {        "language_id",             language},
+                        });
+                        locations = lsp::collect_locations(result);
+                    } catch (lsp_prompt::server_unavailable_error const& error) {
+                        if (opt.fallback == lsp_prompt::fallback_mode::off) {
+                            throw;
+                        }
+                        fallback = true;
+                        reason   = error.what();
+                    }
+                }
             }
 
-            auto const language = lsp::language_id_for(resolved.server, target.path.string());
-            auto const result   = lsp_prompt::run(
-              opt,
-              resolved,
-              "references",
-              json{
-                {               "path", target.path.string()},
-                {               "line",      target.pos.line},
-                {          "character", target.pos.character},
-                {"include_declaration",  include_declaration},
-                {        "language_id",             language},
-            });
-
-            auto const locations = lsp::collect_locations(result);
+            if (fallback) {
+                used_fallback = true;
+                lsp_prompt::report_fallback("lsp.references", reason);
+                std::string name = symbol;
+                if (name.empty()) {
+                    if (target.path.empty() || !target.has_position) {
+                        throw usage_error("lsp.references: expected FILE:LINE:COL or --symbol NAME\n");
+                    }
+                    name = lsp_prompt::identifier_at_position(lsp_prompt::absolute_path(target.path), target.pos);
+                }
+                auto const found = toolkit::references(name, root, include_declaration);
+                locations.reserve(found.size());
+                for (auto const& location : found) {
+                    locations.push_back(lsp_prompt::to_lsp_location(location));
+                }
+            }
 
             if (opt.json) {
                 json out = json::array();
                 for (auto const& loc : locations) {
-                    out.push_back(lsp_prompt::location_to_json(loc));
+                    auto entry = lsp_prompt::location_to_json(loc);
+                    if (used_fallback) {
+                        entry["source"] = "tree-sitter";
+                    }
+                    out.push_back(std::move(entry));
                 }
                 co_yield out.dump(2);
                 co_yield std::string_view("\n");
@@ -68,7 +112,11 @@ namespace dana {
             }
 
             if (locations.empty()) {
-                context.diagnostic_buffer() = "lsp.references: no references found\n";
+                if (used_fallback) {
+                    context.diagnostic_buffer() += "lsp.references: no references found\n";
+                } else {
+                    context.diagnostic_buffer() = "lsp.references: no references found\n";
+                }
                 co_return;
             }
             for (auto const& loc : locations) {
@@ -96,6 +144,7 @@ Options:
   --config PATH          Read the LSP configuration from PATH
   --timeout SEC          Request timeout in seconds (default 30)
   --no-broker            Run a one-shot server instead of the reusable broker
+  --fallback MODE        auto (default), off, or force tree-sitter when no server is available
   --verbose              Show server log messages on stderr
   -h, --help             Show this help
 )HELP";
@@ -108,7 +157,8 @@ Options:
             return "LSP references " + std::string(symbol);
         }
         auto const operand =
-          first_title_operand(ctx.args, {"--line", "--col", "--server", "--lang", "--config", "--timeout"});
+          first_title_operand(ctx.args,
+                              {"--line", "--col", "--server", "--lang", "--config", "--timeout", "--fallback"});
         if (!operand.empty()) {
             return "LSP references " + title_basename(operand);
         }

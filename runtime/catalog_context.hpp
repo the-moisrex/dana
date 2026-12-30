@@ -30,6 +30,9 @@ namespace dana {
         // The capability mask the catalog is being built for. A tool whose
         // `required` mask is not covered is omitted from the catalog.
         access granted                       = access::all;
+        // Whether the prompt should ask for a one-sentence `_description`
+        // annotation on `cli` calls (from `cli_description` in config).
+        bool cli_description                 = true;
     };
 
     // True when the session's `tool_extra` fact names `tool`. A tool whose

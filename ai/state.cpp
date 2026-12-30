@@ -137,7 +137,6 @@ namespace dana::ai::state {
                     message.data = payload.dump();
                 }
                 message.time_created = now;
-                message.time_updated = now;
                 rows.push_back(std::move(message));
                 ++index;
             }

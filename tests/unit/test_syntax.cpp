@@ -12,6 +12,7 @@ namespace syntax = dana::syntax;
 
 static_assert(std::is_trivially_copyable_v<syntax::query_capture>);
 static_assert(std::is_trivially_copyable_v<syntax::symbol>);
+static_assert(std::is_trivially_copyable_v<syntax::syntax_error>);
 
 namespace {
 
@@ -238,6 +239,39 @@ namespace {
         }
     }
 
+    void test_error_nodes(checker& check) {
+        auto const valid = syntax::document::parse("cpp", "int main() { return 0; }");
+        check.expect(valid.has_value(), "valid source parses for error traversal");
+        if (valid.has_value()) {
+            int errors = 0;
+            valid->for_each_error([&](syntax::syntax_error const&) {
+                ++errors;
+            });
+            check.expect(errors == 0, "valid source has no syntax error nodes");
+        }
+
+        auto const broken = syntax::document::parse("cpp", "int main( {");
+        check.expect(broken.has_value(), "broken source parses for error traversal");
+        if (broken.has_value()) {
+            int errors = 0;
+            broken->for_each_error([&](syntax::syntax_error const& error) {
+                ++errors;
+                check.expect(error.start.row <= error.end_point.row, "error range is ordered");
+            });
+            check.expect(errors > 0, "broken source yields error nodes");
+        }
+
+        auto const missing = syntax::document::parse("cpp", "int main() { return 0 }");
+        check.expect(missing.has_value(), "source with a missing token parses");
+        if (missing.has_value()) {
+            bool found_missing = false;
+            missing->for_each_error([&](syntax::syntax_error const& error) {
+                found_missing = found_missing || error.missing;
+            });
+            check.expect(found_missing, "missing tokens are reported");
+        }
+    }
+
 } // namespace
 
 int main() {
@@ -246,6 +280,7 @@ int main() {
         test_language_ids(check);
         test_rich_captures(check);
         test_errors_and_updates(check);
+        test_error_nodes(check);
         test_symbols(check);
         if (check.failures() != 0) {
             std::println(stderr, "{} failure(s)", check.failures());

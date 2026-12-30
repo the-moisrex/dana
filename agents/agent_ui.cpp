@@ -2,6 +2,7 @@
 
 #include "../ai/cli.hpp"
 #include "../ai/render.hpp"
+#include "../core/config.hpp"
 #include "../core/env.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/basic_context.hpp"
@@ -221,11 +222,12 @@ namespace dana::agents {
         }
         if (ctx != nullptr) {
             dynamic_scope const scope{*ctx};
-            context.emit(err_event{dimmed("  ⚙ " + tool_call::describe(call) + "\n", color)});
+            bool const          include_description = load_config(ctx->env().git_root).cli_description;
+            context.emit(err_event{dimmed("  ⚙ " + tool_call::describe(call, include_description) + "\n", color)});
             if (chain_scope const* const chain = ctx->scope()) {
                 std::string title;
                 try {
-                    title = tool_call::describe(call);
+                    title = tool_call::describe(call, include_description);
                 } catch (std::exception const&) {
                     title = call.name;
                 }

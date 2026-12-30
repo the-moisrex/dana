@@ -21,6 +21,23 @@ elseif (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     set(IS_CLANG TRUE)
 endif()
 
+# P2996 reflection is available on GCC 16 behind -freflection; Clang does not
+# implement it yet. Probe instead of keying on the compiler id so a future
+# Clang that supports it turns on automatically.
+include(CheckCXXSourceCompiles)
+set(CMAKE_REQUIRED_FLAGS "-freflection")
+check_cxx_source_compiles("
+#include <meta>
+struct probe { int value; };
+constexpr auto reflected = ^^probe;
+static_assert(std::meta::is_type(reflected));
+int main() { return 0; }
+" DANA_COMPILER_HAS_REFLECTION)
+unset(CMAKE_REQUIRED_FLAGS)
+if (DANA_COMPILER_HAS_REFLECTION)
+    message(STATUS "C++26 reflection enabled (-freflection)")
+endif()
+
 option(DANA_ENABLE_ASAN "Build with AddressSanitizer" OFF)
 option(DANA_BUILD_TESTS "Build unit and integration tests" OFF)
 option(DANA_UNITY_BUILD "Compile dana_lib with unity (batch) builds" OFF)
@@ -279,6 +296,13 @@ if (DANA_FULL_PCH)
 endif()
 
 target_compile_features(dana_lib PUBLIC cxx_std_26)
+if (DANA_COMPILER_HAS_REFLECTION)
+    # GCC 16's -freflection crashes when combined with a PCH, so only the TUs
+    # that instantiate reflected component types opt into the flag.
+    set_source_files_properties(
+            tools/list.cpp
+            PROPERTIES COMPILE_OPTIONS "-freflection")
+endif()
 target_include_directories(dana_lib PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${TOOL_ASSET_DIR}

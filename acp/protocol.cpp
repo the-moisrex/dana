@@ -205,6 +205,28 @@ namespace dana::acp {
         return update;
     }
 
+    json component_update(std::string_view kind, json const& data, json const& actions) {
+        json update{
+          {"sessionUpdate",                              "component"},
+          {         "kind",                                     kind},
+          {    "component", data.is_object() ? data : json::object()},
+        };
+        if (actions.is_object() && !actions.empty()) {
+            update["actions"] = actions;
+        }
+        return update;
+    }
+
+    json action_notification(std::string_view session_id, std::string_view token, json const& payload) {
+        return make_notification(
+          "session/action",
+          json{
+            {"sessionId", session_id},
+            {    "token",      token},
+            {  "payload",    payload},
+        });
+    }
+
     json agent_changed_update(std::string_view agent) {
         return json{
           {"sessionUpdate", "agent_changed"},

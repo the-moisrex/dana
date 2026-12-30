@@ -25,7 +25,6 @@ namespace dana::agents {
     node_task plain_node(agent_flags flags);
     node_task plan_node(agent_flags flags);
     node_task build_node(agent_flags flags);
-    node_task explore_node(agent_flags flags);
     node_task dispatch_agent_node();
 
     // Run the agent selected by `flags.agent` against the ambient context;

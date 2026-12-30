@@ -348,4 +348,49 @@ namespace dana::tui::detail {
         return text + std::string(static_cast<std::size_t>(columns - width), ' ');
     }
 
+    std::string component_text(std::string_view const kind, nlohmann::json const& data) {
+        if (!data.is_object()) {
+            return {};
+        }
+        if (kind == "notification") {
+            auto       text = data.value("title", std::string{});
+            auto const body = data.value("body", std::string{});
+            if (!body.empty()) {
+                if (!text.empty()) {
+                    text += '\n';
+                }
+                text += body;
+            }
+            return text;
+        }
+        if (kind == "question") {
+            std::string text;
+            if (auto const items = data.find("items"); items != data.end() && items->is_array()) {
+                for (auto const& item : *items) {
+                    auto const header = item.value("header", std::string{});
+                    if (!header.empty()) {
+                        text += header;
+                        text += '\n';
+                    }
+                    text += item.value("question", std::string{});
+                    text += '\n';
+                    if (auto const options = item.find("options"); options != item.end() && options->is_array()) {
+                        for (auto const& option : *options) {
+                            text                   += "  - ";
+                            text                   += option.value("label", std::string{});
+                            auto const description  = option.value("description", std::string{});
+                            if (!description.empty()) {
+                                text += ": ";
+                                text += description;
+                            }
+                            text += '\n';
+                        }
+                    }
+                }
+            }
+            return text;
+        }
+        return {};
+    }
+
 } // namespace dana::tui::detail

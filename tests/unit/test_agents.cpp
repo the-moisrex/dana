@@ -1,7 +1,7 @@
 // The agent registry and the controller contract: registration, lookup,
 // catalog visibility, the execution boundary, and the coroutine task type.
-// The plan/build/explore agents register themselves through `DANA_AGENT`, so
-// linking the library is enough to populate the registry.
+// The plan/build agents register themselves through `DANA_AGENT`, so linking
+// the library is enough to populate the registry.
 
 #include "../../agents/naming.hpp"
 #include "../../agents/nodes.hpp"
@@ -130,22 +130,22 @@ int main() {
     }
 
     {
-        auto const explore_access = dana::read_only_access();
-        check(dana::covers(explore_access, dana::access::read | dana::access::executable | dana::access::lsp),
-              "explore access grants read, execution and lsp");
-        check(!dana::has(explore_access, dana::access::question), "explore access has no question bit");
-        check(!dana::has(explore_access, dana::access::todo), "explore access has no todo bit");
-        check(!dana::has(explore_access, dana::access::subagent), "explore access has no subagent bit");
-        check(!dana::has(explore_access, dana::access::write), "explore access has no write bits");
+        auto const read_only = dana::read_only_access();
+        check(dana::covers(read_only, dana::access::read | dana::access::executable | dana::access::lsp),
+              "read-only access grants read, execution and lsp");
+        check(!dana::has(read_only, dana::access::question), "read-only access has no question bit");
+        check(!dana::has(read_only, dana::access::todo), "read-only access has no todo bit");
+        check(!dana::has(read_only, dana::access::subagent), "read-only access has no subagent bit");
+        check(!dana::has(read_only, dana::access::write), "read-only access has no write bits");
 
         toolset tools;
-        tools.set_access(explore_access);
-        check(!tools.visible(find_tool("edit")), "explore hides edit");
-        check(!tools.visible(find_tool("question")), "explore hides question");
-        check(!tools.visible(find_tool("subagent")), "explore hides subagent");
-        check(!tools.visible(find_tool("todowrite")), "explore hides todowrite");
-        check(tools.visible(find_tool("read")), "explore sees read");
-        check(!tools.can_edit(), "explore is not editable");
+        tools.set_access(read_only);
+        check(!tools.visible(find_tool("edit")), "read-only hides edit");
+        check(!tools.visible(find_tool("question")), "read-only hides question");
+        check(!tools.visible(find_tool("subagent")), "read-only hides subagent");
+        check(!tools.visible(find_tool("todowrite")), "read-only hides todowrite");
+        check(tools.visible(find_tool("read")), "read-only sees read");
+        check(!tools.can_edit(), "read-only is not editable");
     }
 
     if (build != nullptr) {

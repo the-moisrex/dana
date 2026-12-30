@@ -1,5 +1,6 @@
 #include "basic_context.hpp"
 
+#include "../ui/component.hpp"
 #include "tool_registry.hpp"
 
 #include <charconv>
@@ -261,6 +262,19 @@ namespace dana {
               emit(typed);
           },
           event);
+    }
+
+    void basic_context::emit_component(ui::emitted_component const& component) {
+        bool const rich = m_scope != nullptr && m_scope->ui_sink != nullptr && component.dispatch;
+        if (!(rich && component.ui_only) && component.text) {
+            auto text = component.text();
+            if (!text.empty()) {
+                emit(out_event{text});
+            }
+        }
+        if (rich) {
+            component.dispatch(*m_scope->ui_sink);
+        }
     }
 
     void basic_context::emit(out_event const event) {

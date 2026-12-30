@@ -355,6 +355,7 @@ namespace dana {
         void emit(out_event event);
         void emit(err_event event);
         void emit(std::string_view chunk);
+        void emit_component(ui::emitted_component const& component);
 
         // Apply the registered typed output pipeline to one chunk. Shared by
         // direct writes and emitted output events.
@@ -699,6 +700,10 @@ namespace dana {
 
         void emit(std::string_view chunk) const {
             ptr()->emit(chunk);
+        }
+
+        void emit_component(ui::emitted_component const& component) const {
+            ptr()->emit_component(component);
         }
 
         void apply_output_filter(output_stream stream, std::string& chunk) const {

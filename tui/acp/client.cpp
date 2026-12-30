@@ -730,6 +730,11 @@ namespace dana::tui::acp {
         }));
     }
 
+    void client::send_action(std::string const& session, std::string const& token, nlohmann::json const& payload) {
+        (void) write(
+          dana::acp::action_notification(session, token, payload.is_null() ? nlohmann::json::object() : payload));
+    }
+
     void client::stop() {
         if (in_fd_ >= 0) {
             ::close(in_fd_);

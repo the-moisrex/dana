@@ -18,6 +18,7 @@
 // yield, so `co_yield std::format(...)` is safe too.
 
 #include "events.hpp"
+#include "ui/component.hpp"
 
 #include <coroutine>
 #include <exception>
@@ -154,16 +155,32 @@ namespace dana {
                 return {};
             }
 
+            template <class C>
+                requires(
+                  std::is_aggregate_v<std::remove_cvref_t<C>> && !std::is_same_v<std::remove_cvref_t<C>, out_event> &&
+                  !std::is_same_v<std::remove_cvref_t<C>, err_event>)
+            std::suspend_always yield_value(C const& value) {
+                emitted = ui::make_emitted(value);
+                return {};
+            }
+
             std::optional<output_event> take_yielded() {
                 auto event = yielded;
                 yielded.reset();
                 return event;
             }
 
+            std::optional<ui::emitted_component> take_yielded_component() {
+                auto value = emitted;
+                emitted.reset();
+                return value;
+            }
+
           private:
             std::exception_ptr                       error{};
             std::optional<std::string>               owned;
             std::optional<output_event>              yielded;
+            std::optional<ui::emitted_component>     emitted;
             std::coroutine_handle<>                  continuation;
             std::function<std::coroutine_handle<>()> completion_hook;
 
@@ -234,6 +251,14 @@ namespace dana {
         [[nodiscard]] std::optional<output_event> take_yielded() {
             if constexpr (std::is_void_v<T>) {
                 return handle.promise().take_yielded();
+            } else {
+                return std::nullopt;
+            }
+        }
+
+        [[nodiscard]] std::optional<ui::emitted_component> take_yielded_component() {
+            if constexpr (std::is_void_v<T>) {
+                return handle.promise().take_yielded_component();
             } else {
                 return std::nullopt;
             }

@@ -19,6 +19,8 @@ namespace dana {
                 task.resume();
                 if (auto event = task.take_yielded()) {
                     ctx.emit(*event);
+                } else if (auto component = task.take_yielded_component()) {
+                    ctx.emit_component(*component);
                 }
             }
             // Rethrow any exception captured by the coroutine frame.

@@ -7,12 +7,14 @@
 // Schema:
 //   {
 //     "title_ai": true | false | "<provider>",   // optional AI title generation
-//     "title_model": "<model>"                   // optional model override
+//     "title_model": "<model>",                  // optional model override
+//     "cli_description": true | false            // show/request cli descriptions
 //   }
 //
 // `title_ai` absent/false/"" disables AI titles; `true` uses the current
 // session provider/model; a non-empty string names the provider (e.g.
-// "gap-api" or "chat.gap").
+// "gap-api" or "chat.gap"). `cli_description` defaults to true; false stops
+// the prompt from asking for one-sentence cli descriptions and hides them.
 
 #include <filesystem>
 #include <nlohmann/json.hpp>
@@ -28,6 +30,7 @@ namespace dana {
 
     struct [[nodiscard]] app_config {
         title_config title;
+        bool         cli_description = true;
     };
 
     // Merge one JSON object into `config` (later calls override earlier ones).

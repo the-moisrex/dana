@@ -1,6 +1,6 @@
 ---
 name: session
-description: The unified SQLite state store (dana.db) — sessions/turns/segments, the facts timeline, forking/branching, workspaces/tabs, blobs and migrations. Start here for any state work.
+description: The unified SQLite state store (dana.db) — sessions/turns/segments, the facts timeline, forking/branching, workspaces/tabs and migrations. Start here for any state work.
 ---
 
 # Session Store (`dana.db`)
@@ -58,28 +58,19 @@ CREATE TABLE project (
   time_archived INTEGER
 );
 
-CREATE TABLE project_directory (
-  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-  directory TEXT NOT NULL,
-  strategy TEXT,
-  time_created INTEGER NOT NULL,
-  PRIMARY KEY (project_id, directory)
-);
-
 CREATE TABLE session (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
   parent_id TEXT REFERENCES session(id),
   fork_session_id TEXT REFERENCES session(id),
   fork_boundary TEXT,
-  kind TEXT NOT NULL,              -- 'cli' | 'tui'
+  kind TEXT NOT NULL,              -- 'cli' | 'tui' | 'ai' | 'ai-debate'
   directory TEXT NOT NULL,
   title TEXT,
   provider TEXT,
   model TEXT,
   agent TEXT,
   metadata TEXT,                   -- JSON
-  cost REAL DEFAULT 0 NOT NULL,
   tokens_input INTEGER DEFAULT 0 NOT NULL,
   tokens_output INTEGER DEFAULT 0 NOT NULL,
   time_created INTEGER NOT NULL,
@@ -98,29 +89,20 @@ CREATE TABLE turn (
   ts INTEGER NOT NULL,
   kind TEXT NOT NULL,              -- 'chain' | 'chat' | 'child'
   input TEXT,
-  output TEXT,
-  merge TEXT,                      -- append | replace | clear | ...
   facts_delta TEXT,                -- JSON {set, unset}
-  exit INTEGER,
-  incomplete INTEGER DEFAULT 0 NOT NULL,
-  redacted INTEGER DEFAULT 0 NOT NULL,
-  output_bytes INTEGER DEFAULT 0 NOT NULL,
+  exit_code INTEGER,
+  status INTEGER NOT NULL DEFAULT 0, -- 0 running | 1 completed | 2 interrupted
   time_created INTEGER NOT NULL,
   time_updated INTEGER NOT NULL,
+  argv TEXT,                       -- JSON array
+  cwd TEXT,
+  terminal_sid INTEGER DEFAULT 0 NOT NULL,
+  terminal_tty TEXT,
+  agent TEXT DEFAULT '' NOT NULL,
   UNIQUE (session_id, seq)
 );
-CREATE INDEX turn_session_seq ON turn(session_id, seq);
-CREATE INDEX turn_ts          ON turn(ts DESC);
-CREATE INDEX turn_parent      ON turn(parent_id);
-
-CREATE TABLE branch (
-  session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  head_turn_id TEXT REFERENCES turn(id),
-  time_created INTEGER NOT NULL,
-  time_updated INTEGER NOT NULL,
-  PRIMARY KEY (session_id, name)
-);
+CREATE INDEX turn_ts     ON turn(ts DESC);
+CREATE INDEX turn_parent ON turn(parent_id);
 
 CREATE TABLE segment (
   turn_id TEXT NOT NULL REFERENCES turn(id) ON DELETE CASCADE,
@@ -128,7 +110,7 @@ CREATE TABLE segment (
   name TEXT,
   role TEXT,
   args TEXT,                       -- JSON array
-  body TEXT,
+  body TEXT,                       -- JSON array
   merge TEXT,
   status TEXT,
   text TEXT,
@@ -136,89 +118,27 @@ CREATE TABLE segment (
   emitted INTEGER DEFAULT 0 NOT NULL,
   redacted INTEGER DEFAULT 0 NOT NULL,
   original_bytes INTEGER DEFAULT 0 NOT NULL,
-  facts_delta TEXT,
   PRIMARY KEY (turn_id, idx)
 );
 
 CREATE TABLE message (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-  turn_id TEXT REFERENCES turn(id),
   role TEXT NOT NULL,              -- user | assistant | tool | system
   seq INTEGER NOT NULL,
   data TEXT NOT NULL,              -- JSON
   time_created INTEGER NOT NULL,
-  time_updated INTEGER NOT NULL,
   UNIQUE (session_id, seq)
-);
-CREATE INDEX message_session_seq ON message(session_id, seq);
-CREATE INDEX message_turn        ON message(turn_id);
-
-CREATE TABLE part (
-  message_id TEXT NOT NULL REFERENCES message(id) ON DELETE CASCADE,
-  session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-  ordinal INTEGER NOT NULL,
-  type TEXT NOT NULL,
-  call_id TEXT,
-  data TEXT NOT NULL,              -- JSON
-  time_created INTEGER NOT NULL,
-  time_updated INTEGER NOT NULL,
-  PRIMARY KEY (message_id, ordinal)
-);
-
-CREATE TABLE facts_entry (
-  session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-  turn_id TEXT NOT NULL REFERENCES turn(id) ON DELETE CASCADE,
-  key TEXT NOT NULL,
-  value TEXT,
-  removed INTEGER DEFAULT 0 NOT NULL,
-  time_created INTEGER NOT NULL,
-  PRIMARY KEY (turn_id, key)
-);
-
-CREATE TABLE facts_state (
-  session_id TEXT PRIMARY KEY REFERENCES session(id) ON DELETE CASCADE,
-  epoch_start INTEGER NOT NULL,
-  through_seq INTEGER NOT NULL,
-  initial_values TEXT NOT NULL,    -- JSON
-  current_values TEXT NOT NULL     -- JSON
-);
-
-CREATE TABLE blob (
-  hash TEXT PRIMARY KEY,
-  mime TEXT NOT NULL,
-  bytes INTEGER NOT NULL,
-  data BLOB NOT NULL,
-  time_created INTEGER NOT NULL
-);
-
-CREATE TABLE blob_ref (
-  session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
-  turn_id TEXT,
-  hash TEXT NOT NULL REFERENCES blob(hash) ON DELETE CASCADE,
-  seq INTEGER NOT NULL,
-  PRIMARY KEY (session_id, hash, seq)
 );
 
 CREATE TABLE stash (
-  id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  scope TEXT,
+  scope TEXT NOT NULL,
   directory TEXT,
   data TEXT NOT NULL,              -- JSON snapshot
   time_created INTEGER NOT NULL,
   time_updated INTEGER NOT NULL,
-  UNIQUE (scope, name)
-);
-
-CREATE TABLE ai_conversation (
-  provider TEXT NOT NULL,
-  scope TEXT NOT NULL,             -- terminal scope or ''
-  kind TEXT NOT NULL,              -- 'chat' | 'debate' | 'last'
-  data TEXT NOT NULL,              -- JSON
-  time_created INTEGER NOT NULL,
-  time_updated INTEGER NOT NULL,
-  PRIMARY KEY (provider, scope, kind)
+  PRIMARY KEY (scope, name)
 );
 
 CREATE TABLE workspace (
@@ -233,6 +153,15 @@ CREATE TABLE kv (
   value TEXT NOT NULL,
   time_created INTEGER NOT NULL,
   time_updated INTEGER NOT NULL
+);
+
+CREATE TABLE permission (
+  project_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  time_created INTEGER NOT NULL,
+  time_updated INTEGER NOT NULL,
+  PRIMARY KEY (project_id, action, resource)
 );
 ```
 
@@ -251,29 +180,19 @@ load.
 ## Facts timeline
 
 Facts are key/value strings. A turn stores `facts_delta`
-`{"set": {...}, "unset": [...]}`; a segment may store a finer delta; a tool
-call appends another delta. `facts_state` caches the active branch's full
-values. Recover at a point by taking the nearest snapshot at or before the
-turn, then replaying deltas along the branch. `removed` is a tombstone, so a
-key can disappear without losing history.
+`{"set": {...}, "unset": [...]}`; a tool call appends another delta. Recover
+at a point by replaying deltas along the turn-parent chain.
 
 ## Forking and branching
 
-- In-session branch: `turn.parent_id` + `branch(session_id, name, head_turn_id)`.
+- In-session branch: `turn.parent_id`.
 - Session fork: `session.fork_session_id` + `session.fork_boundary` (turn id),
   or `parent_id` for subagents. Shared ancestors are read through the origin
   instead of copied.
-- Switching a branch changes which head reconstruction walks from.
-
-## Blobs
-
-Large immutable payloads (long outputs, attachments, images) are stored once in
-`blob(hash, mime, bytes, data)` and referenced by `blob_ref`. The hash is the
-content address, so identical data is stored once. Small text stays inline.
 
 ## Directories and workspaces
 
-- `project` / `project_directory` group a git worktree and its directories.
+- `project` groups sessions under a worktree.
 - `session.directory` is the absolute working directory; session lists filter
   by it (and by project) by default.
 - `session.title` is a deterministic, editable label derived from the first
@@ -287,10 +206,10 @@ content address, so identical data is stored once. Small text stays inline.
 ## What lives here
 
 - History runs (turns/segments) — replaces `runs/*.md`.
-- ACP sessions (messages/parts/facts/state) — replaces `acp/*.json`.
+- ACP sessions (messages/facts) — replaces `acp/*.json`.
 - TUI command history — derived from `turn.input`; no separate file.
 - Stashes — `stash`.
-- AI conversation state and terminal "last provider" — `ai_conversation`, `kv`.
+- AI conversation state and terminal "last provider" — `kv`.
 - Open tabs / active session per directory — `workspace`.
 - Retention metadata and migrations.
 
@@ -305,8 +224,8 @@ content address, so identical data is stored once. Small text stays inline.
 
 `open`/`close`, `transaction(fn)`, `create_session`, `load_session`,
 `list_sessions(filter)`, `set_session_title`, `backfill_titles`,
-`append_turn`, `append_segment`, `append_message`, `branch`, `fork_session`,
-`facts_at`, `set_facts_delta`, `stash_*`, `ai_conversation_*`,
+`append_turn`, `append_segment`, `append_message`,
+`facts_at`, `set_facts_delta`, `stash_*`,
 `workspace`/`set_workspace`, `purge`, `vacuum`.
 
 ## Rules

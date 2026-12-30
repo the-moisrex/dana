@@ -58,31 +58,70 @@ namespace dana {
                 throw usage_error("lsp.diagnostics: expected at least one FILE (or a preceding `.read`)\n");
             }
 
-            auto const resolved   = lsp_prompt::resolve_server(opt, files.front());
-            auto const timeout_ms = static_cast<std::int64_t>(opt.timeout.count());
+            bool        fallback = opt.fallback == lsp_prompt::fallback_mode::force;
+            std::string reason;
+            json        all = json::array();
 
-            std::vector<std::pair<std::string, json>> steps;
-            steps.reserve(files.size());
-            for (auto const& file : files) {
-                auto const language = lsp::language_id_for(resolved.server, file.string());
-                steps.emplace_back(
-                  "diagnostics",
-                  json{
-                    {       "path", file.string()},
-                    {"language_id",      language},
-                    { "timeout_ms",    timeout_ms},
-                });
+            if (!fallback) {
+                auto const resolution = lsp_prompt::try_resolve_server(opt, files.front());
+                if (!resolution.server.has_value()) {
+                    if (opt.fallback == lsp_prompt::fallback_mode::off) {
+                        throw soft_error(resolution.reason + "\n");
+                    }
+                    fallback = true;
+                    reason   = resolution.reason;
+                } else {
+                    auto const& resolved = *resolution.server;
+                    try {
+                        auto const timeout_ms = static_cast<std::int64_t>(opt.timeout.count());
+                        std::vector<std::pair<std::string, json>> steps;
+                        steps.reserve(files.size());
+                        for (auto const& file : files) {
+                            auto const language = lsp::language_id_for(resolved.server, file.string());
+                            steps.emplace_back(
+                              "diagnostics",
+                              json{
+                                {       "path", file.string()},
+                                {"language_id",      language},
+                                { "timeout_ms",    timeout_ms},
+                            });
+                        }
+
+                        auto const results = lsp_prompt::run_sequence(opt, resolved, steps);
+                        for (std::size_t i = 0; i < results.size() && i < files.size(); ++i) {
+                            if (!results[i].is_array()) {
+                                continue;
+                            }
+                            for (auto const& diagnostic : results[i]) {
+                                all.push_back(diagnostic_to_json(files[i], diagnostic));
+                            }
+                        }
+                    } catch (lsp_prompt::server_unavailable_error const& error) {
+                        if (opt.fallback == lsp_prompt::fallback_mode::off) {
+                            throw;
+                        }
+                        fallback = true;
+                        reason   = error.what();
+                    }
+                }
             }
 
-            auto const results = lsp_prompt::run_sequence(opt, resolved, steps);
-
-            json all = json::array();
-            for (std::size_t i = 0; i < results.size() && i < files.size(); ++i) {
-                if (!results[i].is_array()) {
-                    continue;
-                }
-                for (auto const& diagnostic : results[i]) {
-                    all.push_back(diagnostic_to_json(files[i], diagnostic));
+            if (fallback) {
+                lsp_prompt::report_fallback("lsp.diagnostics", reason);
+                for (auto const& file : files) {
+                    for (auto const& diagnostic : toolkit::syntax_diagnostics(lsp_prompt::absolute_path(file))) {
+                        all.push_back(json{
+                          {       "path", lsp_prompt::display_path(diagnostic.path)},
+                          {       "line",                           diagnostic.line},
+                          {     "column",                         diagnostic.column},
+                          {   "end_line",                       diagnostic.end_line},
+                          { "end_column",                     diagnostic.end_column},
+                          {   "severity",                       diagnostic.severity},
+                          {"severity_id",                                         1},
+                          {    "message",                        diagnostic.message},
+                          {     "source",                         diagnostic.source},
+                        });
+                    }
                 }
             }
 
@@ -122,6 +161,7 @@ Options:
   --lang ID         Pick the server by language id (or extension)
   --config PATH     Read the LSP configuration from PATH
   --no-broker       Run a one-shot server instead of the reusable broker
+  --fallback MODE   auto (default), off, or force tree-sitter when no server is available
   --verbose         Show server log messages on stderr
   -h, --help        Show this help
 )HELP";
@@ -129,7 +169,8 @@ Options:
     } // namespace
 
     std::string lsp_diagnostics_title(tool_title_context const& ctx) {
-        auto const operand = first_title_operand(ctx.args, {"--file", "--timeout", "--server", "--lang", "--config"});
+        auto const operand =
+          first_title_operand(ctx.args, {"--file", "--timeout", "--server", "--lang", "--config", "--fallback"});
         if (!operand.empty()) {
             return "LSP diagnostics " + title_basename(operand);
         }

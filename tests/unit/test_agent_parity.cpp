@@ -182,7 +182,6 @@ namespace {
 
     void test_agents_are_registered() {
         check(dana::agents::find_agent_node("build") != nullptr, "build: registered");
-        check(dana::agents::find_agent_node("explore") != nullptr, "explore: registered");
         check(dana::agents::find_agent_node("plan") != nullptr, "plan: registered");
     }
 

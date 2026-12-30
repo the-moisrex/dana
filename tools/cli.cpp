@@ -123,10 +123,17 @@ Options:
             return permission::shell_input_is_read_only(call.input) ? access::none : access::write;
         }
 
-        std::string cli_guidance(catalog_context const& /*ctx*/) {
-            return "- Prefer dedicated tools over shell commands; fall back to the shell when a tool\n"
-                   "  cannot do what you need. Do not chain commands with separators like\n"
-                   "  `echo \"====\";` or `printf '---'`; the output becomes noisy.\n";
+        std::string cli_guidance(catalog_context const& ctx) {
+            std::string out =
+              "- Prefer dedicated tools over shell commands; fall back to the shell when a tool\n"
+              "  cannot do what you need. Do not chain commands with separators like\n"
+              "  `echo \"====\";` or `printf '---'`; the output becomes noisy.\n";
+            if (ctx.cli_description) {
+                out +=
+                  "- When calling `cli`, include `_description` with one short sentence\n"
+                  "  describing what the command is doing; it is shown to the user.\n";
+            }
+            return out;
         }
     } // namespace
 

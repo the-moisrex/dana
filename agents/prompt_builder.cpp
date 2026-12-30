@@ -1,5 +1,6 @@
 #include "prompt_builder.hpp"
 
+#include "../core/config.hpp"
 #include "../core/strings.hpp"
 #include "../runtime/alias.hpp"
 #include "../runtime/basic_context.hpp"
@@ -231,11 +232,12 @@ namespace dana::agents {
             out += "  edit without `expect` (or `old`) is refused unless the file was read just\n";
             out += "  before it; pass `expect`/`old` for a self-validating edit, or read again.\n";
             catalog_context const tool_ctx{
-              .session_id = {},
-              .workspace  = context.env().working_dir.string(),
-              .prior      = &context.prior(),
-              .chain      = context.ptr(),
-              .granted    = context.granted(),
+              .session_id      = {},
+              .workspace       = context.env().working_dir.string(),
+              .prior           = &context.prior(),
+              .chain           = context.ptr(),
+              .granted         = context.granted(),
+              .cli_description = load_config(context.env().git_root).cli_description,
             };
             append_tool_guidance(out, tools, tool_ctx);
             if (agents && !context.env().git_root.empty()) {

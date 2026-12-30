@@ -184,10 +184,10 @@ namespace {
         auto const subagent = dana::permission::resources_for(
           "subagent",
           {
-            {"agent",     "explore"},
+            {"agent",     "plan"},
             { "task", "look around"},
         });
-        check(subagent.size() == 1 && subagent.front() == "explore", "resources: subagent agent");
+        check(subagent.size() == 1 && subagent.front() == "plan", "resources: subagent agent");
 
         auto const todo = dana::permission::resources_for("todo", nlohmann::json::object());
         check(todo.size() == 1 && todo.front() == "*", "resources: todo is universal");
@@ -214,9 +214,9 @@ namespace {
         auto const subagent = dana::permission::save_for(
           "subagent",
           {
-            {"agent", "explore"},
+            {"agent", "plan"},
         });
-        check(subagent.size() == 1 && subagent.front() == "explore", "save: subagent agent");
+        check(subagent.size() == 1 && subagent.front() == "plan", "save: subagent agent");
 
         auto const fetch = dana::permission::save_for(
           "webfetch",
@@ -282,7 +282,7 @@ namespace {
         auto const subject = dana::permission::default_agent_policy();
         check(subject.evaluate("edit", "src/a.cpp").verdict == effect::allow, "default: edit allowed");
         check(subject.evaluate("shell", "rm -rf /").verdict == effect::allow, "default: shell allowed");
-        check(subject.evaluate("subagent", "explore").verdict == effect::allow, "default: subagent allowed");
+        check(subject.evaluate("subagent", "plan").verdict == effect::allow, "default: subagent allowed");
         check(subject.evaluate("read", ".env").verdict == effect::ask, "default: .env asks");
         check(subject.evaluate("read", "sub/.env").verdict == effect::ask, "default: nested .env asks");
         check(subject.evaluate("read", "/abs/path/.env").verdict == effect::ask, "default: absolute .env asks");

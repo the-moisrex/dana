@@ -31,12 +31,17 @@ namespace dana::state {
         std::string  model;
         std::string  agent;
         std::string  metadata; // JSON
-        double       cost          = 0;
         std::int64_t tokens_input  = 0;
         std::int64_t tokens_output = 0;
         std::int64_t time_created  = 0;
         std::int64_t time_updated  = 0;
         std::int64_t time_archived = 0;
+    };
+
+    enum class turn_status : std::uint8_t {
+        running     = 0,
+        completed   = 1,
+        interrupted = 2,
     };
 
     struct [[nodiscard]] turn_record {
@@ -45,27 +50,19 @@ namespace dana::state {
         std::string  parent_id;
         std::int64_t seq = 0;
         std::int64_t ts  = 0;
-        std::string  kind; // "chain" | "chat" | "child"
+        std::string  kind;        // "chain" | "chat" | "child"
         std::string  input;
-        std::string  output;
-        std::string  merge;
         std::string  facts_delta; // JSON {"set":{...},"unset":[...]}
         int          exit_code    = 0;
-        bool         incomplete   = false;
-        bool         redacted     = false;
-        std::size_t  output_bytes = 0;
+        turn_status  status       = turn_status::running;
         std::int64_t time_created = 0;
         std::int64_t time_updated = 0;
         // Run metadata, so a turn is self-describing as a history "run".
         std::string  argv; // JSON array
-        std::string  started;
         std::string  cwd;
-        std::string  git_root;
         std::int64_t terminal_sid = 0;
         std::string  terminal_tty;
-        std::string  terminal_key;
         std::string  agent; // the agent that ran this turn ("plain", "build", …)
-        bool         finished = false;
     };
 
     struct [[nodiscard]] segment_record {
@@ -79,7 +76,6 @@ namespace dana::state {
         std::string status;
         std::string text;
         std::string input;
-        std::string facts_delta; // JSON
         bool        emitted        = false;
         bool        redacted       = false;
         std::size_t original_bytes = 0;
@@ -88,23 +84,10 @@ namespace dana::state {
     struct [[nodiscard]] message_record {
         std::string  id;
         std::string  session_id;
-        std::string  turn_id;
         std::string  role;
         std::int64_t seq = 0;
         std::string  data; // JSON
         std::int64_t time_created = 0;
-        std::int64_t time_updated = 0;
-    };
-
-    struct [[nodiscard]] part_record {
-        std::string  message_id;
-        std::string  session_id;
-        std::int64_t ordinal = 0;
-        std::string  type;
-        std::string  call_id;
-        std::string  data; // JSON
-        std::int64_t time_created = 0;
-        std::int64_t time_updated = 0;
     };
 
     struct [[nodiscard]] workspace_record {
@@ -202,9 +185,6 @@ namespace dana::state {
     [[nodiscard]] bool
     replace_messages(std::string_view session_id, std::vector<message_record> const& messages, std::string& error);
 
-    [[nodiscard]] bool                     append_part(part_record const& part, std::string& error);
-    [[nodiscard]] std::vector<part_record> message_parts(std::string_view message_id, std::string& error);
-
     // ---- facts -------------------------------------------------------------
 
     // Store the turn's facts delta (JSON {"set":{...},"unset":[...]}).
@@ -233,7 +213,6 @@ namespace dana::state {
     // unique. `project_id` is the worktree path, so approvals survive restarts
     // and apply to every session in the project.
     struct [[nodiscard]] permission_record {
-        std::string  id;
         std::string  project_id;
         std::string  action;
         std::string  resource;
@@ -257,7 +236,6 @@ namespace dana::state {
     // ---- stashes -----------------------------------------------------------
 
     struct [[nodiscard]] stash_record {
-        std::string  id;
         std::string  name;
         std::string  scope;
         std::string  directory;

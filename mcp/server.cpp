@@ -99,6 +99,7 @@ namespace dana::mcp {
             call.name   = name_it->get<std::string>();
             call.input  = params.value("arguments", json::object());
             call.source = tool_call::call_source::native;
+            tool_call::take_annotation(call);
 
             tool_execute_options run_opts;
             run_opts.yes               = opts.yes;

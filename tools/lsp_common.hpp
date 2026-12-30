@@ -19,9 +19,11 @@
 #include "../runtime/stage.hpp"
 #include "../runtime/title.hpp"
 #include "../runtime/tool_descriptor.hpp"
+#include "../toolkit/code_intel.hpp"
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -40,15 +42,28 @@ namespace dana {
 
 namespace dana::lsp_prompt {
 
+    enum class [[nodiscard]] fallback_mode : std::uint8_t {
+        auto_,
+        off,
+        force,
+    };
+
     struct [[nodiscard]] common {
         std::optional<std::string>           server;
         std::string                          lang;
         std::optional<std::filesystem::path> config;
         std::chrono::milliseconds            timeout{30'000};
+        fallback_mode                        fallback  = fallback_mode::auto_;
         bool                                 verbose   = false;
         bool                                 no_broker = false;
         bool                                 json      = false;
         std::vector<std::string_view>        rest;
+    };
+
+    // Raised when a configured server cannot be started or connected to, as
+    // opposed to a protocol/request failure. Only this error triggers fallback.
+    struct [[nodiscard]] server_unavailable_error : soft_error {
+        explicit server_unavailable_error(std::string message) : soft_error(std::move(message)) {}
     };
 
     [[nodiscard]] inline common parse_common(text::string_views args) {
@@ -64,6 +79,17 @@ namespace dana::lsp_prompt {
                 out.lang = std::string(next());
             } else if (arg == "--config") {
                 out.config = std::filesystem::path(std::string(next()));
+            } else if (arg == "--fallback") {
+                auto const value = next();
+                if (value == "auto") {
+                    out.fallback = fallback_mode::auto_;
+                } else if (value == "off") {
+                    out.fallback = fallback_mode::off;
+                } else if (value == "force") {
+                    out.fallback = fallback_mode::force;
+                } else {
+                    throw usage_error("lsp: --fallback expects auto, off or force\n");
+                }
             } else if (arg == "--timeout") {
                 auto const text = next();
                 try {
@@ -90,7 +116,13 @@ namespace dana::lsp_prompt {
         std::filesystem::path root;
     };
 
-    [[nodiscard]] inline resolved resolve_server(common const& opt, std::filesystem::path const& file_hint) {
+    struct [[nodiscard]] server_resolution {
+        std::optional<resolved> server;
+        std::string             reason;
+    };
+
+    [[nodiscard]] inline server_resolution try_resolve_server(common const&                opt,
+                                                              std::filesystem::path const& file_hint) {
         std::string error;
         auto const  config_root = context.env().git_root.empty() ? context.env().working_dir : context.env().git_root;
         auto        cfg         = lsp::load_config(config_root, opt.config, error);
@@ -108,17 +140,149 @@ namespace dana::lsp_prompt {
         }
         if (found == nullptr) {
             std::string detail = file_hint.empty() ? "this request" : file_hint.string();
-            throw soft_error(
-              std::format("lsp: no language server configured for {} (pass --lang or --server)\n", detail));
+            return server_resolution{
+              .server = std::nullopt,
+              .reason = std::format("lsp: no language server configured for {} (pass --lang or --server)", detail),
+            };
         }
 
         auto const root =
           lsp::find_root(*found, file_hint.empty() ? context.env().working_dir : file_hint, context.env().git_root);
-        return resolved{
-          .config = std::move(cfg),
-          .server = *found,
-          .root   = root,
+        return server_resolution{
+          .server =
+            resolved{
+                     .config = std::move(cfg),
+                     .server = *found,
+                     .root   = root,
+                     },
+          .reason = {},
         };
+    }
+
+    [[nodiscard]] inline resolved resolve_server(common const& opt, std::filesystem::path const& file_hint) {
+        auto resolution = try_resolve_server(opt, file_hint);
+        if (!resolution.server.has_value()) {
+            throw soft_error(resolution.reason + "\n");
+        }
+        return std::move(*resolution.server);
+    }
+
+    [[nodiscard]] inline std::filesystem::path project_root() {
+        return context.env().git_root.empty() ? context.env().working_dir : context.env().git_root;
+    }
+
+    [[nodiscard]] inline std::filesystem::path absolute_path(std::filesystem::path const& path) {
+        if (path.empty() || path.is_absolute()) {
+            return path;
+        }
+        std::error_code error_code;
+        auto const      base =
+          context.env().working_dir.empty() ? std::filesystem::current_path(error_code) : context.env().working_dir;
+        return (base / path).lexically_normal();
+    }
+
+    inline void report_fallback(std::string_view tool, std::string_view reason) {
+        while (!reason.empty() && (reason.back() == '\n' || reason.back() == '\r')) {
+            reason.remove_suffix(1);
+        }
+        if (reason.empty()) {
+            reason = "offline fallback requested";
+        }
+        auto& out = context.diagnostic_buffer();
+        if (!out.empty() && out.back() != '\n') {
+            out += '\n';
+        }
+        out += std::format("{}: {}; using tree-sitter fallback\n", tool, reason);
+    }
+
+    [[nodiscard]] inline int lsp_symbol_kind(syntax::symbol_kind kind) noexcept {
+        constexpr int kFunction  = 12;
+        constexpr int kMethod    = 6;
+        constexpr int kClass     = 5;
+        constexpr int kStruct    = 23;
+        constexpr int kEnum      = 10;
+        constexpr int kNamespace = 3;
+        constexpr int kModule    = 2;
+        constexpr int kInterface = 11;
+        constexpr int kType      = 26;
+        constexpr int kVariable  = 13;
+        constexpr int kConstant  = 14;
+
+        switch (kind) {
+            case syntax::symbol_kind::function: return kFunction;
+            case syntax::symbol_kind::method: return kMethod;
+            case syntax::symbol_kind::class_: return kClass;
+            case syntax::symbol_kind::struct_: return kStruct;
+            case syntax::symbol_kind::enum_: return kEnum;
+            case syntax::symbol_kind::namespace_: return kNamespace;
+            case syntax::symbol_kind::module: return kModule;
+            case syntax::symbol_kind::interface: return kInterface;
+            case syntax::symbol_kind::type: return kType;
+            case syntax::symbol_kind::variable: return kVariable;
+            case syntax::symbol_kind::constant: return kConstant;
+            case syntax::symbol_kind::macro: return kFunction;
+            case syntax::symbol_kind::concept_: return kType;
+            case syntax::symbol_kind::unknown: return kVariable;
+        }
+        return kVariable;
+    }
+
+    [[nodiscard]] inline lsp::location to_lsp_location(toolkit::code_location const& loc) {
+        auto const line     = loc.line == 0 ? std::size_t{0} : loc.line - 1;
+        auto const column   = loc.column == 0 ? std::size_t{0} : loc.column - 1;
+        auto       end_line = loc.end_line == 0 ? line : loc.end_line - 1;
+        auto       end_col  = loc.end_column == 0 ? column : loc.end_column - 1;
+        if (end_line < line || (end_line == line && end_col < column)) {
+            end_line = line;
+            end_col  = column;
+        }
+        return lsp::location{
+          .path = loc.path,
+          .range =
+            lsp::text_range{
+                            .start = lsp::position{.line = line, .character = column},
+                            .end   = lsp::position{.line = end_line, .character = end_col},
+                            },
+        };
+    }
+
+    [[nodiscard]] inline lsp::symbol_info to_lsp_symbol(toolkit::code_symbol const& sym) {
+        auto const line     = sym.line == 0 ? std::size_t{0} : sym.line - 1;
+        auto const column   = sym.column == 0 ? std::size_t{0} : sym.column - 1;
+        auto       end_line = sym.end_line == 0 ? line : sym.end_line - 1;
+        auto       end_col  = sym.end_column == 0 ? column : sym.end_column - 1;
+        if (end_line < line || (end_line == line && end_col < column)) {
+            end_line = line;
+            end_col  = column;
+        }
+        return lsp::symbol_info{
+          .name      = sym.name,
+          .container = sym.container,
+          .kind      = lsp_symbol_kind(sym.kind),
+          .path      = sym.path,
+          .range =
+            lsp::text_range{
+                            .start = lsp::position{.line = line, .character = column},
+                            .end   = lsp::position{.line = end_line, .character = end_col},
+                            },
+        };
+    }
+
+    [[nodiscard]] inline std::string identifier_at_position(std::filesystem::path const& path, lsp::position pos) {
+        auto const content = lsp::read_text_file(path);
+        if (content.empty()) {
+            return {};
+        }
+        auto const offset = lsp::offset_for_position(content, pos, "utf-8");
+        return std::string(toolkit::identifier_at(content, offset));
+    }
+
+    [[nodiscard]] inline bool is_unavailable_error(std::string_view error) noexcept {
+        return error.contains("closed the connection") || error.contains("server closed") ||
+               error.contains("cannot connect") || error.contains("fork failed") || error.contains("failed to start") ||
+               error.contains("no transport") || error.contains("transport is closed") ||
+               error.contains("cannot locate") || error.contains("empty server command") ||
+               error.contains("did not start listening");
     }
 
     [[nodiscard]] inline std::vector<json>
@@ -150,10 +314,13 @@ namespace dana::lsp_prompt {
                 auto conn =
                   lsp::broker_connection::acquire(r.root, r.server, r.config.idle_seconds, opt.verbose, error);
                 if (!conn) {
-                    throw soft_error(error + "\n");
+                    throw server_unavailable_error(error + "\n");
                 }
                 results.push_back(conn->call(method, normalize(params), error));
                 if (!error.empty()) {
+                    if (is_unavailable_error(error)) {
+                        throw server_unavailable_error(error + "\n");
+                    }
                     throw soft_error(error + "\n");
                 }
             }
@@ -166,12 +333,15 @@ namespace dana::lsp_prompt {
         options.verbose = opt.verbose;
         auto client     = lsp::open_client(options, error);
         if (!client) {
-            throw soft_error(error + "\n");
+            throw server_unavailable_error(error + "\n");
         }
         for (auto const& [method, params] : steps) {
             results.push_back(lsp::execute_operation(*client, method, normalize(params), error));
             if (!error.empty()) {
                 client->shutdown();
+                if (is_unavailable_error(error)) {
+                    throw server_unavailable_error(error + "\n");
+                }
                 throw soft_error(error + "\n");
             }
         }
@@ -194,10 +364,13 @@ namespace dana::lsp_prompt {
         if (!opt.no_broker && r.server.shared) {
             auto conn = lsp::broker_connection::acquire(r.root, r.server, r.config.idle_seconds, opt.verbose, error);
             if (!conn) {
-                throw soft_error(error + "\n");
+                throw server_unavailable_error(error + "\n");
             }
             auto result = conn->call("encoding", json::object(), error);
             if (!error.empty()) {
+                if (is_unavailable_error(error)) {
+                    throw server_unavailable_error(error + "\n");
+                }
                 throw soft_error(error + "\n");
             }
             return result.value("encoding", std::string{"utf-16"});
@@ -210,7 +383,7 @@ namespace dana::lsp_prompt {
         options.verbose = opt.verbose;
         auto client     = lsp::open_client(options, error);
         if (!client) {
-            throw soft_error(error + "\n");
+            throw server_unavailable_error(error + "\n");
         }
         auto const encoding = client->encoding();
         client->shutdown();

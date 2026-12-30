@@ -246,6 +246,15 @@ assert message["result"]["stopReason"] == "end_turn", message
 outputs = [u["content"]["text"] for u in updates if u["sessionUpdate"] == "chain_output"]
 assert outputs and "Dependencies" in "".join(outputs), outputs
 
+# A component-yielding tool sends a structured update alongside its text.
+message, updates = prompt(16, ".list")
+assert message["result"]["stopReason"] == "end_turn", message
+components = [u for u in updates if u["sessionUpdate"] == "component"]
+assert components and components[-1]["kind"] == "table", components
+assert components[-1]["component"]["columns"][0]["header"] == "Prompt", components[-1]
+assert components[-1]["component"]["rows"], components[-1]
+assert not components[-1].get("actions"), components[-1]
+
 message, _ = prompt(6, ".reply")
 assert "error" in message, message
 assert "no .ai.* or .chat.*" in message["error"]["message"], message

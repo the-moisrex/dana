@@ -59,6 +59,15 @@ namespace dana::syntax {
         }
     };
 
+    struct [[nodiscard]] syntax_error {
+        std::uint32_t    begin = 0;
+        std::uint32_t    end   = 0;
+        point            start;
+        point            end_point;
+        std::string_view node_type;
+        bool             missing = false;
+    };
+
     // NOLINTEND(misc-non-private-member-variables-in-classes)
 
     class [[nodiscard]] query {
@@ -115,6 +124,11 @@ namespace dana::syntax {
         // Visit every capture in match order. `visit` is called once per
         // capture; capture names live in `compiled`.
         void for_each_capture(query const& compiled, std::function_ref<void(query_capture const&)> visit) const;
+
+        // Visit every tree-sitter ERROR and MISSING node in source order. The
+        // callback receives a view of the node type valid for the document's
+        // lifetime; no strings are allocated.
+        void for_each_error(std::function_ref<void(syntax_error const&)> visit) const;
 
         // Resolve node type / field names to and from tree-sitter's per-language
         // integer ids without allocating.

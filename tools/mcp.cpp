@@ -138,6 +138,7 @@ namespace dana {
             } else {
                 call.input = nlohmann::json::object();
             }
+            tool_call::take_annotation(call);
 
             catalog_context const ctx{
               .session_id = {},

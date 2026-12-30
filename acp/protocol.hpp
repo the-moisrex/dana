@@ -79,6 +79,14 @@ namespace dana::acp {
       bool             plain      = false,
       std::string_view message_id = {},
       bool             folded     = false);
+    // Structured UI component emitted by a tool. `data` holds the component's
+    // serialized fields; `actions` maps callback field names to opaque tokens
+    // the client echoes back in a `session/action` notification.
+    [[nodiscard]] json component_update(std::string_view kind, json const& data, json const& actions = json::object());
+    // Invoke a component callback by echoing its opaque token back to the
+    // agent. `payload` is the serialized action argument (or an empty object).
+    [[nodiscard]] json
+    action_notification(std::string_view session_id, std::string_view token, json const& payload = json::object());
     // The session's active agent changed (e.g. `.ai.gap.plan` in chain mode).
     [[nodiscard]] json agent_changed_update(std::string_view agent);
     // The session title changed (offline derivation, AI generation or rename).

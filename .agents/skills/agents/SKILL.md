@@ -35,7 +35,6 @@ agents/
   plain.cpp               # plain_node
   plan.cpp                # plan_node + plan instructions
   build.cpp               # build_node + build instructions
-  explore.cpp             # explore_node + explore instructions
   agent_context.hpp/.cpp  # per-invocation state: transport, tools, instructions, fallback, handoff, compaction, save
   agent_flags.hpp/.cpp    # plain CLI flag values + provider resolution
   agent_ui.hpp/.cpp       # display helpers writing through the invocation ctx
@@ -70,7 +69,6 @@ agent_node_info const*           find_agent_node(std::string_view name) noexcept
 node_task plain_node(agent_flags flags);
 node_task plan_node(agent_flags flags);
 node_task build_node(agent_flags flags);
-node_task explore_node(agent_flags flags);
 node_task dispatch_agent_node();
 node_task invoke_agent_node(agent_flags flags);
 
@@ -78,7 +76,7 @@ node_task invoke_agent_node(agent_flags flags);
 ```
 
 - `agent_nodes()` returns the complete built-in table:
-  `plain`, `plan`, `build`, `explore`.
+  `plain`, `plan`, `build`.
 - `invoke_agent_node(flags)` looks up the table by `flags.agent` and awaits its
   node; an unknown name throws `usage_error`.
 - `dispatch_agent_node()` parses the prompt name/flags once and passes them to
@@ -255,7 +253,7 @@ These are called by agent nodes and never call back into them:
   `context.write_stderr`) so streaming, filters and `--head` apply uniformly.
 
 `plain` skips the loop: `run_single_turn()` sends one turn with no tools and no
-instructions. `plan`, `build` and `explore` each construct an `agent_context`,
+instructions. `plan` and `build` each construct an `agent_context`,
 set their tools/grant/instructions, start it, and run the same explicit loop:
 check the turn budget, call `ctx.ai(...)`, run any tool calls, feed results back
 via `ctx.tool_prompt(...)`, and finish with `ctx.finish(result)`.
@@ -359,8 +357,6 @@ session and survive a resume through the store's facts timeline
   instructions.
 - **build** — explicit node loop; full toolset, native/text coding
   instructions, nudge/refusal behavior.
-- **explore** — explicit node loop; read-only access, exploration-specialist
-  instructions.
 
 ## Adding an agent
 
@@ -430,7 +426,7 @@ placeholders, the header, the codec, the environment mapping).
   overrides a deny. A deny or a cancelled ask always aborts, whatever
   `--on-error` says. The agent's capability grant (`context.granted() &
   granted_mask`, minus write/executable under `--read-only`) is the hard
-  boundary; plan/explore start from `read_only_access()`.
+  boundary; plan starts from `read_only_access()`.
 - **Budgets.** `--max-turns N` (25 for chat, unlimited for native/API),
   `--max-calls N` per turn (64, excess calls are dropped with a note),
   `--tool-head N` (400) and `--tool-bytes N` (64 KiB) truncate each result so
@@ -498,7 +494,7 @@ clang-tidy -p build-debug $(git ls-files 'agents/*.cpp' 'agents/*.hpp')
 Tests:
 
 - `test_agents` — node table lookup, naming resolution
-  (provider/agent/default), plan/explore access and toolset visibility,
+  (provider/agent/default), plan access and toolset visibility,
   permission gate defaults.
 - `test_agent_nodes` — custom two-phase node, `subagent` call-local context
   with a fake provider, `--print-prompt` for plain/plan, and an agent node at

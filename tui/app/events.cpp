@@ -73,6 +73,17 @@ namespace dana::tui {
             }
             return;
         }
+        if (update.kind == "component") {
+            // Data components (markdown, table, alert) already arrive as text
+            // through the normal output path; only render the UI-only kinds.
+            auto const kind      = update.raw.value("kind", std::string{});
+            auto const component = update.raw.value("component", nlohmann::json::object());
+            auto       text      = detail::component_text(kind, component);
+            if (!text.empty()) {
+                add_entry(entry_kind::info, std::move(text));
+            }
+            return;
+        }
         if (update.kind == "session_title") {
             if (!update.title.empty()) {
                 session_title_ = update.title;

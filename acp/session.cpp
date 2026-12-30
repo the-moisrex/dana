@@ -179,15 +179,12 @@ namespace dana::acp {
         // is projected into `message` rows so the TUI can list and preview it.
         json metadata{
           {"catalog_fingerprint", record.catalog_fingerprint},
-          {            "created",             record.created},
-          {            "updated",             record.updated},
           {        "chain_facts",         record.chain_facts},
           {           "messages",            record.messages},
           {           "timeline",            record.timeline},
           {              "turns",               record.turns},
           {    "fork_session_id",     record.fork_session_id},
           {      "fork_boundary",       record.fork_boundary},
-          {       "tokens_total",        record.tokens_total},
           {     "context_tokens",      record.context_tokens},
           {      "context_limit",       record.context_limit},
           {       "title_source",        record.title_source},
@@ -247,7 +244,6 @@ namespace dana::acp {
             }
             message.data         = data.dump();
             message.time_created = session.time_updated;
-            message.time_updated = session.time_updated;
             messages.push_back(std::move(message));
             ++index;
         }
@@ -286,8 +282,8 @@ namespace dana::acp {
         record.model               = session->model;
         record.agent               = session->agent.empty() ? "build" : session->agent;
         record.catalog_fingerprint = metadata.value("catalog_fingerprint", std::string{});
-        record.created             = metadata.value("created", 0.0);
-        record.updated             = metadata.value("updated", 0.0);
+        record.created             = static_cast<double>(session->time_created);
+        record.updated             = static_cast<double>(session->time_updated);
         record.chain_facts         = metadata.contains("chain_facts") && metadata["chain_facts"].is_object()
                                        ? metadata["chain_facts"]
                                        : json::object();

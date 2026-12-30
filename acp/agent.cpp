@@ -32,6 +32,7 @@
 #include "../runtime/tool_exec.hpp"
 #include "../runtime/tool_registry.hpp"
 #include "../runtime/tool_result.hpp"
+#include "../ui/component.hpp"
 #include "protocol.hpp"
 #include "session.hpp"
 
@@ -45,6 +46,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -87,7 +89,6 @@ namespace dana::acp {
             turn.kind         = "chat";
             turn.input        = input;
             turn.agent        = std::string(agent);
-            turn.finished     = false;
             turn.time_created = ts;
             turn.time_updated = ts;
             (void) state::append_turn(turn, error);
@@ -104,7 +105,7 @@ namespace dana::acp {
                 return;
             }
             turn->exit_code    = exit_code;
-            turn->finished     = true;
+            turn->status       = state::turn_status::completed;
             turn->time_updated = state::now_seconds();
             (void) state::append_turn(*turn, error);
         }
@@ -220,7 +221,7 @@ namespace dana::acp {
             return permission::with_saved_grants(std::move(base), grants);
         }
 
-        struct session_state {
+        struct session_state final : ui::sink {
             session_state(environment base, std::filesystem::path cwd, agent_options const& settings)
               : env(session_environment(std::move(base), cwd)),
                 engine(env),
@@ -245,6 +246,33 @@ namespace dana::acp {
             ai::cli_options                   cli;
             bool                              native    = false;
             bool                              cancelled = false;
+
+            // Rich UI sink state: callbacks bound to opaque tokens the client
+            // echoes back in `session/action`.
+            stdio_connection*                                                 connection = nullptr;
+            std::unordered_map<std::string, std::function<void(json const&)>> actions;
+            std::uint64_t                                                     next_action = 1;
+
+            std::string bind_action(std::function<void(json const&)> handler) override {
+                auto token = std::format("act_{:x}", next_action++);
+                actions.emplace(token, std::move(handler));
+                return token;
+            }
+
+            void emit_component(ui::wire_component const& component) override {
+                // Persist the display data without the action tokens: a reloaded
+                // component is display-only.
+                record.timeline.push_back(json{
+                  {     "kind",    "component"},
+                  {"component", component.kind},
+                  {     "data", component.data},
+                });
+                if (connection != nullptr) {
+                    connection->write(
+                      session_update(record.id,
+                                     acp::component_update(component.kind, component.data, component.actions)));
+                }
+            }
 
             // Chain mode state: the accumulated context, the prompt script the
             // user has built, the last `.ai.*`/`.chat.*` that acted, and the
@@ -475,9 +503,9 @@ namespace dana::acp {
             }
         }
 
-        [[nodiscard]] std::string tool_title(tool_call::call const& call) {
+        [[nodiscard]] std::string tool_title(tool_call::call const& call, bool const include_description) {
             try {
-                return tool_call::describe(call);
+                return tool_call::describe(call, include_description);
             } catch (std::exception const&) {
                 return call.name;
             }
@@ -757,13 +785,41 @@ namespace dana::acp {
 
             void handle_notification(json const& message) {
                 std::string const method = message.value("method", std::string{});
-                if (method != "session/cancel") {
+                auto const        params = message.value("params", json::object());
+                auto const        found  = m_sessions.find(params.value("sessionId", std::string{}));
+                if (found == m_sessions.end()) {
                     return;
                 }
-                auto const params = message.value("params", json::object());
-                auto const found  = m_sessions.find(params.value("sessionId", std::string{}));
-                if (found != m_sessions.end()) {
+                if (method == "session/cancel") {
                     found->second->cancelled = true;
+                    return;
+                }
+                if (method == "session/action") {
+                    auto const token = params.value("token", std::string{});
+                    if (token.empty()) {
+                        return;
+                    }
+                    auto& session = *found->second;
+                    auto  it      = session.actions.find(token);
+                    if (it == session.actions.end()) {
+                        return;
+                    }
+                    auto handler = std::move(it->second);
+                    session.actions.erase(it);
+                    auto const payload = params.value("payload", json::object());
+                    try {
+                        handler(payload);
+                    } catch (std::exception const& failure) {
+                        session.emit_component(ui::wire_component{
+                          .kind = "alert",
+                          .data =
+                            json{
+                                 {"level", "error"},
+                                 {"title", "Action failed"},
+                                 {"body", failure.what()},
+                                 },
+                        });
+                    }
                 }
             }
 
@@ -1012,6 +1068,7 @@ namespace dana::acp {
                     return error_for(request, kInvalidParams, "session/new: cwd must be an absolute path");
                 }
                 auto session               = std::make_unique<session_state>(base, cwd, m_options);
+                session->connection        = &m_connection;
                 session->record.id         = "sess_" + ai::uuid4();
                 session->record.agent      = params.value("agent", m_options.agent);
                 session->permission_policy = build_session_policy(session->env);
@@ -1070,6 +1127,7 @@ namespace dana::acp {
                 }
 
                 auto session               = std::make_unique<session_state>(base, cwd, m_options);
+                session->connection        = &m_connection;
                 session->record            = std::move(*record);
                 session->permission_policy = build_session_policy(session->env);
                 session->bind();
@@ -1110,6 +1168,18 @@ namespace dana::acp {
                         m_connection.write(session_update(session.record.id, user_message_update(text, message_id)));
                     } else if (role == "assistant") {
                         m_connection.write(session_update(session.record.id, agent_message_update(text, message_id)));
+                    }
+                }
+                // Replay stored components without action tokens so a reloaded
+                // session shows them as display-only.
+                for (auto const& item : session.record.timeline) {
+                    if (!item.is_object() || item.value("kind", std::string{}) != "component") {
+                        continue;
+                    }
+                    auto const kind = item.value("component", std::string{});
+                    auto const data = item.value("data", json::object());
+                    if (!kind.empty()) {
+                        m_connection.write(session_update(session.record.id, component_update(kind, data)));
                     }
                 }
             }
@@ -1198,7 +1268,7 @@ namespace dana::acp {
                   {
                    "toolCall", {
                       {"toolCallId", call.id},
-                      {"title", title.empty() ? tool_title(call) : title},
+                      {"title", title.empty() ? tool_title(call, session.config.cli_description) : title},
                       {"name", call.name},
                       {"kind", kind_for(call.name)},
                       {"rawInput", call.input},
@@ -1468,7 +1538,8 @@ namespace dana::acp {
                     } else {
                         result.status        = tool_status::permission_denied;
                         result.error_message = verdict.feedback.empty() ? "rejected by the user" : verdict.feedback;
-                        result.content       = result.error_message + ": " + tool_title(call) + "\n";
+                        result.content =
+                          result.error_message + ": " + tool_title(call, session.config.cli_description) + "\n";
                     }
                 };
 
@@ -1505,7 +1576,7 @@ namespace dana::acp {
                     return result;
                 }
 
-                std::string const title = tool_title(call);
+                std::string const title = tool_title(call, session.config.cli_description);
                 m_connection.write(session_update(
                   session.record.id,
                   tool_call_update(call.id, title, call.name, kind_for(call.name), "in_progress", call.input)));
@@ -1523,7 +1594,11 @@ namespace dana::acp {
                 tool_result executed;
                 {
                     dynamic_scope const scope{*session.current};
+                    chain_scope         ui_scope;
+                    ui_scope.ui_sink = &session;
+                    session.current->set_scope(&ui_scope);
                     executed = execute_tool(call, session.ctx, run_options);
+                    session.current->set_scope(nullptr);
                 }
                 auto const duration_ms = elapsed_ms(tool_start);
 
@@ -1900,6 +1975,7 @@ namespace dana::acp {
                     }
                 };
                 scope.on_progress = on_progress;
+                scope.ui_sink     = &session;
 
                 auto const    step_start = std::chrono::steady_clock::now();
                 chain_request request;
@@ -2159,10 +2235,11 @@ namespace dana::acp {
                             return std::nullopt;
                         }
                         tool_call::call call;
-                        call.id                  = native.id;
-                        call.name                = native.name;
-                        call.input               = native.arguments;
-                        call.source              = tool_call::call_source::native;
+                        call.id     = native.id;
+                        call.name   = native.name;
+                        call.input  = native.arguments;
+                        call.source = tool_call::call_source::native;
+                        tool_call::take_annotation(call);
                         tool_result const result = execute_call(session, call);
                         if (session.cancelled) {
                             return std::nullopt;

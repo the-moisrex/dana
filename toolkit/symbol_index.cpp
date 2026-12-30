@@ -38,9 +38,23 @@ namespace dana::toolkit {
 
     namespace {
 
-        constexpr std::string_view kCacheHeader      = "prompt-symbol-index 4";
-        constexpr std::size_t      kMaxCandidates    = 100;
-        constexpr std::size_t      kMinParallelFiles = 8;
+        constexpr std::string_view kCacheHeader       = "prompt-symbol-index 5";
+        constexpr std::size_t      kMaxCandidates     = 100;
+        constexpr std::size_t      kMinParallelFiles  = 8;
+        constexpr std::size_t      kFileCacheFields   = 4;
+        constexpr std::size_t      kSymbolCacheFields = 10;
+        constexpr std::size_t      kFileFieldPath     = 1;
+        constexpr std::size_t      kFileFieldMtime    = 2;
+        constexpr std::size_t      kFileFieldSize     = 3;
+        constexpr std::size_t      kSymbolFieldName   = 1;
+        constexpr std::size_t      kSymbolFieldPath   = 2;
+        constexpr std::size_t      kSymbolFieldLine   = 3;
+        constexpr std::size_t      kSymbolFieldColumn = 4;
+        constexpr std::size_t      kSymbolFieldEnd    = 5;
+        constexpr std::size_t      kSymbolFieldEndCol = 6;
+        constexpr std::size_t      kSymbolFieldKind   = 7;
+        constexpr std::size_t      kSymbolFieldLang   = 8;
+        constexpr std::size_t      kSymbolFieldSig    = 9;
 
         [[nodiscard]] bool is_word_char(char c) noexcept {
             return std::isalnum(static_cast<std::uint8_t>(c)) != 0 || c == '_';
@@ -211,6 +225,156 @@ namespace dana::toolkit {
             return entry.name + '\t' + entry.path + '\t' + std::to_string(entry.line);
         }
 
+        [[nodiscard]] std::size_t column_for_offset(std::string_view text, std::size_t offset) noexcept {
+            auto const limit = std::min(offset, text.size());
+            if (limit == 0) {
+                return 1;
+            }
+            auto const start = text.rfind('\n', limit - 1);
+            if (start == std::string_view::npos) {
+                return limit + 1;
+            }
+            return limit - start;
+        }
+
+        [[nodiscard]] std::size_t
+        column_for_line(std::string_view text, std::size_t line, std::string_view name) noexcept {
+            if (line == 0 || name.empty()) {
+                return 0;
+            }
+            std::size_t current = 1;
+            std::size_t start   = 0;
+            while (current < line && start < text.size()) {
+                auto const newline = text.find('\n', start);
+                if (newline == std::string_view::npos) {
+                    return 0;
+                }
+                start = newline + 1;
+                ++current;
+            }
+            if (current != line || start >= text.size()) {
+                return 0;
+            }
+            auto const newline = text.find('\n', start);
+            auto const end     = newline == std::string_view::npos ? text.size() : newline;
+            auto const pos     = text.substr(start, end - start).find(name);
+            return pos == std::string_view::npos ? 0 : pos + 1;
+        }
+
+        template <typename Fn>
+        void for_each_identifier_span(std::string_view text, syntax::language_id language, Fn callback) {
+            std::size_t line   = 1;
+            std::size_t column = 1;
+            std::size_t offset = 0;
+
+            auto const advance = [&](std::size_t count = 1) noexcept {
+                for (std::size_t step = 0; step < count && offset < text.size(); ++step) {
+                    if (text.at(offset) == '\n') {
+                        ++line;
+                        column = 1;
+                    } else {
+                        ++column;
+                    }
+                    ++offset;
+                }
+            };
+
+            auto const skip_line = [&] noexcept {
+                while (offset < text.size() && text.at(offset) != '\n') {
+                    advance();
+                }
+            };
+
+            auto const skip_block = [&] noexcept {
+                advance(2);
+                while (offset < text.size()) {
+                    if (text.at(offset) == '*' && offset + 1 < text.size() && text.at(offset + 1) == '/') {
+                        advance(2);
+                        return;
+                    }
+                    advance();
+                }
+            };
+
+            auto const skip_quoted = [&](char quote, bool allow_newline) noexcept {
+                advance();
+                while (offset < text.size()) {
+                    char const character = text.at(offset);
+                    if (character == '\\' && offset + 1 < text.size()) {
+                        advance(2);
+                        continue;
+                    }
+                    if (character == quote) {
+                        advance();
+                        return;
+                    }
+                    if (character == '\n' && !allow_newline) {
+                        return;
+                    }
+                    advance();
+                }
+            };
+
+            while (offset < text.size()) {
+                char const character = text.at(offset);
+                if (is_word_char(character)) {
+                    std::size_t const begin      = offset;
+                    std::size_t const begin_line = line;
+                    std::size_t const begin_col  = column;
+                    while (offset < text.size() && is_word_char(text.at(offset))) {
+                        advance();
+                    }
+                    callback(text.substr(begin, offset - begin), begin_line, begin_col);
+                    continue;
+                }
+                if (language == syntax::language_id::python && character == '#') {
+                    skip_line();
+                    continue;
+                }
+                if (character == '/' && offset + 1 < text.size()) {
+                    if (text.at(offset + 1) == '/') {
+                        advance(2);
+                        skip_line();
+                        continue;
+                    }
+                    if (text.at(offset + 1) == '*') {
+                        skip_block();
+                        continue;
+                    }
+                }
+                if (character == '"' || character == '\'' || character == '`') {
+                    bool const backtick = character == '`';
+                    if (backtick && language != syntax::language_id::javascript && language != syntax::language_id::go)
+                    {
+                        advance();
+                        continue;
+                    }
+                    bool const triple = language == syntax::language_id::python && offset + 2 < text.size() &&
+                                        text.at(offset + 1) == character && text.at(offset + 2) == character;
+                    if (triple) {
+                        advance(3);
+                        while (offset < text.size()) {
+                            if (text.at(offset) == character && offset + 2 < text.size() &&
+                                text.at(offset + 1) == character && text.at(offset + 2) == character)
+                            {
+                                advance(3);
+                                break;
+                            }
+                            if (text.at(offset) == '\\' && offset + 1 < text.size()) {
+                                advance(2);
+                                continue;
+                            }
+                            advance();
+                        }
+                        continue;
+                    }
+                    skip_quoted(character, backtick);
+                    continue;
+                }
+                advance();
+            }
+        }
+
         [[nodiscard]] std::string ctags_version() {
             auto const result =
               process::command{
@@ -274,13 +438,15 @@ namespace dana::toolkit {
                 }
                 auto const relative = relative_path(root, path);
                 entries.push_back(symbol_entry{
-                  .name      = std::move(name),
-                  .path      = relative,
-                  .line      = number,
-                  .end_line  = number,
-                  .kind      = syntax::symbol_kind_from_name(kind),
-                  .language  = syntax::language_id_for_path(relative),
-                  .signature = {},
+                  .name       = std::move(name),
+                  .path       = relative,
+                  .line       = number,
+                  .column     = 0,
+                  .end_line   = number,
+                  .end_column = 0,
+                  .kind       = syntax::symbol_kind_from_name(kind),
+                  .language   = syntax::language_id_for_path(relative),
+                  .signature  = {},
                 });
             }
             return entries;
@@ -335,14 +501,17 @@ namespace dana::toolkit {
                 if (kind == syntax::symbol_kind::unknown) {
                     continue;
                 }
+                auto const column = column_for_line(content, sym.line, sym.name);
                 entries.push_back(symbol_entry{
-                  .name      = sym.name,
-                  .path      = relative,
-                  .line      = sym.line,
-                  .end_line  = sym.end_line == 0 ? sym.line : sym.end_line,
-                  .kind      = kind,
-                  .language  = syntax::language_id_for_path(relative),
-                  .signature = single_line(sym.signature),
+                  .name       = sym.name,
+                  .path       = relative,
+                  .line       = sym.line,
+                  .column     = column,
+                  .end_line   = sym.end_line == 0 ? sym.line : sym.end_line,
+                  .end_column = column == 0 ? 0 : column + sym.name.size(),
+                  .kind       = kind,
+                  .language   = syntax::language_id_for_path(relative),
+                  .signature  = single_line(sym.signature),
                 });
             }
             return entries;
@@ -362,14 +531,17 @@ namespace dana::toolkit {
                     return;
                 }
                 auto const end_line = sym.end_line == 0 ? sym.start_line : sym.end_line;
+                auto const column   = column_for_offset(text, sym.name_begin);
                 entries.push_back(symbol_entry{
-                  .name      = std::string(name),
-                  .path      = relative,
-                  .line      = sym.start_line,
-                  .end_line  = end_line,
-                  .kind      = sym.kind,
-                  .language  = language,
-                  .signature = single_line(sym.signature(text)),
+                  .name       = std::string(name),
+                  .path       = relative,
+                  .line       = sym.start_line,
+                  .column     = column,
+                  .end_line   = end_line,
+                  .end_column = column + name.size(),
+                  .kind       = sym.kind,
+                  .language   = language,
+                  .signature  = single_line(sym.signature(text)),
                 });
             });
             return entries;
@@ -456,82 +628,96 @@ namespace dana::toolkit {
             if (path.empty()) {
                 return std::nullopt;
             }
-            std::ifstream in(path, std::ios::binary);
-            if (!in) {
+            std::ifstream input(path, std::ios::binary);
+            if (!input) {
                 return std::nullopt;
             }
 
             std::string line;
-            if (!std::getline(in, line) || line != kCacheHeader) {
+            if (!std::getline(input, line) || line != kCacheHeader) {
                 return std::nullopt;
             }
-            if (!std::getline(in, line) || line != "root " + root.string()) {
+            if (!std::getline(input, line) || line != "root " + root.string()) {
                 return std::nullopt;
             }
 
             cache_data data;
-            if (!std::getline(in, line) || !line.starts_with("ctags ")) {
+            if (!std::getline(input, line) || !line.starts_with("ctags ")) {
                 return std::nullopt;
             }
             data.ctags = line == "ctags 1";
-            if (!std::getline(in, line) || !line.starts_with("ctags_version ")) {
+            if (!std::getline(input, line) || !line.starts_with("ctags_version ")) {
                 return std::nullopt;
             }
             data.ctags_version = line.substr(std::string_view("ctags_version ").size());
 
-            while (std::getline(in, line)) {
+            while (std::getline(input, line)) {
                 if (line.starts_with("F\t")) {
                     auto const fields = split_tabs(line);
-                    if (fields.size() < 4) {
+                    if (fields.size() < kFileCacheFields) {
                         continue;
                     }
-                    std::int64_t   mtime = 0;
-                    std::uintmax_t size  = 0;
-                    auto const [mptr, mec] =
-                      std::from_chars(fields[2].data(), fields[2].data() + fields[2].size(), mtime);
-                    auto const [sptr, sec] =
-                      std::from_chars(fields[3].data(), fields[3].data() + fields[3].size(), size);
-                    if (mec != std::errc{} || sec != std::errc{} || mptr != fields[2].data() + fields[2].size() ||
-                        sptr != fields[3].data() + fields[3].size())
+                    auto const&    path_field  = fields.at(kFileFieldPath);
+                    auto const&    mtime_field = fields.at(kFileFieldMtime);
+                    auto const&    size_field  = fields.at(kFileFieldSize);
+                    std::int64_t   mtime       = 0;
+                    std::uintmax_t size        = 0;
+                    auto const [mptr, mec]     = std::from_chars(mtime_field.begin(), mtime_field.end(), mtime);
+                    auto const [sptr, sec]     = std::from_chars(size_field.begin(), size_field.end(), size);
+                    if (
+                      mec != std::errc{} || sec != std::errc{} || mptr != mtime_field.end() || sptr != size_field.end())
                     {
                         continue;
                     }
                     data.files.push_back(file_stamp{
-                      .path  = std::string(fields[1]),
+                      .path  = std::string(path_field),
                       .mtime = mtime,
                       .size  = size,
                     });
                 } else if (line.starts_with("S\t")) {
                     auto const fields = split_tabs(line);
-                    if (fields.size() < 8) {
+                    if (fields.size() < kSymbolCacheFields) {
                         continue;
                     }
-                    std::size_t number   = 0;
-                    std::size_t end      = 0;
-                    unsigned    kind     = 0;
-                    unsigned    language = 0;
-                    auto const [lptr, lec] =
-                      std::from_chars(fields[3].data(), fields[3].data() + fields[3].size(), number);
-                    auto const [eptr, eec] =
-                      std::from_chars(fields[4].data(), fields[4].data() + fields[4].size(), end);
-                    auto const [kptr, kec] =
-                      std::from_chars(fields[5].data(), fields[5].data() + fields[5].size(), kind);
-                    auto const [gptr, gec] =
-                      std::from_chars(fields[6].data(), fields[6].data() + fields[6].size(), language);
-                    if (lec != std::errc{} || eec != std::errc{} || kec != std::errc{} || gec != std::errc{} ||
-                        lptr != fields[3].data() + fields[3].size() || eptr != fields[4].data() + fields[4].size() ||
-                        kptr != fields[5].data() + fields[5].size() || gptr != fields[6].data() + fields[6].size())
+                    auto const& name_field       = fields.at(kSymbolFieldName);
+                    auto const& path_field       = fields.at(kSymbolFieldPath);
+                    auto const& line_field       = fields.at(kSymbolFieldLine);
+                    auto const& column_field     = fields.at(kSymbolFieldColumn);
+                    auto const& end_field        = fields.at(kSymbolFieldEnd);
+                    auto const& end_column_field = fields.at(kSymbolFieldEndCol);
+                    auto const& kind_field       = fields.at(kSymbolFieldKind);
+                    auto const& language_field   = fields.at(kSymbolFieldLang);
+                    auto const& signature_field  = fields.at(kSymbolFieldSig);
+                    std::size_t number           = 0;
+                    std::size_t column           = 0;
+                    std::size_t end              = 0;
+                    std::size_t end_column       = 0;
+                    unsigned    kind             = 0;
+                    unsigned    language         = 0;
+                    auto const [lptr, lec]       = std::from_chars(line_field.begin(), line_field.end(), number);
+                    auto const [cptr, cec]       = std::from_chars(column_field.begin(), column_field.end(), column);
+                    auto const [eptr, eec]       = std::from_chars(end_field.begin(), end_field.end(), end);
+                    auto const [xptr, xec] =
+                      std::from_chars(end_column_field.begin(), end_column_field.end(), end_column);
+                    auto const [kptr, kec] = std::from_chars(kind_field.begin(), kind_field.end(), kind);
+                    auto const [gptr, gec] = std::from_chars(language_field.begin(), language_field.end(), language);
+                    if (lec != std::errc{} || cec != std::errc{} || eec != std::errc{} || xec != std::errc{} ||
+                        kec != std::errc{} || gec != std::errc{} || lptr != line_field.end() ||
+                        cptr != column_field.end() || eptr != end_field.end() || xptr != end_column_field.end() ||
+                        kptr != kind_field.end() || gptr != language_field.end())
                     {
                         continue;
                     }
                     data.entries.push_back(symbol_entry{
-                      .name      = std::string(fields[1]),
-                      .path      = std::string(fields[2]),
-                      .line      = number,
-                      .end_line  = end,
-                      .kind      = static_cast<syntax::symbol_kind>(kind),
-                      .language  = static_cast<syntax::language_id>(language),
-                      .signature = std::string(fields[7]),
+                      .name       = std::string(name_field),
+                      .path       = std::string(path_field),
+                      .line       = number,
+                      .column     = column,
+                      .end_line   = end,
+                      .end_column = end_column,
+                      .kind       = static_cast<syntax::symbol_kind>(kind),
+                      .language   = static_cast<syntax::language_id>(language),
+                      .signature  = std::string(signature_field),
                     });
                 }
             }
@@ -542,13 +728,13 @@ namespace dana::toolkit {
             if (path.empty()) {
                 return;
             }
-            std::error_code ec;
-            std::filesystem::create_directories(path.parent_path(), ec);
-            if (ec) {
+            std::error_code error_code;
+            std::filesystem::create_directories(path.parent_path(), error_code);
+            if (error_code) {
                 return;
             }
 
-            auto const temp = path.string() + ".tmp." + std::to_string(static_cast<long>(::getpid()));
+            auto const temp = path.string() + ".tmp." + std::to_string(::getpid());
             {
                 std::ofstream out(temp, std::ios::binary | std::ios::trunc);
                 if (!out) {
@@ -562,14 +748,15 @@ namespace dana::toolkit {
                     out << "F\t" << file.path << '\t' << file.mtime << '\t' << file.size << '\n';
                 }
                 for (auto const& entry : data.entries) {
-                    out << "S\t" << entry.name << '\t' << entry.path << '\t' << entry.line << '\t' << entry.end_line
-                        << '\t' << static_cast<unsigned>(entry.kind) << '\t' << static_cast<unsigned>(entry.language)
-                        << '\t' << single_line(entry.signature) << '\n';
+                    out << "S\t" << entry.name << '\t' << entry.path << '\t' << entry.line << '\t' << entry.column
+                        << '\t' << entry.end_line << '\t' << entry.end_column << '\t'
+                        << static_cast<unsigned>(entry.kind) << '\t' << static_cast<unsigned>(entry.language) << '\t'
+                        << single_line(entry.signature) << '\n';
                 }
             }
-            std::filesystem::rename(temp, path, ec);
-            if (ec) {
-                std::filesystem::remove(temp, ec);
+            std::filesystem::rename(temp, path, error_code);
+            if (error_code) {
+                std::filesystem::remove(temp, error_code);
             }
         }
 
@@ -827,8 +1014,18 @@ namespace dana::toolkit {
           std::vector<std::string> const& all_files) {
             std::vector<std::string> files;
             if (git::is_inside_worktree(root.string())) {
-                std::vector<std::string>
-                  argv{"git", "-C", root.string(), "grep", "-l", "-w", "--untracked", "-e", std::string(name), "--"};
+                std::vector<std::string> argv{
+                  "git",
+                  "-C",
+                  root.string(),
+                  "grep",
+                  "-l",
+                  "-w",
+                  "-F",
+                  "--untracked",
+                  "-e",
+                  std::string(name),
+                  "--"};
                 auto const result = process::command{argv}.capture_stderr().run();
                 if (result.exit_code == 0) {
                     std::unordered_set<std::string> const indexed(all_files.begin(), all_files.end());
@@ -1156,6 +1353,79 @@ namespace dana::toolkit {
                 }
             }
         }
+        return result;
+    }
+
+    std::vector<reference_location>
+    find_references(std::string_view name, std::filesystem::path const& root, bool include_declaration) {
+        if (name.empty()) {
+            return {};
+        }
+
+        auto const& entries = symbol_index(root);
+
+        std::vector<syntax::language_id> languages;
+        std::vector<symbol_entry const*> declarations;
+        for (auto const& entry : entries) {
+            if (entry.name != name) {
+                continue;
+            }
+            declarations.push_back(&entry);
+            if (entry.language != syntax::language_id::none &&
+                std::ranges::find(languages, entry.language) == languages.end())
+            {
+                languages.push_back(entry.language);
+            }
+        }
+
+        auto all_files = indexed_files(root);
+        if (!languages.empty()) {
+            std::erase_if(all_files, [&](std::string const& path) {
+                return std::ranges::find(languages, syntax::language_id_for_path(path)) == languages.end();
+            });
+        }
+        auto const files = reference_files(root, name, all_files);
+
+        std::vector<reference_location> result;
+        for (auto const& file : files) {
+            std::string const content = read_text(root / file);
+            if (content.empty()) {
+                continue;
+            }
+            auto const language = syntax::language_id_for_path(file);
+            for_each_identifier_span(content, language, [&](std::string_view word, std::size_t line, std::size_t col) {
+                if (word != name) {
+                    return;
+                }
+                if (!include_declaration) {
+                    for (auto const* declaration : declarations) {
+                        if (declaration->path != file || declaration->line != line) {
+                            continue;
+                        }
+                        if (declaration->column == 0 || declaration->column == col) {
+                            return;
+                        }
+                    }
+                }
+                result.push_back(reference_location{
+                  .path       = file,
+                  .line       = line,
+                  .column     = col,
+                  .end_line   = line,
+                  .end_column = col + name.size(),
+                });
+            });
+        }
+
+        std::ranges::sort(result, [](reference_location const& left, reference_location const& right) {
+            if (left.path != right.path) {
+                return left.path < right.path;
+            }
+            if (left.line != right.line) {
+                return left.line < right.line;
+            }
+            return left.column < right.column;
+        });
         return result;
     }
 

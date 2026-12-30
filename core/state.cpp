@@ -9,6 +9,7 @@
 #include <chrono>
 #include <ctime>
 #include <format>
+#include <initializer_list>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <ranges>
@@ -408,6 +409,40 @@ CREATE TABLE IF NOT EXISTS permission (
 CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, action);
 )SQL";
 
+        bool table_column_exists(std::string_view table, std::string_view column) {
+            statement info;
+            if (!info.prepare("PRAGMA table_info(" + std::string(table) + ")")) {
+                return false;
+            }
+            while (info.step()) {
+                if (column_text(info.ptr, 1) == column) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool drop_column_if_exists(std::string_view table, std::string_view column, std::string& error) {
+            if (!table_column_exists(table, column)) {
+                return true;
+            }
+            if (!exec_locked("ALTER TABLE " + std::string(table) + " DROP COLUMN " + std::string(column))) {
+                error =
+                  "state: could not drop " + std::string(table) + "." + std::string(column) + ": " + sqlite_error();
+                return false;
+            }
+            return true;
+        }
+
+        bool table_exists(std::string_view name) {
+            statement exists;
+            if (!exists.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")) {
+                return false;
+            }
+            bind_text(exists.ptr, 1, name);
+            return exists.step();
+        }
+
         bool migrate_locked(std::string& error) {
             std::int64_t version_value = 0;
             {
@@ -585,7 +620,6 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
                                 message.data = payload.dump();
                             }
                             message.time_created = row.updated == 0 ? now : row.updated;
-                            message.time_updated = message.time_created;
                             rows.push_back(std::move(message));
                             ++index;
                         }
@@ -599,6 +633,124 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
                     }
                 }
                 if (!exec_locked("PRAGMA user_version = 4")) {
+                    error = "state: could not record the schema version: " + sqlite_error();
+                    return false;
+                }
+            }
+            if (version_value < 5) {
+                // Simplify the schema: drop dead tables/columns and redundant
+                // indexes, and replace the surrogate-keyed permission/stash
+                // tables with natural primary keys.
+                for (char const* sql :
+                     {
+                       "DROP INDEX IF EXISTS turn_session_seq",
+                       "DROP INDEX IF EXISTS message_session_seq",
+                       "DROP INDEX IF EXISTS message_turn",
+                       "DROP INDEX IF EXISTS permission_project_action",
+                       "DROP TABLE IF EXISTS part",
+                       "DROP TABLE IF EXISTS branch",
+                       "DROP TABLE IF EXISTS facts_entry",
+                       "DROP TABLE IF EXISTS facts_state",
+                       "DROP TABLE IF EXISTS blob_ref",
+                       "DROP TABLE IF EXISTS blob",
+                       "DROP TABLE IF EXISTS project_directory",
+                     })
+                {
+                    if (!exec_locked(sql)) {
+                        error = "state: could not simplify the schema: " + sqlite_error();
+                        return false;
+                    }
+                }
+                for (auto const& [table, column] :
+                     std::initializer_list<std::pair<char const*, char const*>>{
+                       {   "turn",       "output"},
+                       {   "turn",        "merge"},
+                       {   "turn",      "started"},
+                       {   "turn",     "git_root"},
+                       {   "turn", "terminal_key"},
+                       {   "turn", "output_bytes"},
+                       {   "turn",     "redacted"},
+                       {"segment",  "facts_delta"},
+                       {"message",      "turn_id"},
+                       {"session",         "cost"},
+                })
+                {
+                    if (!drop_column_if_exists(table, column, error)) {
+                        return false;
+                    }
+                }
+                if (table_exists("stash")) {
+                    if (!exec_locked(
+                          "DROP TABLE IF EXISTS stash_v5;"
+                          "CREATE TABLE stash_v5 ("
+                          "name TEXT NOT NULL, scope TEXT NOT NULL, directory TEXT, data TEXT NOT NULL, "
+                          "time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, "
+                          "PRIMARY KEY (scope, name));"
+                          "INSERT OR REPLACE INTO stash_v5(name, scope, directory, data, time_created, time_updated) "
+                          "SELECT name, COALESCE(scope, ''), directory, data, time_created, time_updated FROM stash;"
+                          "DROP TABLE stash;"
+                          "ALTER TABLE stash_v5 RENAME TO stash;"))
+                    {
+                        error = "state: could not simplify the stash table: " + sqlite_error();
+                        return false;
+                    }
+                }
+                if (table_exists("permission")) {
+                    if (
+                      !exec_locked(
+                        "DROP TABLE IF EXISTS permission_v5;"
+                        "CREATE TABLE permission_v5 ("
+                        "project_id TEXT NOT NULL, action TEXT NOT NULL, resource TEXT NOT NULL, "
+                        "time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, "
+                        "PRIMARY KEY (project_id, action, resource));"
+                        "INSERT OR REPLACE INTO permission_v5(project_id, action, resource, time_created, "
+                        "time_updated) SELECT project_id, action, resource, time_created, time_updated FROM permission;"
+                        "DROP TABLE permission;"
+                        "ALTER TABLE permission_v5 RENAME TO permission;"))
+                    {
+                        error = "state: could not simplify the permission table: " + sqlite_error();
+                        return false;
+                    }
+                }
+                if (!exec_locked("PRAGMA user_version = 5")) {
+                    error = "state: could not record the schema version: " + sqlite_error();
+                    return false;
+                }
+            }
+            if (version_value < 6) {
+                if (!table_column_exists("turn", "status")) {
+                    if (!exec_locked("ALTER TABLE turn ADD COLUMN status INTEGER NOT NULL DEFAULT 0")) {
+                        error = "state: could not add turn.status: " + sqlite_error();
+                        return false;
+                    }
+                }
+                if (table_column_exists("turn", "finished")) {
+                    if (!exec_locked("UPDATE turn SET status = CASE WHEN finished = 0 THEN 0 "
+                                     "WHEN incomplete != 0 THEN 2 ELSE 1 END"))
+                    {
+                        error = "state: could not migrate turn status: " + sqlite_error();
+                        return false;
+                    }
+                    if (!drop_column_if_exists("turn", "incomplete", error) ||
+                        !drop_column_if_exists("turn", "finished", error))
+                    {
+                        return false;
+                    }
+                }
+                if (table_column_exists("turn", "exit")) {
+                    if (!exec_locked("ALTER TABLE turn RENAME COLUMN exit TO exit_code")) {
+                        error = "state: could not rename turn.exit: " + sqlite_error();
+                        return false;
+                    }
+                }
+                if (!exec_locked("UPDATE session SET time_archived = NULL WHERE time_archived = 0")) {
+                    error = "state: could not normalize session.time_archived: " + sqlite_error();
+                    return false;
+                }
+                if (!drop_column_if_exists("message", "time_updated", error)) {
+                    return false;
+                }
+                if (!exec_locked("PRAGMA user_version = 6")) {
                     error = "state: could not record the schema version: " + sqlite_error();
                     return false;
                 }
@@ -636,18 +788,17 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
             out.model           = column_text(stmt, 9);
             out.agent           = column_text(stmt, 10);
             out.metadata        = column_text(stmt, 11);
-            out.cost            = sqlite3_column_double(stmt, 12);
-            out.tokens_input    = column_int(stmt, 13);
-            out.tokens_output   = column_int(stmt, 14);
-            out.time_created    = column_int(stmt, 15);
-            out.time_updated    = column_int(stmt, 16);
-            out.time_archived   = column_int(stmt, 17);
+            out.tokens_input    = column_int(stmt, 12);
+            out.tokens_output   = column_int(stmt, 13);
+            out.time_created    = column_int(stmt, 14);
+            out.time_updated    = column_int(stmt, 15);
+            out.time_archived   = column_int(stmt, 16);
             return out;
         }
 
         constexpr std::string_view kSessionColumns =
           "id, project_id, parent_id, fork_session_id, fork_boundary, kind, directory, title, provider, model, "
-          "agent, metadata, cost, tokens_input, tokens_output, time_created, time_updated, time_archived";
+          "agent, metadata, tokens_input, tokens_output, time_created, time_updated, time_archived";
 
         turn_record read_turn(sqlite3_stmt* stmt) {
             turn_record out;
@@ -658,31 +809,22 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
             out.ts           = column_int(stmt, 4);
             out.kind         = column_text(stmt, 5);
             out.input        = column_text(stmt, 6);
-            out.output       = column_text(stmt, 7);
-            out.merge        = column_text(stmt, 8);
-            out.facts_delta  = column_text(stmt, 9);
-            out.exit_code    = static_cast<int>(column_int(stmt, 10));
-            out.incomplete   = column_int(stmt, 11) != 0;
-            out.redacted     = column_int(stmt, 12) != 0;
-            out.output_bytes = static_cast<std::size_t>(column_int(stmt, 13));
-            out.time_created = column_int(stmt, 14);
-            out.time_updated = column_int(stmt, 15);
-            out.argv         = column_text(stmt, 16);
-            out.started      = column_text(stmt, 17);
-            out.cwd          = column_text(stmt, 18);
-            out.git_root     = column_text(stmt, 19);
-            out.terminal_sid = column_int(stmt, 20);
-            out.terminal_tty = column_text(stmt, 21);
-            out.terminal_key = column_text(stmt, 22);
-            out.agent        = column_text(stmt, 23);
-            out.finished     = column_int(stmt, 24) != 0;
+            out.facts_delta  = column_text(stmt, 7);
+            out.exit_code    = static_cast<int>(column_int(stmt, 8));
+            out.status       = static_cast<turn_status>(column_int(stmt, 9));
+            out.time_created = column_int(stmt, 10);
+            out.time_updated = column_int(stmt, 11);
+            out.argv         = column_text(stmt, 12);
+            out.cwd          = column_text(stmt, 13);
+            out.terminal_sid = column_int(stmt, 14);
+            out.terminal_tty = column_text(stmt, 15);
+            out.agent        = column_text(stmt, 16);
             return out;
         }
 
         constexpr std::string_view kTurnColumns =
-          "id, session_id, parent_id, seq, ts, kind, input, output, merge, facts_delta, exit, incomplete, redacted, "
-          "output_bytes, time_created, time_updated, argv, started, cwd, git_root, terminal_sid, terminal_tty, "
-          "terminal_key, agent, finished";
+          "id, session_id, parent_id, seq, ts, kind, input, facts_delta, exit_code, status, "
+          "time_created, time_updated, argv, cwd, terminal_sid, terminal_tty, agent";
 
         segment_record read_segment(sqlite3_stmt* stmt) {
             segment_record out;
@@ -699,7 +841,6 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
             out.emitted        = column_int(stmt, 10) != 0;
             out.redacted       = column_int(stmt, 11) != 0;
             out.original_bytes = static_cast<std::size_t>(column_int(stmt, 12));
-            out.facts_delta    = column_text(stmt, 13);
             return out;
         }
 
@@ -707,25 +848,10 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
             message_record out;
             out.id           = column_text(stmt, 0);
             out.session_id   = column_text(stmt, 1);
-            out.turn_id      = column_text(stmt, 2);
-            out.role         = column_text(stmt, 3);
-            out.seq          = column_int(stmt, 4);
-            out.data         = column_text(stmt, 5);
-            out.time_created = column_int(stmt, 6);
-            out.time_updated = column_int(stmt, 7);
-            return out;
-        }
-
-        part_record read_part(sqlite3_stmt* stmt) {
-            part_record out;
-            out.message_id   = column_text(stmt, 0);
-            out.session_id   = column_text(stmt, 1);
-            out.ordinal      = column_int(stmt, 2);
-            out.type         = column_text(stmt, 3);
-            out.call_id      = column_text(stmt, 4);
-            out.data         = column_text(stmt, 5);
-            out.time_created = column_int(stmt, 6);
-            out.time_updated = column_int(stmt, 7);
+            out.role         = column_text(stmt, 2);
+            out.seq          = column_int(stmt, 3);
+            out.data         = column_text(stmt, 4);
+            out.time_created = column_int(stmt, 5);
             return out;
         }
 
@@ -839,14 +965,14 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               statement stmt;
               if (!stmt.prepare(
                     "INSERT INTO session (" + std::string(kSessionColumns) +
-                    ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                    ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, "
                     "parent_id=excluded.parent_id, fork_session_id=excluded.fork_session_id, "
                     "fork_boundary=excluded.fork_boundary, kind=excluded.kind, "
                     "directory=excluded.directory, title=CASE WHEN excluded.title = '' "
                     "THEN session.title ELSE excluded.title END, provider=excluded.provider, "
                     "model=excluded.model, agent=excluded.agent, metadata=excluded.metadata, "
-                    "cost=excluded.cost, tokens_input=excluded.tokens_input, "
+                    "tokens_input=excluded.tokens_input, "
                     "tokens_output=excluded.tokens_output, time_updated=excluded.time_updated, "
                     "time_archived=excluded.time_archived"))
               {
@@ -865,12 +991,15 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               bind_text(stmt.ptr, 10, record.model);
               bind_text(stmt.ptr, 11, record.agent);
               bind_text(stmt.ptr, 12, record.metadata);
-              sqlite3_bind_double(stmt.ptr, 13, record.cost);
-              bind_int(stmt.ptr, 14, record.tokens_input);
-              bind_int(stmt.ptr, 15, record.tokens_output);
-              bind_int(stmt.ptr, 16, record.time_created == 0 ? now_seconds() : record.time_created);
-              bind_int(stmt.ptr, 17, record.time_updated == 0 ? now_seconds() : record.time_updated);
-              bind_int(stmt.ptr, 18, record.time_archived);
+              bind_int(stmt.ptr, 13, record.tokens_input);
+              bind_int(stmt.ptr, 14, record.tokens_output);
+              bind_int(stmt.ptr, 15, record.time_created == 0 ? now_seconds() : record.time_created);
+              bind_int(stmt.ptr, 16, record.time_updated == 0 ? now_seconds() : record.time_updated);
+              if (record.time_archived == 0) {
+                  sqlite3_bind_null(stmt.ptr, 17);
+              } else {
+                  bind_int(stmt.ptr, 17, record.time_archived);
+              }
               return stmt.done();
           },
           error);
@@ -948,7 +1077,7 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
                   sql += " AND s.kind = ?";
               }
               if (!filter.include_archived) {
-                  sql += " AND (s.time_archived IS NULL OR s.time_archived = 0)";
+                  sql += " AND s.time_archived IS NULL";
               }
               sql += " ORDER BY s.time_updated DESC";
               if (filter.limit > 0) {
@@ -1070,16 +1199,16 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               statement stmt;
               if (!stmt.prepare(
                     "INSERT INTO turn (" + std::string(kTurnColumns) +
-                    ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                    ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id, seq=excluded.seq, "
-                    "ts=excluded.ts, kind=excluded.kind, input=excluded.input, output=excluded.output, "
-                    "merge=excluded.merge, facts_delta=excluded.facts_delta, exit=excluded.exit, "
-                    "incomplete=excluded.incomplete, redacted=excluded.redacted, "
-                    "output_bytes=excluded.output_bytes, time_updated=excluded.time_updated, "
-                    "argv=excluded.argv, started=excluded.started, cwd=excluded.cwd, "
-                    "git_root=excluded.git_root, terminal_sid=excluded.terminal_sid, "
-                    "terminal_tty=excluded.terminal_tty, terminal_key=excluded.terminal_key, "
-                    "agent=excluded.agent, finished=excluded.finished"))
+                    "ts=excluded.ts, kind=excluded.kind, input=excluded.input, "
+                    "facts_delta=excluded.facts_delta, exit_code=excluded.exit_code, "
+                    "status=excluded.status, "
+                    "time_updated=excluded.time_updated, "
+                    "argv=excluded.argv, cwd=excluded.cwd, "
+                    "terminal_sid=excluded.terminal_sid, "
+                    "terminal_tty=excluded.terminal_tty, "
+                    "agent=excluded.agent"))
               {
                   return false;
               }
@@ -1090,24 +1219,16 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               bind_int(stmt.ptr, 5, turn.ts == 0 ? now_seconds() : turn.ts);
               bind_text(stmt.ptr, 6, turn.kind);
               bind_text(stmt.ptr, 7, turn.input);
-              bind_text(stmt.ptr, 8, turn.output);
-              bind_text(stmt.ptr, 9, turn.merge);
-              bind_text(stmt.ptr, 10, turn.facts_delta);
-              bind_int(stmt.ptr, 11, turn.exit_code);
-              bind_int(stmt.ptr, 12, turn.incomplete ? 1 : 0);
-              bind_int(stmt.ptr, 13, turn.redacted ? 1 : 0);
-              bind_int(stmt.ptr, 14, static_cast<std::int64_t>(turn.output_bytes));
-              bind_int(stmt.ptr, 15, turn.time_created == 0 ? now_seconds() : turn.time_created);
-              bind_int(stmt.ptr, 16, turn.time_updated == 0 ? now_seconds() : turn.time_updated);
-              bind_text(stmt.ptr, 17, turn.argv);
-              bind_text(stmt.ptr, 18, turn.started);
-              bind_text(stmt.ptr, 19, turn.cwd);
-              bind_text(stmt.ptr, 20, turn.git_root);
-              bind_int(stmt.ptr, 21, turn.terminal_sid);
-              bind_text(stmt.ptr, 22, turn.terminal_tty);
-              bind_text(stmt.ptr, 23, turn.terminal_key);
-              bind_text(stmt.ptr, 24, turn.agent);
-              bind_int(stmt.ptr, 25, turn.finished ? 1 : 0);
+              bind_text(stmt.ptr, 8, turn.facts_delta);
+              bind_int(stmt.ptr, 9, turn.exit_code);
+              bind_int(stmt.ptr, 10, static_cast<std::int64_t>(turn.status));
+              bind_int(stmt.ptr, 11, turn.time_created == 0 ? now_seconds() : turn.time_created);
+              bind_int(stmt.ptr, 12, turn.time_updated == 0 ? now_seconds() : turn.time_updated);
+              bind_text(stmt.ptr, 13, turn.argv);
+              bind_text(stmt.ptr, 14, turn.cwd);
+              bind_int(stmt.ptr, 15, turn.terminal_sid);
+              bind_text(stmt.ptr, 16, turn.terminal_tty);
+              bind_text(stmt.ptr, 17, turn.agent);
               return stmt.done();
           },
           error);
@@ -1223,7 +1344,7 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               statement stmt;
               if (!stmt.prepare("INSERT OR REPLACE INTO segment "
                                 "(turn_id, idx, name, role, args, body, merge, status, text, input, emitted, "
-                                "redacted, original_bytes, facts_delta) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"))
+                                "redacted, original_bytes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"))
               {
                   return false;
               }
@@ -1240,7 +1361,6 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               bind_int(stmt.ptr, 11, segment.emitted ? 1 : 0);
               bind_int(stmt.ptr, 12, segment.redacted ? 1 : 0);
               bind_int(stmt.ptr, 13, static_cast<std::int64_t>(segment.original_bytes));
-              bind_text(stmt.ptr, 14, segment.facts_delta);
               return stmt.done();
           },
           error);
@@ -1251,9 +1371,8 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
         (void) with_read(
           [&] {
               statement stmt;
-              if (!stmt.prepare(
-                    "SELECT turn_id, idx, name, role, args, body, merge, status, text, input, emitted, "
-                    "redacted, original_bytes, facts_delta FROM segment WHERE turn_id = ? ORDER BY idx ASC"))
+              if (!stmt.prepare("SELECT turn_id, idx, name, role, args, body, merge, status, text, input, emitted, "
+                                "redacted, original_bytes FROM segment WHERE turn_id = ? ORDER BY idx ASC"))
               {
                   return false;
               }
@@ -1273,20 +1392,18 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
         return with_write(
           [&] {
               statement stmt;
-              if (!stmt.prepare("INSERT INTO message (id, session_id, turn_id, role, seq, data, time_created, "
-                                "time_updated) VALUES (?,?,?,?,?,?,?,?) "
-                                "ON CONFLICT(id) DO UPDATE SET data=excluded.data, time_updated=excluded.time_updated"))
+              if (!stmt.prepare("INSERT INTO message (id, session_id, role, seq, data, time_created) "
+                                "VALUES (?,?,?,?,?,?) "
+                                "ON CONFLICT(id) DO UPDATE SET data=excluded.data"))
               {
                   return false;
               }
               bind_text(stmt.ptr, 1, message.id);
               bind_text(stmt.ptr, 2, message.session_id);
-              bind_opt_text(stmt.ptr, 3, message.turn_id);
-              bind_text(stmt.ptr, 4, message.role);
-              bind_int(stmt.ptr, 5, message.seq);
-              bind_text(stmt.ptr, 6, message.data);
-              bind_int(stmt.ptr, 7, message.time_created == 0 ? now_seconds() : message.time_created);
-              bind_int(stmt.ptr, 8, message.time_updated == 0 ? now_seconds() : message.time_updated);
+              bind_text(stmt.ptr, 3, message.role);
+              bind_int(stmt.ptr, 4, message.seq);
+              bind_text(stmt.ptr, 5, message.data);
+              bind_int(stmt.ptr, 6, message.time_created == 0 ? now_seconds() : message.time_created);
               return stmt.done();
           },
           error);
@@ -1297,7 +1414,7 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
         (void) with_read(
           [&] {
               statement stmt;
-              if (!stmt.prepare("SELECT id, session_id, turn_id, role, seq, data, time_created, time_updated "
+              if (!stmt.prepare("SELECT id, session_id, role, seq, data, time_created "
                                 "FROM message WHERE session_id = ? ORDER BY seq ASC"))
               {
                   return false;
@@ -1326,19 +1443,17 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               }
               for (auto const& message : messages) {
                   statement stmt;
-                  if (!stmt.prepare("INSERT INTO message (id, session_id, turn_id, role, seq, data, time_created, "
-                                    "time_updated) VALUES (?,?,?,?,?,?,?,?)"))
+                  if (!stmt.prepare("INSERT INTO message (id, session_id, role, seq, data, time_created) "
+                                    "VALUES (?,?,?,?,?,?)"))
                   {
                       return false;
                   }
                   bind_text(stmt.ptr, 1, message.id);
                   bind_text(stmt.ptr, 2, session_id);
-                  bind_opt_text(stmt.ptr, 3, message.turn_id);
-                  bind_text(stmt.ptr, 4, message.role);
-                  bind_int(stmt.ptr, 5, message.seq);
-                  bind_text(stmt.ptr, 6, message.data);
-                  bind_int(stmt.ptr, 7, message.time_created == 0 ? now_seconds() : message.time_created);
-                  bind_int(stmt.ptr, 8, message.time_updated == 0 ? now_seconds() : message.time_updated);
+                  bind_text(stmt.ptr, 3, message.role);
+                  bind_int(stmt.ptr, 4, message.seq);
+                  bind_text(stmt.ptr, 5, message.data);
+                  bind_int(stmt.ptr, 6, message.time_created == 0 ? now_seconds() : message.time_created);
                   if (!stmt.done()) {
                       return false;
                   }
@@ -1346,48 +1461,6 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               return true;
           },
           error);
-    }
-
-    bool append_part(part_record const& part, std::string& error) {
-        return with_write(
-          [&] {
-              statement stmt;
-              if (!stmt.prepare("INSERT OR REPLACE INTO part (message_id, session_id, ordinal, type, call_id, data, "
-                                "time_created, time_updated) VALUES (?,?,?,?,?,?,?,?)"))
-              {
-                  return false;
-              }
-              bind_text(stmt.ptr, 1, part.message_id);
-              bind_text(stmt.ptr, 2, part.session_id);
-              bind_int(stmt.ptr, 3, part.ordinal);
-              bind_text(stmt.ptr, 4, part.type);
-              bind_text(stmt.ptr, 5, part.call_id);
-              bind_text(stmt.ptr, 6, part.data);
-              bind_int(stmt.ptr, 7, part.time_created == 0 ? now_seconds() : part.time_created);
-              bind_int(stmt.ptr, 8, part.time_updated == 0 ? now_seconds() : part.time_updated);
-              return stmt.done();
-          },
-          error);
-    }
-
-    std::vector<part_record> message_parts(std::string_view message_id, std::string& error) {
-        std::vector<part_record> out;
-        (void) with_read(
-          [&] {
-              statement stmt;
-              if (!stmt.prepare("SELECT message_id, session_id, ordinal, type, call_id, data, time_created, "
-                                "time_updated FROM part WHERE message_id = ? ORDER BY ordinal ASC"))
-              {
-                  return false;
-              }
-              bind_text(stmt.ptr, 1, message_id);
-              while (stmt.step()) {
-                  out.push_back(read_part(stmt.ptr));
-              }
-              return true;
-          },
-          error);
-        return out;
     }
 
     // ---- facts -------------------------------------------------------------
@@ -1572,7 +1645,7 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
         (void) with_read(
           [&] {
               statement stmt;
-              if (!stmt.prepare("SELECT id, project_id, action, resource, time_created, time_updated "
+              if (!stmt.prepare("SELECT project_id, action, resource, time_created, time_updated "
                                 "FROM permission WHERE project_id = ? ORDER BY action, resource"))
               {
                   return false;
@@ -1580,12 +1653,11 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               bind_text(stmt.ptr, 1, project_id);
               while (stmt.step()) {
                   out.push_back({
-                    .id           = column_text(stmt.ptr, 0),
-                    .project_id   = column_text(stmt.ptr, 1),
-                    .action       = column_text(stmt.ptr, 2),
-                    .resource     = column_text(stmt.ptr, 3),
-                    .time_created = column_int(stmt.ptr, 4),
-                    .time_updated = column_int(stmt.ptr, 5),
+                    .project_id   = column_text(stmt.ptr, 0),
+                    .action       = column_text(stmt.ptr, 1),
+                    .resource     = column_text(stmt.ptr, 2),
+                    .time_created = column_int(stmt.ptr, 3),
+                    .time_updated = column_int(stmt.ptr, 4),
                   });
               }
               return true;
@@ -1601,19 +1673,18 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
         return with_write(
           [&] {
               statement stmt;
-              if (!stmt.prepare("INSERT INTO permission (id, project_id, action, resource, time_created, time_updated) "
-                                "VALUES (?,?,?,?,?,?) ON CONFLICT(project_id, action, resource) DO UPDATE SET "
+              if (!stmt.prepare("INSERT INTO permission (project_id, action, resource, time_created, time_updated) "
+                                "VALUES (?,?,?,?,?) ON CONFLICT(project_id, action, resource) DO UPDATE SET "
                                 "time_updated=excluded.time_updated"))
               {
                   return false;
               }
               auto const now = now_seconds();
-              bind_text(stmt.ptr, 1, make_id("perm_"));
-              bind_text(stmt.ptr, 2, project_id);
-              bind_text(stmt.ptr, 3, action);
-              bind_text(stmt.ptr, 4, resource);
+              bind_text(stmt.ptr, 1, project_id);
+              bind_text(stmt.ptr, 2, action);
+              bind_text(stmt.ptr, 3, resource);
+              bind_int(stmt.ptr, 4, now);
               bind_int(stmt.ptr, 5, now);
-              bind_int(stmt.ptr, 6, now);
               return stmt.done();
           },
           error);
@@ -1657,20 +1728,19 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
         return with_write(
           [&] {
               statement stmt;
-              if (!stmt.prepare("INSERT INTO stash (id, name, scope, directory, data, time_created, time_updated) "
-                                "VALUES (?,?,?,?,?,?,?) ON CONFLICT(scope, name) DO UPDATE SET "
+              if (!stmt.prepare("INSERT INTO stash (name, scope, directory, data, time_created, time_updated) "
+                                "VALUES (?,?,?,?,?,?) ON CONFLICT(scope, name) DO UPDATE SET "
                                 "data=excluded.data, directory=excluded.directory, time_updated=excluded.time_updated"))
               {
                   return false;
               }
               auto const now = now_seconds();
-              bind_text(stmt.ptr, 1, record.id.empty() ? make_id("stash_") : record.id);
-              bind_text(stmt.ptr, 2, record.name);
-              bind_text(stmt.ptr, 3, record.scope);
-              bind_text(stmt.ptr, 4, record.directory);
-              bind_text(stmt.ptr, 5, record.data);
-              bind_int(stmt.ptr, 6, record.time_created == 0 ? now : record.time_created);
-              bind_int(stmt.ptr, 7, record.time_updated == 0 ? now : record.time_updated);
+              bind_text(stmt.ptr, 1, record.name);
+              bind_text(stmt.ptr, 2, record.scope);
+              bind_text(stmt.ptr, 3, record.directory);
+              bind_text(stmt.ptr, 4, record.data);
+              bind_int(stmt.ptr, 5, record.time_created == 0 ? now : record.time_created);
+              bind_int(stmt.ptr, 6, record.time_updated == 0 ? now : record.time_updated);
               return stmt.done();
           },
           error);
@@ -1681,7 +1751,7 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
         (void) with_read(
           [&] {
               statement stmt;
-              if (!stmt.prepare("SELECT id, name, scope, directory, data, time_created, time_updated FROM stash "
+              if (!stmt.prepare("SELECT name, scope, directory, data, time_created, time_updated FROM stash "
                                 "WHERE scope = ? AND name = ?"))
               {
                   return false;
@@ -1690,13 +1760,12 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               bind_text(stmt.ptr, 2, name);
               if (stmt.step()) {
                   stash_record record;
-                  record.id           = column_text(stmt.ptr, 0);
-                  record.name         = column_text(stmt.ptr, 1);
-                  record.scope        = column_text(stmt.ptr, 2);
-                  record.directory    = column_text(stmt.ptr, 3);
-                  record.data         = column_text(stmt.ptr, 4);
-                  record.time_created = column_int(stmt.ptr, 5);
-                  record.time_updated = column_int(stmt.ptr, 6);
+                  record.name         = column_text(stmt.ptr, 0);
+                  record.scope        = column_text(stmt.ptr, 1);
+                  record.directory    = column_text(stmt.ptr, 2);
+                  record.data         = column_text(stmt.ptr, 3);
+                  record.time_created = column_int(stmt.ptr, 4);
+                  record.time_updated = column_int(stmt.ptr, 5);
                   out                 = std::move(record);
               }
               return true;
@@ -1710,7 +1779,7 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
         (void) with_read(
           [&] {
               statement stmt;
-              if (!stmt.prepare("SELECT id, name, scope, directory, data, time_created, time_updated FROM stash "
+              if (!stmt.prepare("SELECT name, scope, directory, data, time_created, time_updated FROM stash "
                                 "WHERE scope = ? ORDER BY time_updated DESC"))
               {
                   return false;
@@ -1718,13 +1787,12 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               bind_text(stmt.ptr, 1, scope);
               while (stmt.step()) {
                   stash_record record;
-                  record.id           = column_text(stmt.ptr, 0);
-                  record.name         = column_text(stmt.ptr, 1);
-                  record.scope        = column_text(stmt.ptr, 2);
-                  record.directory    = column_text(stmt.ptr, 3);
-                  record.data         = column_text(stmt.ptr, 4);
-                  record.time_created = column_int(stmt.ptr, 5);
-                  record.time_updated = column_int(stmt.ptr, 6);
+                  record.name         = column_text(stmt.ptr, 0);
+                  record.scope        = column_text(stmt.ptr, 1);
+                  record.directory    = column_text(stmt.ptr, 2);
+                  record.data         = column_text(stmt.ptr, 3);
+                  record.time_created = column_int(stmt.ptr, 4);
+                  record.time_updated = column_int(stmt.ptr, 5);
                   out.push_back(std::move(record));
               }
               return true;
@@ -1774,20 +1842,19 @@ CREATE INDEX IF NOT EXISTS permission_project_action ON permission(project_id, a
               }
 
               statement stmt;
-              if (!stmt.prepare("INSERT INTO stash (id, name, scope, directory, data, time_created, time_updated) "
-                                "VALUES (?,?,?,?,?,?,?) ON CONFLICT(scope, name) DO UPDATE SET "
+              if (!stmt.prepare("INSERT INTO stash (name, scope, directory, data, time_created, time_updated) "
+                                "VALUES (?,?,?,?,?,?) ON CONFLICT(scope, name) DO UPDATE SET "
                                 "data=excluded.data, directory=excluded.directory, time_updated=excluded.time_updated"))
               {
                   return false;
               }
               auto const now = now_seconds();
-              bind_text(stmt.ptr, 1, make_id("stash_"));
-              bind_text(stmt.ptr, 2, name);
-              bind_text(stmt.ptr, 3, scope);
-              bind_text(stmt.ptr, 4, directory);
-              bind_text(stmt.ptr, 5, *updated);
+              bind_text(stmt.ptr, 1, name);
+              bind_text(stmt.ptr, 2, scope);
+              bind_text(stmt.ptr, 3, directory);
+              bind_text(stmt.ptr, 4, *updated);
+              bind_int(stmt.ptr, 5, now);
               bind_int(stmt.ptr, 6, now);
-              bind_int(stmt.ptr, 7, now);
               return stmt.done();
           },
           error);

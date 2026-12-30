@@ -6,6 +6,9 @@ foreach(test_src IN LISTS UNIT_TEST_SRCS)
     add_executable(${test_name} ${test_src})
     target_link_libraries(${test_name} PRIVATE dana_lib)
     target_include_directories(${test_name} PRIVATE ${CMAKE_SOURCE_DIR})
+    if (DANA_COMPILER_HAS_REFLECTION)
+        target_compile_options(${test_name} PRIVATE -freflection)
+    endif()
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
 
@@ -58,6 +61,10 @@ add_test(NAME tse_cache
 
 add_test(NAME lsp
         COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_lsp.sh
+        $<TARGET_FILE:prompt>)
+
+add_test(NAME lsp_fallback
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/integration/test_lsp_fallback.sh
         $<TARGET_FILE:prompt>)
 
 add_test(NAME skill
